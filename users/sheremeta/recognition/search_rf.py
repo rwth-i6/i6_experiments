@@ -1,6 +1,6 @@
 """Building blocks shared by the beam searches that run on rf tensors."""
 
-from typing import List, Optional, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple, Union
 
 import returnn.frontend as rf
 from returnn.tensor import Dim, Tensor
@@ -29,14 +29,14 @@ def any_true(mask: Tensor) -> bool:
     return bool(found)
 
 
-def write_at(buffer: Tensor, *, axis: Dim, pos: Tensor, value: Tensor, mask: Tensor) -> Tensor:
+def write_at(buffer: Tensor, *, axis: Dim, pos: Tensor, value: Union[Tensor, int, float], mask: Tensor) -> Tensor:
     """
     Writes one value per row into a buffer at a position of its own, only where the mask holds.
 
     :param buffer: [..., axis] the buffer
     :param axis: the axis written along
     :param pos: [...] the position of every row
-    :param value: [...] the value of every row
+    :param value: [...] the value of every row, or one value for all rows
     :param mask: [...] the rows to write, the others keep their buffer
     :return: the written buffer
     """
