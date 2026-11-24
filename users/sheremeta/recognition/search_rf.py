@@ -84,6 +84,20 @@ def recombine_candidates(scores: Tensor, keys: Sequence[Tensor], *, axis: Dim, m
     return rf.where(keep, merged, float("-inf"))
 
 
+def top_k_nd(source: Tensor, *, axes: Sequence[Dim], k: int) -> Tuple[Tensor, List[Tensor], Dim]:
+    """
+    Takes the top k over several axes at once, as if they were flattened into one in the given order.
+
+    :param source: the scores
+    :param axes: the axes searched jointly
+    :param k: the entries kept
+    :return: the top k values, one index per axis with that axis as sparse dim, and the dim of the kept entries
+    """
+    values, indices, k_dim = rf.top_k(source, axis=list(axes), k=k)
+    assert isinstance(indices, (list, tuple)), "top_k over several axes gives an index per axis"
+    return values, list(indices), k_dim
+
+
 def order_beams(
     scores: Tensor, tensors: Sequence[Tensor], *, axis: Dim, k: Optional[int] = None
 ) -> Tuple[Tensor, List[Tensor], Dim]:
