@@ -1,8 +1,10 @@
 """Structural type for the decoder objects the search loops drive."""
 
-from typing import Any, Protocol, Tuple, TypeVar
+from typing import Any, Protocol, Sequence, Tuple, TypeVar
 
 import torch
+
+from returnn.tensor import Dim, Tensor
 
 StateT = TypeVar("StateT")
 
@@ -24,15 +26,18 @@ class SearchDecoder(Protocol[StateT]):
 
 
 class LabelSyncDecoder(Protocol[StateT]):
-    """Decoder the label-synchronous search steps, conditioned on everything it reads when its state is built."""
+    """
+    Decoder the label-synchronous search steps on rf tensors, conditioned on everything it reads when its state is
+    built. A step gives the logits with the vocabulary as feature dim, a reorder takes the parent of every hypothesis.
+    """
 
-    def initial_state(self, enc: torch.Tensor, enc_lens: torch.Tensor, beam: int) -> StateT:
+    def initial_state(self, enc: Tensor, *, enc_spatial_dim: Dim, hyp_dims: Sequence[Dim]) -> StateT:
         ...
 
-    def step(self, label: torch.Tensor, state: StateT) -> Tuple[torch.Tensor, StateT]:
+    def step(self, label: Tensor, state: StateT) -> Tuple[Tensor, StateT]:
         ...
 
-    def reorder_state(self, state: StateT, beam_backrefs: torch.Tensor) -> StateT:
+    def reorder_state(self, state: StateT, parent: Tensor) -> StateT:
         ...
 
 
