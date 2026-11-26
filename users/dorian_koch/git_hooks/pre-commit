@@ -1,0 +1,29 @@
+#!/bin/sh
+# Pre-commit gate on the staged Python files of OUR code (users/dorian_koch in i6_experiments,
+# src/speech_llm/full_duplex in the speech-LLM repo): ruff with our config (vendored code and other users'
+# directories excluded by it), then docstring_audit on the functions the commit touches. Well under a second.
+# Bypass once with `git commit --no-verify`. Installed by install.sh (a symlink, so edits here apply at once).
+SETUP=/home/tt201262/setups/2026-01-speech-llm
+D=$SETUP/recipe/i6_experiments/users/dorian_koch
+RUFF=$SETUP/.venv/bin/ruff
+PY=$SETUP/.venv/bin/python
+[ -x "$RUFF" ] && [ -x "$PY" ] || { echo "pre-commit: $RUFF or $PY missing, skipping the lint gate" >&2; exit 0; }
+cd "$(git rev-parse --show-toplevel)" || exit 1
+files=$(git diff --cached --name-only --diff-filter=ACMR -- 'users/dorian_koch/*.py' 'src/speech_llm/full_duplex/*.py')
+[ -n "$files" ] || exit 0
+# shellcheck disable=SC2086  # paths have no spaces
+"$RUFF" check --config "$D/ruff.toml" --force-exclude --quiet $files || {
+  echo "pre-commit: ruff found problems above (config: $D/ruff.toml; bypass: --no-verify)" >&2
+  exit 1
+}
+# the files ruff checks (its excludes applied), for the docstring rule too
+ours=$("$RUFF" check --config "$D/ruff.toml" --force-exclude --show-files $files 2>/dev/null)
+ours=$(echo "$ours" | grep -v "/tests/")  # guards: numbered checks, no docstring rule
+[ -n "$ours" ] || exit 0
+# shellcheck disable=SC2086
+"$PY" "$D/docstring_audit.py" --staged --fail $(echo "$ours" | sed "s|^$(pwd)/||") 2>/dev/null || {
+  echo "pre-commit: touched functions above need a brief docstring (complicated / edge cases / easy to misuse;" >&2
+  echo "  docstring_audit.py; bypass: --no-verify)" >&2
+  exit 1
+}
+exit 0

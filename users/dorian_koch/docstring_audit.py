@@ -13,7 +13,10 @@ from __future__ import annotations
 
 import argparse
 import ast
+import concurrent.futures
 import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -49,7 +52,24 @@ def statements(fn: ast.AST) -> int:
     return sum(isinstance(n, ast.stmt) for n in _own_nodes(fn))
 
 
-def audit(path: str, min_cx: int, min_st: int) -> list[tuple[int, int, str, int, str]]:
+def staged_lines(paths: list[str]) -> dict[str, set[int]]:
+    """Per file, the line numbers git diff --cached adds or changes (new-file numbering)."""
+    cmd = ["git", "diff", "--cached", "-U0", "--no-color", "--", *paths]
+    out = subprocess.run(cmd, capture_output=True, text=True, check=True)
+    lines: dict[str, set[int]] = {}
+    cur = None
+    for row in out.stdout.splitlines():
+        if row.startswith("+++ "):
+            cur = lines.setdefault(row[6:] if row.startswith("+++ b/") else row[4:], set())
+        elif row.startswith("@@") and cur is not None:
+            m = re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", row)
+            start, n = int(m.group(1)), int(m.group(2) or 1)
+            cur.update(range(start, start + n))
+    return lines
+
+
+def audit(path: str, min_cx: int, min_st: int, touched: set[int] | None = None) -> list[tuple[int, int, str, int, str]]:
+    """Undocumented functions of path over a limit; touched: only those spanning one of these lines."""
     try:
         tree = ast.parse(Path(path).read_text(encoding="utf-8"))
     except (SyntaxError, UnicodeDecodeError):
@@ -60,6 +80,8 @@ def audit(path: str, min_cx: int, min_st: int) -> list[tuple[int, int, str, int,
             continue
         if node.name.startswith("test") or ast.get_docstring(node):
             continue
+        if touched is not None and not touched.intersection(range(node.lineno, node.end_lineno + 1)):
+            continue
         cx, st = complexity(node), statements(node)
         if cx >= min_cx or st >= min_st:
             out.append((cx, st, path, node.lineno, node.name))
@@ -67,6 +89,7 @@ def audit(path: str, min_cx: int, min_st: int) -> list[tuple[int, int, str, int,
 
 
 def files(paths: list[str]):
+    """The .py files under paths (explicit files always; directories without vendored / test dirs)."""
     for p in paths:
         if os.path.isfile(p):
             yield p
@@ -77,14 +100,30 @@ def files(paths: list[str]):
             yield from (os.path.join(root, n) for n in names if n.endswith(".py"))
 
 
+def _audit_job(job):
+    return audit(*job)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("paths", nargs="+")
     ap.add_argument("--min_complexity", type=int, default=10)
     ap.add_argument("--min_statements", type=int, default=40)
     ap.add_argument("--fail", action="store_true")
+    ap.add_argument("--staged", action="store_true", help="only functions touched by the staged diff")
     a = ap.parse_args()
-    rows = sorted((r for f in files(a.paths) for r in audit(f, a.min_complexity, a.min_statements)), reverse=True)
+    fs = list(files(a.paths))
+    if a.staged:  # only files with staged lines get parsed
+        touched = staged_lines(fs)
+        jobs = [(f, a.min_complexity, a.min_statements, touched[f]) for f in fs if touched.get(f)]
+    else:
+        jobs = [(f, a.min_complexity, a.min_statements, None) for f in fs]
+    if len(jobs) > 64:  # a whole-tree audit: parse in parallel (~4x on the login node)
+        with concurrent.futures.ProcessPoolExecutor(min(8, os.cpu_count() or 1)) as ex:
+            found = list(ex.map(_audit_job, jobs, chunksize=16))
+    else:
+        found = [_audit_job(j) for j in jobs]
+    rows = sorted((r for rs in found for r in rs), reverse=True)
     for cx, st, path, line, name in rows:
         print(f"{cx:4d} {st:4d}  {path}:{line}  {name}")
     print(f"{len(rows)} function(s) need a docstring", file=sys.stderr)
