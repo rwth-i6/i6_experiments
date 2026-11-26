@@ -16,50 +16,23 @@
 line-length = 120
 target-version = "py312"
 
-# Vendored upstream code is not held to our lint standard (docs: code.md -> Lint standard).
+# Excluded: upstream snapshots we have not changed since importing them (Haru's model and codec, BayLing's and
+# Lychee's runtimes, FLM-Audio) and other users' directories. Forked upstream code we change (the Moshi,
+# PersonaPlex and MoshiRAG stacks) is ours: linted, its old findings in the legacy list below.
 extend-exclude = [
-    "**/moshi_family/models/**",
-    "**/moshi_family/quantization/**",
-    "**/moshi_family/modules/conv.py",
-    "**/moshi_family/modules/gating.py",
-    "**/moshi_family/modules/resample.py",
-    "**/moshi_family/modules/rope.py",
-    "**/moshi_family/modules/seanet.py",
-    "**/moshi_family/modules/streaming.py",
-    "**/moshi_family/modules/transformer.py",
-    "**/moshi_family/conditioners/**",
-    "**/moshi_family/utils/**",
-    "**/personaplex/models/**",
-    "**/personaplex/modules/**",
-    "**/personaplex/quantization/**",
-    "**/personaplex/utils/**",
-    "**/moshirag/models/**",
-    "**/moshirag/modules/**",
-    "**/moshirag/quantization/**",
-    "**/moshirag/utils/**",
-    "**/moshirag/conditioners/**",
-    "**/moshirag/stt/**",
-    "**/moshirag/llm/**",
-    "**/moshirag/reference/**",
-    "**/moshirag/inference_utils/**",
     "**/haru/models/**",
     "**/haru/codec_triton/**",
+    "**/haru/audio.py",
+    "**/haru/config.py",
+    "**/haru/prompt.py",
+    "**/haru/sampling.py",
+    "**/haru/session.py",
     "**/bayling/runtime/**",
     "**/lychee/upstream/**",
     "**/full_duplex/flmaudio/**",
     "**/sis_recipe/schmitt/**",
     "**/sis_recipe/datasets/**",
     "**/sis_recipe/train/**",
-    "**/haru/audio.py",
-    "**/haru/config.py",
-    "**/haru/prompt.py",
-    "**/haru/sampling.py",
-    "**/haru/session.py",
-    "**/moshi_family/run_inference.py",
-    "**/moshi_family/client_utils.py",
-    "**/personaplex/client_utils.py",
-    "**/personaplex/offline.py",
-    "**/moshirag/server_conditioner.py",
 ]
 
 [lint]
@@ -503,3 +476,34 @@ max-statements = 80
 "**/full_duplex/sis_recipe/doriank/track_separation.py" = ["F401"]
 "**/full_duplex/sis_recipe/doriank/train_config.py" = ["RUF012", "RUF022", "RUF046"]
 "**/full_duplex/sis_recipe/doriank/training.py" = ["F401", "PLR0915"]
+"**/full_duplex/moshi_family/client_utils.py" = ["SIM108"]
+"**/full_duplex/moshi_family/conditioners/base.py" = ["B011", "RUF012", "SIM108", "SIM118"]
+"**/full_duplex/moshi_family/conditioners/text.py" = ["SIM212"]
+"**/full_duplex/moshi_family/models/compression.py" = ["SIM108"]
+"**/full_duplex/moshi_family/models/lm.py" = ["B006", "C901", "PLR0912", "PLR0915", "RUF059", "SIM102", "SIM108"]
+"**/full_duplex/moshi_family/models/lm_utils.py" = ["RUF059"]
+"**/full_duplex/moshi_family/models/loaders.py" = ["B006", "B028", "SIM102", "SIM108", "SIM910"]
+"**/full_duplex/moshi_family/modules/conv.py" = ["B006", "B028", "RUF059"]
+"**/full_duplex/moshi_family/modules/gating.py" = ["SIM108"]
+"**/full_duplex/moshi_family/modules/rope.py" = ["RUF059", "SIM108"]
+"**/full_duplex/moshi_family/modules/seanet.py" = ["B006"]
+"**/full_duplex/moshi_family/modules/streaming.py" = ["B027", "SIM108"]
+"**/full_duplex/moshi_family/modules/transformer.py" = ["B008", "RUF059", "SIM108"]
+"**/full_duplex/moshi_family/moshirag/conditioners/arc_encoder.py" = ["B007"]
+"**/full_duplex/moshi_family/moshirag/conditioners/base.py" = ["B011", "RUF012", "SIM108", "SIM118"]
+"**/full_duplex/moshi_family/moshirag/conditioners/text.py" = ["RUF012", "SIM108"]
+"**/full_duplex/moshi_family/moshirag/inference_utils/__init__.py" = ["RUF022"]
+"**/full_duplex/moshi_family/moshirag/inference_utils/channel.py" = ["B904"]
+"**/full_duplex/moshi_family/moshirag/inference_utils/utils.py" = ["SIM108"]
+"**/full_duplex/moshi_family/moshirag/llm/__init__.py" = ["RUF022"]
+"**/full_duplex/moshi_family/moshirag/models/lm.py" = ["B006", "C901", "RUF059", "SIM102", "SIM108"]
+"**/full_duplex/moshi_family/moshirag/models/loaders.py" = ["B006", "B028", "PERF102", "SIM102", "SIM108", "SIM910"]
+"**/full_duplex/moshi_family/moshirag/reference/llm_reference_generator.py" = ["SIM108"]
+"**/full_duplex/moshi_family/moshirag/server_conditioner.py" = ["B904", "RUF010", "SIM108", "SIM118"]
+"**/full_duplex/moshi_family/moshirag/stt/__init__.py" = ["RUF022"]
+"**/full_duplex/moshi_family/moshirag/stt/stt.py" = ["C901", "PLR0912", "RUF010"]
+"**/full_duplex/moshi_family/personaplex/models/lm.py" = ["B006", "RUF059"]
+"**/full_duplex/moshi_family/personaplex/models/loaders.py" = ["B904", "E402"]
+"**/full_duplex/moshi_family/run_inference.py" = ["C901", "PLR0912", "SIM102", "SIM108"]
+"**/full_duplex/moshi_family/utils/autocast.py" = ["B904"]
+"**/full_duplex/moshi_family/utils/compile.py" = ["C901", "SIM103", "SIM108"]

@@ -21,7 +21,11 @@ import sys
 from pathlib import Path
 
 SKIP_NAMES = {"main", "tasks"}
-SKIP_DIRS = ("/tests/", "/models/", "/runtime/", "/upstream/", "/quantization/", "__pycache__")
+# what ruff.toml excludes (untouched upstream snapshots, other users) + guards
+SKIP_DIRS = (
+    "/tests/", "/haru/models/", "/codec_triton/", "/bayling/runtime/", "/lychee/upstream/", "/flmaudio/",
+    "/sis_recipe/schmitt/", "/sis_recipe/datasets/", "/sis_recipe/train/", "__pycache__",
+)  # fmt: skip
 
 
 def _own_nodes(fn: ast.AST):
