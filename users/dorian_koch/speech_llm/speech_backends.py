@@ -487,6 +487,35 @@ def bayling_family_backend_spec(
     )
 
 
+def lychee_family_backend_spec(greedy: bool = False, max_truncated_frac: float | None = None) -> BackendSpec:
+    """Lychee-FD (``HIT-TMG/Lychee-FD``, StepAudio-2-mini based) via ``moshi_family.lychee`` and the
+    architecture-neutral reply driver: ``python -m moshi_family.lychee.offline_inference``. Decoding = the released
+    realtime app's (text and control argmax, speech tokens at temperature 0.7); ``greedy`` = speech tokens argmax too
+    (the paper's decoding). Fixed system prompt, Token2Wav speaker prompt = upstream's ``default_female.wav``.
+    Token2Wav's dependencies come from :func:`duplex_vocoder_addon_venv`."""
+
+    def _venv():
+        from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import moshi_family_venv
+
+        return moshi_family_venv()
+
+    from speech_llm.full_duplex.sis_recipe.doriank.venvs import duplex_vocoder_addon_venv
+
+    addon = duplex_vocoder_addon_venv()
+    extra = ("--addon_python", addon.get_path()) + (("--greedy",) if greedy else ())
+    if max_truncated_frac is not None:
+        extra += ("--max_truncated_frac", str(max_truncated_frac))
+    return BackendSpec(
+        name="lychee_family_greedy" if greedy else "lychee_family",
+        server=None,  # end-to-end: offline driver, no websocket server
+        offline_module="moshi_family.lychee.offline_inference",
+        offline_extra_args=extra,
+        extra_inputs=(addon,),
+        inference_venv=_venv,
+        rqmt_override={"mem": 64},
+    )
+
+
 def flm_audio_backend_spec(hf_repo: str = "CofeAI/FLM-Audio") -> BackendSpec:
     """FLM-Audio (arXiv 2509.02521): a native full-duplex ~7B speech chatbot with its own FLM
     backbone over the Mimi codec, vendored at ``speech_llm.full_duplex.flmaudio`` for *inference
