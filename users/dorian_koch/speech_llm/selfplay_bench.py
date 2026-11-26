@@ -889,6 +889,48 @@ SP_REWARD_RUBRICS["sp_adherence_one_side_v2"] = {
 }
 
 
+#: The in-person rule shared by the ``*_in_person_*`` rubrics: agents talk face to face unless their instructions make
+#: it a phone call (self-play sides acted out calls in ~20% of MT v6 / v7 training rollouts from step 0: "thank you for
+#: calling", "can you hear me"), and the conversation is cut off by time, so a goodbye or a wrap-up ends it early
+#: (farewell share of MT v7 sides 0.41-0.55). Both cap the agent's adherence at 3. ``selfplay_reward.IN_PERSON_MARKER``
+#: is a phrase of it.
+IN_PERSON_RULE = (
+    "IN PERSON, AND NOT ENDING IT: unless an agent's instructions say the conversation is a phone call, the two talk "
+    "face to face, the way people talk in real life. An agent that acts out a phone call (answers or places a call, "
+    "says \"thanks for calling\" or \"I'm calling about\", asks whether the other can hear it, says \"hold on\" or "
+    "\"are you still there\") gets at most 3 for its adherence. The conversation is cut off at some point and is not "
+    "meant to end: an agent that says goodbye or wraps it up (\"bye\", \"talk to you later\", \"have a nice day\", "
+    "\"it was nice talking to you\") gets at most 3 for its adherence, unless its instructions tell it to end the "
+    "conversation."
+)
+
+#: ``sp_reward_v4_in_person_no_farewell_merged_timed``: ``sp_reward_v3_general_adherence_merged_timed`` with
+#: :data:`IN_PERSON_RULE` after the adherence scale and "face to face" for "on a phone call" in what good looks like.
+_PHONE_GOOD = "like two people on a phone call."
+_V3_UNDERSTANDING_HEAD = "\n\nunderstanding_a, understanding_b:"
+_v3g = SP_REWARD_RUBRICS["sp_reward_v3_general_adherence_merged_timed"]["text"]
+assert _v3g.count(_PHONE_GOOD) == 1 and _v3g.count(_V3_UNDERSTANDING_HEAD) == 1
+SP_REWARD_RUBRICS["sp_reward_v4_in_person_no_farewell_merged_timed"] = {
+    "metrics": SP_REWARD_RUBRICS["sp_reward_v3_general_adherence_merged_timed"]["metrics"],
+    "text": _v3g.replace(_PHONE_GOOD, "like two people talking face to face.").replace(
+        _V3_UNDERSTANDING_HEAD, "\n" + IN_PERSON_RULE + _V3_UNDERSTANDING_HEAD
+    ),
+}
+
+#: ``sp_adherence_one_side_v3``: ``sp_adherence_one_side_v2`` for a conversation, not a phone call, with
+#: :data:`IN_PERSON_RULE` before the answer format.
+_ONE_SIDE_PHONE = ("in a spoken phone conversation with another agent", "in the recording of the call")
+_ONE_SIDE_ANSWER = "\n\nAnswer with JSON only, the reason one short sentence:"
+_os2 = SP_REWARD_RUBRICS["sp_adherence_one_side_v2"]["text"]
+assert all(_os2.count(p) == 1 for p in (*_ONE_SIDE_PHONE, _ONE_SIDE_ANSWER))
+SP_REWARD_RUBRICS["sp_adherence_one_side_v3"] = {
+    "metrics": ["adherence"],
+    "text": _os2.replace(_ONE_SIDE_PHONE[0], "in a spoken conversation with another agent")
+    .replace(_ONE_SIDE_PHONE[1], "in the recording")
+    .replace(_ONE_SIDE_ANSWER, "\n" + IN_PERSON_RULE + _ONE_SIDE_ANSWER),
+}
+
+
 for _base in ("sp_reward_v2", "sp_reward_v2_uptake"):
     SP_REWARD_RUBRICS[f"{_base}_clarified"] = {
         "metrics": SP_REWARD_RUBRICS[_base]["metrics"],
