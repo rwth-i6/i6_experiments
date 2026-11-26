@@ -296,10 +296,11 @@ def _is_result(path, creator) -> bool:
 
 
 def sinked_paths() -> set:
-    """Every path some ``ResultNotify`` in the graph waits on."""
+    """Every path some ``ResultNotify`` in the graph waits on. ``update_graph=False`` here and below: sinks are
+    registered outputs, so no input check is needed (it stats every job's inputs, ~1.5 s per config load)."""
     return {
         q.get_path()
-        for j in tk.sis_graph.jobs()
+        for j in tk.sis_graph.jobs(update_graph=False)
         if isinstance(j, ResultNotify)
         for q in j.results.values()
         if hasattr(q, "get_path")
@@ -330,7 +331,7 @@ SINKED_MANIFEST = "RESULTS_SINKED.json"
 def write_sink_manifest(path: str = SINKED_MANIFEST) -> int:
     """Write every ``ResultNotify`` tag in the graph to ``path`` (setup root): what can ever reach RESULTS.jsonl.
     ``awaited.py add`` refuses a pattern that matches none of them (it could never turn READY)."""
-    tags = sorted({j.tag for j in tk.sis_graph.jobs() if isinstance(j, ResultNotify)})
+    tags = sorted({j.tag for j in tk.sis_graph.jobs(update_graph=False) if isinstance(j, ResultNotify)})
     tmp = f"{path}.{os.getpid()}.tmp"  # every config load writes it (manager, guards, hash_snapshot) at once
     with open(tmp, "w") as f:
         json.dump({"written": time.strftime("%Y-%m-%d %H:%M:%S"), "tags": tags}, f)
