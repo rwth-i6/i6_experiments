@@ -60,8 +60,9 @@ class BackendSpec:
     # ``moshi_family`` library drivers import the top-level ``moshi_family`` package and are
     # run with PYTHONPATH set by the harness). Mutually exclusive with ``offline_script``.
     offline_module: str | None = None
-    # Extra CLI args appended to the offline driver (e.g. ``("--voice", "NATM1")``).
-    offline_extra_args: tuple[str, ...] = ()
+    # Extra CLI args appended to the offline driver (e.g. ``("--voice", "NATM1")``). A ``tk.Variable`` item (e.g. a
+    # venv's python) is resolved to its value when the job runs (``inference_harness.resolve_args``).
+    offline_extra_args: tuple = ()
     # Job outputs (``tk.Path``) that ``offline_extra_args`` names as strings; forwarded to
     # ``SpeechInference(extra_inputs=)`` so the dependency is recorded. Never hashed.
     extra_inputs: tuple = ()
@@ -471,7 +472,7 @@ def bayling_family_backend_spec(
     from speech_llm.full_duplex.sis_recipe.doriank.venvs import duplex_vocoder_addon_venv
 
     addon = duplex_vocoder_addon_venv()
-    extra = ("--user_tokens", user_tokens, "--max_epad_count", str(max_epad_count), "--addon_python", addon.get_path())
+    extra = ("--user_tokens", user_tokens, "--max_epad_count", str(max_epad_count), "--addon_python", addon)
     if temperature is not None:
         extra += ("--temperature", str(temperature))
     if max_truncated_frac is not None:
@@ -502,7 +503,7 @@ def lychee_family_backend_spec(greedy: bool = False, max_truncated_frac: float |
     from speech_llm.full_duplex.sis_recipe.doriank.venvs import duplex_vocoder_addon_venv
 
     addon = duplex_vocoder_addon_venv()
-    extra = ("--addon_python", addon.get_path()) + (("--greedy",) if greedy else ())
+    extra = ("--addon_python", addon) + (("--greedy",) if greedy else ())
     if max_truncated_frac is not None:
         extra += ("--max_truncated_frac", str(max_truncated_frac))
     return BackendSpec(

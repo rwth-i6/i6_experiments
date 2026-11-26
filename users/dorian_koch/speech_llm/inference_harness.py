@@ -199,6 +199,11 @@ def write_pair_manifest(
     return manifest
 
 
+def resolve_args(args: Sequence) -> Tuple[str, ...]:
+    """Driver args as strings: a ``tk.Variable`` / ``tk.Path`` item (a job output the arg names) becomes its value."""
+    return tuple(str(a.get()) if hasattr(a, "get") else str(a) for a in args)
+
+
 def run_offline_driver(
     *,
     python_exe: str,
@@ -405,7 +410,7 @@ class BackendInferenceMixin:
                 lora_weights=lora_weights,
                 lora_config=lora_config,
                 seed=seed,
-                extra_args=tuple(self.offline_extra_args) + driver_args + tuple(extra_args),
+                extra_args=resolve_args(self.offline_extra_args) + driver_args + tuple(extra_args),
                 extra_env={**pinned_env, **(extra_env or {})} or None,
                 collect=collect,
                 **driver_kwargs,
