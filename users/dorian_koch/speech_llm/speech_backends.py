@@ -447,6 +447,46 @@ def haru_family_backend_spec(
     )
 
 
+def bayling_family_backend_spec(
+    user_tokens: str = "stream",
+    max_epad_count: int = 1,
+    temperature: float | None = None,
+    max_truncated_frac: float | None = None,
+) -> BackendSpec:
+    """BayLing-Duplex (``BayLing-Models/BayLing-Duplex``, GLM-4-Voice based) via ``moshi_family.bayling`` and the
+    architecture-neutral reply driver: ``python -m moshi_family.bayling.offline_inference``.
+
+    ``user_tokens``: ``stream`` = causal (each 0.8-s block tokenized from the audio heard so far); ``window`` =
+    upstream's offline tokenisation of the whole input, which hears the future (label it; never rank it against a
+    causal model). ``max_epad_count``: upstream's default 1 ends the conversation after the first reply (knowledge);
+    0 = never (multi-turn: MFDB). ``temperature``: None = the driver's (upstream's 0.8). The released model has no
+    system prompt and one voice. The decoder's dependencies come from :func:`duplex_vocoder_addon_venv`."""
+    assert user_tokens in ("stream", "window"), user_tokens
+
+    def _venv():
+        from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import moshi_family_venv
+
+        return moshi_family_venv()
+
+    from speech_llm.full_duplex.sis_recipe.doriank.venvs import duplex_vocoder_addon_venv
+
+    addon = duplex_vocoder_addon_venv()
+    extra = ("--user_tokens", user_tokens, "--max_epad_count", str(max_epad_count), "--addon_python", addon.get_path())
+    if temperature is not None:
+        extra += ("--temperature", str(temperature))
+    if max_truncated_frac is not None:
+        extra += ("--max_truncated_frac", str(max_truncated_frac))
+    return BackendSpec(
+        name=f"bayling_family_{user_tokens}",
+        server=None,  # end-to-end: offline driver, no websocket server
+        offline_module="moshi_family.bayling.offline_inference",
+        offline_extra_args=extra,
+        extra_inputs=(addon,),
+        inference_venv=_venv,
+        rqmt_override={"mem": 48},
+    )
+
+
 def flm_audio_backend_spec(hf_repo: str = "CofeAI/FLM-Audio") -> BackendSpec:
     """FLM-Audio (arXiv 2509.02521): a native full-duplex ~7B speech chatbot with its own FLM
     backbone over the Mimi codec, vendored at ``speech_llm.full_duplex.flmaudio`` for *inference
