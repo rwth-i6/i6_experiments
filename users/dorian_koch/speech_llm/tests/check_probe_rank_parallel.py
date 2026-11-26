@@ -191,7 +191,7 @@ def check_loop_calls_every_rank_when_flagged():
 
 def check_launcher_wiring():
     src = LAUNCHER.read_text()
-    assert "probe_all_ranks = is_dist and not full_finetuning" in src
+    assert "probe_all_ranks = is_dist and not knobs.full_finetuning" in src
     assert "shard=(rank, world) if probe_all_ranks else None" in src
     assert "torch.distributed.all_gather_object(gathered, local)" in src
     assert "knowledge_all_ranks=probe_all_ranks" in src

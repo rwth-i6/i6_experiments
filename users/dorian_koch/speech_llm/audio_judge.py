@@ -379,6 +379,11 @@ def at_rate(paths: list[str], sr: int) -> list[str]:
 
 
 def summarize(items: list[dict], res: list[dict]) -> dict:
+    """Agreement of the judge on Whisper text and on audio with the reference grades: ``{"knowledge", "selfplay"}``.
+
+    ``items`` and ``res`` are parallel; only items graded under both conditions count
+    (``K_text`` + ``K_audio``, ``S_text`` + ``S_audio``), and a missing reply drops that condition.
+    """
     import numpy as np
     from scipy.stats import spearmanr
 

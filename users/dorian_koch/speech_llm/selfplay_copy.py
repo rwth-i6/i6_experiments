@@ -116,6 +116,12 @@ class SelfPlayCopyStats(Job):
         yield Task("run", rqmt={"cpu": 4, "mem": 48, "time": 4})
 
     def run(self):
+        """Share of each run's word n-grams found in its own window (W), only elsewhere in its episode (E_only),
+        or only in another training episode (O_only), with bootstrap CIs and the longest copied spans.
+
+        Scores the generated text and its ASR words; the real windows against other episodes give the base rate.
+        A window missing from ``windows`` raises.
+        """
         import numpy as np
         import pyarrow.compute as pc
         from datasets import load_from_disk

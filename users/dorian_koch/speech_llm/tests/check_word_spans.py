@@ -47,6 +47,7 @@ Two modes (``job`` in the setup ``.venv``, ``loader`` in the moshi_family venv);
 import json
 import os
 import sys
+from _launcher_readers import function_named
 
 OUT = "/hpcwork/p0023999/tt201262/guards/check_word_spans"
 W = "/home/tt201262/setups/2026-01-speech-llm/work/i6_experiments/users/dorian_koch/speech_llm"
@@ -421,8 +422,7 @@ ck(not ratio_ok(gm, gm1, A[..., 0].double()), "a re-normalising word weight is c
 
 print("\n5. the launcher's real loss_step", flush=True)
 src_l = open(LAUNCHER).read()
-main_fn = next(n for n in ast.walk(ast.parse(src_l)) if isinstance(n, ast.FunctionDef) and n.name == "main")
-ls_node = next(n for n in ast.walk(main_fn) if isinstance(n, ast.FunctionDef) and n.name == "loss_step")
+ls_node = function_named(ast.parse(src_l), "loss_step")  # built by a factory main() calls
 LOSS_STEP_SRC = textwrap.dedent(ast.get_source_segment(src_l, ls_node))
 
 

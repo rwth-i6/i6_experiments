@@ -57,6 +57,7 @@ import os
 import sys
 import textwrap
 from pathlib import Path
+from _launcher_readers import CFG_READERS
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
@@ -473,8 +474,6 @@ LAUNCHERS = {
     "rl/launcher.py": (ALL_BOOL, "TEXT_ONLY_FORWARD = True", "RLTrainerConfig"),
 }
 
-CFG_READERS = ("main", "train_loader_args", "make_train_loader")
-
 
 def _cfg_keys(fn):
     return {
@@ -491,7 +490,8 @@ def _cfg_keys(fn):
 for rel, (want, marker, cfg_call) in LAUNCHERS.items():
     src = (LIBDIR / rel).read_text()
     tree = ast.parse(src)
-    main = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "main")
+    # the whole module: main() hands model setup and the loss step to helpers
+    main = tree
     # The PersonaPlex launcher reads its loader keys in the shared train_loader_args, not main().
     keys = set().union(
         *(_cfg_keys(n) for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name in CFG_READERS)

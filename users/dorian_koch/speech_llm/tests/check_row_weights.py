@@ -42,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+from _launcher_readers import function_named
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
@@ -280,8 +281,7 @@ ck(not (near(lo1, 1.0) and near(hi1, 1.0)), "a re-normalising weight is caught (
 # ---------------------------------------------------------------------------------------------------------------
 print("\n5. the launcher's real loss_step", flush=True)
 src_l = open(LAUNCHER).read()
-main_fn = next(n for n in ast.walk(ast.parse(src_l)) if isinstance(n, ast.FunctionDef) and n.name == "main")
-ls_node = next(n for n in ast.walk(main_fn) if isinstance(n, ast.FunctionDef) and n.name == "loss_step")
+ls_node = function_named(ast.parse(src_l), "loss_step")  # built by a factory main() calls
 LOSS_STEP_SRC = textwrap.dedent(ast.get_source_segment(src_l, ls_node))
 
 

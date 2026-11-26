@@ -475,7 +475,7 @@ check(
 )
 _launcher = (FD / "moshi_family" / "moshi_finetune_launcher.py").read_text()
 check(
-    'cfg.get("aug_clip_peak")' in _launcher and "clip_peak=aug_clip_peak" in _launcher,
+    'cfg.get("aug_clip_peak")' in _launcher and "clip_peak=knobs.aug_clip_peak" in _launcher,
     "base-Moshi launcher reads aug_clip_peak and passes it to UserAugmentCfg",
 )
 _pi, _pi_new = synthetic_train_data.PODCAST_INGEST, synthetic_train_data.PODCAST_INGEST_2026_09_24
@@ -660,8 +660,8 @@ check(
 check(
     'cfg.get("aug_telephone_prob", 0.0)' in _launcher
     and 'cfg.get("aug_codec_prob", 0.0)' in _launcher
-    and "telephone_prob=aug_telephone_prob" in _launcher
-    and "codec_prob=aug_codec_prob" in _launcher,
+    and "telephone_prob=knobs.aug_telephone_prob" in _launcher
+    and "codec_prob=knobs.aug_codec_prob" in _launcher,
     "base-Moshi launcher reads aug_telephone_prob / aug_codec_prob and passes them to UserAugmentCfg",
 )
 from moshi_family.rl import partner_channel  # noqa: E402

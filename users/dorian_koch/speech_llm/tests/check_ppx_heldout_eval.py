@@ -41,6 +41,7 @@ import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
+from _launcher_readers import reader_functions
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
@@ -245,7 +246,15 @@ for bad, what in (
 print("[5] launcher")
 src = (SETUP / "recipe/speech_llm/full_duplex/moshi_family/personaplex/finetune_launcher.py").read_text()
 main = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "main")
-top = {t.id for n in main.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
+# top level of main() or of a config reader it calls up front
+top = {
+    t.id
+    for f in reader_functions(ast.parse(src))
+    for n in f.body
+    if isinstance(n, ast.Assign)
+    for t in n.targets
+    if isinstance(t, ast.Name)
+}
 check({"eval_data", "eval_every"} <= top, "eval_data / eval_every read at the top level of main (unconditional)")
 check('cfg.get("eval_data")' in src and 'cfg.get("eval_every")' in src, "...from the config")
 check("heldout_loss.loss_settings(cfg)" in src, "the eval uses heldout_loss.loss_settings of THIS config")
@@ -279,7 +288,8 @@ check(
     "the whole set at step 0 and every eval_full_every; the subset otherwise",
 )
 check(
-    "eval_every=eval_every," in src and "eval_fn=eval_fn," in src, "eval_every -> TrainConfig, eval_fn -> run_training"
+    ("eval_every=eval_every," in src or "eval_every=knobs.eval_every," in src) and "eval_fn=eval_fn," in src,
+    "eval_every -> TrainConfig, eval_fn -> run_training",
 )
 
 # ---- 6 ----

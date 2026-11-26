@@ -227,6 +227,11 @@ class PodcastWindowContext(Job):
         yield Task("run", rqmt={"cpu": 4, "mem": 16, "time": 2})
 
     def run(self):
+        """Rebuild every training row's window (words of both sides, labels, title) from the dialogue shards.
+
+        Windows are re-selected with the converter's rule and matched by row id;
+        raises when a training id is not reproduced or differs in (n_frames, assistant words).
+        """
         import numpy as np
         from datasets import Dataset, load_from_disk
 
@@ -1771,6 +1776,11 @@ class PersonaContentPromptGen(Job):
         return calls, len(rows)
 
     def run(self):
+        """Generate ``spec``'s content prompts on a local vLLM server: one row per (row, side, level).
+
+        Raises when more than 1% of the calls fail (a failed call's rows are dropped);
+        ``shard`` / ``num_shards`` keep every ``num_shards``-th call.
+        """
         import numpy as np
         from datasets import Dataset
         from openai import OpenAI

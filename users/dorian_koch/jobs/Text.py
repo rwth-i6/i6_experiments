@@ -269,6 +269,11 @@ class ExtractWordStatsFromSclite(Job):
         return super().hash(d)
 
     def run(self):
+        """Write lowercased word counts and per-word insertion / deletion / substitution / falsely-recognized counts
+        from ``sclite.pra`` and ``sclite.dtl`` to ``out_word_stats`` (a dict ``repr``).
+
+        Asserts each word's error count in ``.pra`` equals its deletions + substitutions in ``.dtl``.
+        """
         # get word frequency from sclite.pra files
 
         print("Reading sclite.pra")

@@ -30,6 +30,7 @@ import os
 import sys
 import textwrap
 from pathlib import Path
+from _launcher_readers import CFG_READERS
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 sys.path.insert(0, str(SETUP / "recipe"))
@@ -60,8 +61,8 @@ def check(cond, msg, extra=""):
         FAILURES.append(msg)
 
 
-#: Module-level config readers a launcher's main() calls (as check_launcher_config_reads.READ_HELPERS).
-READ_HELPERS = {"main", "train_loader_args"}
+#: main() and the module-level config readers it calls (as check_launcher_config_reads.READ_HELPERS).
+READ_HELPERS = CFG_READERS
 
 
 def launcher_keys(rel: str) -> set:

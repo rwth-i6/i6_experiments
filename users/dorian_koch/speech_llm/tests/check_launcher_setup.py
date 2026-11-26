@@ -89,7 +89,8 @@ def _reads_key(tree, key: str) -> bool:
 def _is_steps_times_accum(node) -> bool:
     for n in ast.walk(node):
         if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Mult):
-            names = {getattr(n.left, "id", None), getattr(n.right, "id", None)}
+            # a name or an attribute (``knobs.grad_accum``)
+            names = {getattr(x, "id", None) or getattr(x, "attr", None) for x in (n.left, n.right)}
             if names == {"start_step", "grad_accum"}:
                 return True
     return False

@@ -30,6 +30,7 @@ import os
 import sys
 import textwrap
 from pathlib import Path
+from _launcher_readers import reader_functions
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 sys.path.insert(0, str(SETUP / "recipe"))
@@ -80,12 +81,9 @@ def check(cond, msg, extra=""):
 
 
 def launcher_defaults(rel: str) -> dict:
-    """{key: literal default} of every ``cfg.get("key", <literal>)`` in the launcher's ``main()``."""
-    main = next(
-        n for n in ast.walk(ast.parse((LIB / rel).read_text())) if isinstance(n, ast.FunctionDef) and n.name == "main"
-    )
+    """{key: literal default} of every ``cfg.get("key", <literal>)`` in the launcher's ``main()`` and its readers."""
     out = {}
-    for n in ast.walk(main):
+    for n in (m for f in reader_functions(ast.parse((LIB / rel).read_text())) for m in ast.walk(f)):
         if (
             isinstance(n, ast.Call)
             and getattr(n.func, "attr", "") == "get"

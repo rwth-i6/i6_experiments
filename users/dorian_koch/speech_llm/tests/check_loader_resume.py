@@ -303,7 +303,9 @@ def seek_problems(src):
         if isinstance(n, ast.Assign) and any(
             isinstance(b, ast.BinOp)
             and isinstance(b.op, ast.Mult)
-            and {getattr(b.left, "id", None), getattr(b.right, "id", None)} == {"start_step", "grad_accum"}
+            # a name or an attribute (``knobs.grad_accum``)
+            and {getattr(x, "id", None) or getattr(x, "attr", None) for x in (b.left, b.right)}
+            == {"start_step", "grad_accum"}
             for b in ast.walk(n.value)
         ):
             skip_names |= {t.id for t in n.targets if isinstance(t, ast.Name)}
@@ -335,13 +337,13 @@ def check_every_launcher_seeks_by_steps_times_grad_accum():
         if r != "moshi_finetune_launcher.py":
             # Old runs must resume exactly as they trained: the seek is opt-in, default off.
             check(
-                'cfg.get("resume_data_position", False)' in src and "if resume_data_position else 0" in src,
+                'cfg.get("resume_data_position", False)' in src and "resume_data_position else 0" in src,
                 f"{r}: the seek is gated on resume_data_position (default False)",
             )
     # Can fail: the moshi launcher with the 2026-09-16 fix undone, and one seeking by STEPS.
     moshi = srcs["moshi_finetune_launcher.py"]
     for old, new, what in (
-        ("_loader_factory(skip_batches=_skip)", "_loader_factory()", "the loader built without the seek"),
+        ("loader_factory(skip_batches=_skip)", "loader_factory()", "the loader built without the seek"),
         ("_skip = start_step * grad_accum", "_skip = start_step", "a seek by steps, not batches"),
     ):
         check(old in moshi and seek_problems(moshi.replace(old, new, 1)), f"can fail: {what} is flagged")

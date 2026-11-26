@@ -203,6 +203,10 @@ class ProbeListeningReport(Job):
 
     # -- one run -------------------------------------------------------------------------------
     def _one_run(self, label: str, run_dir: str):
+        """One run's HTML section and its ``{step: coherence}`` table (``{}`` when it kept no transcripts or audio).
+
+        Question ``q`` is row ``q`` of every step's transcripts and ``{q:03d}.wav`` of its probe audio.
+        """
         recs = _read_transcripts(run_dir)
         audio = _audio_steps(run_dir)
         coh = {r["step"]: r.get("coherence", {}) for r in recs}

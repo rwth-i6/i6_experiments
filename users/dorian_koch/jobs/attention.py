@@ -354,6 +354,12 @@ class PlotAttentionWeightsJobV2(Job):
         ax.plot(cog, range(cog.shape[0]), "o", color="red", alpha=0.4)
 
     def run(self):
+        """Plot each sequence's attention weights (stacked with ``other_att_weights``) as png + pdf.
+
+        Also with the CTC alignment and the centre of gravity overlaid, when set;
+        ``plot_w_cog`` removes the last drawn line, so it assumes the CTC alignment was plotted.
+        A missing reference alignment becomes all zeros and sets ``self.ref_alignment_blank_idx`` to 0.
+        """
         # load data from hdfs
         (
             att_weights_dict,

@@ -36,6 +36,8 @@ import re
 import sys
 from pathlib import Path
 
+from _launcher_readers import CFG_READERS
+
 # Walk up the UNRESOLVED path: recipe/i6_experiments and recipe/speech_llm are symlinks into the
 # projects/ repos, so .resolve() lands inside one of those repos and never sees the setup root.
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
@@ -89,26 +91,60 @@ assert not missing, f"launcher(s) with no entry in PAIRS: {sorted(missing)}"
 print(f"[ok] all {len(declared)} declared launcher modules are covered")
 
 
+#: Module-level helpers a renderer calls whose f-string templates count as the renderer's own
+#: (followed transitively, by bare name; a name that no longer exists fails below).
+RENDER_HELPERS: set[str] = {
+    "_ppx_aux_yaml",
+    "_ppx_eval_yaml",
+    "_ppx_floor_yaml",
+    "_ppx_knowledge_yaml",
+    "_ppx_loss_weight_yaml",
+    "_ppx_optimizer_yaml",
+    "_ppx_row_selection_yaml",
+    "_ppx_turn_tail_yaml",
+    "_ppx_user_text_head_yaml",
+    "_ppx_user_text_input_yaml",
+    "_ppx_user_text_yaml",
+    "_ppx_word_spans_yaml",
+}
+
+
+def with_callees(tree: ast.Module, fn: ast.FunctionDef, follow: set[str]) -> list[ast.FunctionDef]:
+    """``fn`` and every module-level function of ``tree`` named in ``follow`` it calls, transitively."""
+    defs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in follow}
+    out, todo = [], [fn]
+    while todo:
+        f = todo.pop()
+        if f in out:
+            continue
+        out.append(f)
+        todo += [
+            defs[c.func.id] for c in ast.walk(f) if isinstance(c, ast.Call) and getattr(c.func, "id", None) in defs
+        ]
+    return out
+
+
 def rendered_keys(recipe_file: str, fn_name: str) -> set:
-    """The YAML keys a render function emits, read off its f-string template."""
+    """The YAML keys a render function emits, read off its f-string templates (and those of the helpers it calls)."""
     tree = ast.parse((RECIPES / recipe_file).read_text())
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef) and node.name == fn_name:
             text = ""
-            for js in ast.walk(node):
-                if isinstance(js, ast.JoinedStr):
-                    for part in js.values:
-                        # Interpolations become a placeholder so they cannot look like a key.
-                        text += part.value if isinstance(part, ast.Constant) else "?"
-            assert text, f"{fn_name} has no f-string template"
+            for fn in with_callees(tree, node, RENDER_HELPERS):
+                for js in ast.walk(fn):
+                    if isinstance(js, ast.JoinedStr):
+                        for part in js.values:
+                            # Interpolations become a placeholder so they cannot look like a key.
+                            text += part.value if isinstance(part, ast.Constant) else "?"
+                    text += "\n"
+            assert text.strip(), f"{fn_name} has no f-string template"
             return set(KEY_RE.findall(text))
     raise AssertionError(f"{fn_name} not found in {recipe_file}")
 
 
 #: Module-level reader functions whose ``cfg`` reads count as main()'s at the line main() calls them (a branch-free
 #: call above the strict check makes every read in them unconditional and early; the same rules apply inside them).
-#: ``train_loader_args``: the PersonaPlex loader knobs, shared with the replay scripts (audit SCRIPTS-03).
-READ_HELPERS = {"train_loader_args"}
+READ_HELPERS = set(CFG_READERS) - {"main"}
 
 
 def read_keys(path: Path) -> tuple[set, set, set]:
@@ -134,7 +170,7 @@ def read_keys(path: Path) -> tuple[set, set, set]:
 
     all_keys, conditional, late = set(), set(), set()
 
-    def visit(node, guarded: bool, at_line=None):
+    def visit(node, guarded: bool, at_line=None, active=("main",)):
         for child in ast.iter_child_nodes(node):
             line = at_line if at_line is not None else getattr(child, "lineno", 0)
             key = config_key(child)
@@ -144,11 +180,12 @@ def read_keys(path: Path) -> tuple[set, set, set]:
                     conditional.add(key)
                 if check_line is not None and line > check_line:
                     late.add(key)
-            if isinstance(child, ast.Call) and isinstance(child.func, ast.Name) and child.func.id in helpers:
-                visit(helpers[child.func.id], guarded, line)
+            callee = child.func.id if isinstance(child, ast.Call) and isinstance(child.func, ast.Name) else None
+            if callee in helpers and callee not in active:
+                visit(helpers[callee], guarded, line, (*active, callee))
             # A read inside a branch, a loop, a try, or a closure is not guaranteed to happen.
             nested = guarded or isinstance(child, (ast.If, ast.For, ast.While, ast.Try, ast.FunctionDef, ast.IfExp))
-            visit(child, nested, at_line)
+            visit(child, nested, at_line, active)
 
     visit(main, False)
     return all_keys, conditional, late
@@ -414,17 +451,11 @@ DEFAULT_MISMATCH_OK: dict = {}
 _render_tree = ast.parse((RECIPES / "finetune_adapters.py").read_text())
 mismatches = 0
 for launcher, (recipe_file, fn_name) in sorted(PAIRS.items()):
-    render_fn = next(
-        (
-            n
-            for n in ast.walk(ast.parse((RECIPES / recipe_file).read_text()))
-            if isinstance(n, ast.FunctionDef) and n.name == fn_name
-        ),
-        None,
-    )
+    _rtree = ast.parse((RECIPES / recipe_file).read_text())
+    render_fn = next((n for n in ast.walk(_rtree) if isinstance(n, ast.FunctionDef) and n.name == fn_name), None)
     if render_fn is None:
         continue
-    rendered = _get_defaults(render_fn, "hp")
+    rendered = _get_defaults(ast.Module(body=with_callees(_rtree, render_fn, RENDER_HELPERS), type_ignores=[]), "hp")
     read = _get_defaults(ast.parse(launcher.read_text()), "cfg")
     shared = sorted(set(rendered) & set(read))
     for k in shared:
@@ -452,6 +483,18 @@ assert any(
     )
     for rf, fn in PAIRS.values()
 ), "no rendered defaults were extracted at all -- the AST reader has drifted"
+
+# A helper name that no longer exists anywhere would silently stop being followed.
+_defined = {
+    n.name
+    for f in [*PAIRS, *(RECIPES / rf for rf, _ in PAIRS.values())]
+    for n in ast.parse(Path(f).read_text()).body
+    if isinstance(n, ast.FunctionDef)
+}
+failures += [
+    f"READ_HELPERS / RENDER_HELPERS name {stale!r} is defined in no launcher or renderer file"
+    for stale in sorted((READ_HELPERS | RENDER_HELPERS) - _defined)
+]
 
 if failures:
     print("\nFAILED:", file=sys.stderr)

@@ -44,6 +44,7 @@ import sys
 import tempfile
 import textwrap
 import types
+from _launcher_readers import CFG_READERS, function_named
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
@@ -64,7 +65,6 @@ from moshi_family.train_data_common import TEXT_EPAD_ID  # noqa: E402
 SETUP = os.getcwd()
 LIB = os.path.join(SETUP, "recipe", "speech_llm", "full_duplex", "moshi_family")
 LAUNCHER = os.path.join(LIB, "personaplex", "finetune_launcher.py")
-CFG_READERS = ("main", "train_loader_args", "make_train_loader")
 HL_SRC = os.path.join(LIB, "personaplex", "heldout_loss.py")
 I6 = os.path.join(SETUP, "recipe", "i6_experiments", "users", "dorian_koch", "speech_llm")
 OUT = os.path.join(SETUP, "output")
@@ -179,12 +179,8 @@ with torch.no_grad():
         if "lora_B" in n_:
             p.normal_(0, 0.05)
 
-# The launcher's loss_step, verbatim: its source cut out of main() and executed with main()'s variables.
-ls_node = next(
-    n
-    for n in ast.walk(next(f for f in cfg_fns if f.name == "main"))
-    if isinstance(n, ast.FunctionDef) and n.name == "loss_step"
-)
+# The launcher's loss_step, verbatim: its source cut out of the launcher and executed with main()'s variables.
+ls_node = function_named(tree, "loss_step")
 LOSS_STEP_SRC = textwrap.dedent(ast.get_source_segment(open(LAUNCHER).read(), ls_node))
 from moshi_family.personaplex.finetune_launcher import _ForwardTrain  # noqa: E402
 

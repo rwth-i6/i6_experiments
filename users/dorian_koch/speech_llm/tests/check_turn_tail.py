@@ -41,6 +41,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+from _launcher_readers import function_named
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
@@ -197,10 +198,7 @@ ck(capped > 0, "some frames down-weighted", f"{capped / frames:.3f} of {frames} 
 
 # ---------------------------------------------------------------------------------------------------------------
 print("\n4. the launcher's real loss_step: exactly x0.3 on the tail's assistant targets", flush=True)
-main_fn = next(
-    n for n in ast.walk(ast.parse(open(LAUNCHER).read())) if isinstance(n, ast.FunctionDef) and n.name == "main"
-)
-ls_node = next(n for n in ast.walk(main_fn) if isinstance(n, ast.FunctionDef) and n.name == "loss_step")
+ls_node = function_named(ast.parse(open(LAUNCHER).read()), "loss_step")  # built by a factory main() calls
 LOSS_STEP_SRC = textwrap.dedent(ast.get_source_segment(open(LAUNCHER).read(), ls_node))
 
 

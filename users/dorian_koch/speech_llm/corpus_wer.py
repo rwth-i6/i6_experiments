@@ -156,6 +156,11 @@ class SyntheticSpeechWer(Job):
         return ds.remove_columns(drop) if drop else ds
 
     def run(self):
+        """Assistant-turn WER of the TTS text vs the Whisper transcript of its audio -> ``out_json`` + ``out_report``.
+
+        Rows are joined by id: a row the annotate stage dropped is counted and skipped, not scored as WER 1.
+        ``sample`` scores a seeded random subset; raises when no row could be scored.
+        """
         import random
 
         tts = self._text_only(self.tts_hf.get(), ("id", "turns"))

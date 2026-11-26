@@ -262,264 +262,26 @@ def _render_personaplex_lora_config(
         return "null" if hp.get(k) is None else str(bool(hp[k])).lower()
 
     _tlf = "null" if hp.get("text_lead_frames") is None else int(hp["text_lead_frames"])
-    # Training-speed switches (PERSONAPLEX_FAST_HPARAMS), rendered
-    # ONLY when the arm sets them: an arm without them gets a config byte-identical to before they
-    # existed, and the launcher's defaults are the historical kernels and batching.
     assert train_scope in ("lora", "full"), train_scope
     full = train_scope == "full"
     who = "PersonaPlex full FT" if full else "PersonaPlex LoRA"
-    perf = render_train_perf_keys(hp, [k for k in TRAIN_PERF_KEYS if not (full and k == "fused_lora_add")], who=who)
-    # EPAD's own text-loss weight (2026-09-23, ablation ab_epad1): rendered ONLY when set, so every
-    # other arm's config is byte-identical to before the key existed (EPAD weighted as PAD).
-    if hp.get("text_epad_weight") is not None:
-        if not hp.get("emit_epad"):
-            raise ValueError(f"{who}: text_epad_weight needs emit_epad=True")
-        perf = f"text_epad_weight: {_yaml_float(hp['text_epad_weight'])}\n" + perf
-    # Loss-weight overrides (2026-09-25, ablations ab2_pad05 / ab2_usersem): rendered ONLY when set, like
-    # text_epad_weight; absent = PAD at the paper's 0.3 and the user stream's semantic codebook weighted as acoustic.
-    if hp.get("text_pad_weight") is not None:
-        perf = f"text_pad_weight: {_yaml_float(hp['text_pad_weight'])}\n" + perf
-    if hp.get("user_semantic_weight") is not None:
-        perf = f"user_semantic_weight: {_yaml_float(hp['user_semantic_weight'])}\n" + perf
-    # The user-text head (2026-10-12, ablation ab2_usertext; ``train_data_common.user_text_loss``): its loss weight, and
-    # optionally its target delay (frames) and LR. Rendered ONLY when set (absent = off, every earlier config
-    # byte-identical); the launcher refuses the delay / LR without the weight.
-    if hp.get("user_text_loss_weight") is not None:
-        if float(hp["user_text_loss_weight"]) <= 0:
-            raise ValueError(f"{who}: user_text_loss_weight must be > 0, got {hp['user_text_loss_weight']!r}")
-        if full or not hp.get("swap_channels"):
-            raise ValueError(f"{who}: user_text_loss_weight needs LoRA and a two-sided (swap_channels) codes corpus")
-        ut = f"user_text_loss_weight: {_yaml_float(hp['user_text_loss_weight'])}\n"
-        if hp.get("user_text_delay_frames") is not None:
-            ut += f"user_text_delay_frames: {int(hp['user_text_delay_frames'])}\n"
-        if hp.get("user_text_lr") is not None:
-            ut += f"user_text_lr: {_yaml_float(hp['user_text_lr'])}\n"
-        if hp.get("user_text_head_warmup_steps"):
-            ut += f"user_text_head_warmup_steps: {int(hp['user_text_head_warmup_steps'])}\n"
-        # the head's input layer (2026-10-13, ablation ab2_usertext_kn_w02_mid): rendered ONLY when not the default
-        # "last" (= text_linear's input); an int = the residual stream after transformer layer k (0-based)
-        if hp.get("user_text_layer") not in (None, "last"):
-            ut += f"user_text_layer: {int(hp['user_text_layer'])}\n"
-        # the head's loss (2026-10-13, ablation ab2_usertext_kn_w02_ctc): rendered ONLY when not the default "ce"
-        # (framewise CE); "ctc" = CTC within each user turn span + PAD CE outside (train_data_common.user_text_ctc_loss)
-        if hp.get("user_text_loss_kind") not in (None, "ce"):
-            if hp["user_text_loss_kind"] != "ctc":
-                raise ValueError(f"{who}: user_text_loss_kind must be 'ce' or 'ctc', got {hp['user_text_loss_kind']!r}")
-            ut += f'user_text_loss_kind: "{hp["user_text_loss_kind"]}"\n'
-        # the knowledge items' user words too (2026-10-12; rendered ONLY when set: every earlier config byte-identical)
-        if hp.get("knowledge_user_text"):
-            if not hp.get("knowledge_data"):
-                raise ValueError(f"{who}: knowledge_user_text needs knowledge_data")
-            ut += "knowledge_user_text: true\n"
-        # ... fed back as an INPUT stream (2026-10-18; moshi_family.user_text_stream): rendered ONLY when set (absent =
-        # off, every earlier config byte-identical). The stream feeds the CE head's argmax: CE, last layer only.
-        if hp.get("user_text_input_stream"):
-            if hp.get("user_text_loss_kind") not in (None, "ce") or hp.get("user_text_layer") not in (None, "last"):
-                raise ValueError(f"{who}: user_text_input_stream needs the CE head on the last layer")
-            if hp.get("user_text_input_lr") is None:
-                raise ValueError(f"{who}: user_text_input_stream needs user_text_input_lr")
-            if hp.get("knowledge_data") and not hp.get("knowledge_user_text"):
-                raise ValueError(f"{who}: user_text_input_stream with knowledge_data needs knowledge_user_text")
-            ut += f"user_text_input_stream: true\nuser_text_input_lr: {_yaml_float(hp['user_text_input_lr'])}\n"
-        elif hp.get("user_text_input_lr") is not None:
-            raise ValueError(f"{who}: user_text_input_lr without user_text_input_stream")
-        perf = ut + perf
-    elif any(
-        hp.get(k)
-        for k in (
-            "user_text_delay_frames",
-            "user_text_lr",
-            "user_text_head_warmup_steps",
-            "knowledge_user_text",
-            "user_text_layer",
-            "user_text_input_stream",
-            "user_text_input_lr",
-        )
-    ) or hp.get("user_text_loss_kind") not in (None, "ce"):
-        raise ValueError(
-            f"{who}: user_text_delay_frames / user_text_lr / user_text_head_warmup_steps / knowledge_user_text without "
-            "user_text_loss_weight"
-        )
-    # AdamW decoupled weight decay (2026-09-25, ablation ab2_wd): rendered ONLY when set; absent = 0.0 in the
-    # launcher, so every earlier config is byte-identical.
-    if hp.get("weight_decay") is not None:
-        perf = f"weight_decay: {_yaml_float(hp['weight_decay'])}\n" + perf
-    # The LR schedule of every param group (2026-10-13, ablation ab2_constlr; train_loop.lr_scale): rendered ONLY when
-    # not the default cosine, so every earlier config is byte-identical.
-    if hp.get("lr_schedule") not in (None, "cosine"):
-        if hp["lr_schedule"] != "constant":
-            raise ValueError(f"{who}: lr_schedule must be 'cosine' or 'constant', got {hp['lr_schedule']!r}")
-        perf = f'lr_schedule: "{hp["lr_schedule"]}"\n' + perf
-    # Assistant-side loss down-weight on long turns (2026-09-25, ablation ab2_turntail03): turn_tail_weight on the
-    # assistant's text + audio targets more than turn_tail_s (default 10) into a continuous assistant turn. Rendered
-    # ONLY when set (absent = off, every earlier config byte-identical); turn_tail_s always with it, turn_tail_gap_s
-    # only when set (absent = the launcher's 1.0 s).
-    if hp.get("turn_tail_weight") is not None:
-        if hp.get("floor_weight") is not None or hp.get("knowledge_data") is not None:
-            raise ValueError(f"{who}: turn_tail_weight goes with neither floor_weight nor knowledge_data")
-        gap = hp.get("turn_tail_gap_s")
-        gap = "" if gap is None else f"turn_tail_gap_s: {_yaml_float(gap)}\n"
-        perf = (
-            f"turn_tail_weight: {_yaml_float(hp['turn_tail_weight'])}\n"
-            f"turn_tail_s: {_yaml_float(hp.get('turn_tail_s', 10.0))}\n" + gap + perf
-        )
-    elif hp.get("turn_tail_s") is not None or hp.get("turn_tail_gap_s") is not None:
-        raise ValueError(f"{who}: turn_tail_s / turn_tail_gap_s without turn_tail_weight")
-    # Context weight at floor-available frames (2026-09-24, ablation ab_epad1_floor): rendered ONLY when set,
-    # like text_epad_weight. The launcher asserts onset_floor and no text lead.
-    if hp.get("floor_weight") is not None:
-        if not hp.get("onset_floor") or hp.get("text_lead_frames"):
-            raise ValueError(f"{who}: floor_weight needs onset_floor=True and no text_lead_frames")
-        perf = (
-            f"floor_weight: {_yaml_float(hp['floor_weight'])}\n"
-            f"floor_quiet_ms: {_yaml_float(hp.get('floor_quiet_ms', 200.0))}\n" + perf
-        )
-    # Synthetic knowledge dialogues at a stratified in-batch share (2026-09-25, ablation ab_epad1_know30): rendered
-    # ONLY when set, like text_epad_weight. ``knowledge_data`` is a ``KnowledgeDialogueCodes`` output (a tk.Path in
-    # hparams, so the run depends on it); the launcher refuses it together with floor_weight / length bucketing.
-    if hp.get("knowledge_data") is not None:
-        share = float(hp["knowledge_share"])
-        # 1.0 = knowledge items only (ab2_knowonly_3p, 2026-09-29); the launcher refuses 1.0 together with aux_data.
-        if not 0.0 < share <= 1.0:
-            raise ValueError(f"{who}: knowledge_share must be in (0, 1], got {share}")
-        if hp.get("floor_weight") is not None or hp.get("length_bucket_pool"):
-            raise ValueError(f"{who}: the knowledge mix has no floor weight and no length bucketing")
-        kd = hp["knowledge_data"]
-        kd = kd.get() if hasattr(kd, "get") else str(kd)
-        concat = ""
-        # ... each knowledge item = 2-4 dialogues back to back (2026-09-25, ablation ab_epad1_know30_concat): rendered
-        # ONLY when set. ``knowledge_meta`` = ``KnowledgeConcatMeta.out_meta`` (a tk.Path: the run depends on it),
-        # ``knowledge_concat`` = the scheme's knobs (``moshi_family.knowledge_concat.ConcatCfg``), as one JSON line.
-        if (hp.get("knowledge_meta") is None) != (hp.get("knowledge_concat") is None):
-            raise ValueError(f"{who}: knowledge_meta and knowledge_concat go together")
-        if hp.get("knowledge_meta") is not None:
-            km = hp["knowledge_meta"]
-            km = km.get() if hasattr(km, "get") else str(km)
-            concat = f'knowledge_meta: "{km}"\nknowledge_concat: {json.dumps(dict(hp["knowledge_concat"]), sort_keys=True)}\n'
-        # ... and the knowledge rows' user stream from their stored augmented variants (2026-09-28, knowledge corpus v7):
-        # rendered ONLY when set, so every earlier config is byte-identical.
-        if hp.get("knowledge_user_augment"):
-            concat += "knowledge_user_augment: true\n"
-        # ... and only these knowledge-corpus rows (2026-09-29, ablation ab2_know_known: ``KnowledgeKnownScore.out_rows``, a
-        # tk.Path: the run depends on it): rendered ONLY when set, so every earlier config is byte-identical.
-        if hp.get("knowledge_train_rows") is not None:
-            kr = hp["knowledge_train_rows"]
-            kr = kr.get() if hasattr(kr, "get") else str(kr)
-            concat += f'knowledge_train_rows: "{kr}"\n'
-        perf = f'knowledge_data: "{kd}"\nknowledge_share: {_yaml_float(share)}\n' + concat + perf
-    elif hp.get("knowledge_user_augment"):
-        raise ValueError(f"{who}: knowledge_user_augment without knowledge_data")
-    elif hp.get("knowledge_train_rows") is not None:
-        raise ValueError(f"{who}: knowledge_train_rows without knowledge_data")
-    elif hp.get("knowledge_share") is not None or hp.get("knowledge_meta") is not None:
-        raise ValueError(f"{who}: knowledge_share / knowledge_meta without knowledge_data")
-    # A second conversational corpus in the knowledge mix at its own stratified share (2026-09-28, ablation
-    # ab2_mix_jre_oy_know: JRE + Open Yap + knowledge; ``train_data.build_knowledge_mix_loader(aux_path=)``). ``aux_data`` /
-    # ``aux_train_rows`` are tk.Paths in hparams (the run depends on them). Rendered ONLY when set: every earlier config is
-    # byte-identical.
-    if hp.get("aux_data") is not None:
-        if hp.get("knowledge_data") is None:
-            raise ValueError(f"{who}: aux_data rides on the knowledge mix: it needs knowledge_data")
-        aux_share = float(hp["aux_share"])
-        if not (0.0 < aux_share and aux_share + float(hp["knowledge_share"]) < 1.0):
-            raise ValueError(f"{who}: aux_share must be > 0 with knowledge_share + aux_share < 1, got {aux_share}")
-        ad = hp["aux_data"]
-        ad = ad.get() if hasattr(ad, "get") else str(ad)
-        aux = f'aux_data: "{ad}"\naux_share: {_yaml_float(aux_share)}\n'
-        if hp.get("aux_train_rows") is not None:
-            ar = hp["aux_train_rows"]
-            ar = ar.get() if hasattr(ar, "get") else str(ar)
-            aux += f'aux_train_rows: "{ar}"\n'
-        # ... and the aux corpus's own row weights / flagged-word spans (POLICY_2026_09_29; tk.Paths, the run depends on
-        # them): each exactly when the primary has the matching knob (the loader refuses a mismatch; refused here first,
-        # at render time). Rendered ONLY when set.
-        for key, primary in (
-            ("aux_train_row_weights", "train_row_weights"),
-            ("aux_train_word_spans", "train_word_spans"),
-        ):
-            if (hp.get(key) is None) != (hp.get(primary) is None):
-                raise ValueError(f"{who}: {key} and {primary} go together (each corpus of the mix needs its own)")
-            if hp.get(key) is not None:
-                v = hp[key]
-                v = v.get() if hasattr(v, "get") else str(v)
-                aux += f'{key}: "{v}"\n'
-        perf = aux + perf
-    elif any(
-        hp.get(k) is not None for k in ("aux_share", "aux_train_rows", "aux_train_row_weights", "aux_train_word_spans")
-    ):
-        raise ValueError(
-            f"{who}: aux_share / aux_train_rows / aux_train_row_weights / aux_train_word_spans without aux_data"
-        )
-    # A row subset of train_data (2026-09-28, the episode-edge filter; ``persona_prompts.EpisodeEdgeRows.out_rows``, a
-    # tk.Path in hparams, so the run depends on it). Rendered ONLY when set: every earlier config is byte-identical.
-    if hp.get("train_rows") is not None:
-        tr = hp["train_rows"]
-        tr = tr.get() if hasattr(tr, "get") else str(tr)
-        perf = f'train_rows: "{tr}"\n' + perf
-    # Per-row loss weights (2026-09-28, the monologue down-weight; ``row_filters.ThresholdRowWeights.out_weights``, a
-    # tk.Path in hparams, so the run depends on it). Rendered ONLY when set: every earlier config is byte-identical.
-    if hp.get("train_row_weights") is not None:
-        if hp.get("floor_weight") is not None or hp.get("turn_tail_weight") is not None:
-            raise ValueError(f"{who}: train_row_weights goes with neither floor_weight nor turn_tail_weight")
-        rw = hp["train_row_weights"]
-        rw = rw.get() if hasattr(rw, "get") else str(rw)
-        perf = f'train_row_weights: "{rw}"\n' + perf
-    # Flagged-word loss weights / the censored-assistant sidecar (2026-09-28b, ablations ab2_wordmask / ab2_wordw01 /
-    # ab2_beep; ``row_filters.FlaggedWordSpans.out_spans`` / ``CensorFlaggedWords.out_dir``, tk.Paths in hparams, so the
-    # run depends on them). Rendered ONLY when set: every earlier config is byte-identical.
-    if (hp.get("train_word_spans") is None) != (hp.get("train_word_weight") is None):
-        raise ValueError(f"{who}: train_word_spans and train_word_weight go together")
-    if hp.get("train_word_spans") is not None or hp.get("train_censor") is not None:
-        if hp.get("floor_weight") is not None or hp.get("turn_tail_weight") is not None:
-            raise ValueError(
-                f"{who}: train_word_spans / train_censor go with neither floor_weight nor turn_tail_weight"
-            )
-        if hp.get("aux_data") is not None and hp.get("train_censor") is not None:
-            raise ValueError(f"{who}: train_censor is not implemented with aux_data")
-    if hp.get("train_word_spans") is not None:
-        ww = float(hp["train_word_weight"])
-        if not 0.0 <= ww < 1.0:
-            raise ValueError(f"{who}: train_word_weight must be in [0, 1), got {ww}")
-        ws = hp["train_word_spans"]
-        ws = ws.get() if hasattr(ws, "get") else str(ws)
-        pad = ""
-        # ... and each flagged word's AUDIO span widened by this many frames on both sides (POLICY_2026_09_29:
-        # e.g. 1 = one frame in each direction). Rendered ONLY when set (> 0).
-        if hp.get("train_word_pad_frames"):
-            pf = hp["train_word_pad_frames"]
-            if isinstance(pf, bool) or int(pf) != pf or int(pf) < 0:
-                raise ValueError(f"{who}: train_word_pad_frames must be a non-negative int, got {pf!r}")
-            pad = f"train_word_pad_frames: {int(pf)}\n"
-        perf = f'train_word_spans: "{ws}"\ntrain_word_weight: {_yaml_float(ww)}\n' + pad + perf
-    elif hp.get("train_word_pad_frames"):
-        raise ValueError(f"{who}: train_word_pad_frames needs train_word_spans")
-    if hp.get("train_censor") is not None:
-        tc = hp["train_censor"]
-        tc = tc.get() if hasattr(tc, "get") else str(tc)
-        perf = f'train_censor: "{tc}"\n' + perf
-    # Held-out validation loss (2026-09-25, p6): rendered ONLY when set, like text_epad_weight. ``job.eval_data`` (the
-    # SpeechFinetune constructor argument, so the run depends on it; never an hparam, check_hparams_destination) is a
-    # fixed ``heldout_set`` window set (e.g. ``PersonaHeldoutSet`` "heldout"), ``eval_every`` the cadence in
-    # optimizer steps (the launcher also evaluates step 0).
-    _eval_data = getattr(job, "eval_data", None)
-    if _eval_data is not None:
-        every = int(hp.get("eval_every") or 0)
-        if every <= 0:
-            raise ValueError(f"{who}: eval_data needs hparams eval_every > 0")
-        ed = _eval_data.get() if hasattr(_eval_data, "get") else str(_eval_data)
-        # The cheap cadence (2026-09-25): a fixed ``eval_subset``-window subset every ``eval_every`` steps, the whole
-        # set every ``eval_full_every``; rendered ONLY when set (p6's first config stays byte-identical without it).
-        sub = ""
-        if (hp.get("eval_subset") is None) != (hp.get("eval_full_every") is None):
-            raise ValueError(f"{who}: eval_subset and eval_full_every go together")
-        if hp.get("eval_subset") is not None:
-            n_sub, full_every = int(hp["eval_subset"]), int(hp["eval_full_every"])
-            if n_sub <= 0 or full_every <= 0 or full_every % every:
-                raise ValueError(f"{who}: eval_subset > 0 and eval_full_every a multiple of eval_every ({every})")
-            sub = f"eval_subset: {n_sub}\neval_full_every: {full_every}\n"
-        perf = f'eval_data: "{ed}"\neval_every: {every}\n' + sub + perf
-    elif hp.get("eval_every") is not None or hp.get("eval_subset") is not None or hp.get("eval_full_every") is not None:
-        raise ValueError(f"{who}: eval_every / eval_subset / eval_full_every without eval_data")
+    # The optional blocks, each rendered ONLY when its knob is set: an arm without them gets a config
+    # byte-identical to before they existed. Validated in this order; each block renders ABOVE the one before it.
+    blocks = [
+        # training-speed switches (PERSONAPLEX_FAST_HPARAMS); the launcher's defaults are the historical kernels
+        render_train_perf_keys(hp, [k for k in TRAIN_PERF_KEYS if not (full and k == "fused_lora_add")], who=who),
+        _ppx_loss_weight_yaml(hp, who),
+        _ppx_user_text_yaml(hp, who, full=full),
+        _ppx_optimizer_yaml(hp, who),
+        _ppx_turn_tail_yaml(hp, who),
+        _ppx_floor_yaml(hp, who),
+        _ppx_knowledge_yaml(hp, who),
+        _ppx_aux_yaml(hp, who),
+        _ppx_row_selection_yaml(hp, who),
+        _ppx_word_spans_yaml(hp, who),
+        _ppx_eval_yaml(job, hp, who),
+    ]
+    perf = "".join(reversed(blocks))
     scope_block = (
         'train_scope: "full"\n' if full else f'train_scope: "lora"\nlora_rank: {job.lora_rank}\nlora_scaling: 2.0\n'
     )
@@ -559,6 +321,296 @@ loss_norm: "{hp.get("loss_norm", "weight")}"
             rendered_elsewhere=("loss_norm",),
         )
     )
+
+
+# --- the optional blocks of _render_personaplex_lora_config: each validates its knobs (ValueError) and returns its
+# YAML lines, "" when its knobs are unset. Path knobs are tk.Paths in hparams, so the run depends on them.
+
+
+def _path_str(p) -> str:
+    """A tk.Path (anything with ``.get()``) as its path, else ``str(p)``."""
+    return p.get() if hasattr(p, "get") else str(p)
+
+
+def _ppx_loss_weight_yaml(hp: dict, who: str) -> str:
+    out = ""
+    # EPAD's own text-loss weight (2026-09-23, ablation ab_epad1); absent = EPAD weighted as PAD.
+    if hp.get("text_epad_weight") is not None:
+        if not hp.get("emit_epad"):
+            raise ValueError(f"{who}: text_epad_weight needs emit_epad=True")
+        out = f"text_epad_weight: {_yaml_float(hp['text_epad_weight'])}\n" + out
+    # Loss-weight overrides (2026-09-25, ablations ab2_pad05 / ab2_usersem):
+    # absent = PAD at the paper's 0.3 and the user stream's semantic codebook weighted as acoustic.
+    if hp.get("text_pad_weight") is not None:
+        out = f"text_pad_weight: {_yaml_float(hp['text_pad_weight'])}\n" + out
+    if hp.get("user_semantic_weight") is not None:
+        out = f"user_semantic_weight: {_yaml_float(hp['user_semantic_weight'])}\n" + out
+    return out
+
+
+#: User-text knobs that only mean something together with ``user_text_loss_weight``.
+_USER_TEXT_DEPENDENT_KEYS = (
+    "user_text_delay_frames",
+    "user_text_lr",
+    "user_text_head_warmup_steps",
+    "knowledge_user_text",
+    "user_text_layer",
+    "user_text_input_stream",
+    "user_text_input_lr",
+)
+
+
+def _ppx_user_text_yaml(hp: dict, who: str, *, full: bool) -> str:
+    # The user-text head (2026-10-12, ablation ab2_usertext; ``train_data_common.user_text_loss``): its loss weight,
+    # and optionally its target delay (frames) and LR. The launcher refuses the delay / LR without the weight.
+    if hp.get("user_text_loss_weight") is None:
+        if any(hp.get(k) for k in _USER_TEXT_DEPENDENT_KEYS) or hp.get("user_text_loss_kind") not in (None, "ce"):
+            raise ValueError(
+                f"{who}: user_text_delay_frames / user_text_lr / user_text_head_warmup_steps / knowledge_user_text "
+                "without user_text_loss_weight"
+            )
+        return ""
+    if float(hp["user_text_loss_weight"]) <= 0:
+        raise ValueError(f"{who}: user_text_loss_weight must be > 0, got {hp['user_text_loss_weight']!r}")
+    if full or not hp.get("swap_channels"):
+        raise ValueError(f"{who}: user_text_loss_weight needs LoRA and a two-sided (swap_channels) codes corpus")
+    return _ppx_user_text_head_yaml(hp, who) + _ppx_user_text_input_yaml(hp, who)
+
+
+def _ppx_user_text_head_yaml(hp: dict, who: str) -> str:
+    ut = f"user_text_loss_weight: {_yaml_float(hp['user_text_loss_weight'])}\n"
+    if hp.get("user_text_delay_frames") is not None:
+        ut += f"user_text_delay_frames: {int(hp['user_text_delay_frames'])}\n"
+    if hp.get("user_text_lr") is not None:
+        ut += f"user_text_lr: {_yaml_float(hp['user_text_lr'])}\n"
+    if hp.get("user_text_head_warmup_steps"):
+        ut += f"user_text_head_warmup_steps: {int(hp['user_text_head_warmup_steps'])}\n"
+    # the head's input layer (2026-10-13, ablation ab2_usertext_kn_w02_mid): rendered ONLY when not the default
+    # "last" (= text_linear's input); an int = the residual stream after transformer layer k (0-based)
+    if hp.get("user_text_layer") not in (None, "last"):
+        ut += f"user_text_layer: {int(hp['user_text_layer'])}\n"
+    # the head's loss (2026-10-13, ablation ab2_usertext_kn_w02_ctc): rendered ONLY when not the default "ce"
+    # (framewise CE); "ctc" = CTC within each user turn span + PAD CE outside (train_data_common.user_text_ctc_loss)
+    if hp.get("user_text_loss_kind") not in (None, "ce"):
+        if hp["user_text_loss_kind"] != "ctc":
+            raise ValueError(f"{who}: user_text_loss_kind must be 'ce' or 'ctc', got {hp['user_text_loss_kind']!r}")
+        ut += f'user_text_loss_kind: "{hp["user_text_loss_kind"]}"\n'
+    # the knowledge items' user words too (2026-10-12)
+    if hp.get("knowledge_user_text"):
+        if not hp.get("knowledge_data"):
+            raise ValueError(f"{who}: knowledge_user_text needs knowledge_data")
+        ut += "knowledge_user_text: true\n"
+    return ut
+
+
+def _ppx_user_text_input_yaml(hp: dict, who: str) -> str:
+    # The user text fed back as an INPUT stream (2026-10-18; moshi_family.user_text_stream).
+    # The stream feeds the CE head's argmax: CE, last layer only.
+    if not hp.get("user_text_input_stream"):
+        if hp.get("user_text_input_lr") is not None:
+            raise ValueError(f"{who}: user_text_input_lr without user_text_input_stream")
+        return ""
+    if hp.get("user_text_loss_kind") not in (None, "ce") or hp.get("user_text_layer") not in (None, "last"):
+        raise ValueError(f"{who}: user_text_input_stream needs the CE head on the last layer")
+    if hp.get("user_text_input_lr") is None:
+        raise ValueError(f"{who}: user_text_input_stream needs user_text_input_lr")
+    if hp.get("knowledge_data") and not hp.get("knowledge_user_text"):
+        raise ValueError(f"{who}: user_text_input_stream with knowledge_data needs knowledge_user_text")
+    return f"user_text_input_stream: true\nuser_text_input_lr: {_yaml_float(hp['user_text_input_lr'])}\n"
+
+
+def _ppx_optimizer_yaml(hp: dict, who: str) -> str:
+    out = ""
+    # AdamW decoupled weight decay (2026-09-25, ablation ab2_wd); absent = 0.0 in the launcher.
+    if hp.get("weight_decay") is not None:
+        out = f"weight_decay: {_yaml_float(hp['weight_decay'])}\n"
+    # The LR schedule of every param group (2026-10-13, ablation ab2_constlr; train_loop.lr_scale):
+    # rendered ONLY when not the default cosine.
+    if hp.get("lr_schedule") not in (None, "cosine"):
+        if hp["lr_schedule"] != "constant":
+            raise ValueError(f"{who}: lr_schedule must be 'cosine' or 'constant', got {hp['lr_schedule']!r}")
+        out = f'lr_schedule: "{hp["lr_schedule"]}"\n' + out
+    return out
+
+
+def _ppx_turn_tail_yaml(hp: dict, who: str) -> str:
+    # Assistant-side loss down-weight on long turns (2026-09-25, ablation ab2_turntail03): turn_tail_weight on the
+    # assistant's text + audio targets more than turn_tail_s (default 10) into a continuous assistant turn.
+    # turn_tail_s always renders with it, turn_tail_gap_s only when set (absent = the launcher's 1.0 s).
+    if hp.get("turn_tail_weight") is None:
+        if hp.get("turn_tail_s") is not None or hp.get("turn_tail_gap_s") is not None:
+            raise ValueError(f"{who}: turn_tail_s / turn_tail_gap_s without turn_tail_weight")
+        return ""
+    if hp.get("floor_weight") is not None or hp.get("knowledge_data") is not None:
+        raise ValueError(f"{who}: turn_tail_weight goes with neither floor_weight nor knowledge_data")
+    gap = hp.get("turn_tail_gap_s")
+    gap = "" if gap is None else f"turn_tail_gap_s: {_yaml_float(gap)}\n"
+    return (
+        f"turn_tail_weight: {_yaml_float(hp['turn_tail_weight'])}\n"
+        f"turn_tail_s: {_yaml_float(hp.get('turn_tail_s', 10.0))}\n" + gap
+    )
+
+
+def _ppx_floor_yaml(hp: dict, who: str) -> str:
+    # Context weight at floor-available frames (2026-09-24, ablation ab_epad1_floor).
+    # The launcher asserts onset_floor and no text lead.
+    if hp.get("floor_weight") is None:
+        return ""
+    if not hp.get("onset_floor") or hp.get("text_lead_frames"):
+        raise ValueError(f"{who}: floor_weight needs onset_floor=True and no text_lead_frames")
+    return (
+        f"floor_weight: {_yaml_float(hp['floor_weight'])}\n"
+        f"floor_quiet_ms: {_yaml_float(hp.get('floor_quiet_ms', 200.0))}\n"
+    )
+
+
+def _ppx_knowledge_yaml(hp: dict, who: str) -> str:
+    """The knowledge-mix YAML block ("" without ``knowledge_data``); raises on orphan or clashing knobs."""
+    # Synthetic knowledge dialogues at a stratified in-batch share (2026-09-25, ablation ab_epad1_know30).
+    # ``knowledge_data`` is a ``KnowledgeDialogueCodes`` output;
+    # the launcher refuses it together with floor_weight / length bucketing.
+    if hp.get("knowledge_data") is None:
+        if hp.get("knowledge_user_augment"):
+            raise ValueError(f"{who}: knowledge_user_augment without knowledge_data")
+        if hp.get("knowledge_train_rows") is not None:
+            raise ValueError(f"{who}: knowledge_train_rows without knowledge_data")
+        if hp.get("knowledge_share") is not None or hp.get("knowledge_meta") is not None:
+            raise ValueError(f"{who}: knowledge_share / knowledge_meta without knowledge_data")
+        return ""
+    share = float(hp["knowledge_share"])
+    # 1.0 = knowledge items only (ab2_knowonly_3p, 2026-09-29); the launcher refuses 1.0 together with aux_data.
+    if not 0.0 < share <= 1.0:
+        raise ValueError(f"{who}: knowledge_share must be in (0, 1], got {share}")
+    if hp.get("floor_weight") is not None or hp.get("length_bucket_pool"):
+        raise ValueError(f"{who}: the knowledge mix has no floor weight and no length bucketing")
+    kd = _path_str(hp["knowledge_data"])
+    concat = ""
+    # ... each knowledge item = 2-4 dialogues back to back (2026-09-25, ablation ab_epad1_know30_concat):
+    # ``knowledge_meta`` = ``KnowledgeConcatMeta.out_meta``,
+    # ``knowledge_concat`` = the scheme's knobs (``moshi_family.knowledge_concat.ConcatCfg``), as one JSON line.
+    if (hp.get("knowledge_meta") is None) != (hp.get("knowledge_concat") is None):
+        raise ValueError(f"{who}: knowledge_meta and knowledge_concat go together")
+    if hp.get("knowledge_meta") is not None:
+        km = _path_str(hp["knowledge_meta"])
+        kc = json.dumps(dict(hp["knowledge_concat"]), sort_keys=True)
+        concat = f'knowledge_meta: "{km}"\nknowledge_concat: {kc}\n'
+    # ... and the knowledge rows' user stream from their stored augmented variants (2026-09-28, knowledge corpus v7)
+    if hp.get("knowledge_user_augment"):
+        concat += "knowledge_user_augment: true\n"
+    # ... and only these knowledge-corpus rows (2026-09-29, ablation ab2_know_known: ``KnowledgeKnownScore.out_rows``)
+    if hp.get("knowledge_train_rows") is not None:
+        concat += f'knowledge_train_rows: "{_path_str(hp["knowledge_train_rows"])}"\n'
+    return f'knowledge_data: "{kd}"\nknowledge_share: {_yaml_float(share)}\n' + concat
+
+
+def _ppx_aux_yaml(hp: dict, who: str) -> str:
+    """The aux-corpus YAML block ("" without ``aux_data``); needs the knowledge mix, shares must sum < 1."""
+    # A second conversational corpus in the knowledge mix at its own stratified share (2026-09-28, ablation
+    # ab2_mix_jre_oy_know: JRE + Open Yap + knowledge; ``train_data.build_knowledge_mix_loader(aux_path=)``).
+    if hp.get("aux_data") is None:
+        if any(
+            hp.get(k) is not None
+            for k in ("aux_share", "aux_train_rows", "aux_train_row_weights", "aux_train_word_spans")
+        ):
+            raise ValueError(
+                f"{who}: aux_share / aux_train_rows / aux_train_row_weights / aux_train_word_spans without aux_data"
+            )
+        return ""
+    if hp.get("knowledge_data") is None:
+        raise ValueError(f"{who}: aux_data rides on the knowledge mix: it needs knowledge_data")
+    aux_share = float(hp["aux_share"])
+    if not (0.0 < aux_share and aux_share + float(hp["knowledge_share"]) < 1.0):
+        raise ValueError(f"{who}: aux_share must be > 0 with knowledge_share + aux_share < 1, got {aux_share}")
+    aux = f'aux_data: "{_path_str(hp["aux_data"])}"\naux_share: {_yaml_float(aux_share)}\n'
+    if hp.get("aux_train_rows") is not None:
+        aux += f'aux_train_rows: "{_path_str(hp["aux_train_rows"])}"\n'
+    # ... and the aux corpus's own row weights / flagged-word spans (POLICY_2026_09_29): each exactly when the primary
+    # has the matching knob (the loader refuses a mismatch; refused here first, at render time).
+    for key, primary in (
+        ("aux_train_row_weights", "train_row_weights"),
+        ("aux_train_word_spans", "train_word_spans"),
+    ):
+        if (hp.get(key) is None) != (hp.get(primary) is None):
+            raise ValueError(f"{who}: {key} and {primary} go together (each corpus of the mix needs its own)")
+        if hp.get(key) is not None:
+            aux += f'{key}: "{_path_str(hp[key])}"\n'
+    return aux
+
+
+def _ppx_row_selection_yaml(hp: dict, who: str) -> str:
+    out = ""
+    # A row subset of train_data (2026-09-28, the episode-edge filter; ``persona_prompts.EpisodeEdgeRows.out_rows``).
+    if hp.get("train_rows") is not None:
+        out = f'train_rows: "{_path_str(hp["train_rows"])}"\n'
+    # Per-row loss weights (2026-09-28, the monologue down-weight; ``row_filters.ThresholdRowWeights.out_weights``).
+    if hp.get("train_row_weights") is not None:
+        if hp.get("floor_weight") is not None or hp.get("turn_tail_weight") is not None:
+            raise ValueError(f"{who}: train_row_weights goes with neither floor_weight nor turn_tail_weight")
+        out = f'train_row_weights: "{_path_str(hp["train_row_weights"])}"\n' + out
+    return out
+
+
+def _ppx_word_spans_yaml(hp: dict, who: str) -> str:
+    """Flagged-word / censor YAML lines; raises on half-set pairs or clashes with floor / turn-tail weights."""
+    # Flagged-word loss weights / the censored-assistant sidecar (2026-09-28b, ablations ab2_wordmask / ab2_wordw01 /
+    # ab2_beep; ``row_filters.FlaggedWordSpans.out_spans`` / ``CensorFlaggedWords.out_dir``).
+    if (hp.get("train_word_spans") is None) != (hp.get("train_word_weight") is None):
+        raise ValueError(f"{who}: train_word_spans and train_word_weight go together")
+    if hp.get("train_word_spans") is not None or hp.get("train_censor") is not None:
+        if hp.get("floor_weight") is not None or hp.get("turn_tail_weight") is not None:
+            raise ValueError(
+                f"{who}: train_word_spans / train_censor go with neither floor_weight nor turn_tail_weight"
+            )
+        if hp.get("aux_data") is not None and hp.get("train_censor") is not None:
+            raise ValueError(f"{who}: train_censor is not implemented with aux_data")
+    out = ""
+    if hp.get("train_word_spans") is not None:
+        ww = float(hp["train_word_weight"])
+        if not 0.0 <= ww < 1.0:
+            raise ValueError(f"{who}: train_word_weight must be in [0, 1), got {ww}")
+        pad = ""
+        # ... and each flagged word's AUDIO span widened by this many frames on both sides (POLICY_2026_09_29:
+        # e.g. 1 = one frame in each direction). Rendered ONLY when set (> 0).
+        if hp.get("train_word_pad_frames"):
+            pf = hp["train_word_pad_frames"]
+            if isinstance(pf, bool) or int(pf) != pf or int(pf) < 0:
+                raise ValueError(f"{who}: train_word_pad_frames must be a non-negative int, got {pf!r}")
+            pad = f"train_word_pad_frames: {int(pf)}\n"
+        ws = _path_str(hp["train_word_spans"])
+        out = f'train_word_spans: "{ws}"\ntrain_word_weight: {_yaml_float(ww)}\n' + pad
+    elif hp.get("train_word_pad_frames"):
+        raise ValueError(f"{who}: train_word_pad_frames needs train_word_spans")
+    if hp.get("train_censor") is not None:
+        out = f'train_censor: "{_path_str(hp["train_censor"])}"\n' + out
+    return out
+
+
+def _ppx_eval_yaml(job: "SpeechFinetune", hp: dict, who: str) -> str:
+    """The held-out eval YAML block from ``job.eval_data`` (not an hparam); "" without it."""
+    # Held-out validation loss (2026-09-25, p6). ``job.eval_data`` (the SpeechFinetune constructor argument, so the run
+    # depends on it; never an hparam, check_hparams_destination) is a fixed ``heldout_set`` window set (e.g.
+    # ``PersonaHeldoutSet`` "heldout"), ``eval_every`` the cadence in optimizer steps (the launcher also evaluates
+    # step 0).
+    eval_data = getattr(job, "eval_data", None)
+    if eval_data is None:
+        if any(hp.get(k) is not None for k in ("eval_every", "eval_subset", "eval_full_every")):
+            raise ValueError(f"{who}: eval_every / eval_subset / eval_full_every without eval_data")
+        return ""
+    every = int(hp.get("eval_every") or 0)
+    if every <= 0:
+        raise ValueError(f"{who}: eval_data needs hparams eval_every > 0")
+    ed = _path_str(eval_data)
+    # The cheap cadence (2026-09-25): a fixed ``eval_subset``-window subset every ``eval_every`` steps, the whole
+    # set every ``eval_full_every``; rendered ONLY when set (p6's first config stays byte-identical without it).
+    sub = ""
+    if (hp.get("eval_subset") is None) != (hp.get("eval_full_every") is None):
+        raise ValueError(f"{who}: eval_subset and eval_full_every go together")
+    if hp.get("eval_subset") is not None:
+        n_sub, full_every = int(hp["eval_subset"]), int(hp["eval_full_every"])
+        if n_sub <= 0 or full_every <= 0 or full_every % every:
+            raise ValueError(f"{who}: eval_subset > 0 and eval_full_every a multiple of eval_every ({every})")
+        sub = f"eval_subset: {n_sub}\neval_full_every: {full_every}\n"
+    return f'eval_data: "{ed}"\neval_every: {every}\n' + sub
 
 
 #: Training-speed preset for FUTURE PersonaPlex LoRA arms (2026-09-23).

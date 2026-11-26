@@ -51,6 +51,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+from _launcher_readers import function_named
 
 SETUP = "/home/tt201262/setups/2026-01-speech-llm"
 os.chdir(SETUP)
@@ -374,7 +375,7 @@ def job_part():
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
         and n.func.id in ("build_data_loader", "build_knowledge_mix_loader")
     }  # fmt: skip
-    ls = next(n for n in ast.walk(main) if isinstance(n, ast.FunctionDef) and n.name == "loss_step")
+    ls = function_named(ast.parse(src), "loss_step")
     loss_kw = {
         k.arg: ast.unparse(k.value)
         for n in ast.walk(ls)
