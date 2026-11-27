@@ -45,6 +45,9 @@ from .label_free_hash import hash_bytes, label_free_hash, values_canon  # noqa: 
 from .podcast_ingest import _moshi_pythonpath
 from .selfplay_judge import EMPTY_TRANSCRIPT, two_sided_transcript  # noqa: F401  -- the v1 transcript builder
 
+# module level: a Sisyphus worker cannot import a recipe package lazily after its chdir (check_worker_lazy_imports)
+from speech_llm.full_duplex.comprehension_tasks import KINDS as COMPREHENSION_KINDS
+
 #: Scenario sets, versioned. The CONTENT is hashed into every job (``scenario_digest``): editing one re-runs.
 #: ``(category, name, prompt A, prompt B)``; the Minimal line is prepended by ``SelfPlayScenarioSet``.
 SPJ2_SCENARIOS = {
@@ -3873,9 +3876,7 @@ class ComprehensionScenarioPool(Job):
     def run(self):
         import random
 
-        from speech_llm.full_duplex.comprehension_tasks import KINDS
-
-        make = KINDS[self.kind].make
+        make = COMPREHENSION_KINDS[self.kind].make
         kw = dict(self.kw)
         if self.kind == "word_relay":
             kw["vocab"] = self.vocab()
