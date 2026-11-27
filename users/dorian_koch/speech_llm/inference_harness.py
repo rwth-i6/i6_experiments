@@ -71,12 +71,14 @@ def _moshi_family_pythonpath() -> str:
 #: config.json raises LocalEntryNotFoundError, which loaders' ``except EntryNotFoundError`` still catches). They run
 #: with HF offline mode (``common.worker_env``). Every other driver (Audex: the trunk downloads lazily; MoshiRAG,
 #: KAME, FLM-Audio, fork scripts) stays online. Haru (verified 2026-11-15 with HF_HUB_OFFLINE=1: config.json,
-#: model.safetensors, tokenizer.json of higurashi-ai/Haru-4B; its evaluation voice is a file, no Mimi).
+#: model.safetensors, tokenizer.json of higurashi-ai/Haru-4B; its evaluation voice is a file, no Mimi). MiniCPM-o
+#: 4.5 (verified 2026-11-27: the pinned snapshot loads with HF_HUB_OFFLINE=1; its voice is a vendored file).
 HF_OFFLINE_DRIVERS = frozenset(
     {
         "moshi_family.offline_inference",
         "moshi_family.personaplex.offline_inference",
         "moshi_family.haru.offline_inference",
+        "moshi_family.minicpm_o.offline_inference",
     }
 )
 
