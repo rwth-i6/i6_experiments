@@ -57,6 +57,7 @@ EXTRA_ARGS = {
     "audex": set(),
     "personaplex": set(),
     "flmaudio": {"--hf_repo"},
+    "minicpm_o": {"--max_truncated_frac"},
 }
 
 #: (module, the per-backend defaults that must stay distinct).
@@ -73,6 +74,9 @@ DRIVERS = {
     # emitted for every `offline_module=` backend and this driver did not declare it, which is an
     # argparse exit(2) after the GPU is allocated. Found 2026-09-15 by reading, before it fired.
     "flmaudio": ("flmaudio.offline_inference", {"capture_s": 24.0, "batch_size": 1}),
+    # MiniCPM-o runs in its own venv (transformers 4.51) but its parser is built before any upstream import, so the
+    # setup venv can build it: the real parser is checked. One conversation at a time (batch 1).
+    "minicpm_o": ("moshi_family.minicpm_o.offline_inference", {"capture_s": 60.0, "batch_size": 1}),
 }
 
 #: KAME has no FDB mode (each clip needs an oracle row), so it alone must not take --manifest.

@@ -519,6 +519,30 @@ def lychee_family_backend_spec(greedy: bool = False, max_truncated_frac: float |
     )
 
 
+def minicpm_o_backend_spec() -> BackendSpec:
+    """MiniCPM-o 4.5 (``openbmb/MiniCPM-o-4_5`` at ``minicpm_o.duplex.MINICPM_O_REVISION``) via
+    ``python -m moshi_family.minicpm_o.offline_inference``: upstream's ``MiniCPMODuplex`` unmodified behind the
+    architecture-neutral reply driver, one conversation at a time, upstream's duplex sampling defaults and its own
+    benchmark configuration (prompt "Streaming Omni Conversation.", English reference voice). Runs in
+    :func:`minicpm_o_venv` (upstream pins transformers 4.51). Truncation is recorded, never failed on."""
+
+    def _venv():
+        from speech_llm.full_duplex.sis_recipe.doriank.venvs import minicpm_o_venv
+
+        return minicpm_o_venv()
+
+    return BackendSpec(
+        name="minicpm_o_4_5",
+        server=None,  # end-to-end: offline driver, no websocket server
+        offline_module="moshi_family.minicpm_o.offline_inference",
+        offline_extra_args=("--max_truncated_frac", "1.0"),
+        inference_venv=_venv,
+        # one lane at ~8 s per 30-s knowledge clip (2026-11-27, login25-g-1, 10 clips in 82 s): ~1.2 h per 500-clip
+        # shard; peak 24 GB GPU
+        rqmt_override={"mem": 64, "time": 6},
+    )
+
+
 def flm_audio_backend_spec(hf_repo: str = "CofeAI/FLM-Audio") -> BackendSpec:
     """FLM-Audio (arXiv 2509.02521): a native full-duplex ~7B speech chatbot with its own FLM
     backbone over the Mimi codec, vendored at ``speech_llm.full_duplex.flmaudio`` for *inference
