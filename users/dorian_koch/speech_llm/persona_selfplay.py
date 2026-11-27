@@ -24,7 +24,10 @@ class PersonaSelfPlay(Job):
     and model B (the other side). ``overlay_*``: a resolved ``lora.safetensors`` (None = base
     PersonaPlex), with its ``lora_rank_*``; or (2026-09-23, p5) a FULL finetune's ``model.safetensors`` with
     ``lora_rank_*`` None -- the engine then overlays the whole state dict, no LoRA wrapping.
-    ``label_*`` name the models in the output rows."""
+    ``label_*`` name the models in the output rows. ``family`` (2026-11-27): ``personaplex`` (the default; the
+    PersonaPlex worker, codes exchanged) or a waveform family behind the duplex seam (``haru``: the worker
+    ``moshi_family.duplex.selfplay_bench``, both sides one model, so ``overlay_a == overlay_b``; ``hf_repo`` is that
+    family's repo)."""
 
     def __init__(
         self,
@@ -45,12 +48,19 @@ class PersonaSelfPlay(Job):
         batch_size: int = 32,
         temp_text: float | None = None,
         text_sampler: str | None = None,
+        family: str = "personaplex",
     ):
+        """Arguments: the class docstring. A waveform ``family`` takes one model for both sides and its own sampler."""
         # A LoRA rank needs its adapter; an overlay without a rank is a full state dict (full finetune).
         assert not (overlay_a is None and lora_rank_a is not None) and not (
             overlay_b is None and lora_rank_b is not None
         )
         assert text_sampler in (None, "two_stage"), text_sampler
+        assert family in ("personaplex", "haru"), family
+        assert family == "personaplex" or (
+            overlay_a == overlay_b and lora_rank_a == lora_rank_b and temp_text is None and text_sampler is None
+        ), "a waveform family: one model on both sides, its own sampler"
+        self.family = family
         self.data = data
         self.venv_python_path = venv_python_path
         self.n = int(n)
@@ -80,7 +90,7 @@ class PersonaSelfPlay(Job):
         self.rqmt = {"gpu": 1, "cpu": 4, "mem": 32, "time": 1, "gpu_mem_gb": 94 if big else 80}
 
     #: Added 2026-09-23 (text-temperature grid); every earlier self-play keeps its hash.
-    __sis_hash_exclude__ = {"temp_text": None, "text_sampler": None}
+    __sis_hash_exclude__ = {"temp_text": None, "text_sampler": None, "family": "personaplex"}
 
     @classmethod
     def hash(cls, parsed_args):
@@ -103,6 +113,17 @@ class PersonaSelfPlay(Job):
 
     def run(self):
         env = worker_env(offline=True)
+        if getattr(self, "family", "personaplex") != "personaplex":
+            cmd = [self.venv_python_path.get(), "-m", "moshi_family.duplex.selfplay_bench", "--family", self.family]
+            cmd += ["--data", self.data.get_path(), "--out", self.out_dir.get_path(), "--n", str(self.n)]
+            cmd += ["--seed", str(self.seed), "--level", self.level, "--duration_sec", str(self.duration_sec)]
+            cmd += ["--hf_repo", self.hf_repo, "--label_a", self.label_a, "--label_b", self.label_b]
+            cmd += ["--batch_size", str(self.batch_size)]
+            if self.overlay_a is not None:
+                cmd += ["--overlay", self.overlay_a.get_path(), "--lora_rank", str(self.lora_rank_a)]
+            print(" ".join(cmd), flush=True)
+            subprocess.run(cmd, env=env, check=True)
+            return
         cmd = [
             self.venv_python_path.get(),
             "-m",

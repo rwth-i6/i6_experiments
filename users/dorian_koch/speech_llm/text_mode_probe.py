@@ -11,8 +11,9 @@ from .common import worker_env
 
 class TextModeKnowledgeProbe(Job):
     """``questions`` (a knowledge-benchmark ``transcriptions.jsonl``: index, question, answer, aliases) answered by the
-    LM in TEXT-ONLY mode (all audio codebooks = the zero token), 5-shot, greedy. ``family`` personaplex / moshi;
-    ``overlay`` (+ ``lora_rank``) a PersonaPlex finetune. Output ``answers.jsonl`` in the transcription schema, for
+    LM in TEXT-ONLY mode (all audio codebooks = the zero token), 5-shot, greedy. ``family`` personaplex / moshi, or
+    (2026-11-27) haru (Haru's backbone with both audio streams zero) / hf_causal (a plain HF text LM, e.g. the
+    backbone's origin); ``overlay`` (+ ``lora_rank``) a PersonaPlex or Haru finetune. Output ``answers.jsonl`` in the transcription schema, for
     ``LLMGrading``. Gap-ladder knobs (2026-10-12, hash-excluded at their defaults): ``prompt`` "persona" (PersonaPlex's
     system prompt + the question text, no shots), ``temp`` > 0 (sampled, top-k 25, ``seed``), ``max_new``."""
 
@@ -34,8 +35,8 @@ class TextModeKnowledgeProbe(Job):
         max_new: int | None = None,
     ):
         assert prompt in ("fewshot", "persona") and (prompt == "fewshot" or family == "personaplex"), (prompt, family)
-        assert family in ("personaplex", "moshi"), family
-        assert overlay is None or family == "personaplex", "overlay: PersonaPlex only"
+        assert family in ("personaplex", "moshi", "haru", "hf_causal"), family
+        assert overlay is None or family in ("personaplex", "haru"), "overlay: PersonaPlex or Haru"
         self.venv_python_path = venv_python_path
         self.family = family
         self.hf_repo = hf_repo
