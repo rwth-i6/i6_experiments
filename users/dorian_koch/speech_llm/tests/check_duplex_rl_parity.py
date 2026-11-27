@@ -313,8 +313,8 @@ def train(other_reference=False):
     )
     updates, upd = [], tr._grpo_update
 
-    def spy(axis, batch, comps):
-        stats = upd(axis, batch, comps)
+    def spy(axis, batch, comps, **kw):  # kw: ``order`` (the step-scale queue position, 7255f3f2)
+        stats = upd(axis, batch, comps, **kw)
         updates.append((batch, comps, stats))
         return stats
 

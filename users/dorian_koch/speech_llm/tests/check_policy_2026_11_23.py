@@ -4,7 +4,7 @@ new Haru instruction-SFT arms and no existing one.
 ``item_rng`` is a hashed hparam (it changes the draws of a fresh run too), so it is dated (``policies.py``
 ``RULE_ITEM_RNG_PER_ITEM``, applied in ``track_haru_isft._arm``):
 
-  [1] epochs: 2026-11-05 < 2026-11-23 = POLICY_LATEST, both known.
+  [1] epochs: 2026-11-05 < 2026-11-23 <= POLICY_LATEST (2026-11-27 since that day), both known.
   [2] ``item_rng_hparams``: per_item at 11-23, {} at every earlier epoch.
   [3] the real ``track_haru_isft._arm``: at 2026-11-05 the full pass builds the running job (``00rxZEWj15xl``, no
       ``item_rng`` in its rendered config); at POLICY_LATEST the same arm is a new job whose rendered config says
@@ -41,7 +41,7 @@ def check(ok, msg):
 
 
 OLD, NEW = P.POLICY_2026_11_05, P.POLICY_2026_11_23
-check(OLD < NEW == P.POLICY_LATEST and {OLD, NEW} <= P.KNOWN_POLICIES, "[1] 11-05 < 11-23 = POLICY_LATEST, known")
+check(OLD < NEW <= P.POLICY_LATEST and {OLD, NEW} <= P.KNOWN_POLICIES, "[1] 11-05 < 11-23 <= POLICY_LATEST, known")
 check(
     P.item_rng_hparams(NEW) == {"item_rng": "per_item"}
     and all(P.item_rng_hparams(p) == {} for p in P.KNOWN_POLICIES if p < NEW),

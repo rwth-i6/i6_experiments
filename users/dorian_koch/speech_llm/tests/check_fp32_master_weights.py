@@ -137,7 +137,7 @@ def train_rl(dtype, master: bool):
 
     # The rollout + reward + GRPO loss, replaced by a plain regression; same signature as
     # ``RLTrainer._grpo_step`` (``step`` added in full_duplex 81e47868, 2026-09-29).
-    def grpo_step(axis, context_s, step=0):
+    def grpo_step(axis, context_s, step=0, **_kw):  # _kw: ``order`` (7255f3f2)
         loss = ((layer(x.to(dtype)).float() - y) ** 2).mean()
         loss.backward()
         return {"loss": float(loss.detach()), "kl": 0.0, "reward_mean": 0.0, "clip_frac": 0.0, "ratio": 1.0}

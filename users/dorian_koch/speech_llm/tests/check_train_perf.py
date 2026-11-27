@@ -342,6 +342,12 @@ def rejected(label, patches, batch=BATCH, ref=REF, skip=False, **sw):
         for o, n, f in patches:
             setattr(o, n, f)
         res, _ = with_switches(batch, skip=skip, **sw)
+    except RuntimeError as e:
+        # the loss's non-finite check (``raise_nonfinite_at_valid``) caught the mutant before any loss came out
+        if "non-finite" not in str(e):
+            raise
+        ck(True, f"rejected: {label}", f"the loss refused it: {e}")
+        return
     finally:
         for o, n, f in saved:
             setattr(o, n, f)
@@ -662,13 +668,21 @@ REF_M = check_family("moshi LoRA", moshi, BATCH_M, moshi_fwd, moshi_lossfn, swit
 _res, _ = family_switches(moshi, BATCH_M, moshi_fwd, moshi_lossfn)
 ck(diff(REF_M, _res)[:2] == (0.0, 0.0), "moshi LoRA: baseline reproducible bit for bit")
 _saved = tp_mod.depformer_rows
+_refused = None
 try:
     tp_mod.depformer_rows = mutated(tp_mod, "depformer_rows", "need[:, d:] |= fm[:, :-d]", "pass")
     _res, _ = family_switches(moshi, BATCH_M, moshi_fwd, moshi_lossfn, skip=True)
+except RuntimeError as e:  # the loss's non-finite check refused the mutant's NaN rows outright
+    if "non-finite" not in str(e):
+        raise
+    _refused = str(e)
 finally:
     tp_mod.depformer_rows = _saved
-_dl, _dg, _ = diff(REF_M, _res)
-ck(_dl > 1e-4 or _dg > 1e-3, "rejected: base-Moshi row skip ignoring the delays", f"dloss {_dl:.1e}, grad {_dg:.1e}")
+if _refused:
+    ck(True, "rejected: base-Moshi row skip ignoring the delays", f"the loss refused it: {_refused}")
+else:
+    _dl, _dg, _ = diff(REF_M, _res)
+    ck(_dl > 1e-4 or _dg > 1e-3, "rejected: base-Moshi row skip ignoring the delays", f"dloss {_dl:.1e}, grad {_dg:.1e}")
 
 # ---------------------------------------------------------------------------------------------
 print("[7] base Moshi full finetune (no LoRA, every parameter trains)")
