@@ -109,6 +109,13 @@ def main():
     clips = open_clips(args.in_dir)
     keys = set(clips.keys())  # set(clips) would iterate the lazy store by __getitem__ and decode every clip
     valid = [(i, ex) for i, ex in enumerate(ref_ds) if i in keys and mine(i)]
+    absent = [i for i in range(len(ref_ds)) if mine(i) and i not in keys]
+    if absent:  # by design only for a max_clips subset; otherwise a lost clip. Out of the file, never a silent 0.
+        print(
+            f"[asr] {len(absent)} of this shard's reference rows have no clip (first {absent[:5]}): left out; "
+            f"evalstats warns on the short file and refuses to pair it",
+            flush=True,
+        )
     print(f"Transcribing {len(valid)}/{len(ref_ds)} clips (batch_size={args.batch_size})", flush=True)
 
     # Lengths first, audio per batch: holding every reply at once is ~6 GB for 90 s clips at n1000

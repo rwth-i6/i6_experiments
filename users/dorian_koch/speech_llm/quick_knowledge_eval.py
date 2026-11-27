@@ -52,7 +52,13 @@ from .knowledge_benchmark import (
     resolve_audex_weights,
     MOSHI_BACKEND,
 )
-from .knowledge_benchmark import GRADER_SCHEMA_VERSIONS, _grader_block, bench_out_prefix, llm_preprocess
+from .knowledge_benchmark import (
+    GRADER_SCHEMA_VERSIONS,
+    _grader_block,
+    bench_out_prefix,
+    eval_result_row,
+    llm_preprocess,
+)
 from speech_llm.full_duplex.text_scoring import ALIAS_MATCH_VERSION, alias_match, summarize_scores
 
 from .result_notify import notify_result
@@ -120,16 +126,9 @@ class AliasMatchGrading(Job):
         for r in rows:
             binary, quality = alias_match(r.get("transcription", ""), r["answer"], r.get("aliases", []))
             eval_results.append(
-                {
-                    "question": r["question"],
-                    "reference": r["answer"],
-                    "transcription": r.get("transcription", ""),
-                    "category": r.get("category", "unknown"),
-                    "binary_correct": binary,
-                    "quality_score": quality,
-                    "reasoning": "alias-match (normalized containment; approximate proxy, not LLM-judged)",
-                }
-            )
+                eval_result_row(r, binary=binary, quality=quality,
+                                reasoning="alias-match (normalized containment; approximate proxy, not LLM-judged)")
+            )  # fmt: skip
 
         with open(str(self.out_eval.get()), "w") as f:
             for er in eval_results:

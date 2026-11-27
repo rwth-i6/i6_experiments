@@ -786,6 +786,22 @@ JUDGE_MAX_MODEL_LEN = 5120
 JUDGE_GPU_MEM_UTIL = 0.86
 
 
+def eval_result_row(r: dict, *, binary, quality, reasoning: str) -> dict:
+    """One ``eval_results.jsonl`` row from a transcription row ``r`` (both graders). ``index`` = the reference
+    dataset row (the ASR workers write it; absent in older inputs): evalstats' join key for paired comparisons,
+    since question text is not unique in general and a missing clip shifts every position."""
+    return {
+        **({"index": int(r["index"])} if r.get("index") is not None else {}),
+        "question": r["question"],
+        "reference": r["answer"],
+        "transcription": r.get("transcription", ""),
+        "category": r.get("category", "unknown"),
+        "binary_correct": binary,
+        "quality_score": quality,
+        "reasoning": reasoning,
+    }
+
+
 def _grader_block(name: str, *, model: str | None = None) -> dict:
     """Identity of the grader that produced a summary, written INTO the summary.
 
@@ -881,6 +897,8 @@ class LLMGrading(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def run(self):
+        """Judge every transcription row (vLLM server, 64 workers, retries); a judge failure is kept as a wrong
+        answer and counted in ``judge_errors``. Rows keep the reference ``index`` (``eval_result_row``)."""
         from datasets import Dataset
 
         from .common import vllm_server
@@ -989,15 +1007,7 @@ class LLMGrading(Job):
             graded = Dataset.from_list(results).map(grade_fn, num_proc=64)
 
         eval_results = [
-            {
-                "question": r["question"],
-                "reference": r["answer"],
-                "transcription": r["transcription"],
-                "category": r.get("category", "unknown"),
-                "binary_correct": r["binary_correct"],
-                "quality_score": r["quality_score"],
-                "reasoning": r["reasoning"],
-            }
+            eval_result_row(r, binary=r["binary_correct"], quality=r["quality_score"], reasoning=r["reasoning"])
             for r in graded
         ]
 

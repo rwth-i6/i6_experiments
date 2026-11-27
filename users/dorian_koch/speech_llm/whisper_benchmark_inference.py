@@ -117,6 +117,13 @@ def main():
     # Examples that actually have a Moshi response wav, in dataset order.
     clips = open_clips(args.in_dir)
     valid = [(i, ex) for i, ex in enumerate(ref_ds) if i in clips and mine(i)]
+    absent = [i for i in range(len(ref_ds)) if mine(i) and i not in clips]
+    if absent:  # by design only for a max_clips subset; otherwise a lost clip. Out of the file, never a silent 0.
+        print(
+            f"[asr] {len(absent)} of this shard's reference rows have no clip (first {absent[:5]}): left out; "
+            f"evalstats warns on the short file and refuses to pair it",
+            flush=True,
+        )
     print(f"Transcribing {len(valid)}/{len(ref_ds)} clips (batch_size={args.batch_size})", flush=True)
 
     n = 0
