@@ -325,8 +325,44 @@ class ResolveOverlayCheckpoint(Job):
 _MIN_SCRATCH_BYTES = 20 * 1024**3
 
 
-#: storage="hf" reply scratch, in the task's cwd (the job's work/ dir); packed into output/ at the end
+#: storage="hf" reply scratch, packed into output/ at the end: node-local for an offline driver (``_scratch``), else
+#: in the task's cwd (the job's work/ dir)
 CLIP_SCRATCH = "clip_scratch"
+#: The clip count of a node-local reply scratch, mirrored into the job's work/ dir (one small file) so the manager on
+#: the login node still sees progress (``completed_fraction`` / ``info``).
+CLIP_PROGRESS = "clip_progress"
+
+
+def _mirror_progress(scratch: Path, every_s: float = 30.0):
+    """Write ``scratch``'s wav count to ``CLIP_PROGRESS`` (in the cwd: the job's work dir) now and every ``every_s``;
+    returns ``stop()``, which ends the thread and writes the final count."""
+    import threading
+
+    target = Path(CLIP_PROGRESS).absolute()
+    done = threading.Event()
+
+    def write():
+        try:
+            tmp = target.with_suffix(".tmp")
+            tmp.write_text(str(SpeechInference._count_wavs(str(scratch))))
+            os.replace(tmp, target)
+        except OSError as e:  # progress is observability only: never fail the run over it
+            print(f"[clips] progress mirror: {e}", flush=True)
+
+    def loop():
+        while not done.wait(every_s):
+            write()
+
+    write()
+    thread = threading.Thread(target=loop, daemon=True)
+    thread.start()
+
+    def stop():
+        done.set()
+        thread.join()
+        write()
+
+    return stop
 
 
 def _usable_scratch(path: str) -> bool:
@@ -571,6 +607,15 @@ class SpeechInference(BackendInferenceMixin, Job):
             return os.path.join(self._sis_path(gs.JOB_WORK_DIR), CLIP_SCRATCH)
         return self.out_dir.get_path()
 
+    def _done_clips(self) -> int:
+        """Clips written so far: the run's mirrored count (node-local scratch), else the wavs in ``_progress_dir``."""
+        from sisyphus import global_settings as gs
+
+        try:
+            return int(Path(self._sis_path(gs.JOB_WORK_DIR), CLIP_PROGRESS).read_text())
+        except (OSError, ValueError):
+            return self._count_wavs(self._progress_dir())
+
     def _shard_total(self) -> "int | None":
         cached = getattr(self, "_total_cache", 0)
         if cached:
@@ -591,7 +636,7 @@ class SpeechInference(BackendInferenceMixin, Job):
             return None
         try:
             total = self._shard_total()
-            return max(0.0, min(1.0, self._count_wavs(self._progress_dir()) / total)) if total else None
+            return max(0.0, min(1.0, self._done_clips() / total)) if total else None
         except Exception:
             return None
 
@@ -600,7 +645,7 @@ class SpeechInference(BackendInferenceMixin, Job):
             return None
         try:
             total = self._shard_total()
-            return f"{self._count_wavs(self._progress_dir())}/{total} clips" if total else None
+            return f"{self._done_clips()}/{total} clips" if total else None
         except Exception:
             return None
 
@@ -641,13 +686,23 @@ class SpeechInference(BackendInferenceMixin, Job):
         return p
 
     def _run_knowledge(self):
-        # storage="hf": the driver / streaming path still writes loose wavs, but into a scratch dir
-        # inside the job work dir; run() then packs them into ONE arrow dataset and drops the
-        # scratch. That keeps all five offline drivers (and their five job venvs) untouched while
-        # the job's durable output costs ~3 inodes instead of one per clip. The scratch lives beside
-        # output/, so a crashed run leaves it behind for inspection rather than half-written output.
+        """One reply per question clip of this shard, packed (storage="hf") into one arrow dataset in output/.
+
+        The driver / streaming path still writes loose wavs, but into a scratch dir that is packed and dropped at the
+        end, so every offline driver (and its job venv) stays untouched while the durable output costs ~3 inodes
+        instead of one per clip. An offline driver's scratch is NODE-LOCAL (``_scratch``): its clips never touch
+        /hpcwork before the one packed write, and its count is mirrored into the work dir (``_mirror_progress``). On
+        2026-11-26 Lustre handed back finished reply wavs zero-filled or with foreign bytes in place of the RIFF
+        header (the BayLing/Lychee suite jobs, at the pack and in FDB's ASR); the offline drivers do not resume, so
+        node-local loses nothing. The streaming path keeps its scratch in the work dir (a retry resumes from it)."""
         final_dir = Path(self.out_dir.get())
-        out_dir = Path(CLIP_SCRATCH).absolute() if self.storage == "hf" else final_dir
+        offline = self.offline_script is not None or self.offline_module is not None
+        if self.storage != "hf":
+            out_dir = final_dir
+        elif offline:
+            out_dir = self._scratch(CLIP_SCRATCH)
+        else:
+            out_dir = Path(CLIP_SCRATCH).absolute()
         out_dir.mkdir(parents=True, exist_ok=True)
         final_dir.mkdir(parents=True, exist_ok=True)
 
@@ -664,16 +719,15 @@ class SpeechInference(BackendInferenceMixin, Job):
             # corpus that was ~12,000 PROJECT inodes per job. Four evals doing it at once exhausted
             # /hpcwork/p0023999 on 2026-09-11 and stalled the graph. Nothing counts this dir -- it
             # is pure input staging -- so moving it off Lustre costs no observability.
-            # ⚠ The *output* scratch (clip_scratch, below) deliberately stays on Lustre: the manager
-            # counts its wavs from the LOGIN node via _progress_dir, and a node-local dir would be
-            # invisible there, reporting 0% for the whole run.
+            # The output scratch of an offline driver is node-local too; the manager sees its count through
+            # CLIP_PROGRESS (_mirror_progress), since it cannot list a node-local dir from the login node.
             in_path = self._scratch("clip_input")
             materialise_clips(self.in_dir.get(), in_path)
             print(
                 f"[clips] materialised arrow input -> {in_path} ({len(list(in_path.glob('*.wav')))} wavs)", flush=True
             )
 
-        if self.offline_script is not None or self.offline_module is not None:
+        if offline:
             common = dict(
                 python_exe=self._python_exe(),
                 in_dir=str(in_path),
@@ -692,15 +746,20 @@ class SpeechInference(BackendInferenceMixin, Job):
             plan = self._driver_shards()
             # The prefix semantics of max_clips hold per driver; a GPU fan-out would take N per sub-shard.
             assert len(plan) == 1 or getattr(self, "max_clips", None) is None, "max_clips needs a 1-GPU job"
-            if len(plan) == 1:
-                shard, num_shards, _env = plan[0]
-                self._offline(shard=shard, num_shards=num_shards, **common)
-            else:
-                workers = []
-                for shard, num_shards, env in plan:
-                    self._offline(shard=shard, num_shards=num_shards, extra_env=env, collect=workers, **common)
-                # cwd stays the job dir: the drivers' paths and progress are job-relative
-                run_cmds_per_gpu(workers, log_label="offline driver", worker_cwd=False)
+            stop_mirror = _mirror_progress(out_dir) if self.storage == "hf" else None
+            try:
+                if len(plan) == 1:
+                    shard, num_shards, _env = plan[0]
+                    self._offline(shard=shard, num_shards=num_shards, **common)
+                else:
+                    workers = []
+                    for shard, num_shards, env in plan:
+                        self._offline(shard=shard, num_shards=num_shards, extra_env=env, collect=workers, **common)
+                    # cwd stays the job dir: the drivers' paths are job-relative
+                    run_cmds_per_gpu(workers, log_label="offline driver", worker_cwd=False)
+            finally:
+                if stop_mirror is not None:
+                    stop_mirror()
             self._pack_clips(out_dir, final_dir)
             return
         wav_files = sorted(in_path.glob("*.wav"))
@@ -777,6 +836,9 @@ class SpeechInference(BackendInferenceMixin, Job):
         return [(*nested_shard(self.shard, self.num_shards, k, n), {"CUDA_VISIBLE_DEVICES": gpus[k]}) for k in range(n)]
 
     def _run_fdb(self):
+        """The FDB task's replies (``<item>/output.wav`` + sidecars), scored by the benchmark's ASR, packed as one tree
+        dataset in output/. An offline driver builds the tree node-local (``_scratch``), the streaming path in the
+        work dir (resumable)."""
         assert os.path.exists(os.path.join(self.fdb_data, "candor_pause_handling/1/pause.json")), (
             f"Dataset not found at {self.fdb_data}"
         )
@@ -784,19 +846,27 @@ class SpeechInference(BackendInferenceMixin, Job):
         assert len(files) > 0, f"No files found for task {self.fdb_task} in dataset {self.fdb_data.get_path()}"
 
         # The benchmark's ASR and evaluators need the nested <item>/output.wav tree, but stored as files it costs ~6
-        # inodes per item (306K over 433 jobs, 2026-10-14). So the tree is built in a scratch dir inside the job's
-        # work dir (Lustre, like clip_scratch: a retry resumes from it and it stays inspectable) and packed into ONE
+        # inodes per item (306K over 433 jobs, 2026-10-14). So the tree is built in a scratch dir and packed into ONE
         # arrow dataset at the end (file_tree_store: bytes verbatim, every json validated). Readers unpack it with
         # file_tree_store.tree_root; finished outputs from before 2026-10-14 are plain trees and read the same way.
+        # The streaming path builds it in the job's work dir (Lustre: a retry resumes from it); an offline driver,
+        # which does not resume, builds it NODE-LOCAL (_scratch; why: _run_knowledge).
         final_dir = Path(self.out_dir.get_path())
-        out_root = Path("fdb_scratch").absolute()
-        if not out_root.exists() and final_dir.is_dir() and any(final_dir.iterdir()) and not is_tree_dataset(final_dir):
+        offline = self.offline_script is not None or self.offline_module is not None
+        out_root = self._scratch("fdb_scratch") if offline else Path("fdb_scratch").absolute()
+        if (
+            not offline
+            and not out_root.exists()
+            and final_dir.is_dir()
+            and any(final_dir.iterdir())
+            and not is_tree_dataset(final_dir)
+        ):
             # A run interrupted under the old code left a partial tree in output/: resume from it.
             final_dir.rename(out_root)
             final_dir.mkdir()
         out_root.mkdir(parents=True, exist_ok=True)
         items = [(inp, out_root / str(inp.parent.name) / "output.wav") for _task, inp in files]
-        if self.offline_script is not None or self.offline_module is not None:
+        if offline:
             assert self.venv_python_path is not None, "offline FDB needs venv_python_path (the model venv)"
             gpus = visible_gpus()
             if len(gpus) <= 1 or getattr(self, "retrieval_llm", None):

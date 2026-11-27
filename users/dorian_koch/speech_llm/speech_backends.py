@@ -484,7 +484,8 @@ def bayling_family_backend_spec(
         offline_extra_args=extra,
         extra_inputs=(addon,),
         inference_venv=_venv,
-        rqmt_override={"mem": 48},
+        # time (2026-11-26, wall): a 500-clip knowledge shard 1.3 h, an FDB task 1.4 h before ASR; 2 h timed out
+        rqmt_override={"mem": 48, "time": 8},
     )
 
 
@@ -513,7 +514,8 @@ def lychee_family_backend_spec(greedy: bool = False, max_truncated_frac: float |
         offline_extra_args=extra,
         extra_inputs=(addon,),
         inference_venv=_venv,
-        rqmt_override={"mem": 64},
+        # time (2026-11-26, wall): a 500-clip knowledge shard 1.5 h; FDB tasks ran past the 2-h default (TIMEOUT)
+        rqmt_override={"mem": 64, "time": 8},
     )
 
 
