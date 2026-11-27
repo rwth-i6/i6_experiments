@@ -971,6 +971,9 @@
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_two_stage.py": {
   "env": "module"
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_pool_passes.py": {
+  "env": "module"
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_select.py": {
   "env": "module"
  },
