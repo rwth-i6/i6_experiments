@@ -3836,6 +3836,65 @@ class SelfPlayPoolMerge(Job):
         print(f"[sp-pool-merge] {stats['category']}: {stats['kept']} scenarios from {stats['parts']} parts", flush=True)
 
 
+class ComprehensionScenarioPool(Job):
+    """One category of self-play scenarios with a verifiable goal (``speech_llm.full_duplex.comprehension_tasks``:
+    ``kind`` = ``word_relay`` | ``number_dictation``, or any kind added there): ``n`` scenarios, each made by the kind's
+    ``make`` from a seeded ``random.Random``; the prompts, grader notes and task specs come from that module, so making
+    and scoring a task share one definition. ``word_relay`` draws its words from the ``wordfreq`` English list, ranks
+    ``vocab_ranks`` (a frequency-ranked list of real usage; no hand-written word list), letters only, ``vocab_len``
+    characters. ``kw``: the kind's ``make`` keywords (e.g. ``k_min`` / ``k_max``, ``n_min`` / ``n_max``).
+
+    Output dir ``pool/`` in ``SelfPlayScenarioPool``'s layout, so ``SelfPlayTrainScenarioMix`` takes it as a pool:
+    ``scenarios.json`` (``[category, name, prompt A, prompt B, level]``), ``names.json`` (no names: the prompts name
+    nobody), ``grader_info.json`` (what the judge may check), ``tasks.json`` (``{name: task spec}``, the mix's ``task``
+    column) and ``stats.json``."""
+
+    def __init__(self, *, kind: str, n: int, seed: int = 0, kw: dict | None = None, vocab_ranks: tuple = (300, 6000),
+                 vocab_len: tuple = (4, 9), level: str = "general"):  # fmt: skip
+        self.kind, self.n, self.seed = str(kind), int(n), int(seed)
+        self.kw = dict(kw or {})
+        self.vocab_ranks, self.vocab_len, self.level = tuple(vocab_ranks), tuple(vocab_len), str(level)
+        self.out_dir = self.output_path("pool", directory=True)
+
+    def tasks(self):
+        yield Task("run", mini_task=True)
+
+    def vocab(self) -> list:
+        """The candidate words of ``word_relay`` (``wordfreq`` ranks ``vocab_ranks``, letters only, ``vocab_len``)."""
+        import re
+
+        import wordfreq
+
+        lo, hi = self.vocab_ranks
+        a, b = self.vocab_len
+        words = wordfreq.top_n_list("en", int(hi))[int(lo) :]
+        return [w for w in words if re.fullmatch(r"[a-z]+", w) and int(a) <= len(w) <= int(b)]
+
+    def run(self):
+        import random
+
+        from speech_llm.full_duplex.comprehension_tasks import KINDS
+
+        make = KINDS[self.kind].make
+        kw = dict(self.kw)
+        if self.kind == "word_relay":
+            kw["vocab"] = self.vocab()
+        rng = random.Random(self.seed)
+        scen, names, grader, tasks = [], {}, {}, {}
+        for i in range(self.n):
+            spec, pa, pb, info = make(rng, **kw)
+            name = f"{self.kind}_{i:05d}"
+            scen.append([self.kind, name, pa, pb, self.level])
+            names[name], grader[name], tasks[name] = [None, None], info, json.dumps(spec)
+        d = self.out_dir.get_path()
+        for fn, obj in (("scenarios.json", scen), ("names.json", names), ("grader_info.json", grader),
+                        ("tasks.json", tasks)):  # fmt: skip
+            json.dump(obj, open(os.path.join(d, fn), "w"), indent=1)
+        stats = {"kind": self.kind, "n": self.n, "vocab": len(kw.get("vocab", [])), "example": scen[0][2:4]}
+        json.dump(stats, open(os.path.join(d, "stats.json"), "w"), indent=1)
+        print(f"[comprehension-pool] {stats}", flush=True)
+
+
 def pool_minimal_prefix(d: str) -> bool:
     """Whether the mix prepends the Minimal line to a pool's prompts: yes unless its ``pool.json`` says
     ``minimal_prefix: false``."""
@@ -3867,7 +3926,8 @@ class SelfPlayTrainScenarioMix(Job):
     reweighting re-runs only this job. Rows as ``SelfPlayTrainScenarioSet``'s (ids ``sptr2:<category>:<name>``, Minimal
     line prepended unless the pool's ``pool.json`` opts out (``pool_minimal_prefix``), a seeded voice pair per row)
     plus each side's name, gender and country (``""`` when unknown) and ``grader_info`` (the pool's
-    ``grader_info.json`` entry, else ``""``): facts the RL judge uses to check answers.
+    ``grader_info.json`` entry, else ``""``): facts the RL judge uses to check answers; with any pool holding a
+    ``tasks.json`` (``ComprehensionScenarioPool``) also ``task`` (the verifiable task spec, JSON; ``""`` elsewhere).
 
     ``n_rows`` is fixed at declaration, so ``rl_spec`` checks a run's self-play draws against it before the run
     exists (``rules.check_scenario_budget``). ``n_rows=None``: every row of every pool with a positive weight, once
@@ -3892,15 +3952,20 @@ class SelfPlayTrainScenarioMix(Job):
         yield Task("run", mini_task=True)
 
     def run(self):
+        """The rows: pool rows per ``mix_counts`` (seeded), a voice pair each, the ``base`` rows first; ``task`` only
+        when some pool has a ``tasks.json``."""
         import numpy as np
         from datasets import Dataset, load_from_disk
 
         from .persona_prompts import PERSONA_MINIMAL
 
-        scen, sides, grader, prefix = {}, {}, {}, {}
+        scen, sides, grader, prefix, task = {}, {}, {}, {}, {}
         for cat in sorted(self.pools):
             d = self.pools[cat].get_path()
             prefix[cat] = pool_minimal_prefix(d)
+            tp = os.path.join(d, "tasks.json")  # ComprehensionScenarioPool: verifiable task specs
+            if os.path.exists(tp):
+                task[cat] = json.load(open(tp))
             scen[cat] = [tuple(s) for s in json.load(open(os.path.join(d, "scenarios.json")))]
             sides[cat] = json.load(open(os.path.join(d, "names.json")))
             g = os.path.join(d, "grader_info.json")
@@ -3936,6 +4001,8 @@ class SelfPlayTrainScenarioMix(Job):
                         "name": na, "gender": ga, "country": ca,
                         "name_other": nb, "gender_other": gb, "country_other": cb,
                         "grader_info": str(grader[cat].get(name, "")),
+                        # only when some pool has tasks (ComprehensionScenarioPool): earlier mixes keep their columns
+                        **({"task": str(task.get(cat, {}).get(name, ""))} if task else {}),
                     }
                 )  # fmt: skip
         base = []
