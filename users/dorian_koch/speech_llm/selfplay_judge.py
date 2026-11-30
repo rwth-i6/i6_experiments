@@ -15,6 +15,7 @@ Real windows are 20-60 s, self-play recordings 60 s; the transcript states its d
 
 from __future__ import annotations
 
+from typing import ClassVar
 import hashlib
 import json
 import os
@@ -162,7 +163,7 @@ class SelfPlayCoherenceJudge(Job):
         self.out_summary = self.output_path("summary.json")
         self.rqmt = {"gpu": 1, "cpu": 4, "mem": 32, "time": 1, "gpu_mem_gb": vllm_gpu_mem_gb(llm_name, 80)}
 
-    __sis_hash_exclude__ = {"judge_version": 1}  # v1 jobs keep their pre-2026-10-12 hash
+    __sis_hash_exclude__: ClassVar[dict] = {"judge_version": 1}  # v1 jobs keep their pre-2026-10-12 hash
 
     @classmethod
     def hash(cls, parsed_args):

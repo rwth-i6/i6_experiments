@@ -12,6 +12,7 @@ Downstream: ``make_speech_pipeline(gen.out_hf, ...)`` (Chatterbox TTS + MoshiAnn
 train AudexDuplex on the pre-encoded codes.
 """
 
+from typing import ClassVar
 import json
 import os
 import re
@@ -49,7 +50,7 @@ def _triviaqa_qa(example: dict):
 class AudexSelfDistillGen(Job):
     """Base Audex answers questions -> minimal Q/A dialogues (self-distillation data)."""
 
-    __sis_hash_exclude__ = {"batch_report": 25}
+    __sis_hash_exclude__: ClassVar[dict] = {"batch_report": 25}
 
     def __init__(
         self,

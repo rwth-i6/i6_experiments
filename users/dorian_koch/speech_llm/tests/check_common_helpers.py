@@ -459,14 +459,14 @@ except TimeoutError:
     pass
 import subprocess as _sp  # noqa: E402
 
-_left = _sp.run(["pgrep", "-f", _token], capture_output=True, text=True).stdout.split()
+_left = _sp.run(["pgrep", "-f", _token], capture_output=True, text=True, check=False).stdout.split()
 if _left:
     failures.append(f"a timed-out server start left process(es) {_left} running")
-    _sp.run(["pkill", "-f", _token])
+    _sp.run(["pkill", "-f", _token], check=False)
 # can fail: the same lookup finds a server that is still running
 _probe = _sp.Popen(_cmd, stdout=_sp.DEVNULL)
 try:
-    if not _sp.run(["pgrep", "-f", _token], capture_output=True, text=True).stdout.split():
+    if not _sp.run(["pgrep", "-f", _token], capture_output=True, text=True, check=False).stdout.split():
         failures.append("the leftover-process lookup does not find a running server: the check proves nothing")
 finally:
     _probe.kill()

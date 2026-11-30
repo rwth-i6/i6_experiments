@@ -31,6 +31,7 @@ attempts, ASR text), ``words`` (turn, segment, speaker, lang, text, start, end o
 language segments, audio, error rate, regeneration shares; wall times.
 """
 
+from typing import ClassVar
 import argparse
 import json
 import os
@@ -260,7 +261,7 @@ class Tts:
     ``q3``: (python, worker script, spec) of the Qwen3-TTS worker (model kind ``q3``), started on first use."""
 
     #: the batched decoders' sizes per model (slots, S3Gen batch); halved for the rest of the run after an out-of-memory
-    SIZES = {"turbo": (96, 32), "mtl": (64, 16)}
+    SIZES: ClassVar[dict] = {"turbo": (96, 32), "mtl": (64, 16)}
 
     def __init__(self, device: str, mtl_decode: dict | None = None, q3: tuple[str, str, dict] | None = None):
         self.device, self.models, self.conds, self.q3 = device, {}, {}, q3

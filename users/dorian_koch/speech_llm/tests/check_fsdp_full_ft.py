@@ -330,7 +330,7 @@ def main():
     proc = subprocess.run(
         [sys.executable, "-m", "torch.distributed.run", "--nproc-per-node=2",
          "--master-port=29851", str(worker)],
-        env=env, capture_output=True, text=True, timeout=600,
+        env=env, capture_output=True, text=True, timeout=600, check=False,
     )
     out = proc.stdout + proc.stderr
     if "WORKER OK" not in out:

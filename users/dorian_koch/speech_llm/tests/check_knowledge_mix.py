@@ -143,7 +143,7 @@ env = dict(os.environ, PYTHONPATH=os.pathsep.join([LIB, os.path.join(SETUP, "rec
 cmd = [sys.executable, "-m", "moshi_family.knowledge_codes", "--out", out, "--voice_wav", VOICE, "--system_prompt", QA_ROLE,
        "--loudness_norm", json.dumps(LOUDNESS), "--device", "cpu", "--workers", "2",
        "--progress", os.path.join(tmp, "progress.json")] + specs  # fmt: skip
-r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+r = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
 print("\n".join("    " + ln for ln in (r.stdout + r.stderr).strip().splitlines()[-4:]))
 ck(r.returncode == 0, "worker exit 0")
 K = load_from_disk(out)
@@ -342,7 +342,7 @@ meta_path = os.path.join(tmp, "concat_meta.npz")
 cmd = [sys.executable, "-m", "moshi_family.knowledge_concat", "--codes", V6C, "--out", meta_path,
        "--summary", os.path.join(tmp, "concat_meta_summary.json")] + [
     f"{n}={os.path.realpath(f'output/triviaqa_mix_v6/{n}/chatterbox_inference')}" for n in V6_NAMES]  # fmt: skip
-r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+r = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
 print("    " + (r.stdout + r.stderr).strip().splitlines()[-1][:400])
 ck(r.returncode == 0, "meta worker exit 0 (the KnowledgeConcatMeta command)")
 vt = read_arrow_table(V6C)

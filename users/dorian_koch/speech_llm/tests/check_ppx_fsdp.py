@@ -431,6 +431,7 @@ def main():
         capture_output=True,
         text=True,
         timeout=900,
+        check=False,
     )
     out = proc.stdout + proc.stderr
     if "WORKER OK" not in out:

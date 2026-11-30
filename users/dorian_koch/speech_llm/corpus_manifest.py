@@ -18,6 +18,7 @@ the chunks. (TurnBench's loader documents hitting the same wall from the ``load_
 Registers ``corpus/<tag>/manifest.{json,txt}``; the txt is the one to read.
 """
 
+from typing import ClassVar
 import json
 
 import numpy as np
@@ -92,7 +93,7 @@ def _durations(table) -> "np.ndarray | None":
 class CorpusManifest(Job):
     """Row counts, hours and epoch arithmetic for one corpus mix. Login-node mini_task."""
 
-    __sis_hash_exclude__ = {"note": ""}
+    __sis_hash_exclude__: ClassVar[dict] = {"note": ""}
 
     #: Provenance fields. Descriptive metadata about where a corpus CAME FROM -- it
     #: says nothing about what the manifest computes, so it must never reach the hash.

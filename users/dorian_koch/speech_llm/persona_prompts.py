@@ -26,6 +26,7 @@ output, never a schema change, and prompt sets from any number of jobs simply co
 
 from __future__ import annotations
 
+from typing import ClassVar
 import hashlib
 import json
 import os
@@ -198,7 +199,7 @@ class PodcastWindowContext(Job):
     ``user_label`` (same turns-based rule) and ``n_user_words``.
     """
 
-    __sis_hash_exclude__ = {"with_other_side": False, "label_rule": "per_channel"}
+    __sis_hash_exclude__: ClassVar[dict] = {"with_other_side": False, "label_rule": "per_channel"}
 
     def __init__(
         self,
@@ -474,7 +475,7 @@ class PersonaPromptGen(Job):
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
 
-    __sis_hash_exclude__ = {"sides": ("assistant",)}
+    __sis_hash_exclude__: ClassVar[dict] = {"sides": ("assistant",)}
 
     @classmethod
     def hash(cls, parsed_args):
@@ -737,7 +738,7 @@ class AttachPersonaPrompts(Job):
         self.reject_same_voice = bool(reject_same_voice)
         self.out_dir = self.output_path("dataset", directory=True)
 
-    __sis_hash_exclude__ = {
+    __sis_hash_exclude__: ClassVar[dict] = {
         "per_read": False,
         "with_other_side": False,
         "other_prompt_set": None,

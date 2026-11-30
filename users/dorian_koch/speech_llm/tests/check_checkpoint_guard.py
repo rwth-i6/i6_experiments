@@ -25,6 +25,7 @@ Run from the setup root:
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_checkpoint_guard.py
 """
 
+from typing import ClassVar
 import inspect
 import os
 import sys
@@ -62,7 +63,7 @@ class _Run:
         if finished:
             Path(job_dir, "finished").touch()
 
-    tags: set = set()  # sisyphus reads a creator's tags while hashing a job that consumes its path
+    tags: ClassVar[set] = set()  # sisyphus reads a creator's tags while hashing a job that consumes its path
 
     def _sis_path(self, path_type=None, *_a, **_k):
         return self._dir if path_type is None else os.path.join(self._dir, path_type)

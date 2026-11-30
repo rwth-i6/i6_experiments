@@ -607,7 +607,7 @@ def run_stage(stage, mutant, tmp, base):
         py = spec["python"]
         env.update(spec["env"])
     cmd = [py, HERE, "--stage", stage, "--tmp", tmp] + (["--mutant", mutant] if mutant else [])
-    r = subprocess.run(cmd, env=env, capture_output=mutant is not None, text=True, cwd=SETUP)
+    r = subprocess.run(cmd, env=env, capture_output=mutant is not None, text=True, cwd=SETUP, check=False)
     return r.returncode
 
 

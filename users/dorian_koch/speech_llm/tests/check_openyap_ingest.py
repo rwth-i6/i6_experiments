@@ -348,7 +348,7 @@ def main():
          "--common", os.path.join(LIB, "moshi_family", "openyap_common.py"), "--shard_jsonl", shard,
          "--out_dir", resume_out, "--ffmpeg_dir", FFMPEG[0], "--gap", "0.5", "--device", "cpu",
          "--convs_per_part", "8", "--max_failure_frac", "0.5"],
-        env=env, cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env=env, cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
     ).returncode  # fmt: skip
     check("[4b] resumed shard: 1 failure of 2 passes a 50% gate (was 1 of the 1 remaining)", rc == 0, f"rc {rc}")
 

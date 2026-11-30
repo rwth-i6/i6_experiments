@@ -2,7 +2,7 @@ import os
 import subprocess as sp
 import tempfile
 import math
-from typing import Optional
+from typing import ClassVar, Optional
 
 from sisyphus import tk, Job, Task, gs
 from sisyphus.delayed_ops import DelayedBase
@@ -16,7 +16,7 @@ class RoverJob(Job):
     Wroom wroom!
     """
 
-    __sis_hash_exclude__ = {"sctk_binary_path": None}
+    __sis_hash_exclude__: ClassVar[dict] = {"sctk_binary_path": None}
 
     def __init__(
         self,
@@ -59,6 +59,8 @@ class RoverJob(Job):
         yield Task("run", resume="run", rqmt=self.rqmt, mini_task=True)
 
     def run(self):
+        """Combine the hypothesis CTMs with SCTK ``rover`` (< 50 hyps: rover's fixed-size array); with ``sort_files``
+        each CTM is sorted by recording and start time first."""
         if not os.environ.get("I_RECOMPILED_SCTK_I_KNOW_WHAT_I_AM_DOING", False):
             # rover in SCTK has a hard limit of max 50 hyps, hardcoded in its source code
             # it preallocates a fixed size array, and doesn't ever check if more than 50 hyps are given
@@ -73,9 +75,8 @@ class RoverJob(Job):
             for hyp in self.hyps:
                 sort_ctm_args = ["sort", "-k1,1", "-k3,3n", hyp.get_path()]
                 (fd_ctm, tmp_ctm_file) = tempfile.mkstemp(suffix=".ctm")
-                res = sp.run(sort_ctm_args, stdout=sp.PIPE)
-                os.write(fd_ctm, res.stdout)
-                os.close(fd_ctm)
+                with os.fdopen(fd_ctm, "wb") as f_ctm:  # closed even when sort fails
+                    f_ctm.write(sp.run(sort_ctm_args, stdout=sp.PIPE, check=True).stdout)
                 sorted_files.append(tmp_ctm_file)
 
         if self.sctk_binary_path:
@@ -124,7 +125,7 @@ class SearchToRoverCtms(Job):
     From RETURNN beam search results, extract the hyps for rover
     """
 
-    __sis_hash_exclude__ = {"output_gzip": False}
+    __sis_hash_exclude__: ClassVar[dict] = {"output_gzip": False}
 
     def __init__(
         self,

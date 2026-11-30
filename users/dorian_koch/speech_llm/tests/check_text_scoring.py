@@ -74,7 +74,7 @@ code = (
     "bad = new & {'transformers', 'huggingface_hub', 'torch', 'numpy', 'moshi_family', 'sisyphus', 'i6_experiments'}; "
     "print(sys.version_info[:2], sorted(bad)); sys.exit(1 if bad else 0)"
 ) % FD
-r = subprocess.run(["/usr/bin/python3", "-c", code], capture_output=True, text=True)
+r = subprocess.run(["/usr/bin/python3", "-c", code], capture_output=True, text=True, check=False)
 check(
     r.returncode == 0, f"system python3 imports it without third-party packages: {r.stdout.strip()} {r.stderr[-200:]}"
 )

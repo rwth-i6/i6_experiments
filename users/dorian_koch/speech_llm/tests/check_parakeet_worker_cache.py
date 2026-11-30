@@ -61,7 +61,9 @@ def child(mode: str) -> None:
 
 
 def run(mode: str) -> tuple[int, str]:
-    p = subprocess.run([sys.executable, __file__, "--child", mode], capture_output=True, text=True, timeout=900)
+    p = subprocess.run(
+        [sys.executable, __file__, "--child", mode], capture_output=True, text=True, timeout=900, check=False
+    )
     return p.returncode, p.stdout + p.stderr
 
 

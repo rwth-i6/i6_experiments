@@ -17,6 +17,7 @@ architectures (PersonaPlex, RAG variants, ablation sweeps) go through
 
 from __future__ import annotations
 
+from typing import ClassVar
 import importlib
 import os
 from pathlib import Path
@@ -350,6 +351,7 @@ def launch_training(job: "SpeechFinetune", adapter: FinetuneAdapter) -> None:
             capture_output=True,
             text=True,
             env=env,
+            check=False,
         )
         top_level_file = probe.stdout.strip() or None
 
@@ -403,7 +405,7 @@ class SpeechFinetune(CheckpointOutputs, Job):
     adapter contributes only its ``name`` to the hash.
     """
 
-    __sis_hash_exclude__ = {
+    __sis_hash_exclude__: ClassVar[dict] = {
         "duration_sec": 100,
         "audio_jitter_sec": 0.0,
         "num_epochs": None,

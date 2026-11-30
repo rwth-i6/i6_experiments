@@ -22,6 +22,7 @@ Read the log with ``read_results.py`` (``--recent N``: newest by when the result
 
 from __future__ import annotations
 
+from typing import ClassVar
 import json
 import os
 import time
@@ -34,7 +35,7 @@ class ResultNotify(Job):
     """Fires when its `results` inputs are all produced; writes a digest file + appends to RESULTS.jsonl."""
 
     # Re-fire (new digest) whenever the tag or the tracked result set changes; `note` is cosmetic.
-    __sis_hash_exclude__ = {"note": ""}
+    __sis_hash_exclude__: ClassVar[dict] = {"note": ""}
 
     def __init__(self, *, tag: str, results: dict, note: str = ""):
         self.tag = tag

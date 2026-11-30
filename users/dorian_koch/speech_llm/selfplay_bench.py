@@ -33,6 +33,7 @@ every window of that speaker); it scores one conversation per window, and only c
 
 from __future__ import annotations
 
+from typing import ClassVar
 import hashlib
 import json
 import os
@@ -1137,7 +1138,7 @@ class SelfPlayJudgeV2(Job):
         self.out_summary = self.output_path("summary.json")
         self.rqmt = {"gpu": 1, "cpu": 4, "mem": 32, "time": 1, "gpu_mem_gb": vllm_gpu_mem_gb(llm_name, 80)}
 
-    __sis_hash_exclude__ = {"judge_version": 1}  # v1 jobs keep their pre-2026-10-12 hash
+    __sis_hash_exclude__: ClassVar[dict] = {"judge_version": 1}  # v1 jobs keep their pre-2026-10-12 hash
 
     @classmethod
     def hash(cls, parsed_args):
@@ -3940,7 +3941,7 @@ class SelfPlayTrainScenarioMix(Job):
     ``base``: a finished training input (``SelfPlayTrainScenarioSet`` / mix ``out_dir``) whose rows come first,
     copied as they are (prompts, ids, voices); columns it lacks are ``""``, which the RL source reads as absent."""
 
-    __sis_hash_exclude__ = {"base": None}
+    __sis_hash_exclude__: ClassVar[dict] = {"base": None}
 
     def __init__(
         self, *, pools: dict, weights: dict, voices: tk.Path, n_rows: int | None, seed: int = 0, base: tk.Path = None

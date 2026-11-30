@@ -197,7 +197,11 @@ prog = (
 outs = set()
 for _ in range(3):
     r = subprocess.run(
-        [sys.executable, "-c", prog], capture_output=True, text=True, env={**os.environ, "CUDA_HOME": "/usr"}
+        [sys.executable, "-c", prog],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "CUDA_HOME": "/usr"},
+        check=True,
     )
     outs.add(r.stdout.strip())
 check("identical across 3 separate processes", len(outs) == 1, f"got {outs}")
@@ -208,7 +212,7 @@ check("...and matches this process", outs and outs.pop() == " ".join(ids_here))
 old = set()
 for _ in range(4):
     r = subprocess.run(
-        [sys.executable, "-c", "print(abs(hash('guid-abc')) % (10**16))"], capture_output=True, text=True
+        [sys.executable, "-c", "print(abs(hash('guid-abc')) % (10**16))"], capture_output=True, text=True, check=True
     )
     old.add(r.stdout.strip())
 check(

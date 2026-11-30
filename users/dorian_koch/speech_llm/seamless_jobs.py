@@ -16,6 +16,7 @@ moshi_family lib (``rl/seamless_*_main.py``) and run in ``moshi_family_venv``.
 
 from __future__ import annotations
 
+from typing import ClassVar
 import csv
 import hashlib
 import io
@@ -45,7 +46,7 @@ class SeamlessInteractionIndexJob(Job):
     whose BOTH participants are present, caps to ``max_interactions``, and round-robins them into shards.
     Emits ``shards/<k>.json`` (each: label/split + its interactions with per-file archive locations)."""
 
-    __sis_hash_exclude__ = {"seed": 0, "rqmt": None, "filelist_url": FILELIST_URL}
+    __sis_hash_exclude__: ClassVar[dict] = {"seed": 0, "rqmt": None, "filelist_url": FILELIST_URL}
 
     def __init__(
         self,
@@ -121,7 +122,7 @@ class SeamlessInteractionIndexJob(Job):
 class SeamlessAudioDownloadJob(Job):
     """Download one shard's archives, extract+resample both participants' audio -> durable 24k FLAC + json."""
 
-    __sis_hash_exclude__ = {"sample_rate": 24000, "rqmt": None}
+    __sis_hash_exclude__: ClassVar[dict] = {"sample_rate": 24000, "rqmt": None}
 
     def __init__(
         self,
@@ -206,7 +207,7 @@ class MergeSeamlessAudio(Job):
 class SeamlessSegmentEncodeJob(Job):
     """Per-axis Mimi-encode the merged Seamless audio -> ``codes/`` + ``index.jsonl`` (the RL data_dir)."""
 
-    __sis_hash_exclude__ = {"sample_rate": 24000, "vad_backend": "silero", "seed": 0, "rqmt": None}
+    __sis_hash_exclude__: ClassVar[dict] = {"sample_rate": 24000, "vad_backend": "silero", "seed": 0, "rqmt": None}
 
     def __init__(
         self,

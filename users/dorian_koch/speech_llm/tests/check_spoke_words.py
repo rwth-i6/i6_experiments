@@ -150,7 +150,9 @@ def check_callers(root):
     fails = []
     py = sys.executable
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-    out = subprocess.run([py, "read_benchmarks.py", "-q", TAG], cwd=root, capture_output=True, text=True, env=env)
+    out = subprocess.run(
+        [py, "read_benchmarks.py", "-q", TAG], cwd=root, capture_output=True, text=True, env=env, check=False
+    )
     row = [ln for ln in out.stdout.splitlines() if ln.split()[:1] in ([TAG], [f"n{len(FIXTURE)}/{TAG}"])]
     if out.returncode or len(row) != 1:
         fails.append(f"read_benchmarks.py: rc {out.returncode}, no row\n{out.stdout[-800:]}{out.stderr[-800:]}")
@@ -159,7 +161,12 @@ def check_callers(root):
         if got[-2:] != list(WANT):
             fails.append(f"read_benchmarks.py spoke/acc|spoke {got[-2:]} != {list(WANT)}: {row[0]!r}")
     out = subprocess.run(
-        [py, "analysis/cond_acc.py", f"n{len(FIXTURE)}/{TAG}"], cwd=root, capture_output=True, text=True, env=env
+        [py, "analysis/cond_acc.py", f"n{len(FIXTURE)}/{TAG}"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
     )
     row = [ln for ln in out.stdout.splitlines() if ln.split()[:1] in ([TAG], [f"n{len(FIXTURE)}/{TAG}"])]
     if out.returncode or len(row) != 1:

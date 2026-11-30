@@ -49,6 +49,7 @@ class VllmStartupProbe(Job):
                 [py, "-c", "import importlib.metadata as m; print(m.version('vllm'), m.version('torch'))"],
                 capture_output=True,
                 text=True,
+                check=False,
             )
             out["versions"][name] = v.stdout.strip() or v.stderr.strip()[-300:]
         for r in range(self.rounds):

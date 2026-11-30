@@ -12,6 +12,7 @@ run_audio_gen_vllm.py`` (TTS), ported to plain HF (no vLLM): CFG via transformer
 ``UnbatchedClassifierFreeGuidanceLogitsProcessor``; the bundled decoder via its ``create_session`` API.
 """
 
+from typing import ClassVar
 import os
 import re
 
@@ -68,7 +69,12 @@ def _extract_speech_ids(token_ids, maps) -> list:
 class AudexSpeechS2S(Job):
     """Base Audex-2B: question audio → its native audio-QA→audiogen→decoder cascade → reply wavs."""
 
-    __sis_hash_exclude__ = {"max_new_tokens": 256, "max_speech_tokens": 1024, "cfg_scale": 2.0, "code_version": 1}
+    __sis_hash_exclude__: ClassVar[dict] = {
+        "max_new_tokens": 256,
+        "max_speech_tokens": 1024,
+        "cfg_scale": 2.0,
+        "code_version": 1,
+    }
 
     def __init__(
         self,

@@ -56,6 +56,28 @@ PORTABLE_FFMPEG_OPTIONS = [
 ]
 
 
+def ldd_stray_deps(prefix: str) -> list[str]:
+    """Shared libraries ``<prefix>/bin/ffmpeg`` links beyond libc & co and ``prefix`` itself. Raises when ``ldd``
+    fails: a missing, truncated or static binary would otherwise look like "no deps" (our build is dynamic); an
+    unresolved library (``=> not found``) always counts as stray."""
+    r = subprocess.run(
+        ["ldd", f"{prefix}/bin/ffmpeg"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "LD_LIBRARY_PATH": f"{prefix}/lib"},
+        check=False,
+    )
+    if r.returncode != 0:
+        out = (r.stdout + r.stderr).strip()[-300:]
+        raise RuntimeError(f"ldd {prefix}/bin/ffmpeg failed ({r.returncode}): {out}")
+    allowed = ("linux-vdso", "ld-linux", "libc.so", "libm.so", "libz.so", "libdl", "librt", "libpthread")
+    return [
+        line.strip()
+        for line in r.stdout.splitlines()
+        if line.strip() and ("not found" in line or (prefix not in line and not any(a in line for a in allowed)))
+    ]
+
+
 class InstallFFmpeg(Job):
     """Build FFmpeg from source into a job output, so no cluster/system FFmpeg is needed.
 
@@ -163,18 +185,7 @@ class InstallFFmpeg(Job):
         # Fail loud if the build is not actually portable -- the whole point of
         # PORTABLE_FFMPEG_OPTIONS. `ldd` must show nothing beyond libc/libm/libz and our own libav*,
         # otherwise this binary will die on some other node exactly as the pre-2026-07-23 build did.
-        ldd = subprocess.run(
-            ["ldd", f"{self.out_path.get()}/bin/ffmpeg"],
-            capture_output=True,
-            text=True,
-            env={**os.environ, "LD_LIBRARY_PATH": f"{self.out_path.get()}/lib"},
-        ).stdout
-        allowed = ("linux-vdso", "ld-linux", "libc.so", "libm.so", "libz.so", "libdl", "librt", "libpthread")
-        stray = [
-            line.strip()
-            for line in ldd.splitlines()
-            if line.strip() and self.out_path.get() not in line and not any(a in line for a in allowed)
-        ]
+        stray = ldd_stray_deps(self.out_path.get())
         assert not stray, (
             f"FFmpeg build is not portable -- unexpected external deps: {stray}. "
             f"Something slipped past --disable-autodetect; add an explicit --disable-* for it."

@@ -95,7 +95,8 @@ class DownloadArchive(Job):
                 )
                 rc = subprocess.run(  # --no-progress-meter: curl's default meter writes a line a second into log.run.N, which for a
                     # multi-hour transfer buries everything else in it.
-                    ["curl", "-fL", "-C", "-", "--retry", "3", "--no-progress-meter", "-o", part, self.url]
+                    ["curl", "-fL", "-C", "-", "--retry", "3", "--no-progress-meter", "-o", part, self.url],
+                    check=False,
                 ).returncode
                 if rc == 0:
                     break

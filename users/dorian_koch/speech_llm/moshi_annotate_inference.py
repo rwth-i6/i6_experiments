@@ -287,7 +287,7 @@ def annotate_hf_to_hf(
     # Snapshot GPU state so any hang records the node's GPU condition. The 30s
     # subprocess timeout is a real OS-level kill, so this cannot hang us itself.
     try:
-        smi = subprocess.run(["nvidia-smi"], capture_output=True, text=True, timeout=30)
+        smi = subprocess.run(["nvidia-smi"], capture_output=True, text=True, timeout=30, check=False)
         _log.info("nvidia-smi at load:\n%s", smi.stdout)
     except Exception as e:
         _log.warning("nvidia-smi failed: %r", e)

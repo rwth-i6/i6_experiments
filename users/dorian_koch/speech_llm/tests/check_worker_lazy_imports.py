@@ -111,7 +111,9 @@ def modules(only):
 
 def check(mod, lazy):
     env = {**os.environ, "CUDA_HOME": os.environ.get("CUDA_HOME", "/usr"), "PYTHONPATH": ""}
-    r = subprocess.run([sys.executable, "-c", CHILD, mod, json.dumps(lazy)], capture_output=True, text=True, env=env)
+    r = subprocess.run(
+        [sys.executable, "-c", CHILD, mod, json.dumps(lazy)], capture_output=True, text=True, env=env, check=False
+    )
     if r.returncode:
         return [
             f"(module import itself failed: {r.stderr.strip().splitlines()[-1] if r.stderr.strip() else r.returncode})"
@@ -146,7 +148,7 @@ def main():
         "import i6_experiments.users.dorian_koch.jobs.sqsh_venv, i6_experiments.users.dorian_koch.jobs.venv\n"
         "import i6_experiments.users.dorian_koch.jobs.hf, i6_experiments.users.dorian_koch.jobs.io\n"
     )
-    r = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=False)
     assert r.returncode == 0, f"jobs.* needs returnn/i6_core:\n{r.stderr[-1500:]}"
     print(f"check_worker_lazy_imports: OK ({len(todo)} Job modules, their lazy imports resolve after the worker chdir)")
 

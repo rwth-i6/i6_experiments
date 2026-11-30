@@ -114,7 +114,7 @@ def run_one(path: str, spec: dict, root: str) -> dict:
     t0 = time.time()
     try:
         p = subprocess.run(argv, cwd=root, env=env, capture_output=True, text=True,
-                           timeout=spec.get("timeout", DEFAULT_TIMEOUT), errors="replace")  # fmt: skip
+                           timeout=spec.get("timeout", DEFAULT_TIMEOUT), errors="replace", check=False)  # fmt: skip
         status = "pass" if p.returncode == 0 else "fail"
         tail = (p.stdout + p.stderr)[-3000:]
     except subprocess.TimeoutExpired as e:
@@ -219,7 +219,7 @@ set -u
 cd {root}
 python3 {me} --jobs {args.jobs} --out {args.out}{only}
 """)
-    out = subprocess.run(["sbatch", script], capture_output=True, text=True)
+    out = subprocess.run(["sbatch", script], capture_output=True, text=True, check=False)
     print(out.stdout.strip() or out.stderr.strip())
     print(f"log: {d}/guards_{stamp}.log; report: {args.out}/guards_<time>.json (--report)")
     return out.returncode

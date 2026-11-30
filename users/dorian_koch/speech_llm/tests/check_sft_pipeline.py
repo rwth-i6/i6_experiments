@@ -376,7 +376,7 @@ def check_task_cwd() -> list[str]:
 
     with tempfile.TemporaryDirectory() as d:
         r = subprocess.run([sys.executable, "-c", _TASK_CWD_PROBE, d] + (["mutant"] if _TASK_CWD_MUTANT else []),
-                           cwd=SETUP, capture_output=True, text=True, timeout=120)  # fmt: skip
+                           cwd=SETUP, capture_output=True, text=True, timeout=120, check=False)  # fmt: skip
     out = r.stdout.strip().splitlines()
     if r.returncode or not out or not os.path.exists(out[-1]):
         return [f"the Parakeet worker is not found from a job's work dir: {(r.stderr.strip().splitlines() or ['?'])[-1]}"]

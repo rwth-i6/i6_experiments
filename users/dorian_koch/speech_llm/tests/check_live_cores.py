@@ -220,7 +220,9 @@ def node_eval(expr: str):
     node = shutil.which("node")
     if node is None:
         return None
-    r = subprocess.run([node, "-e", f"console.log(JSON.stringify({expr}))"], capture_output=True, text=True, timeout=60)
+    r = subprocess.run(
+        [node, "-e", f"console.log(JSON.stringify({expr}))"], capture_output=True, text=True, timeout=60, check=False
+    )
     return json.loads(r.stdout) if r.returncode == 0 else f"node failed: {r.stderr[:200]}"
 
 

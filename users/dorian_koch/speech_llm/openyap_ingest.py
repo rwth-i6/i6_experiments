@@ -17,6 +17,7 @@ The pure helpers live in ``moshi_family/openyap_common.py`` (loaded by path here
 
 from __future__ import annotations
 
+from typing import ClassVar
 import json
 import os
 
@@ -198,7 +199,7 @@ class OpenYapEpisodeIngest(Job):
     lives), ``convs_per_part`` (arrow layout), ``rqmt``. Resumable (``resume="run"``): never
     ``hpc-rerun --include-interrupted`` it."""
 
-    __sis_hash_exclude__ = {"max_items": 0}
+    __sis_hash_exclude__: ClassVar[dict] = {"max_items": 0}
 
     def __init__(
         self,

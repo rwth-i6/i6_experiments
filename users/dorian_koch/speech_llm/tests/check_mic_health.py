@@ -119,7 +119,9 @@ def js_checks() -> None:
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
         f.write(JS_DRIVER)
     try:
-        r = subprocess.run([node, f.name, str(ls.MIC_HEALTH_JS)], capture_output=True, text=True, timeout=120)
+        r = subprocess.run(
+            [node, f.name, str(ls.MIC_HEALTH_JS)], capture_output=True, text=True, timeout=120, check=False
+        )
     finally:
         os.unlink(f.name)
     check(r.returncode == 0, f"node ran mic_health.js ({r.stderr.strip()[:300]})")

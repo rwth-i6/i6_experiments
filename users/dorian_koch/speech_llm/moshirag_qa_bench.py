@@ -31,6 +31,7 @@ Jobs: :class:`MRQADownload` -> :class:`MRQAData` -> (``SpeechInference`` via ``s
 
 from __future__ import annotations
 
+from typing import ClassVar
 import dataclasses
 import json
 import math
@@ -164,7 +165,7 @@ class MRQAData(Job):
     ``subsets``: only these sets (None = all four).
     """
 
-    __sis_hash_exclude__ = {"subsets": None}
+    __sis_hash_exclude__: ClassVar[dict] = {"subsets": None}
 
     def __init__(self, *, data_dir: tk.Path, n_per_subset: int | None = None, subsets: tuple | None = None):
         self.data_dir = data_dir
@@ -442,7 +443,7 @@ class MRQAScore(Job):
     #: 2 = + the full-reply verdict columns (2026-10-01). ``spoke`` counts replies with >= 1 word since 2026-10-29,
     #: without a bump (no verdict changes): a summary without ``rules.spoke`` counted any non-empty text as spoken.
     __sis_version__ = 2
-    __sis_hash_exclude__ = {"judge_seed": JUDGE_SEED}
+    __sis_hash_exclude__: ClassVar[dict] = {"judge_seed": JUDGE_SEED}
 
     def __init__(
         self,

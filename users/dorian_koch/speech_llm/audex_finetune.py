@@ -11,6 +11,7 @@ The Audex-2B checkpoint is snapshot-downloaded lazily by ``AudexDuplexLM.from_pr
 node (HF cache on hpcwork), so no separate download job is needed.
 """
 
+from typing import ClassVar
 import json
 
 from sisyphus import Job, Task
@@ -92,7 +93,7 @@ class AudexDuplexFinetune(Job):
     """Stage-0 frozen-backbone audio warmup for AudexDuplex (Audex-2B trunk frozen; train the Mimi audio
     embeddings + depformer). Renders the launcher YAML + runs it via torchrun on a single GPU."""
 
-    __sis_hash_exclude__ = {
+    __sis_hash_exclude__: ClassVar[dict] = {
         "warmup_steps": 100,
         "grad_accum": 8,
         "per_gpu_batch": 1,

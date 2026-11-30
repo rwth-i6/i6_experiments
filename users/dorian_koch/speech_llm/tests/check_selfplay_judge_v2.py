@@ -30,6 +30,7 @@ Recipe venv, login node, ~1 min:
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_selfplay_judge_v2.py
 """
 
+from typing import ClassVar
 import contextlib
 import json
 import os
@@ -262,7 +263,7 @@ class _Msg:
 
 
 class StubClient:
-    calls = {}
+    calls: ClassVar[dict] = {}
     mode = "retry_once"
 
     def __init__(self, **_):

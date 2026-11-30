@@ -143,7 +143,7 @@ class TurnBenchScore(Job):
         # rich wraps to the terminal width, and a wrapped table is unparseable. Pin it wide.
         env["COLUMNS"] = "240"
         env["TERM"] = "dumb"
-        proc = subprocess.run(cmd, cwd=repo, env=env, capture_output=True, text=True)
+        proc = subprocess.run(cmd, cwd=repo, env=env, capture_output=True, text=True, check=False)
         log = proc.stdout + "\n" + proc.stderr
         with open(self.out_log.get_path(), "w") as f:
             f.write(log)

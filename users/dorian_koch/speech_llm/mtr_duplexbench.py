@@ -23,6 +23,7 @@ dimensions + interruption/pause/background + sharding are incremental follow-ons
 
 from __future__ import annotations
 
+from typing import ClassVar
 import json
 import os
 import re
@@ -61,7 +62,7 @@ class MTRDownload(Job):
     mini_task (needs internet); ``snapshot_download`` resolves LFS. One-time + cached.
     """
 
-    __sis_hash_exclude__ = {"revision": MTR_DATA_REVISION}
+    __sis_hash_exclude__: ClassVar[dict] = {"revision": MTR_DATA_REVISION}
 
     def __init__(self, *, hf_repo: str = MTR_HF_REPO, revision: str = MTR_DATA_REVISION):
         self.hf_repo = hf_repo
@@ -87,7 +88,7 @@ class MTRCodeDownload(Job):
     scoring scripts -- the HF *dataset* ships data only, NOT the eval code. Login-node mini_task (needs
     internet). One-time + cached; output dir IS the repo root (holds ``Eval/``)."""
 
-    __sis_hash_exclude__ = {"commit": MTR_CODE_COMMIT}
+    __sis_hash_exclude__: ClassVar[dict] = {"commit": MTR_CODE_COMMIT}
 
     def __init__(self, *, repo_url: str = MTR_CODE_REPO, commit: str = MTR_CODE_COMMIT):
         self.repo_url = repo_url
@@ -132,7 +133,7 @@ class MTRDuplexInference(Job):
     # gets 2 from mtr_benchmark_py; never pass 1 for them.
     # ``batch_size`` (excluded at 1): dialogues per forward (engines with ``reply_batch``: PersonaPlex). A protocol
     # setting, not a speed knob -- the per-row random draws differ from B=1 -- so it is hashed when set.
-    __sis_hash_exclude__ = {"retrieval_llm": None, "engine_version": 1, "batch_size": 1}
+    __sis_hash_exclude__: ClassVar[dict] = {"retrieval_llm": None, "engine_version": 1, "batch_size": 1}
 
     def __init__(
         self,
@@ -258,7 +259,7 @@ class MTRDuplexEval(Job):
     #: silence was longer than the pause (1403 of 2000 rounds had an empty window), so the talk-over check passed
     #: trivially. Re-scores without re-inference. The pause cells evaluated before 2026-10-29 keep the empty windows
     #: (legacy pins, not re-run: MTR is not in use); mtr_benchmark_py turns it on for every new pause cell.
-    __sis_hash_exclude__ = {"code_version": 1, "redetect_pause": False}
+    __sis_hash_exclude__: ClassVar[dict] = {"code_version": 1, "redetect_pause": False}
 
     def __init__(
         self,
@@ -526,7 +527,7 @@ class MTRJudge(Job):
     ``code_version`` (excluded at 1): see :data:`MTR_JUDGE_CODE_VERSION`.
     """
 
-    __sis_hash_exclude__ = {"code_version": 1}
+    __sis_hash_exclude__: ClassVar[dict] = {"code_version": 1}
 
     def __init__(
         self,

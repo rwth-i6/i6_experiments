@@ -11,6 +11,7 @@ read access (the train-time process never touches the permission-restricted corp
 
 from __future__ import annotations
 
+from typing import ClassVar
 import os
 
 from sisyphus import Job, Task, tk
@@ -25,7 +26,7 @@ class RLFisherSegments(Job):
     ``cutset_manifest`` is a lhotse ``CutSet`` jsonl (e.g. ``get_fisher_original_cutset()``); ``MonoCut``
     user channel + turn supervisions are required. CPU-only (Silero VAD runs on CPU)."""
 
-    __sis_hash_exclude__ = {"vad_backend": "silero", "sample_rate": 24000, "seed": 0, "rqmt": None}
+    __sis_hash_exclude__: ClassVar[dict] = {"vad_backend": "silero", "sample_rate": 24000, "seed": 0, "rqmt": None}
 
     def __init__(
         self,

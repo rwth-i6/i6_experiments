@@ -51,6 +51,7 @@ Run from the setup root, CPU, ~40 s:
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_train_perf.py
 """
 
+from typing import ClassVar
 import ast
 import inspect
 import os
@@ -396,7 +397,7 @@ print("[4] length bucketing")
 
 class FakeTable:
     num_rows = 37
-    column_names = ["id"]
+    column_names: ClassVar[list] = ["id"]
 
 
 LENS = np.random.default_rng(3).integers(20, 90, size=FakeTable.num_rows)

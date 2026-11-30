@@ -13,6 +13,7 @@ accepted token) is handled by Sisyphus injecting ``HF_TOKEN`` into the job env (
 
 from __future__ import annotations
 
+from typing import ClassVar
 import os
 
 from sisyphus import Job, Task, tk
@@ -24,7 +25,7 @@ from .inference_harness import _moshi_family_pythonpath
 class SpeakerSeparationBenchmarkJob(Job):
     """Score one separator on a dual-channel corpus (mix -> separate -> PIT SI-SDR/SI-SDRi)."""
 
-    __sis_hash_exclude__ = {"sample_rate": 16000, "num_examples": 3, "rqmt": None}
+    __sis_hash_exclude__: ClassVar[dict] = {"sample_rate": 16000, "num_examples": 3, "rqmt": None}
 
     def __init__(
         self,

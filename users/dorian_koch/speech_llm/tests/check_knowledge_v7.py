@@ -286,7 +286,7 @@ cmd = [sys.executable, "-m", "moshi_family.knowledge_codes", "--out", out, "--vo
        "--assistant_audio", f"{PILOT_SLICE}={vc_d}", "--user_augment", json.dumps(cfg), "--system_prompt", QA_ROLE,
        "--loudness_norm", json.dumps(LOUDNESS), "--device", "cpu", "--workers", "2",
        "--progress", os.path.join(tmp, "progress.json"), f"{PILOT_SLICE}={ann_d}"]  # fmt: skip
-r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+r = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
 print("\n".join("    " + ln for ln in (r.stdout + r.stderr).strip().splitlines()[-3:]))
 ck(r.returncode == 0, "worker exit 0")
 kt = read_arrow_table(out)
@@ -420,7 +420,7 @@ meta_p = os.path.join(tmp, "meta.npz")
 r = subprocess.run(
     [sys.executable, "-m", "moshi_family.knowledge_concat", "--codes", k3, "--out", meta_p,
      f"{PILOT_SLICE}={os.path.realpath(os.path.join(V6, PILOT_SLICE, 'chatterbox_inference'))}"],
-    env=env, capture_output=True, text=True,
+    env=env, capture_output=True, text=True, check=False,
 )  # fmt: skip
 ck(r.returncode == 0, "KnowledgeConcatMeta worker on the v7 rows", (r.stdout + r.stderr).strip().splitlines()[-1][:160])
 k3t = read_arrow_table(k3)

@@ -14,6 +14,7 @@ lora.safetensors``), so an RL-tuned model evaluates through the unchanged
 
 from __future__ import annotations
 
+from typing import ClassVar
 from sisyphus import Job, Task, tk
 
 from .finetune import (
@@ -377,7 +378,7 @@ class RLFinetune(Job):
     the run is identified by its GRPO knobs. ``segment_source="synthetic"`` + ``vad_backend="energy"``
     is the dependency-free smoke configuration (no real training signal, no ``silero-vad``)."""
 
-    __sis_hash_exclude__ = {
+    __sis_hash_exclude__: ClassVar[dict] = {
         "warmup_steps": 100,
         "grad_accum": 2,
         "group_micro_batch": 4,

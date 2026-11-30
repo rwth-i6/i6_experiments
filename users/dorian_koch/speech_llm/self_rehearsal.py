@@ -50,6 +50,7 @@ regeneration.
 
 from __future__ import annotations
 
+from typing import ClassVar
 import json
 import re
 
@@ -274,7 +275,7 @@ class MoshiRolloutToDialogue(Job):
     counted and dropped rather than silently skipped.
     """
 
-    __sis_hash_exclude__ = {
+    __sis_hash_exclude__: ClassVar[dict] = {
         # Bump to force regeneration after changing the filter functions above (they are module
         # code, invisible to the hash, so an edit would otherwise silently reuse the old corpus --
         # the same trap `templates_version` exists for in hf_to_dialogue).

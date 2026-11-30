@@ -1103,5 +1103,8 @@
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_podcast_episode_worker.py": {
   "env": "setup"
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_ffmpeg_ldd.py": {
+  "env": "setup"
  }
 }

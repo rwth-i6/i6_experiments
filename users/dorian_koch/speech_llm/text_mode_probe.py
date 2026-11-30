@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
 import subprocess
 
 from sisyphus import Job, Task, tk
@@ -17,7 +18,7 @@ class TextModeKnowledgeProbe(Job):
     ``LLMGrading``. Gap-ladder knobs (2026-10-12, hash-excluded at their defaults): ``prompt`` "persona" (PersonaPlex's
     system prompt + the question text, no shots), ``temp`` > 0 (sampled, top-k 25, ``seed``), ``max_new``."""
 
-    __sis_hash_exclude__ = {"prompt": "fewshot", "temp": 0.0, "seed": 0, "max_new": None}
+    __sis_hash_exclude__: ClassVar[dict] = {"prompt": "fewshot", "temp": 0.0, "seed": 0, "max_new": None}
 
     def __init__(
         self,

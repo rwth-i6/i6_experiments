@@ -19,6 +19,7 @@ PersonaPlex paper built its own QA data (arXiv 2602.06053, section 3.2):
 
 from __future__ import annotations
 
+from typing import ClassVar
 import json
 import os
 import subprocess
@@ -239,7 +240,7 @@ class KnowledgeUserWordsCTC(Job):
 
     #: drop_rows_with_failed_turns: a row in which any user turn failed to align gets other_ok=False (no user-text
     #: supervision) instead of PAD over that turn. Default for new corpora; False = the sidecars built before 2026-10-29.
-    __sis_hash_exclude__ = {"drop_rows_with_failed_turns": False}
+    __sis_hash_exclude__: ClassVar[dict] = {"drop_rows_with_failed_turns": False}
 
     def __init__(self, *, corpora: list, venv_python_path: tk.Path, drop_rows_with_failed_turns: bool = True):
         names = [c[0] for c in corpora]

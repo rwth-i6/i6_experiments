@@ -20,6 +20,7 @@ Run from the setup root:
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_checkpoint_early_eval.py
 """
 
+from typing import ClassVar
 import os
 import sys
 import tempfile
@@ -42,7 +43,7 @@ from speech_llm.full_duplex.rl_spec.job import RLFinetuneV2  # noqa: E402
 class _Stub:
     """A training job whose job dir is a temp dir; built with ``object.__new__`` (no graph, no hashing)."""
 
-    tags: set = set()
+    tags: ClassVar[set] = set()
 
     @classmethod
     def make(cls, job_dir: str, outputs: bool):

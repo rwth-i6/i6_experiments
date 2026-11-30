@@ -16,6 +16,7 @@ feed the same per-run ``lora_weights`` / ``lora_config`` overlay seam on ``Speec
 
 from __future__ import annotations
 
+from typing import ClassVar
 import json
 import os
 import re
@@ -211,7 +212,7 @@ class ResolveOverlayCheckpoint(Job):
     as soon as the checkpoint is written, so the eval starts while the run trains (new evals only: hashed when set).
     """
 
-    __sis_hash_exclude__ = {"checkpoint": None}
+    __sis_hash_exclude__: ClassVar[dict] = {"checkpoint": None}
 
     def __init__(
         self,
@@ -400,7 +401,7 @@ class SpeechInference(BackendInferenceMixin, Job):
         ``<ind>/output.wav`` in ``out_dir``, then score with the benchmark's NeMo ASR.
     """
 
-    __sis_hash_exclude__ = {
+    __sis_hash_exclude__: ClassVar[dict] = {
         # Pluggable speech-LLM backend (see speech_backends.py); excluded at the Moshi defaults
         # so a base-Moshi job's hash does not carry unused-feature noise. A non-Moshi backend's
         # server / offline_module / retrieval_llm differ and so already yield a distinct hash.

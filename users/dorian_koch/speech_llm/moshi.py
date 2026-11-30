@@ -1,3 +1,4 @@
+from typing import ClassVar
 from .common import (
     add_torchcodec_to_env,
     job_progress_fraction,
@@ -333,7 +334,7 @@ class MoshiFinetune(Job):
     # New optional params are dropped from the hash when left at these legacy
     # defaults, so existing finetunes (constructed without them) keep their hash
     # and are not re-run. See sisyphus/job.py Job.hash + __sis_hash_exclude__.
-    __sis_hash_exclude__ = {
+    __sis_hash_exclude__: ClassVar[dict] = {
         "duration_sec": 100,
         "audio_jitter_sec": 0.0,
         "num_epochs": None,

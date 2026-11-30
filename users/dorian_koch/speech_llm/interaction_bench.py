@@ -17,6 +17,7 @@ Jobs:
 
 from __future__ import annotations
 
+from typing import ClassVar
 import json
 import os
 import subprocess
@@ -63,7 +64,7 @@ def _full_duplex_dir() -> str:
 class InteractionBenchCode(Job):
     """The harness repo at a pinned commit (login node, needs internet). Output dir = the repo root."""
 
-    __sis_hash_exclude__ = {"commit": IB_CODE_COMMIT}
+    __sis_hash_exclude__: ClassVar[dict] = {"commit": IB_CODE_COMMIT}
 
     def __init__(self, *, repo_url: str = IB_CODE_REPO, commit: str = IB_CODE_COMMIT):
         self.repo_url = repo_url
@@ -114,7 +115,7 @@ class InteractionBenchData(Job):
         except Exception as e:  # noqa: BLE001 -- any network error is a retry
             return repr(e)
 
-    __sis_hash_exclude__ = {"base_dir": None}
+    __sis_hash_exclude__: ClassVar[dict] = {"base_dir": None}
 
     def __init__(
         self, *, file_list: tk.Path, grader_python: tk.Path, pace_s: float = 1.0, base_dir: tk.Path | None = None
@@ -130,6 +131,9 @@ class InteractionBenchData(Job):
         yield Task("run", mini_task=True)
 
     def run(self):
+        """Download every listed file into ``out_dir`` (Drive direct URL, gdown on the last of 5 tries), resuming:
+        files already there are skipped and ``base_dir`` is copied in first. Stops after 20 failures and raises
+        while any file is missing, so a rerun continues."""
         import shutil
 
         files = json.load(open(self.file_list.get_path()))
@@ -148,7 +152,7 @@ class InteractionBenchData(Job):
                 if why and attempt == 4:  # last try: gdown
                     r = subprocess.run(
                         [self.grader_python.get(), "-m", "gdown", "-q", f["id"], "-O", dst + ".part"],
-                        capture_output=True, text=True,
+                        capture_output=True, text=True, check=False,
                     )  # fmt: skip
                     why = "" if r.returncode == 0 else r.stderr.strip()[-300:]
                 if not why and os.path.exists(dst + ".part"):
@@ -178,7 +182,7 @@ class InteractionBenchInference(Job):
     backend id, the HF repo, the finetune overlay (+ LoRA rank). ``task_names`` / ``limit`` restrict the items (smoke);
     ``()`` / 0 = all, hash-excluded at those values."""
 
-    __sis_hash_exclude__ = {"task_names": (), "limit": 0, "overlay": None, "lora_rank": None, "lora_scaling": 2.0}
+    __sis_hash_exclude__: ClassVar[dict] = {"task_names": (), "limit": 0, "overlay": None, "lora_rank": None, "lora_scaling": 2.0}
 
     def __init__(
         self,
@@ -235,7 +239,7 @@ class InteractionBenchGrade(Job):
     system's released recordings from ``data_dir`` and compares every verdict with upstream's (the judge-swap check,
     ``summary["released"]``). ``out_tree`` keeps every transcript, grade file and judge reason."""
 
-    __sis_hash_exclude__ = {"code_version": 1}
+    __sis_hash_exclude__: ClassVar[dict] = {"code_version": 1}
 
     def __init__(
         self,

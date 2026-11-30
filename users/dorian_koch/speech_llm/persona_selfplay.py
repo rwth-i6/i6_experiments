@@ -9,6 +9,7 @@ is one arrow dataset of codes + text streams per conversation, in the podcast co
 
 from __future__ import annotations
 
+from typing import ClassVar
 import os
 import subprocess
 
@@ -90,7 +91,7 @@ class PersonaSelfPlay(Job):
         self.rqmt = {"gpu": 1, "cpu": 4, "mem": 32, "time": 1, "gpu_mem_gb": 94 if big else 80}
 
     #: Added 2026-09-23 (text-temperature grid); every earlier self-play keeps its hash.
-    __sis_hash_exclude__ = {"temp_text": None, "text_sampler": None, "family": "personaplex"}
+    __sis_hash_exclude__: ClassVar[dict] = {"temp_text": None, "text_sampler": None, "family": "personaplex"}
 
     @classmethod
     def hash(cls, parsed_args):

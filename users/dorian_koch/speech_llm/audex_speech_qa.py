@@ -14,6 +14,7 @@ own, transcribed verbatim from the model's ``inference_scripts_hf/audio_utils.py
 ``AudexSpeechS2S``).
 """
 
+from typing import ClassVar
 import json
 
 from sisyphus import Job, Task, tk
@@ -25,7 +26,7 @@ from .clip_store import open_clips
 class AudexSpeechQA(Job):
     """Base Audex-2B answers TTS'd benchmark questions in its native speech-in path -> text answers."""
 
-    __sis_hash_exclude__ = {"max_new_tokens": 256, "batch_report": 20, "code_version": 1}
+    __sis_hash_exclude__: ClassVar[dict] = {"max_new_tokens": 256, "batch_report": 20, "code_version": 1}
 
     def __init__(
         self,

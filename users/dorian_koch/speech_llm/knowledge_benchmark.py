@@ -13,6 +13,7 @@ Usage (from synthetic_train_data.py):
     knowledge_benchmark_py(moshi_checkpoint=ft.out_rundir, tag="moshi_ft")  # fine-tuned
 """
 
+from typing import ClassVar
 from sisyphus import Job, Task, tk
 from datasets import load_from_disk
 import json
@@ -162,7 +163,7 @@ class LLMPreprocess(Job):
     #: 2026-10-29 on the 12,000-row TriviaQA input: 101 answers and 2,514 alias lists differ). Every NEW set takes the
     #: source gold (the default); the sets built before keep False, their hash and rows (``llm_preprocess``,
     #: ``legacy_pins``).
-    __sis_hash_exclude__ = {"gold_from_source": False}
+    __sis_hash_exclude__: ClassVar[dict] = {"gold_from_source": False}
 
     def __init__(self, *, in_hf: tk.Path, llm_name: str = "google/gemma-4-31B-it", gold_from_source: bool = True):
         self.in_hf = in_hf
@@ -241,7 +242,7 @@ class LLMPreprocess(Job):
 class ChatterboxSingleSpeakerInference(Job):
     """Synthesize a single speaker voice from question text using Chatterbox TTS."""
 
-    __sis_hash_exclude__ = {
+    __sis_hash_exclude__: ClassVar[dict] = {
         # Clip storage layout: "wav" writes one <i>.wav per question (the original), "hf" writes a
         # single arrow dataset. Excluded at the "wav" default so every existing benchmark keeps its
         # hash and does NOT re-run; only a caller that opts in to "hf" gets a fresh hash. Consumers
@@ -526,7 +527,7 @@ class WhisperTranscription(Job):
     Hash-excluded at None, so no existing transcription moves.
     """
 
-    __sis_hash_exclude__ = {"asr": None}
+    __sis_hash_exclude__: ClassVar[dict] = {"asr": None}
 
     def __init__(
         self,

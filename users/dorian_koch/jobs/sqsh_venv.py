@@ -118,7 +118,9 @@ def venv_prefix(python: str) -> str:
     root = os.path.dirname(os.path.dirname(str(python)))
     if not is_packed(root):
         return root
-    out = subprocess.run([str(python), "-c", "import sys; print(sys.prefix)"], capture_output=True, text=True)
+    out = subprocess.run(
+        [str(python), "-c", "import sys; print(sys.prefix)"], capture_output=True, text=True, check=False
+    )
     if out.returncode != 0:
         raise RuntimeError(f"packed venv {root} did not start: {out.stderr.strip()}")
     return out.stdout.strip()
@@ -253,7 +255,7 @@ def pack(tree: str, root: str, processors: int | None = None) -> None:
 
 def _freeze(python: str) -> list[str]:
     cmd = [python, "-m", "pip", "list", "--format=freeze", "--disable-pip-version-check"]
-    out = subprocess.run(cmd, capture_output=True, text=True)
+    out = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if out.returncode != 0:
         raise RuntimeError(f"{' '.join(cmd)} failed:\n{out.stderr}")
     return sorted(out.stdout.split())

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
 import subprocess
 
 from sisyphus import Job, Task, tk
@@ -16,7 +17,7 @@ class PersonaPlexVoiceEmbeddings(Job):
     of ``voice_embeddings``). A wav is used WHOLE (upstream's path, no cut); ``codes`` replays a training dataset's
     stored voice prompt (``voice_codes``, e.g. ``KnowledgeDialogueCodes``: the 4 s / 50 frames training saw)."""
 
-    __sis_hash_exclude__ = {"codes": None}
+    __sis_hash_exclude__: ClassVar[dict] = {"codes": None}
 
     def __init__(
         self,

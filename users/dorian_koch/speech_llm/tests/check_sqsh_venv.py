@@ -45,7 +45,7 @@ def check(cond, msg):
 
 
 def run(cmd, env=None, timeout=120):
-    return subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=timeout)
+    return subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=timeout, check=False)
 
 
 def fuse_mounts_under(prefix):
@@ -55,7 +55,7 @@ def fuse_mounts_under(prefix):
 
 def unmount_under(prefix):
     for m in fuse_mounts_under(prefix):
-        subprocess.run(["fusermount3", "-u", "-z", m], capture_output=True)
+        subprocess.run(["fusermount3", "-u", "-z", m], capture_output=True, check=False)
 
 
 def cold_launches(py, n, timeout):

@@ -38,7 +38,7 @@ def _reexec():
     InstallFFmpeg.add_to_env(tk.Path(os.path.realpath("output/ffmpeg")), env)
     add_cuda_npp_to_env(os.path.realpath("output/venv/cuda_npp") + "/bin/python", env)
     add_venv_python_lib_to_env(py, env)
-    sys.exit(subprocess.run([py, os.path.abspath(__file__)], env=env).returncode)
+    sys.exit(subprocess.run([py, os.path.abspath(__file__)], env=env, check=False).returncode)
 
 
 def _from_source(path, names, ns):

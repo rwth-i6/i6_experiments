@@ -34,6 +34,7 @@ the LLM-judged full benchmark stays the metric of record. See ``check_quick_know
 
 from __future__ import annotations
 
+from typing import ClassVar
 import json
 import os
 
@@ -102,7 +103,7 @@ class AliasMatchGrading(Job):
 
     #: The scoring rule (``GRADER_SCHEMA_VERSIONS["alias_match"]``) is in the hash, so bumping it re-scores every tag.
     #: Version 1 (articles stripped anywhere, "Vitamin A" matched "vitamin C") keeps the hash of the jobs before it.
-    __sis_hash_exclude__ = {"grader_version": 1}
+    __sis_hash_exclude__: ClassVar[dict] = {"grader_version": 1}
 
     def __init__(self, *, in_json: tk.Path, grader_version: int = GRADER_SCHEMA_VERSIONS["alias_match"]):
         self.in_json = in_json

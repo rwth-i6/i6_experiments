@@ -51,6 +51,7 @@ after a walltime reschedule rather than losing work.
 
 from __future__ import annotations
 
+from typing import ClassVar
 import json
 import os
 
@@ -133,7 +134,7 @@ def _moshi_pythonpath() -> str:
 class PodcastWorkIndex(Job):
     """Normalise a podcast source into ``num_shards`` episode-grouped, duration-balanced shards."""
 
-    __sis_hash_exclude__ = {"rqmt": None, "user_agent": None}
+    __sis_hash_exclude__: ClassVar[dict] = {"rqmt": None, "user_agent": None}
 
     def __init__(
         self,
@@ -397,7 +398,7 @@ class PodcastWorkIndex(Job):
 class PodcastMimiIngest(Job):
     """Download + Mimi-encode one shard, concurrently, without ever storing the waveform."""
 
-    __sis_hash_exclude__ = {"rqmt": None, "keep_audio": False, "max_items": 0}
+    __sis_hash_exclude__: ClassVar[dict] = {"rqmt": None, "keep_audio": False, "max_items": 0}
 
     def __init__(
         self,
@@ -938,7 +939,7 @@ class PodcastDuplexIngest(Job):
     of the mask approach and buys the thing that makes the corpus worth having.
     """
 
-    __sis_hash_exclude__ = {"rqmt": None, "max_items": 0}
+    __sis_hash_exclude__: ClassVar[dict] = {"rqmt": None, "max_items": 0}
 
     def __init__(
         self,
@@ -1161,7 +1162,7 @@ class PodcastEpisodeIngest(Job):
     # alignments in the corpus. Excluding them unconditionally would let an ASR and a no-ASR corpus
     # hash identically -- and the enabling argument, `asr_venv_python`, is a PATH we must drop, so
     # these two are the only hashed record that ASR ran at all.
-    __sis_hash_exclude__ = {
+    __sis_hash_exclude__: ClassVar[dict] = {
         "rqmt": None,
         "max_items": 0,
         "asr_backend": None,
@@ -1558,7 +1559,7 @@ class PodcastDialogueSlice(Job):
     # `drop_channel_collisions` is excluded only at its False default (the corpora built before it
     # existed keep their hash); set, it is HASHED -- it removes rows, i.e. changes the corpus.
     # `min_intruder_sec` likewise, at its 0.0 default (= DuplexChat's slicing exactly).
-    __sis_hash_exclude__ = {
+    __sis_hash_exclude__: ClassVar[dict] = {
         "rqmt": None,
         "rows_per_part": 2000,
         "drop_channel_collisions": False,
@@ -1977,7 +1978,7 @@ class PodcastCodesTrainData(Job):
     """
 
     # `window_select=None` is excluded so that adding the knob moved no existing corpus's hash.
-    __sis_hash_exclude__ = {"rqmt": None, "window_select": None}
+    __sis_hash_exclude__: ClassVar[dict] = {"rqmt": None, "window_select": None}
 
     def __init__(
         self,
