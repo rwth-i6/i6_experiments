@@ -13,7 +13,12 @@ dir under work/ fails, dependency or not (2026-11-30). Until then a string plus 
 was allowed; that kept a hash that moves with the setup root (a worktree view re-hashed 72 jobs). Pass the job's
 ``tk.Path``; the jobs declared with a string keep their hash through ``legacy_path_hash.legacy_str_hashed`` (frozen).
 ``KNOWN`` lists deliberate exceptions; anything else fails. ``--strict`` ignores ``KNOWN``.
-``--mutant unwrap_legacy``: every legacy wrapper replaced by its old string (= the code before 2026-11-30) -> fails.
+Also fails on any other absolute path STRING (under ``PATH_ROOTS``) in an argument the job's hash depends on: a path
+is a ``tk.Path`` (a job's output object, else ``tk.Path("<absolute path>")``), never a string (2026-11-30, the rule
+that replaced ``data_files.py``). The two data files declared as strings before then hash as those strings through
+``legacy_path_hash.legacy_str_hashed`` (frozen sites).
+``--mutant unwrap_legacy``: every legacy wrapper replaced by its old string (= the code before 2026-11-30) -> fails
+(the job-output strings and the data-file strings both).
 Also fails on a ``tk.Path`` used as a dict KEY in a job's attributes that is not a recorded input: Sisyphus does not
 walk dict keys, so the job runs before that path exists (``AggregateFoldersJob`` until 2026-10-29, now ``add_input``).
 2026-10-16: the four sites found at creation (TEXT_PROBE_QUESTIONS, VOICE_WAVS_JOB['know'], two --voice_prompt_dir
@@ -46,6 +51,8 @@ for _s, _want in (
 ):
     _m = JOB_DIR.search(_s)
     assert (_m.group(1) if _m else None) == _want, (_s, _m and _m.group(1))
+#: a string under these roots is a filesystem path (a str elsewhere, e.g. ``/usr/bin/…`` or a URL, is not checked)
+PATH_ROOTS = ("/rwthfs/", "/home/", "/hpcwork/", "/work/", "/p/", "/net/")
 #: target job (Class.hash) -> where the raw path is built. Convert these; never add to this list.
 KNOWN = {
     "CreateVenv.vllm_venv_v030": "common.py _VLLM_VENV_JOB (deliberate: hash_overwrite-fixed id, documented)",
@@ -80,6 +87,45 @@ def key_paths(v, depth=0):
             yield from key_paths(x, depth + 1)
 
 
+def path_strings(x, seen, out):
+    """Every absolute path string (``PATH_ROOTS``) inside ``x``: containers and plain objects (rl_spec components)
+    are walked; ``tk.Path`` objects and jobs are not (a path object is the right form)."""
+    if id(x) in seen:
+        return
+    seen.add(id(x))
+    if isinstance(x, str):
+        if x.startswith(PATH_ROOTS):
+            out.append(x)
+    elif isinstance(x, dict):
+        for k, v in x.items():
+            path_strings(k, seen, out)
+            path_strings(v, seen, out)
+    elif isinstance(x, (list, tuple, set, frozenset)):
+        for v in x:
+            path_strings(v, seen, out)
+    elif (
+        hasattr(x, "__dict__")
+        and not isinstance(x, (type, AbstractPath))
+        and not hasattr(x, "_sis_id")
+        and not callable(x)
+    ):
+        for v in vars(x).values():
+            path_strings(v, seen, out)
+
+
+def hashed_path_strings(j) -> list[tuple[str, str]]:
+    """``path_strings`` of the job's arguments, only those its hash depends on (that argument changed -> new id; a
+    ``CreateVenv`` with ``hash_overwrite`` hashes no argument)."""
+    kw = getattr(j, "_sis_kwargs", {})
+    out = []
+    for name, v in kw.items():
+        found = []
+        path_strings(v, set(), found)
+        if found and type(j).hash({**kw, name: ("__probe__", v)}) != type(j).hash(kw):
+            out += [(name, s) for s in found]
+    return out
+
+
 def unregistered_key_paths(j) -> list[str]:
     return sorted(
         {
@@ -96,19 +142,25 @@ def main():
     strict = "--strict" in sys.argv
     config_manager.load_configs(["recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"])
     if "--mutant" in sys.argv and sys.argv[sys.argv.index("--mutant") + 1] == "unwrap_legacy":
-        from i6_experiments.users.dorian_koch.speech_llm.legacy_path_hash import LegacyStrHashedPath
+        from i6_experiments.users.dorian_koch.speech_llm.legacy_path_hash import as_legacy_strings as unwrap_legacy
 
         for j in tk.sis_graph.jobs():
-            if isinstance(getattr(j, "offline_extra_args", None), tuple):
-                j.offline_extra_args = tuple(
-                    a.legacy_str if isinstance(a, LegacyStrHashedPath) else a for a in j.offline_extra_args
-                )
-    found, keyed = {}, {}
+            for k, v in list(vars(j).items()):
+                if not k.startswith("_sis"):
+                    setattr(j, k, unwrap_legacy(v))
+            j._sis_kwargs = {k: unwrap_legacy(v) for k, v in getattr(j, "_sis_kwargs", {}).items()}
+    found, keyed, strs = {}, {}, {}
     for j in tk.sis_graph.jobs():
         reader = f"{type(j).__name__}.{os.path.basename(j._sis_path()).split('.')[-1]}"
         bad_keys = unregistered_key_paths(j)
         if bad_keys:
             keyed[reader] = bad_keys
+        for name, s in hashed_path_strings(j):
+            m = JOB_DIR.search(s)
+            if m:  # a job dir, also inside an argument's dataclass (the attribute scan below walks containers only)
+                found.setdefault(m.group(1), set()).add(f"{reader}.{name}")
+            else:
+                strs.setdefault(reader, []).append(f"{name}: {s}")
         for p in j._sis_inputs:
             if p.creator is None:
                 m = JOB_DIR.search(str(p))
@@ -123,6 +175,8 @@ def main():
                     found.setdefault(m.group(1), set()).add(f"{reader}.{k}")
     for r, ks in sorted(keyed.items()):
         print(f"FAIL  {r}: {len(ks)} tk.Path dict key(s) not recorded as inputs: {ks[:2]}")
+    for r, ss in sorted(strs.items()):
+        print(f"FAIL  {r}: {len(ss)} hashed path string(s), pass a tk.Path: {ss[:2]}")
     # can fail: a job holding a path only as a dict key is flagged
     from i6_experiments.users.dorian_koch.jobs.io import AggregateFoldersJob
 
@@ -139,9 +193,13 @@ def main():
         raise SystemExit(
             f"check_no_raw_job_paths: {len(keyed)} job(s) take a tk.Path only as a dict key (add_input it)"
         )
+    if strs:
+        raise SystemExit(f"check_no_raw_job_paths: {len(strs)} job(s) hash a path given as a string (pass a tk.Path)")
     if bad:
         raise SystemExit(f"check_no_raw_job_paths: {len(bad)} job dir(s) reached by raw path (pass the job's output)")
-    print(f"check_no_raw_job_paths: OK ({len(found)} deliberate exception(s), no raw-path reader)")
+    print(
+        f"check_no_raw_job_paths: OK ({len(found)} deliberate exception(s), no raw-path reader, no hashed path string)"
+    )
 
 
 if __name__ == "__main__":

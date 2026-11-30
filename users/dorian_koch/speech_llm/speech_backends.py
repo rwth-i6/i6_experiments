@@ -34,7 +34,9 @@ import os
 from dataclasses import dataclass
 from typing import Callable
 
-from .data_files import data_str
+from sisyphus import tk
+
+from .legacy_path_hash import legacy_str_hashed
 from .moshi_client import MoshiFileClient, _ws_url, moshi_server
 
 
@@ -403,15 +405,17 @@ def kame_family_backend_spec(hf_repo: str = "SakanaAI/kame", inject_at_s: float 
 
 
 #: The reference voice of the Haru evaluations: the voice bank's ``jre00`` prompt (4 s) as audio. A file, so the
-#: driver needs no Mimi; hashed driver argument, by its frozen key (``data_files``: the location may move, no hash does).
-HARU_EVAL_VOICE = data_str("talk/voice_bank/previews/jre00.wav")
+#: driver needs no Mimi. A ``tk.Path`` in the hashed driver arguments (and ``HaruModel.voice``), hashed as the plain
+#: string it was declared with before 2026-11-30 (``legacy_path_hash``, frozen site): moving the file re-hashes them.
+# hash pinned to its pre-2026-11-30 value (a raw str hash: no hash_overwrite can give it, a Path hashes as "(Path, ...")
+HARU_EVAL_VOICE = legacy_str_hashed(tk.Path("/hpcwork/p0023999/tt201262/talk/voice_bank/previews/jre00.wav"))
 #: PersonaPlex's default role (``moshi_family.personaplex.engine.DEFAULT_SYSTEM_PROMPT``), as Haru's persona.
 TEACHER_PERSONA = "You are a wise and friendly teacher. Answer questions or provide advice in a clear and engaging way."
 
 
 def haru_family_backend_spec(
     system_prompt: str = TEACHER_PERSONA,
-    voice: str = HARU_EVAL_VOICE,
+    voice: str | tk.Path = HARU_EVAL_VOICE,
     max_truncated_frac: float | None = None,
     lora_rank: int | None = None,
     lora_scaling: float = 2.0,
