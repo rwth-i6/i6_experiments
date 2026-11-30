@@ -22,8 +22,9 @@ argument, so its constraint-file paths are fine):
       with every root of ``DATA_ROOTS`` relocated to ``<root>/.`` (the same directory, a different string), and such a
       path or string not under a relocated root was written by hand (``tk.Path(old_abs, hash_overwrite=old_abs)``
       hashes as the helper does but never follows a moved root)
-  [7] one location per key: no two data files in the graph share a ``data:<rel>`` key (the same ``rel`` read under
-      two roots would be two files hashed as one; a key names one file, whichever root holds it)
+  [7] one location per key: no two data files share a key (the same ``rel`` read under two roots would be two files
+      hashed as one; a key names one file, whichever root holds it). Every ``data_str`` / ``data_path`` made during the
+      graph load is recorded, not only what the graph keeps: such two jobs hash alike, so the graph holds one
 The relocation also makes [2] and the graph's own pinned ids check a valid root move (2026-11-30: [2] compared the
 location to the frozen key, so it failed after any root move).
 ``--mutant abs_str``: ``data_str`` returns the plain absolute path (= the code before 2026-11-30) -> [1] fails.
@@ -215,6 +216,16 @@ def main():
             return real_str(rel, root)
 
         df.data_str = two_roots
+    # [7] records every data file as it is made, not from the graph: two jobs that differ only in the root of a
+    # shared rel hash alike, so Sisyphus keeps one of them and the graph shows one location
+    made, real_made = collections.defaultdict(set), df.data_str
+
+    def recording(rel, root="project"):
+        s = real_made(rel, root)
+        made[s.hash_key].add(str(s))
+        return s
+
+    df.data_str = recording
     try:
         config_manager.load_configs(["recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"])
     except Exception as e:  # moved hashes break the graph's own pinned-id assertions (e.g. --mutant no_legacy)
@@ -254,6 +265,8 @@ def main():
         print(f"  HAND  {cls} {key} at {loc}  ({len(ids)} job(s), e.g. {sorted(ids)[0]})")
     check("[6] every data file located through its root (no hand-written path with a data key)", not hand,
           f"{sum(len(v) for v in hand.values())} job(s)")  # fmt: skip
+    for key, locs in made.items():
+        where[key] |= locs
     shared = {k: sorted(v) for k, v in where.items() if len(v) > 1}
     check("[7] one location per data key", not shared, shared)
     print(f"\n{'ALL PASS' if not FAILS else f'{len(FAILS)} FAILED: {FAILS}'}")
