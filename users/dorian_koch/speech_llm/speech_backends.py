@@ -34,6 +34,7 @@ import os
 from dataclasses import dataclass
 from typing import Callable
 
+from .data_files import data_str
 from .moshi_client import MoshiFileClient, _ws_url, moshi_server
 
 
@@ -402,8 +403,8 @@ def kame_family_backend_spec(hf_repo: str = "SakanaAI/kame", inject_at_s: float 
 
 
 #: The reference voice of the Haru evaluations: the voice bank's ``jre00`` prompt (4 s) as audio. A file, so the
-#: driver needs no Mimi; its path is in the hashed driver arguments.
-HARU_EVAL_VOICE = "/hpcwork/p0023999/tt201262/talk/voice_bank/previews/jre00.wav"
+#: driver needs no Mimi; hashed driver argument, by its frozen key (``data_files``: the location may move, no hash does).
+HARU_EVAL_VOICE = data_str("talk/voice_bank/previews/jre00.wav")
 #: PersonaPlex's default role (``moshi_family.personaplex.engine.DEFAULT_SYSTEM_PROMPT``), as Haru's persona.
 TEACHER_PERSONA = "You are a wise and friendly teacher. Answer questions or provide advice in a clear and engaging way."
 
