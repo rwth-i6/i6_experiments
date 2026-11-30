@@ -9,8 +9,12 @@ temp dir, the events written to a temp ``STEWARD_ROOT``. What would go wrong wit
   * the dedupe breaks -> one event per manager cycle (~360 an hour per errored job)
   * a rerun that errors again is NOT a new event (error mtime not in the key) -> the owner never hears of it
   * a writer exception reaches the manager -> the manager loop dies
+  * a job rerun with --finished that finishes again is NOT a new event (finish keyed by state only) -> its owner
+    never hears of the second finish; or the cleanup to finished.tar.gz (or the upgrade from the bare "finished" key)
+    announces old finishes again
 
-Mutants (``--mutant``): ``no_dedupe`` (key changes every call), ``no_mtime`` (errors keyed by state only).
+Mutants (``--mutant``): ``no_dedupe`` (key changes every call), ``no_mtime`` (errors keyed by state only),
+``no_finish_mtime`` (finishes keyed by state only).
 
 Run from the setup root:
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_steward_events.py
@@ -79,7 +83,7 @@ def call(fn, job):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mutant", choices=["no_dedupe", "no_mtime"])
+    ap.add_argument("--mutant", choices=["no_dedupe", "no_mtime", "no_finish_mtime"])
     a = ap.parse_args()
     from sisyphus import global_settings as gs
     from i6_experiments.users.dorian_koch.misc import steward_events as se
@@ -88,6 +92,9 @@ def main():
         se._key = lambda job_dir, state: f"{state}@{time.time()}"
     elif a.mutant == "no_mtime":
         se._key = lambda job_dir, state: state
+    elif a.mutant == "no_finish_mtime":
+        real_key = se._key
+        se._key = lambda job_dir, state: state if state == "finished" else real_key(job_dir, state)
 
     work = os.path.join(ROOT, "work")
     job = FakeJob("i6_experiments/users/x/Probe.abcdefABCDEF", work)
@@ -115,10 +122,30 @@ def main():
     call(gs.on_job_failure, job)
     check("the rerun failing again is a new event", len(lines()) == 2, len(lines()))
     os.makedirs(os.path.join(job._dir, "output"), exist_ok=True)
+    Path(job._dir, "finished").write_text("")
     call(gs.on_job_finished, job)
     call(gs.on_job_finished, job)
     st = [e["state"] for e in lines()]
     check("finished -> one finished event", st.count("finished") == 1, st)
+    Path(job._dir, "finished.tar.gz").write_text("")
+    os.utime(Path(job._dir, "finished.tar.gz"), (time.time() + 20, time.time() + 20))
+    se._seen.clear()
+    call(gs.on_job_finished, job)
+    st = [e["state"] for e in lines()]
+    check("the cleanup to finished.tar.gz is not a new finish", st.count("finished") == 1, st)
+    os.utime(Path(job._dir, "finished"), (time.time() + 10, time.time() + 10))  # rerun --finished, finished again
+    call(gs.on_job_finished, job)
+    st = [e["state"] for e in lines()]
+    check("a job rerun with --finished that finishes again -> a second finished event", st.count("finished") == 2, st)
+    legacy = FakeJob("i6_experiments/users/x/Legacy.abcdefABCDEF", work)
+    Path(legacy._dir, "finished").write_text("")
+    sp = Path(ROOT, "steward_events", "state.json")
+    stj = json.loads(sp.read_text())
+    stj[legacy._id] = {"key": "finished", "t": time.time()}
+    sp.write_text(json.dumps(stj))
+    call(gs.on_job_finished, legacy)
+    st = [e["job"] for e in lines() if e["state"] == "finished"]
+    check("a finish recorded under the old bare key is not announced again", legacy._id not in st, st)
     # the writer never raises: an unwritable root
     os.environ["STEWARD_ROOT"] = "/proc/not_writable"
     err = None
@@ -131,7 +158,7 @@ def main():
         state = json.loads(Path(ROOT, "steward_events", "state.json").read_text())
     except OSError:
         state = {}
-    check("dedupe state holds one entry per job", list(state) == [job._id], list(state))
+    check("dedupe state holds one entry per job", sorted(state) == sorted([job._id, legacy._id]), list(state))
     print(f"\n{'ALL PASS' if not FAILS else f'{len(FAILS)} FAILED: {FAILS}'}  (events dir {ROOT})")
     return 1 if FAILS else 0
 

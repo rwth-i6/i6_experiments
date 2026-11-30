@@ -32,13 +32,26 @@ def _events_dir(root: str) -> str:
 
 
 def _key(job_dir: str, state: str) -> str:
-    """What makes an event new: the state plus, for an error, the newest error file's mtime (a rerun that fails
-    again is a new event)."""
+    """What makes an event new: the state plus the mtime of its marker: the newest error file for an error (a rerun
+    that fails again is a new event), the ``finished`` file for a finish (a job rerun with --finished that finishes
+    again is a new event; a later cleanup to finished.tar.gz is not)."""
     if state == "error":
         errs = glob.glob(os.path.join(job_dir, "error.*"))
         mt = max((os.path.getmtime(e) for e in errs), default=0.0)
         return f"error@{mt:.0f}"
+    if state == "finished":
+        try:
+            mt = os.path.getmtime(os.path.join(job_dir, "finished"))
+        except OSError:
+            mt = 0.0
+        return f"finished@{mt:.0f}"
     return state
+
+
+def _same(old: str | None, key: str) -> bool:
+    """``old`` (the stored key) already covers ``key``. A bare "finished" is a key from before finish keys carried
+    the marker's mtime: the same finish, not a new one (else every finished job would be announced once again)."""
+    return old == key or (old == "finished" and key.startswith("finished@"))
 
 
 def _prune(state: dict, work_dir: str, now: float) -> dict:
@@ -79,7 +92,7 @@ def _record(job, state: str, *, root: str, log_task: str) -> bool:
                 st = json.load(f)
         except (OSError, ValueError):
             st = {}
-        if st.get(jid, {}).get("key") == key:
+        if _same(st.get(jid, {}).get("key"), key):
             _seen[jid] = key
             return False
         logs = sorted(glob.glob(os.path.join(job_dir, f"log.{log_task}.*")))
