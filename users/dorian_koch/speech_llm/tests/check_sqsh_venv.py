@@ -28,7 +28,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import venv
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RECIPE = os.path.abspath(os.path.join(HERE, *[".."] * 5))

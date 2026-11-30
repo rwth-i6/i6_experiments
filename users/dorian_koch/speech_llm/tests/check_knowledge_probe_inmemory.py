@@ -165,7 +165,7 @@ def check_unreadable_input_raises():
     """An unreadable prompt wav raises after one retry instead of being scored as a reply to 0.5 s of silence."""
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d)
-        ins = _inputs(tmp) + [str(tmp / "missing.wav")]
+        ins = [*_inputs(tmp), str(tmp / "missing.wav")]
         try:
             run_pairs(_FakeModel(), [(p, None) for p in ins], capture_s=0.1, progress_every=0)
         except RuntimeError as e:

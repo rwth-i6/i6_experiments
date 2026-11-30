@@ -24,12 +24,9 @@ from .clip_store import is_clip_dataset, merge_clip_datasets, open_clips
 from .common import (
     add_torchcodec_to_env,
     merge_jsonl_parts,
-    run_worker_script,
     run_worker_script_per_gpu,
     vllm_gpu_mem_gb,
 )
-from .inference_harness import BackendInferenceMixin
-from .moshi_client import moshi_server, _ws_url, MoshiFileClient
 from .speech_backends import MOSHI_BACKEND, offline_routing_kwargs
 from .speech_inference import SpeechInference, ResolveOverlayCheckpoint
 from .tts import InstallFFmpeg
@@ -669,7 +666,6 @@ class MonologueTranscription(Job):
 
     def run(self):
         import json
-        import os
         from datasets import load_from_disk
 
         ref_ds = load_from_disk(self.reference_data.get())

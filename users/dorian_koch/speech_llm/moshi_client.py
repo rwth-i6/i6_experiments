@@ -173,7 +173,7 @@ class MoshiFileClient:
         self._out = Path(out)
 
         self._prompt = _load_prompt_24k(self._inp)
-        self._prompt_len = int(len(self._prompt))
+        self._prompt_len = len(self._prompt)
         self._reply_len = 0  # reply samples captured so far
         self._reply_done = False
 
@@ -186,9 +186,9 @@ class MoshiFileClient:
         # ``capture_s``, and every recv() is time-bounded so it can never hang.
         self._capture_s = capture_s
         self._silence_timeout = silence_timeout_s
-        self._lead_in = int(round(lead_in_s * SAMPLE_RATE))
+        self._lead_in = round(lead_in_s * SAMPLE_RATE)
         if capture_s is not None:
-            self._capture_max = int(round(capture_s * SAMPLE_RATE))
+            self._capture_max = round(capture_s * SAMPLE_RATE)
             self._input = np.concatenate(
                 [
                     np.zeros(self._lead_in, dtype=self._prompt.dtype),
@@ -333,7 +333,7 @@ class MoshiFileClient:
 
         self._reply_len = 0
         cap = self._capture_max
-        silence_needed = int(round(self._silence_timeout * SAMPLE_RATE))
+        silence_needed = round(self._silence_timeout * SAMPLE_RATE)
         # Generous wait for the first frame; tight bound once frames are flowing (hang backstop).
         first_audio_timeout = self._lead_in / SAMPLE_RATE + self._prompt_len / SAMPLE_RATE + 10.0
         got_frame = False

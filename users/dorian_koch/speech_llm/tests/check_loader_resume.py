@@ -38,7 +38,6 @@ sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "speech_llm" / "full_duplex"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 from moshi_family.train_data_common import batched_row_loader  # noqa: E402
@@ -254,7 +253,7 @@ def check_audex_loaders_seek():
                 self.num_frames = 250
 
             def _init_frame_geometry(self, duration_sec):  # train_data_common's, without a mimi
-                self.num_frames = int(round(duration_sec * self.frame_rate))
+                self.num_frames = round(duration_sec * self.frame_rate)
                 self.duration_sec = float(duration_sec)
 
         def full(skip):

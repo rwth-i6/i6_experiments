@@ -19,9 +19,7 @@ Run from the setup root:
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_probe_rank_parallel.py
 """
 
-import inspect
 import os
-import re
 import sys
 import tempfile
 from pathlib import Path

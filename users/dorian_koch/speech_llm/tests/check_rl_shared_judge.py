@@ -97,7 +97,7 @@ def shared_ok(servers, trainings, after) -> dict:
             "RL_ASR_DEVICE": None,
             "RL_JUDGE_BASE_URL": t.get("RL_JUDGE_BASE_URL"),
             "RL_SP_JUDGE_BASE_URL": t.get("RL_SP_JUDGE_BASE_URL"),
-        },  # fmt: skip
+        },
     }
 
 

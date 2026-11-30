@@ -37,7 +37,7 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duple
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-from moshi_family.personaplex.models.lm import LMGen, SILENCE_TOKENS, SINE_TOKENS  # noqa: E402
+from moshi_family.personaplex.models.lm import LMGen  # noqa: E402
 from moshi_family.personaplex.train_data import (  # noqa: E402
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
@@ -237,7 +237,7 @@ def count_swaps(ok, swap, n_reads):
     it = build_data_loader(d, tok, batch_size=1, seed=0, system_prompt_key="context", voice_codes_key="voice_codes", swap_channels=swap)
     k = 0
     for _ in range(n_reads):
-        c, m = next(it)
+        c, _m = next(it)
         c = c[0]
         if c.shape[1] == want_o.shape[1] + dlg_o.shape[1] and torch.equal(c[:, : want_o.shape[1]], want_o):
             assert torch.equal(c[:, want_o.shape[1] :], dlg_o), "swapped read: dialogue != channels exchanged"

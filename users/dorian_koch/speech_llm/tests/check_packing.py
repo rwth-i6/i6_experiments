@@ -1,6 +1,7 @@
 """Packing must add SIGNAL, place every appended word correctly, and be a no-op when off."""
 
-import sys, os
+import sys
+import os
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")

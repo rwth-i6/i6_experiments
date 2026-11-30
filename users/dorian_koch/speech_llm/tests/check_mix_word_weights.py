@@ -160,8 +160,8 @@ def dialogue(mask):
 def expected_audio(hits, off, n, T, pad):
     e = torch.ones(T)
     for hit in hits:
-        f0 = max(0, int(math.floor(min(s for s, _ in hit) * FR)) - pad)
-        f1 = min(n, int(math.ceil(max(e_ for _, e_ in hit) * FR)) + pad)
+        f0 = max(0, math.floor(min(s for s, _ in hit) * FR) - pad)
+        f1 = min(n, math.ceil(max(e_ for _, e_ in hit) * FR) + pad)
         if f1 > f0:
             e[off + f0 : off + f1] = 0.0
     return e

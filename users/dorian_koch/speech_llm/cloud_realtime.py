@@ -84,7 +84,7 @@ def _write_reply(out_path: str, reply_pcm16: bytes, *, lead_silence_s: float) ->
     """Write the reply at 24 kHz with ``lead_silence_s`` of leading silence prepended,
     so the output spans the whole conversation timeline (reply onset = end of input)."""
     reply = np.frombuffer(reply_pcm16, dtype="<i2").astype("float32") / 32767.0
-    lead = np.zeros(int(round(lead_silence_s * _OUT_SR)), dtype="float32")
+    lead = np.zeros(round(lead_silence_s * _OUT_SR), dtype="float32")
     sf.write(out_path, np.concatenate([lead, reply]), _OUT_SR, subtype="PCM_16")
 
 

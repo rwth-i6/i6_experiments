@@ -792,7 +792,7 @@ def _train_data_yaml(job: "SpeechFinetune", *, supports_mix: bool) -> str:
     """
     specs = train_data_specs(job.train_data)
     if len(specs) == 1:
-        p, w, window_sec = specs[0]
+        p, _w, window_sec = specs[0]
         line = f'train_data: "{p.get()}"'
         if window_sec:  # single full-conversation corpus -> loader windows it (top-level key)
             line += f"\nwindow_sec: {window_sec}"

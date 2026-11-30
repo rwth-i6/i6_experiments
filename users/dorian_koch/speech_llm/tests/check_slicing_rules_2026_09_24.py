@@ -76,9 +76,9 @@ def alt(n, step, t0=0.0, gap=0.0, spk=("A", "B")):
 
 # A/B alternate 5 s turns over [0, 60); a C blip sits inside B's turn at 30.2.
 BASE = alt(12, 5.0)
-BLIP = sorted(BASE + [seg("C", 30.2, 30.8)], key=lambda s: s["start"])
-LONG_C = sorted(BASE + [seg("C", 30.2, 32.2)], key=lambda s: s["start"])
-BACKCH = sorted(BASE + [seg("A", 27.0, 27.5)], key=lambda s: s["start"])  # A's 0.5 s "mm" inside B's turn
+BLIP = sorted([*BASE, seg("C", 30.2, 30.8)], key=lambda s: s["start"])
+LONG_C = sorted([*BASE, seg("C", 30.2, 32.2)], key=lambda s: s["start"])
+BACKCH = sorted([*BASE, seg("A", 27.0, 27.5)], key=lambda s: s["start"])  # A's 0.5 s "mm" inside B's turn
 
 
 def spans(dlgs):
@@ -469,7 +469,7 @@ for a0, b0 in zip(r_none, r_pre):
     assert t0 <= float(a0["span_start_sec"]) - 0.5 / FR or u < 1 / FR, (t0, a0["span_start_sec"])
     prev_end = 0.0 if dstart == SHIFT else SHIFT + 60
     assert t0 >= prev_end + PRE_ROLL_MARGIN_SEC - 1 / FR, (t0, prev_end)
-    f0 = int(round(t0 * FR))
+    f0 = round(t0 * FR)
     assert np.array_equal(np.asarray(b0["codes_a"], dtype=np.int16), codes3[0][:, f0 : f0 + b0["n_frames"]].reshape(-1))
     tr = json.loads(b0["turns_json"])
     assert abs(tr[0]["start"] - (dstart - t0)) < 2e-3, (tr[0], dstart, t0)

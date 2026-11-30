@@ -157,10 +157,10 @@ def write_archive(path, convs, order=None):
 def main():
     tmp = tempfile.mkdtemp(prefix="oy_guard_", dir="/tmp")
     # conv 1: 120 s, A has ~62 s of exclusive speech (gets a reference clip), B ~53 s; conv 2: 40 s, nobody >= 60 s
-    c1, wa1, wb1 = conversation(
+    c1, wa1, _wb1 = conversation(
         "conv_one", 120.0, [(0.5, 35.0), (45.0, 75.0)], [(34.0, 46.0), (74.5, 118.0)], spk=("spk_a1", "spk_b1")
     )
-    c2, wa2, wb2 = conversation("conv_two", 40.0, [(0.5, 18.0)], [(19.0, 39.0)], spk=("spk_x", "spk_x"))
+    c2, wa2, _wb2 = conversation("conv_two", 40.0, [(0.5, 18.0)], [(19.0, 39.0)], spk=("spk_x", "spk_x"))
     arch = os.path.join(tmp, "oy.tar.gz")
     write_archive(arch, [("conv_one", c1), ("conv_two", c2)])
 

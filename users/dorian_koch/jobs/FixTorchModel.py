@@ -1,8 +1,7 @@
 from typing import Any, Optional
 from i6_experiments.users.zeyer.model_interfaces import ModelWithCheckpoint
 from i6_experiments.users.zeyer.model_interfaces.model_with_checkpoints import _PtCheckpoint
-from i6_experiments.users.zeyer.train_v4 import dict_update_deep
-from sisyphus import Job, Task, tk
+from sisyphus import Job, Task
 from i6_core.returnn.training import PtCheckpoint
 
 

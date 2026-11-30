@@ -150,7 +150,7 @@ def check_knowledge():
 # ---- 2. PersonaPlex self-play ---------------------------------------------------------------------------------------
 def selfplay(mutant=None):
     segs = sg.scenario_pairs()
-    n = int(round(sg.CONV_S * sg.FR))
+    n = round(sg.CONV_S * sg.FR)
     players = [
         sg.make_model(sampling=True),
         sg.make_model(sampling=True),
@@ -307,7 +307,7 @@ def train(other_reference=False):
             save_every=0,
             overlap_scoring=True,
             lr_schedule="constant",
-        ),  # fmt: skip
+        ),
         grpo_cfg=GRPOConfig(kl_beta=0.01),
         out_dir=out,
     )

@@ -154,7 +154,7 @@ try:
     # ...and the direction matters: flooring may only move a word EARLIER, never later.
     for w, (s, _e), _sp in OFF_GRID:
         fl = int(s * FRAME_RATE // 1)
-        rd = int(round(s * FRAME_RATE))
+        rd = round(s * FRAME_RATE)
         if fl > rd:
             failures.append(f"floor put {w!r} at frame {fl}, later than round's {rd}")
     ok("off-grid parity   onset_floor == reference for arbitrary onsets; rounding does not", _n)
@@ -188,7 +188,7 @@ if abs(fixed[0][1][0] - 4.11) > 1e-9:
 if any(s < 4.11 - 1e-9 for _w, (s, _e), _sp in fixed):
     failures.append("a word is still placed before the assistant makes a sound")
 starts = [s for _w, (s, _e), _sp in fixed]
-if len(set(int(round(s * FRAME_RATE)) for s in starts)) != len(starts):
+if len(set(round(s * FRAME_RATE) for s in starts)) != len(starts):
     failures.append("two clamped words land on the same frame -- interleave_text would overwrite one")
 if abs(fixed[2][1][0] - 4.74) > 1e-9:
     failures.append("the clamp moved a word that was never early -- it must be minimal")
@@ -201,7 +201,7 @@ ok("speech clamp   word 0 moved to the onset, later words untouched, no frame co
 _n = len(failures)
 before = TOK.interleave_text(bad, 64)[0]
 after = TOK.interleave_text(fixed, 64)[0]
-onset_frame = int(round(4.11 * FRAME_RATE))
+onset_frame = round(4.11 * FRAME_RATE)
 if bool((before[:onset_frame] != TEXT_PADDING_ID).any()) is False:
     failures.append("fixture is vacuous: the unclamped stream emits no text before the audio onset")
 if bool((after[:onset_frame] != TEXT_PADDING_ID).any()):

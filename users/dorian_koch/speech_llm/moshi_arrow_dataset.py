@@ -182,7 +182,7 @@ def tokenize_arrow_row(
         )
 
         codes = torch.cat([text_tokens, audio_tokens], dim=1)
-        text_conds = row.get("text_conditions", None)
+        text_conds = row.get("text_conditions")
         return Sample(codes, text_conds)
 
 

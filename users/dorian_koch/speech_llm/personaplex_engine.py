@@ -154,7 +154,7 @@ class PersonaPlexModel:
 
 
 def _pad_audio(audio, sr: int, lead_s: float, cap_s: float):
-    nl, nr = int(round(lead_s * sr)), int(round(cap_s * sr))
+    nl, nr = round(lead_s * sr), round(cap_s * sr)
     if nl == 0 and nr == 0:
         return audio
     if isinstance(audio, torch.Tensor):

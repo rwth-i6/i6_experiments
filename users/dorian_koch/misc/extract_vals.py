@@ -5,9 +5,7 @@ import json
 
 
 import argparse
-import copy
 import os.path
-from pprint import pprint
 
 import numpy as np
 import sys
@@ -50,7 +48,7 @@ def EpochData(learningRate, error):
 
 def get_epoch_data(filename, epoch):
     def _get_last_epoch(epoch_data):
-        return max([ep for ep in epoch_data.keys() if epoch_data[ep]["error"]])
+        return max([ep for ep in epoch_data if epoch_data[ep]["error"]])
 
     if not os.path.exists(filename):
         return None

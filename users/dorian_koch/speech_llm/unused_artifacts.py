@@ -13,7 +13,10 @@ corpus no training run of any trainer class reaches.
 Run from the setup root:  CUDA_HOME=/usr .venv/bin/python unused_artifacts.py
 """
 
-import os, sys, collections, logging
+import os
+import sys
+import collections
+import logging
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")

@@ -19,7 +19,6 @@ Registers ``corpus/<tag>/manifest.{json,txt}``; the txt is the one to read.
 """
 
 import json
-import os
 
 import numpy as np
 from sisyphus import Job, Task, tk

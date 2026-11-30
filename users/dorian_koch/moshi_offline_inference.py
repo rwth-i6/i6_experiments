@@ -95,8 +95,8 @@ def main():
         wavs = wavs[args.shard :: args.num_shards]
     print(f"[moshi-offline] {len(wavs)} clips, batch_size={args.batch_size}", flush=True)
 
-    lead = np.zeros(int(round(args.lead_in_s * sr)), dtype=np.float32)
-    tail = np.zeros(int(round(args.capture_s * sr)), dtype=np.float32)
+    lead = np.zeros(round(args.lead_in_s * sr), dtype=np.float32)
+    tail = np.zeros(round(args.capture_s * sr), dtype=np.float32)
 
     def load_input(path):
         a, _ = sphn.read(str(path), sample_rate=sr)  # -> (channels, T) float32 at sr
@@ -111,7 +111,7 @@ def main():
 
     done = 0
     truncated = 0
-    tail_n = int(round(args.tail_check_s * sr))
+    tail_n = round(args.tail_check_s * sr)
     speech_threshold = 0.02  # float PCM peak above this is speech (Moshi silence ~0.0006)
     for start in range(0, len(wavs), bs):
         batch = wavs[start : start + bs]

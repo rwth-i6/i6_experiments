@@ -73,7 +73,7 @@ def _cell_ids(corpus) -> dict:
     """(scenario, lang) -> the ids of every job of the cell (per shard, in order) and its merge."""
     out = {}
     for c, js in corpus.shards.items():
-        out[c] = [tuple(j[k]._sis_id() for k in ("seeds", "write", "cast", "tts", "stats")) + (j["part"],) for j in js]
+        out[c] = [(*tuple(j[k]._sis_id() for k in ("seeds", "write", "cast", "tts", "stats")), j["part"]) for j in js]
         out[c].append(corpus.cells[c].creator._sis_id())
     return out
 
@@ -449,13 +449,13 @@ def check_stats() -> list[str]:
                            {"*": 0.1})  # fmt: skip
     if not any("track lengths" in p for p in pr):
         bad.append("unequal tracks not caught")
-    _, pr = sp.shard_stats(cell, ids, {}, cast[:2] + [{"id": "help_de_2", "scenario": "help", "lang": "de"}],
+    _, pr = sp.shard_stats(cell, ids, {}, [*cast[:2], {"id": "help_de_2", "scenario": "help", "lang": "de"}],
                            ok_rows, {"*": 0.1})  # fmt: skip
     if not any("another cell" in p for p in pr) or not any("ids differ" in p for p in pr):
         bad.append(f"a dialogue of another cell / lost ids not caught: {pr}")
     empty = _tts_row("help_en_2")
     empty["tracks"] = {"user": np.zeros(0, np.float32), "assistant": np.zeros(0, np.float32)}
-    _, pr = sp.shard_stats(cell, ids, {}, cast, ok_rows[:2] + [empty], {"*": 0.1})
+    _, pr = sp.shard_stats(cell, ids, {}, cast, [*ok_rows[:2], empty], {"*": 0.1})
     if not any("under 1 s" in p for p in pr):
         bad.append("an empty track not caught")
     sil = _stats_row("help_en_9", silent_turn=1)

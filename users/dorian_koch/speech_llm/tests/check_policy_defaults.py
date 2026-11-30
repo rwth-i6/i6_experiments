@@ -5,7 +5,8 @@ re-trains. If they fail to apply at POLICY_LATEST, a new arm silently reproduces
 we just spent 30 GPU-h measuring.
 """
 
-import sys, os
+import sys
+import os
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")

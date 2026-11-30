@@ -127,7 +127,7 @@ def _check_readers(tmp, name, path, want):
         assert filecmp.cmp(ro / f"{i}.wav", o / f"{i}.wav", shallow=False), f"{name}: offline_cli clip {i}"
     from moshi_family.rl.knowledge_segments import LEAD_IN_S, KnowledgeQuestionSource
 
-    lead = np.zeros(int(round(LEAD_IN_S * SR)), dtype=np.float32)
+    lead = np.zeros(round(LEAD_IN_S * SR), dtype=np.float32)
 
     qd = os.path.join(tmp, "q")
     if not os.path.exists(qd):

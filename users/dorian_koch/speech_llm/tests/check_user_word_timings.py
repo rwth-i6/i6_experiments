@@ -275,7 +275,7 @@ def stage_graph(mutant, tmp):
         [w["alignments"] for w in w_on] == [w["alignments"] for w in w_off]
         and "alignments_other" not in w_off[0]
         and texts(row["alignments"]) == ASST
-        and texts(row["alignments_other"]) == USER + ["what", "is"]
+        and texts(row["alignments_other"]) == [*USER, "what", "is"]
         and {a["speaker"] for a in row["alignments_other"]} == {"user"}
         and row["other_ok"] is True,
         f"({texts(row['alignments'])} / {texts(row.get('alignments_other', []))})",
@@ -554,7 +554,7 @@ def stage_codes(mutant, tmp):
     def attach(out, side_dir):
         argv = ["--codes", os.path.join(tmp, "codes_plain_off"), "--out", out, "--loudness_norm", loud]
         argv += ["--max_sec", "60", "--workers", "1", "--progress", os.path.join(tmp, "progress.json")]
-        kuw.main(argv + [f"k={ann_off}={side_dir}"])
+        kuw.main([*argv, f"k={ann_off}={side_dir}"])
         return tdc.read_arrow_table(out)
 
     if mutant in ("attach_no_clamp", "attach_wrong_side"):

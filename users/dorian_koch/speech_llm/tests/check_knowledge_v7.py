@@ -244,7 +244,7 @@ for i in range(0, n_vc, 10):
     inside = np.zeros(x6.shape[0], dtype=bool)
     for spk, s, e in zip(tr["speaker"], tr["start_time"], tr["end_time"]):
         if spk == "assistant":
-            inside[int(round(s * SR)) : int(round(e * SR))] = True
+            inside[round(s * SR) : round(e * SR)] = True
     leak += int(np.abs(x7[~inside]).max(initial=0.0) > 1e-4)
     nf = x6.shape[0] // fr
 

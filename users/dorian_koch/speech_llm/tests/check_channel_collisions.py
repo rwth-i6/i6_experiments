@@ -115,7 +115,7 @@ k, c = channel_collision(turns_of(TURNS), {"a": words_in(A_SP) + words_in(B_SP),
 assert k == "collision" and c == {"A": {"a": 10}, "B": {"a": 10}}, (k, c)
 k, _ = channel_collision(turns_of(TURNS), {"a": words_in(A_SP) + words_in([(5.0, 7.0)]), "b": []})
 assert k == "too_few_words", k  # B has 2 words: cannot judge -> kept
-k, _ = channel_collision(turns_of(TURNS + [("C", 20.0, 25.0)]), {"a": words_in(A_SP), "b": words_in(B_SP)})
+k, _ = channel_collision(turns_of([*TURNS, ("C", 20.0, 25.0)]), {"a": words_in(A_SP), "b": words_in(B_SP)})
 assert k == "not_two_labels", k
 print("[2] separated / collision / too_few_words (< 3 words) / not_two_labels on hand-built rows")
 

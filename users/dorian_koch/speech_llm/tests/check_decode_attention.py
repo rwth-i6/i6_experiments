@@ -69,7 +69,7 @@ def check_kernel():
             sdpa_err = ((sd.double() - ref[1:]).abs().max() / ref.abs().max()).item()
             assert err <= 1.5 * sdpa_err, f"bf16 kernel rel err {err:.2e} vs SDPA's {sdpa_err:.2e}"
         assert (out[0] == 0).all(), "a row with no valid slot must give zeros"
-        print(f"[1] kernel vs float64 reference, {str(dtype):15s} rel err {err:.2e}")
+        print(f"[1] kernel vs float64 reference, {dtype!s:15s} rel err {err:.2e}")
 
 
 # [2] / [3] ---------------------------------------------------------------------------------------------------------

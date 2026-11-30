@@ -10,7 +10,8 @@ So: generate from the released checkpoint and read its raw text stream.
 Reuses the production load + generate path (MoshiModel + InferenceState.run), so what this
 observes is what the benchmark jobs observe.
 """
-import os, sys, json, collections
+import sys
+import collections
 import numpy as np
 import torch
 

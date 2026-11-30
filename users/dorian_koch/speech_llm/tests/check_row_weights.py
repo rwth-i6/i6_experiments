@@ -300,7 +300,7 @@ def loss_step_for(src, model, rw="/weights.npy"):
 
 def ls_grads(src, batch, rw="/weights.npy"):
     lm = StubLM(Bn, T)
-    loss, comps = loss_step_for(src, lm, rw)(batch)
+    loss, _comps = loss_step_for(src, lm, rw)(batch)
     loss.backward()
     return lm.text.grad.abs().sum(-1)[:, 0].double(), lm.audio.grad.abs().sum(-1).double()
 

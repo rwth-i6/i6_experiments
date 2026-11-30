@@ -223,7 +223,7 @@ def scan(files):
 def run_all(root):
     fails = check_parity(root / "analysis" / "evalstats.py")
     fails += check_callers(root)
-    fails += scan(sorted((root / "analysis").glob("*.py")) + [root / "read_benchmarks.py"])
+    fails += scan([*sorted((root / "analysis").glob("*.py")), root / "read_benchmarks.py"])
     return fails
 
 

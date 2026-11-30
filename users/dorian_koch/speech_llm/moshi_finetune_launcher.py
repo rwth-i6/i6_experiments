@@ -10,7 +10,6 @@ Usage:
 """
 
 import sys
-import importlib
 import os
 
 import fire

@@ -167,7 +167,7 @@ def main():
         for spk, st, en in zip(turns["speaker"], turns["start_time"], turns["end_time"]):
             if spk != "assistant":
                 continue
-            s, e = int(round(float(st) * SR)), min(int(round(float(en) * SR)), x.shape[0])
+            s, e = round(float(st) * SR), min(round(float(en) * SR), x.shape[0])
             if e - s < int(0.1 * SR):
                 continue
             wav = convert(x[s:e], ref_dict)

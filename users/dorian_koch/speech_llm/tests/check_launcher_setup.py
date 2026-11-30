@@ -328,7 +328,7 @@ def main():
     failed = False
     for r, p in rel.items():
         issues = verdict(p.read_text())
-        impl, _, opt_outs = analyse(p.read_text())
+        impl, _, _opt_outs = analyse(p.read_text())
         summary = ", ".join(f"{c}={'yes' if impl[c] else 'opt-out'}" for c in CONCERNS)
         if issues:
             failed = True

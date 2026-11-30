@@ -59,7 +59,7 @@ def load_keep_list(path) -> "np.ndarray":  # noqa: F821
 
 
 def _rows_hours(idx, dur) -> dict:
-    return {"rows": int(len(idx)), "hours": round(float(sum(float(dur[i]) for i in idx)) / 3600.0, 2)}
+    return {"rows": len(idx), "hours": round(float(sum(float(dur[i]) for i in idx)) / 3600.0, 2)}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -170,7 +170,7 @@ def monologue_rows_summary(
         }
     qs = (0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99)
     edges = list(range(0, 35, 5))
-    hist = np.histogram(stretch, bins=edges + [float("inf")])[0]
+    hist = np.histogram(stretch, bins=[*edges, float("inf")])[0]
     summary = {
         "max_stretch_sec": float(max_stretch_sec),
         "rule": "keep a row iff the longest single-speaker stretch inside its window <= max_stretch_sec "
@@ -183,7 +183,7 @@ def monologue_rows_summary(
         "stretch_max": round(float(stretch.max()), 2),
         "stretch_hist_5s": {
             f"{a}-{b}" if b != float("inf") else f">={a}": int(n)
-            for a, b, n in zip(edges, edges[1:] + [float("inf")], hist)
+            for a, b, n in zip(edges, [*edges[1:], float("inf")], hist)
         },
         "holder_of_longest": {str(k): holder.count(k) for k in ("assistant", "other", "third", None)},
         "caps": per_cap,
@@ -487,8 +487,8 @@ class IntersectRows(Job):
         out = intersect_keep_lists(lists)
         np.save(self.out_rows.get_path(), out)
         summary = {
-            "inputs": [{"path": str(p), "rows": int(len(x))} for p, x in zip(self.rows, lists)],
-            "kept": int(len(out)),
+            "inputs": [{"path": str(p), "rows": len(x)} for p, x in zip(self.rows, lists)],
+            "kept": len(out),
             # rows only input k drops, given the others: |intersection of the others| - |all|
             "unique_drops": [
                 int(len(intersect_keep_lists([y for j, y in enumerate(lists) if j != k])) - len(out))
@@ -541,7 +541,7 @@ class ThresholdRowWeights(Job):
         np.save(self.out_weights.get_path(), w)
         n = int((w != 1.0).sum())
         summary = {
-            "rows": int(len(w)),
+            "rows": len(w),
             "above": self.above,
             "weight": self.weight,
             "down_weighted": n,

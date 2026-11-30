@@ -98,7 +98,7 @@ print(
 # frames wrong, 1263 on 17% of codebook-0); that implementation is kept below as the mutant.
 def _old_silence_tail_codes(self, state):
     sr = int(state.mimi.sample_rate)
-    sil = torch.zeros(self.num_samples, 1, int(round(self.capture_s * sr)), device=self.model.device)
+    sil = torch.zeros(self.num_samples, 1, round(self.capture_s * sr), device=self.model.device)
     state.mimi.reset_streaming()
     return state.mimi.encode(sil)[0].detach()
 
@@ -116,7 +116,7 @@ def _tail_vs_pcm_path(tail_fn, g=4, capture_s=12.0):
     with torch.no_grad():
         tail = (tail_fn(gen, state) if tail_fn else gen._silence_tail_codes(state)).cpu()
         # The PCM path of RolloutGenerator.generate: reset, zeros split into whole frames, one encode per frame.
-        z = torch.zeros(int(round(capture_s * 24000)))[None, None].expand(g, 1, -1).contiguous()
+        z = torch.zeros(round(capture_s * 24000))[None, None].expand(g, 1, -1).contiguous()
         mimi.reset_streaming()
         ref = torch.cat([mimi.encode(c) for c in z.split(MIMI_FRAME, dim=2) if c.shape[-1] == MIMI_FRAME], -1)
     assert torch.equal(ref, ref[:1].expand_as(ref)), "rows of the batch-G silence encode differ"

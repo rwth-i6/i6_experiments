@@ -1,5 +1,6 @@
 """Per-example pad weighting must equalise rows, and must be a no-op when unset."""
-import sys, os
+import sys
+import os
 sys.path.insert(0, "recipe"); sys.path.insert(0, "recipe/sisyphus"); sys.path.insert(0, "recipe/speech_llm/full_duplex")
 os.environ.setdefault("CUDA_HOME", "/usr")
 import torch

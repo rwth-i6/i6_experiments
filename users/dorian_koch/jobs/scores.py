@@ -102,7 +102,7 @@ class AverageScores(Job):
         # See TextDictDataset
         data = read_scores(self.scores.output, item_format="list_with_scores")
 
-        for key, value in data.items():
+        for value in data.values():
             assert len(value) == 1  # just one score
             score, text = value[0]
             assert isinstance(score, float), f"{self}: expected float score, got {score!r} ({type(score)})"
@@ -121,7 +121,7 @@ class AverageScores(Job):
             print("num labels:", vocab.num_labels)
             assert vocab.num_labels == len(vocab.labels)
             scores = []
-            for _, value in data.items():
+            for value in data.values():
                 score, text = value[0]
                 splitted_text = vocab.get_seq(text.strip())
                 # +1 because end of sentence

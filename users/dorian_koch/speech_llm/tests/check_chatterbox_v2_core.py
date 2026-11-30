@@ -181,7 +181,7 @@ def check_cut(c) -> list[str]:
     ws = [{"text": w, "start": 0.2 + 0.5 * k, "end": 0.6 + 0.5 * k} for k, w in enumerate("eins zwei drei vier fünf".split())]
     res = [{"wav": wav, "err": 0.0, "attempts": 1, "asr_text": "", "words": ws},
            {"wav": np.full(500, 0.3, np.float32), "err": 0.0, "attempts": 1, "asr_text": "", "words": []}]  # fmt: skip
-    tracks, turns, segs, words = c.render(plan, res, SR, 0.1, None)
+    _tracks, turns, _segs, words = c.render(plan, res, SR, 0.1, None)
     if turns[0]["text"] != "Eins zwei drei" or not turns[0]["interrupted"] or turns[1]["interrupted"]:
         bad.append(f"cut: turn rows {turns}")
     if [w["text"] for w in words if w["turn"] == 0] != ["eins", "zwei", "drei"]:

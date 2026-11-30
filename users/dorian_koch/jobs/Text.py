@@ -39,7 +39,7 @@ class WordFrequencyJob(Job):
             out.write("\n")
         self.out_lines.set(num_lines)
         self.out_num_unique_words.set(len(word_freq))
-        print(f"Done writing")
+        print("Done writing")
 
 
 class AddWordFrequencies(Job):
@@ -326,7 +326,7 @@ class ExtractWordStatsFromSclite(Job):
                             f"Empty line, but total_ref = {len(total_ref)} and numbers = {numbers} for sequence {cur_seq_id}, skipping for now"
                         )
 
-        print(f"Counted all the words")
+        print("Counted all the words")
         print(f"Total words counted: {len(word_counter)}")
         print(f"Sum: {sum(word_counter.values())}")
 
@@ -386,7 +386,7 @@ class ExtractWordStatsFromSclite(Job):
                 f"Word '{word}' has {count} errors, but {stats['deletions'].get(word, 0)} deletions and {stats['substitutions'].get(word, 0)} substitutions"
             )
 
-        for word, _ in stats["substitutions"].items():
+        for word in stats["substitutions"]:
             assert error_counter[word] == stats["deletions"].get(word, 0) + stats["substitutions"].get(word, 0), (
                 f"Word '{word}' has {error_counter[word]} error, but {stats['deletions'].get(word, 0)} deletions and {stats['substitutions'].get(word, 0)} substitutions"
             )
@@ -533,6 +533,9 @@ class FigureOutHowManyCorrectWordsAreBungedUp(Job):
         return ret
 
     def run(self):
+        """Word-level comparison of two sclite reports over the same sequences: per sequence the correct words made
+        incorrect and vice versa, plus insertions; writes per-sequence and total stats and examples of sequences
+        that only got worse / only got better."""
         before = self.read_report_dir(self.before)
         after = self.read_report_dir(self.after)
 
@@ -550,7 +553,7 @@ class FigureOutHowManyCorrectWordsAreBungedUp(Job):
         out_bungled = ""
         out_corrected = ""
 
-        for seq_id in before.keys():
+        for seq_id in before:
             before_correct, before_insertions, before_refs, before_hyps = before[seq_id]
             after_correct, after_insertions, after_refs, after_hyps = after[seq_id]
 

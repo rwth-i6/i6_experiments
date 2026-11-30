@@ -231,7 +231,7 @@ check(
 )
 rogue = RLFinetune(venv_python_path=GRAPH_RL[0].venv_python_path, max_steps=3)
 sink = []
-graph_checks(DECLARED + [(rogue, getattr(rogue, "declared_policy", None))], sink)
+graph_checks([*DECLARED, (rogue, getattr(rogue, "declared_policy", None))], sink)
 check(len(sink) == 1, "an RLFinetune built directly (not via make_rl_run) fails the graph check")
 
 print(f"\n{'PASS' if not FAILURES else 'FAIL'}: {len(FAILURES)} failure(s)")

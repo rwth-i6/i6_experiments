@@ -126,7 +126,7 @@ class ScliteToWerDistributionGraph(Job):
             binvals = name_with_vals[
                 name
             ]  # Here we hardcode the num bins to 100 TODO: just do the kl divergence fully instead of this approx
-            bins, avg, total, num_offscreen = make_bins(binvals, 100, val_range, bin_align="edge")
+            bins, _avg, total, _num_offscreen = make_bins(binvals, 100, val_range, bin_align="edge")
 
             prob_dists.append([count / total for count in bins])
         assert len(prob_dists) >= 2
@@ -374,10 +374,12 @@ class CompareTwoScliteWerDistributions(Job):
         return all_vals
 
     def run(self):
+        """Per-sequence WER of the two sclite reports, then their differences (``out_plot``) and ratios
+        (``out_ratio_plot``) as histograms weighted by reference length; ``ignore_perfect_seqs`` drops sequences
+        with WER 0 in both."""
         if isinstance(self.plot_title, DelayedBase):
             self.plot_title = self.plot_title.get()
         import matplotlib.pyplot as plt
-        import matplotlib
         import matplotlib.colors as mcolors
         import os
 
@@ -432,7 +434,7 @@ class CompareTwoScliteWerDistributions(Job):
 
         self.make_plot(values_diff, f"WER differences +-{self.x_extents}", self.out_plot, self.x_extents)
         self.make_plot(
-            values_ratio, f"relative WER difference", self.out_ratio_plot, self.x_extents / 100, is_ratio=True
+            values_ratio, "relative WER difference", self.out_ratio_plot, self.x_extents / 100, is_ratio=True
         )
 
         import numpy as np

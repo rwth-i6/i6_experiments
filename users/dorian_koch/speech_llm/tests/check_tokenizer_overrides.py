@@ -181,7 +181,7 @@ def _ancestors_in_order(name, _seen=None):
     for b in classes.get(name, ([], {}, None))[0]:
         if b in classes and b not in _seen:
             _seen.add(b)
-            out += [b] + _ancestors_in_order(b, _seen)
+            out += [b, *_ancestors_in_order(b, _seen)]
     return out
 
 

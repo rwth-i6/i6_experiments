@@ -8,7 +8,8 @@ A logged ratio that is wrong is worse than none: it would be used to decide whet
 learning the task or learning to be silent.
 """
 
-import sys, os
+import sys
+import os
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
@@ -43,7 +44,7 @@ class Out:
 def build(pad_frac):
     """codes whose text row is `pad_frac` padding, rest real word ids."""
     codes = torch.randint(1, CARD, (B, 1 + 1 + DEP_Q, T))
-    n_pad = int(round(pad_frac * T))
+    n_pad = round(pad_frac * T)
     for b in range(B):
         row = torch.full((T,), 5000 % TCARD, dtype=torch.long)  # a "word" id
         row[:n_pad] = TEXT_PADDING_ID

@@ -134,7 +134,7 @@ def check_disk_beats_declared_shape(tmp):
 
 def check_pending_run_declared_shape(tmp):
     """A run still to come is judged by its hparams -- the same rule attach_knowledge_evals uses."""
-    run, creator = _make_run(tmp, "pending", hparams={"max_steps": 600})
+    run, _creator = _make_run(tmp, "pending", hparams={"max_steps": 600})
     _accepts(run, "lora", 500)
     _accepts(run, "lora", 600)  # max_steps itself: run_training's final save
     _accepts(run, "lora", None)

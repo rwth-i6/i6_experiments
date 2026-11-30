@@ -496,8 +496,8 @@ class FisherToMoshiTrainData(Job):
 
         with sf.SoundFile(wav_path) as snd:
             sample_rate = snd.samplerate
-            num_samples_wanted = int(round((duration_sec or self.duration_sec) * sample_rate))
-            snd.seek(int(round(window_start_sec * sample_rate)))
+            num_samples_wanted = round((duration_sec or self.duration_sec) * sample_rate)
+            snd.seek(round(window_start_sec * sample_rate))
             samples = snd.read(num_samples_wanted, dtype="int16", always_2d=False)
         if samples.ndim > 1:  # per-channel files should be mono; take channel 0 if ever not
             samples = samples[:, 0]

@@ -261,8 +261,8 @@ class MRQAData(Job):
 
 def question_end_step(question_samples: int, sampling_rate: int, lead_in_s: float) -> int:
     """Index of the last model step that hears the question (upstream: the last ``feed_step`` of the input)."""
-    n24 = int(round(question_samples * MIMI_SR / sampling_rate))
-    return (int(round(lead_in_s * MIMI_SR)) + n24) // MIMI_FRAME - 1
+    n24 = round(question_samples * MIMI_SR / sampling_rate)
+    return (round(lead_in_s * MIMI_SR) + n24) // MIMI_FRAME - 1
 
 
 class MRQAResponses(Job):
@@ -321,7 +321,7 @@ class MRQAResponses(Job):
                 audio, sr = clips[i]
                 audio = np.asarray(audio, dtype=np.float32)
                 if stop_len is not None:
-                    audio = audio[: int(round(stop_len * MIMI_FRAME * sr / MIMI_SR))]
+                    audio = audio[: round(stop_len * MIMI_FRAME * sr / MIMI_SR)]
                 rows.append(
                     {
                         "index": i,
@@ -367,7 +367,7 @@ def summarize(rows: list[dict], sources=SOURCES) -> dict:
     """Per set x column: upstream's accuracy (judged rows only) next to the strict one, with the counts that
     separate them; plus keyword delay, RAG and stop-rule statistics. ``mean`` = the macro average over sets."""
     out: dict = {}
-    for subset in SUBSETS + ("mean",):
+    for subset in (*SUBSETS, "mean"):
         sub = [r for r in rows if r["subset"] == subset] if subset != "mean" else None
         if subset != "mean" and not sub:
             continue
@@ -475,6 +475,9 @@ class MRQAScore(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def run(self):
+        """Judge every response per text source (monologue, ASR, reference) with moshi-rag's upstream rules
+        (``mrqa_upstream``) on a local vLLM judge; writes per-row results and the summary. Transport errors are
+        retried here, everything after a reply arrives is upstream's."""
         from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
 
         from . import mrqa_upstream as up
@@ -590,7 +593,7 @@ class MRQAScore(Job):
         }
         with open(self.out_summary.get(), "w") as f:
             json.dump(summary, f, indent=2)
-        for s in SUBSETS + ("mean",):
+        for s in (*SUBSETS, "mean"):
             if s in summary:
                 print(f"[mrqa] {s}: " + json.dumps({k: v for k, v in summary[s].items() if k in self.sources}))
 
@@ -607,7 +610,7 @@ def mrqa_backend(spec):
     assert module in ("moshi_family.offline_inference", "moshi_family.personaplex.offline_inference"), (
         f"MRQA needs a per-frame text trace; backend {spec.name!r} ({module or 'no offline module'}) has none"
     )
-    return dataclasses.replace(spec, offline_extra_args=tuple(spec.offline_extra_args) + ("--text_trace",))
+    return dataclasses.replace(spec, offline_extra_args=(*tuple(spec.offline_extra_args), "--text_trace"))
 
 
 def subsets_suffix(subsets: tuple | None) -> str:

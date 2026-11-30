@@ -345,7 +345,7 @@ texts, key_of = pp.chunk_transcripts(
     600.0,
 )
 allw = [(w["start"], w["text"]) for w in wa + wb]
-for (ep, blk, lab), (tr, s0, s1) in texts.items():
+for (_ep, blk, lab), (tr, s0, s1) in texts.items():
     got = sorted(t for ln in tr.split("\n") for t in ln.split(": ", 1)[1].split())
     assert got == sorted(t for st, t in allw if s0 <= st < s1), (
         blk,

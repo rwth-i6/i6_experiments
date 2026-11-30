@@ -655,7 +655,8 @@ class VoicePromptCodes(Job):
             self.out_dir.get_path(),
             "--voice_sec",
             str(self.voice_sec),
-        ] + parts_dirs
+            *parts_dirs,
+        ]
         print(" ".join(cmd), flush=True)
         subprocess.run(cmd, env=env, check=True)
 
@@ -952,7 +953,7 @@ def speaker_excerpts(ctx_rows, max_words: int) -> dict:
         n = len(wins)
 
         def pick(m):
-            return sorted({int(round(x)) for x in np.linspace(0, n - 1, m)}) if m > 0 else []
+            return sorted({round(x) for x in np.linspace(0, n - 1, m)}) if m > 0 else []
 
         lo, hi = 1, n  # largest m whose evenly spaced subset fits (always keep >= 1 window)
         while lo < hi:

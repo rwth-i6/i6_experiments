@@ -306,7 +306,7 @@ class UnmuteFileClient:
         self._voice = voice
 
         self._prompt = _load_prompt_24k(self._inp)
-        self._prompt_len = int(len(self._prompt))
+        self._prompt_len = len(self._prompt)
         self._reply_done = False
         # Conversation-timeline alignment (see _save_reply): input samples streamed so far.
         self._sent_samples = 0
@@ -314,10 +314,10 @@ class UnmuteFileClient:
         # Default capture window: lead-in greeting + prompt + a generous tail so the
         # whole reply fits even when capture_s isn't given by the caller.
         self._silence_timeout = silence_timeout_s
-        self._lead_in = int(round(lead_in_s * SAMPLE_RATE))
+        self._lead_in = round(lead_in_s * SAMPLE_RATE)
         cap_s = capture_s if capture_s is not None else (self._prompt_len / SAMPLE_RATE + 30.0)
-        self._capture_max = int(round(cap_s * SAMPLE_RATE))
-        self._tail = int(round((capture_s if capture_s is not None else 30.0) * SAMPLE_RATE))
+        self._capture_max = round(cap_s * SAMPLE_RATE)
+        self._tail = round((capture_s if capture_s is not None else 30.0) * SAMPLE_RATE)
         self._input = np.concatenate(
             [
                 np.zeros(self._lead_in, dtype=self._prompt.dtype),
@@ -393,7 +393,7 @@ class UnmuteFileClient:
 
         reply_len = 0
         cap = self._capture_max
-        silence_needed = int(round(self._silence_timeout * SAMPLE_RATE))
+        silence_needed = round(self._silence_timeout * SAMPLE_RATE)
         first_audio_timeout = (self._lead_in + self._prompt_len) / SAMPLE_RATE + 30.0
         got_audio = False
         speech_started = False

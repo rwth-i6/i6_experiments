@@ -1,11 +1,6 @@
-import collections
-import random
-from typing import Any, Dict, List, Tuple
-from sisyphus import Job, Task, tk
-from i6_core.util import uopen
-import re
+from typing import Any, Dict
+from sisyphus import Job, Task
 from returnn.datasets.util.vocabulary import Vocabulary
-import functools
 
 
 class VocabToJsonVocab(Job):
@@ -37,7 +32,6 @@ class VocabToJsonVocab(Job):
         returnn_root = util.get_returnn_root(None)  # self.returnn_root
         sys.path.insert(1, returnn_root.get_path())
 
-        from returnn.datasets.util.vocabulary import Vocabulary
 
         vocab = self.vocab_opts
         vocab = util.instanciate_delayed(vocab)

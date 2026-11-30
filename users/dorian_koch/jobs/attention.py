@@ -4,21 +4,13 @@ from sisyphus import *
 
 from i6_core.util import MultiOutputPath
 
-import subprocess
-import tempfile
-import shutil
 import os
-import json
-import matplotlib
 
 # matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib import ticker
 import ast
 import numpy as np
-import h5py
 from typing import Optional, Any, Dict, Tuple, List, Union
-import scipy
 
 import i6_experiments.users.schmitt.tools as tools_mod
 
@@ -113,7 +105,7 @@ class PlotAttentionWeightsJobV2(Job):
             numpy_object = np.load(self.att_weight_hdf.get_path(), allow_pickle=True)
             numpy_object = numpy_object[()]
 
-            for key, object_dict in numpy_object.items():
+            for object_dict in numpy_object.values():
                 seq_tag = object_dict["tag"]
                 targets = object_dict["classes"]
                 att_weights = object_dict["rec_att_weights"][:, 0, :]  # [S, T]
@@ -339,7 +331,7 @@ class PlotAttentionWeightsJobV2(Job):
         label_idx = 0
         # store alignment like: 000011112222223333, where the number is the label index (~ height in the plot)
         ctc_alignment_plot_data = []
-        for x, ctc_label in enumerate(ctc_alignment):
+        for _x, ctc_label in enumerate(ctc_alignment):
             ctc_alignment_plot_data.append(label_idx)
             if ctc_label != ctc_blank_idx:
                 label_idx += 1
@@ -399,7 +391,7 @@ class PlotAttentionWeightsJobV2(Job):
             ref_vocab = target_vocab
 
         # for each seq tag, plot the corresponding att weights
-        for seq_tag in att_weights_dict.keys():
+        for seq_tag in att_weights_dict:
             seg_starts = seg_starts_dict[seq_tag] if self.seg_starts_hdf is not None else None  # [S]
             seg_lens = seg_lens_dict[seq_tag] if self.seg_lens_hdf is not None else None  # [S]
             center_positions = center_positions_dict[seq_tag] if self.center_positions_hdf is not None else None  # [S]
@@ -430,7 +422,7 @@ class PlotAttentionWeightsJobV2(Job):
                     if ref_align_att_weight_ratio == 1:
                         ref_alignment = ref_alignment[:, None]
                         blanks = np.full(
-                            list(ref_alignment.shape) + [upsampling_factor - 1],
+                            [*list(ref_alignment.shape), upsampling_factor - 1],
                             dtype=np.int32,
                             fill_value=self.ref_alignment_blank_idx,
                         )

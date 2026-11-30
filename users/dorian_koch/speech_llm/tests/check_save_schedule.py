@@ -78,7 +78,7 @@ check("at least 3 checkpoints at or below step 500", len(early) >= 3, str(early)
 
 # 5. NON-VACUOUS: a max_steps-dependent ladder must FAIL check 1, or the guard proves nothing.
 def _bad_ladder(n, points=8):
-    return tuple(sorted({max(50, int(round(n * (i + 1) / points / 50)) * 50) for i in range(points)}))
+    return tuple(sorted({max(50, round(n * (i + 1) / points / 50) * 50) for i in range(points)}))
 
 bad = {n: _bad_ladder(n) for n in LENGTHS}
 bad_longest = bad[max(LENGTHS)]

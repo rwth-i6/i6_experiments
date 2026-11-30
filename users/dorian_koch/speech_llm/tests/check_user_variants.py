@@ -160,7 +160,7 @@ def variants(gain, noise, echo_reverb, seed=0):
 
 EFFECTS = ("gain_db", "noise_db", "echo_scale")
 vap, vbp, meta = variants(0.5, 0.3, 0.3)
-assert vap.shape == (3,) + clean[0].shape, vap.shape
+assert vap.shape == (3, *clean[0].shape), vap.shape
 assert abs(meta["clean_prob"] - 0.5 * 0.7 * 0.7) < 1e-9, meta["clean_prob"]
 for ch, vv, cc in (("a", vap, clean[0]), ("b", vbp, clean[1])):
     assert len(meta[ch]) == 3 and all(any(d[e] is not None for e in EFFECTS) for d in meta[ch]), meta[ch]

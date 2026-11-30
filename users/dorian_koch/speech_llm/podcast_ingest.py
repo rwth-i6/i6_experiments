@@ -810,7 +810,7 @@ def shards_for_hours(
     import math
 
     per_shard = audio_hours_per_shard(channel_mode, target_runtime_hours)
-    n = max(1, int(math.ceil(float(est_total_hours) / per_shard)))
+    n = max(1, math.ceil(float(est_total_hours) / per_shard))
     if max_shards and n > max_shards:
         raise ValueError(
             f"{est_total_hours:.0f} audio-hours at channel_mode={channel_mode!r} needs {n} shards "
@@ -1841,7 +1841,7 @@ def host_channel(ep, host_centroid):
         return None
     idx = {lab: i for i, lab in enumerate(labels)}
     sims = []
-    for ci, lab in enumerate(chan[:2]):
+    for _ci, lab in enumerate(chan[:2]):
         i = idx.get(str(lab))
         sims.append(float(E[i] @ host_centroid) if i is not None else -1.0)
     if max(sims) < HOST_MATCH_COSINE:

@@ -859,7 +859,7 @@ def part_ctc():
     l_ce, c_ce, _, _ = run("ce")
     l_ce2, _, _, _ = run("ce", kind="ce")
     l_ctc, c_ctc, g_ctc, h_ctc = run("ctc", kind="ctc", ctc_margin=D, bf16=True)
-    _, c_lp, g_lp, h_lp = run("ctc", detach=True, kind="ctc", ctc_margin=D)
+    _, _c_lp, g_lp, h_lp = run("ctc", detach=True, kind="ctc", ctc_margin=D)
     ok = bool(torch.isfinite(l_ctc)) and "user_text_ctc" in c_ctc and "user_text_ctc" not in c_ce
     ok &= torch.equal(l_ce, l_ce2)
     ok &= h_ctc.weight.grad is not None and bool(torch.isfinite(h_ctc.weight.grad).all())

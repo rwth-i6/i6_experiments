@@ -36,7 +36,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 
 IMAGE = "venv.sqsh"
 LAUNCHER_NAME = ".sqsh-venv"

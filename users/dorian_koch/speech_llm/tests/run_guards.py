@@ -240,7 +240,7 @@ def main(argv=None) -> int:
     root = setup_root()
     if args.list:
         manifest = load_manifest()
-        todo, skipped, unlisted, missing = select(root, manifest, args.only, True)
+        todo, _skipped, unlisted, missing = select(root, manifest, args.only, True)
         for p, s in todo:
             print(f"{s['env']:30s} {'gpu ' if s.get('gpu') else '    '}{' '.join(s.get('args', [])):10s} {p}")
         for p in unlisted:

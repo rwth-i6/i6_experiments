@@ -206,7 +206,7 @@ A, B = fake_model(0), fake_model(1)
 T = 12
 (ca, ta), (cb, tb) = converse(A, B, voice_a=voice, voice_b=voice, text_a=text_ids, text_b=text_ids, n_frames=T)
 sil = torch.as_tensor(SILENCE_TOKENS)
-for me, other, base_other in ((A, B, 2000), (B, A, 1000)):
+for me, _other, base_other in ((A, B, 2000), (B, A, 1000)):
     ins = me.lm_gen.inputs
     assert len(ins) == T
     for t in range(T):

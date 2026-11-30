@@ -220,6 +220,9 @@ class SelfPlayCopyStats(Job):
             return w
 
         def channel_stats(toks, wid, examples, meta):
+            """One channel's copy counts: its n-grams found in its own window (W), elsewhere in its episode
+            (E_only) or only in other episodes (O_only), and per source the longest copied run in words
+            (``run_*``). Appends one example per longest run to ``examples``."""
             e = ep_idx.get(ep(wid), -1)
             tid = ids_of(toks)
             h = ngram_hashes(tid, n)
@@ -232,7 +235,7 @@ class SelfPlayCopyStats(Job):
             hl = h.tolist()
             in_w = np.array([x in wset for x in hl])
             in_e = np.array([x in es_ for x in hl]) | in_w
-            found, in_o, idx = lookup(h, e)
+            _found, in_o, idx = lookup(h, e)
             res = {
                 "ngrams": len(h),
                 "W": int(in_w.sum()),
@@ -340,10 +343,10 @@ class SelfPlayCopyStats(Job):
             e = ep_idx.get(ep(wid), -1)
             for side in win[wid]:
                 h = ngram_hashes(side, n)
-                found, in_o, idx = lookup(h, e)
+                _found, in_o, _idx = lookup(h, e)
                 conv["ngrams"] += len(h)
                 conv["O_only"] += int(in_o.sum())
-                s, L = longest_run(in_o.tolist())
+                _s, L = longest_run(in_o.tolist())
                 channels.append({"run_W": 0, "run_E": 0, "run_O": L + n - 1 if L else 0, "run_any": 0})
             per_conv.append(conv)
         real = {**aggregate(per_conv), **run_stats(channels)}

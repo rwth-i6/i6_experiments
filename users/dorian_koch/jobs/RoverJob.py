@@ -1,17 +1,13 @@
 import os
-import shutil
 import subprocess as sp
 import tempfile
-import collections
 import math
-import re
-from typing import List, Optional, Dict, Tuple
+from typing import Optional
 
 from sisyphus import tk, Job, Task, gs
 from sisyphus.delayed_ops import DelayedBase
 
 # from i6_core.lib.corpus import *
-from i6_core.util import uopen
 import i6_core.util as util
 
 

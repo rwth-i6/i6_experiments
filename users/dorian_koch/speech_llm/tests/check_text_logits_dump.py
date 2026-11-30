@@ -176,7 +176,7 @@ def run(B, name, recorder_cls=None):
 def check(B, recorder_cls=TextLogitRecorder):
     """-> dict of check name -> bool for one batch size and recorder class."""
     _, _, _, _, ref, _ = run(B, f"b{B}_off")
-    m, pairs, rec, emitted, wavs, out = run(B, f"b{B}_{recorder_cls.__name__}", recorder_cls)
+    m, pairs, _rec, emitted, wavs, out = run(B, f"b{B}_{recorder_cls.__name__}", recorder_cls)
     ok = {"unchanged": all(np.array_equal(a, b) for a, b in zip(ref, wavs))}
     meta = json.loads((out / "dump" / "text_logits.test.json").read_text())
     L = np.load(out / "dump" / "text_logits.test.npy", mmap_mode="r")

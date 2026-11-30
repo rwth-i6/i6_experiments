@@ -366,7 +366,7 @@ def check_scenarios(
     assert len(set(names)) == len(names), "scenario names must be unique"
     if categories is not None:
         assert {s[0] for s in scenarios} <= set(categories), {s[0] for s in scenarios}
-    for cat, name, pa, pb in scenarios:
+    for _cat, name, pa, pb in scenarios:
         for p in (pa, pb):
             # the worker's KV context is conversation + 256 frames; voice 50 + 12 silence + the text tokens
             assert min_words <= len(p.split()) <= max_words, (name, len(p.split()))
@@ -1336,6 +1336,9 @@ class SelfPlayJudgeV2Table(Job):
         yield Task("run", mini_task=True)
 
     def run(self):
+        """Per model: its judged rows' metrics with CIs and, against ``reference``, the paired bootstrap delta; writes
+        the JSON table and a markdown table. A judge file whose rows carry exactly one other label (a renamed
+        label-free judge) is taken under the table's key."""
         rows, relabelled = {}, {}
         for label, path in self.judges.items():
             with open(path.get_path()) as f:
@@ -1351,7 +1354,7 @@ class SelfPlayJudgeV2Table(Job):
                 relabelled[label] = found[0]
                 rows[label] = [{**r, "label": label} for r in all_rows]
         table = {"reference": self.reference, "models": {}, "relabelled": relabelled}
-        metrics = ("overall",) + tuple(m for m in SPJ2_DERIVED + SPJ2_METRICS if m != "overall")
+        metrics = ("overall", *tuple(m for m in SPJ2_DERIVED + SPJ2_METRICS if m != "overall"))
         for label in self.order:
             s = summarize_rows(rows[label])["labels"][label]
             entry = {"n_conv": s["n_conv"], "failed": s["failed"], "mute_conv_frac": s["mute_conv_frac"], "metrics": {}}
@@ -1629,7 +1632,7 @@ def generate_scenario_batches(
             try:
                 resp = client.chat.completions.create(
                     model=llm_name,
-                    messages=msgs + [{"role": "user", "content": c["user"]}],
+                    messages=[*msgs, {"role": "user", "content": c["user"]}],
                     seed=(c["seed"] + attempt) % (2**31),
                     temperature=temperature,
                     max_tokens=8192,
@@ -3384,7 +3387,7 @@ def listener_seed_lists(ed: list[dict], esconv: list[dict], wow: list[dict], see
             {"src": "esconv", "id": r["id"], "problem": r["problem_type"], "situation": r["situation"].strip()}
             for r in es_o
         ]
-        + [ed_seed(r) for r in ed_advice if r["emotion"] in LISTENER_ED_ADVICE],  # fmt: skip
+        + [ed_seed(r) for r in ed_advice if r["emotion"] in LISTENER_ED_ADVICE],
         "curious": [{"src": "wow", "id": r["id"], "topic": r["post0"], "facts": wow_facts(r)[:10]} for r in wow_o],
     }
     stats["available"] = {k: len(v) for k, v in out.items()}

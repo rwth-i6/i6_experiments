@@ -230,7 +230,7 @@ def check_embedded_audio_stays_stereo():
         assert len(blob) > 500, f"the embedded payload is {len(blob)} bytes -- effectively empty"
         p = tmp / "embedded.opus"
         p.write_bytes(blob)
-        data, sr = sphn.read_opus(str(p))
+        data, _sr = sphn.read_opus(str(p))
         assert data.shape[0] == 2, (
             f"the embedded clip decoded to {data.shape[0]} channel(s). The question/reply pairing "
             f"is the point of the page; a mono fold drops one side of every exchange."

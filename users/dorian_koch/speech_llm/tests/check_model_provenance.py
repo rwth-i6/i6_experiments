@@ -1,6 +1,8 @@
 """Guard: every benchmark tag used in the recipe must have a provenance entry."""
 
-import glob, re, sys
+import glob
+import re
+import sys
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")

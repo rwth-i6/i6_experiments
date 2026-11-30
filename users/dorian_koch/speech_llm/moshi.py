@@ -3,7 +3,6 @@ from .common import (
     job_progress_fraction,
     merge_hf_parts,
     prepend_pythonpath,
-    run_worker_script,
     run_worker_script_per_gpu,
 )
 from .tts import InstallFFmpeg  # noqa: F401 -- re-exported (tests use moshi.InstallFFmpeg)

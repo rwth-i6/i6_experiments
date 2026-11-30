@@ -5,7 +5,9 @@ and fell back to the setup ``.venv``'s vLLM 0.19 for every job; Gemma 4 was also
 image boot retried on 0.19. Run from the setup root.
 """
 
-import os, sys, tempfile
+import os
+import sys
+import tempfile
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")

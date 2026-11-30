@@ -17,7 +17,6 @@ Run from the setup root:
 """
 
 import json
-import os
 import sys
 import tempfile
 from pathlib import Path

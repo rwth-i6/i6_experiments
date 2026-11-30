@@ -110,7 +110,7 @@ except RuntimeError:
 print("[2] hashes carry the content", flush=True)
 j1 = b.SelfPlayScenarioSet(voices=as_path("/tmp/spj2_fake_voices"))
 orig = list(sc_v1)
-b.SPJ2_SCENARIOS["spj2_v1"] = [orig[0][:3] + (orig[0][3] + " Be brief.",)] + orig[1:]
+b.SPJ2_SCENARIOS["spj2_v1"] = [(*orig[0][:3], orig[0][3] + " Be brief."), *orig[1:]]
 j2 = b.SelfPlayScenarioSet(voices=as_path("/tmp/spj2_fake_voices"))
 b.SPJ2_SCENARIOS["spj2_v1"] = orig
 check(j1._sis_id() != j2._sis_id(), "an edited scenario moves the scenario-set hash")

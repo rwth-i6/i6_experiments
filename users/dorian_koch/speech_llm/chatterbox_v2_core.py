@@ -117,7 +117,7 @@ def join_segments(texts: list[str]) -> str:
         if not t:
             continue
         if out and not (
-            _is_cjk(out[-1]) or _is_cjk(t[0]) or unicodedata.category(t[0])[0] == "P" and t[0] not in "(\"'«„“"
+            _is_cjk(out[-1]) or _is_cjk(t[0]) or (unicodedata.category(t[0])[0] == "P" and t[0] not in "(\"'«„“")
         ):
             out += " "
         out += t
@@ -335,7 +335,7 @@ def stats_add(raw: dict, lang: str, err: float, attempts: int, audio_s: float, t
     """Count one final segment into ``raw`` (``{"dialogues", "time": {...}, "lang": {lang: sums}}``)."""
     d = raw.setdefault("lang", {}).setdefault(
         lang, {"segments": 0, "audio_s": 0.0, "err_sum": 0.0, "regenerated": 0, "above_max_err": 0, "attempts": 0,
-               "off_pace": 0}  # fmt: skip
+               "off_pace": 0}
     )
     d["off_pace"] = d.get("off_pace", 0) + (pace_ok is False)
     d["segments"] += 1
@@ -546,7 +546,7 @@ def render(plan: dict, results: list[dict], sr: int, segment_gap: float,
         tw = [w for w in word_rows if w["turn"] == ti]
         if n_keep is not None and 0 < n_keep < len(tw):
             t_cut = tw[n_keep - 1]["end"] + CUT_TAIL  # dialogue time
-            n = min(len(wav), max(1, int(round(t_cut * sr)) - start))
+            n = min(len(wav), max(1, round(t_cut * sr) - start))
             wav = wav[:n].copy()
             f = min(n, int(0.04 * sr))
             wav[n - f :] *= np.linspace(1.0, 0.0, f, dtype=np.float32)

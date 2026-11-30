@@ -140,8 +140,10 @@ def speaker_name_to_path(speaker_name: str, speaker_dir: str) -> str:
 
 def gen_conversation(
     model, dialogue, device, speaker_dir, silence_length_sampler
-) -> tuple[dict[str, torch.Tensor], list[Any]]:
-
+) -> tuple[dict[str, torch.Tensor], list[Any], dict[str, str]]:
+    """Synthesize the dialogue turn by turn and render one wav per speaker on a shared timeline: the sampled
+    silence after each turn sets the next start (negative = overlap). Returns (speaker -> wav, utterances,
+    speaker -> voice file)."""
     print("Generating conversation...")
 
     speaker_to_path = {}
@@ -176,7 +178,7 @@ def gen_conversation(
     # First pass: precompute each utterance wav and each utterance start time.
     utterances = []  # list of dict: speaker, wav, start_sample
     t_samples = 0
-    for idx, turn in enumerate(dialogue):
+    for _idx, turn in enumerate(dialogue):
         print(f"Synthesizing {turn['speaker']}'s line...")
 
         if "pre_silence" in turn:
@@ -223,7 +225,7 @@ def gen_conversation(
         end_samples = max(end_samples, u["end"])
 
     rendered = {}
-    for s, exagg in speakers:
+    for s, _exagg in speakers:
         # single channel tensor
         rendered[s] = torch.zeros(1, end_samples, device=device, dtype=utterances[0]["wav"].dtype)
 
@@ -387,7 +389,7 @@ def main():
         import torchcodec
     except:
         print("torchcodec could not be imported. If on slurm cluster, run ml load FFmpeg")
-    import torchcodec
+    import torchcodec  # noqa: F401  fail-early check that FFmpeg + torchcodec load
     # fail early. If this fails, its likely that the user doesn't have ffmpeg installed, or its broken somehow. use InstallFFmpeg job here
 
     parser = argparse.ArgumentParser(description="Run Chatterbox TTS Inference")

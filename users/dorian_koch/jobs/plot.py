@@ -1,18 +1,10 @@
-import os
-import shutil
-import subprocess as sp
-import tempfile
-import collections
-import math
-import re
-from typing import List, Dict, Tuple
+from typing import List, Tuple
 
-from sisyphus import tk, Job, Task, gs
+from sisyphus import Job, Task
 from sisyphus.delayed_ops import DelayedBase
 
 # from i6_core.lib.corpus import *
 from i6_core.util import instanciate_delayed, uopen
-import i6_core.util as util
 import numpy as np
 
 

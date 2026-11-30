@@ -345,7 +345,7 @@ def _dlg(sp, lang="de", first="user", name="", asst=None, op=""):
     a = asst or {"de": "Klar, worum geht es denn genau?", "en": "Sure, what's going on with it?"}[lang]
     turns = [{"speaker": "user", "lang": lang, "text": u}, {"speaker": "assistant", "lang": lang, "text": a}]
     if first == "assistant":
-        turns = [{"speaker": "assistant", "lang": lang, "text": a}] + turns
+        turns = [{"speaker": "assistant", "lang": lang, "text": a}, *turns]
     return {"system_prompt": sp, "assistant_name": name, "assistant_operator": op, "turns": turns, "user_facts": []}
 
 

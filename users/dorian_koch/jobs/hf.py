@@ -120,7 +120,7 @@ class HfMergeShards(Job):
     def run(self):
         datasets = [load_from_disk(p.get()) for p in self.shard_paths]
         if self.add_shard_to_id:
-            for i, p in enumerate(self.shard_paths):
+            for i, _p in enumerate(self.shard_paths):
                 ds = datasets[i]
                 assert "id" in ds.column_names
                 # Prefix the existing ID with the shard index. Rewrite only that column: ds.map() rewrote every row

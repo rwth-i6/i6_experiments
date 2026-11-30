@@ -78,7 +78,7 @@ def main():
             "audio": Sequence(Value("float32")),
             "sampling_rate": Value("int64"),
             "monologue": Value("string"),
-        }  # fmt: skip
+        }
     )
     src = tmp / "store"
     Dataset.from_dict(
@@ -87,7 +87,7 @@ def main():
             "audio": [c.tolist() for c in clips],
             "sampling_rate": [24000, 24000, 16000, 16000],
             "monologue": ["a", "", None, "b"],
-        },  # fmt: skip
+        },
         features=feats,
     ).save_to_disk(str(src))
 

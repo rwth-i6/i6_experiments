@@ -143,10 +143,8 @@ def render(rec: dict) -> tuple[str, bool]:
             for r in p["rows"]:
                 loss = (r.get("metrics") or {}).get("loss")
                 out.append(f"{r.get('run')}@{r.get('step')} {r.get('set', '')} loss {_num(loss, '{:.4f}')}")
-        elif (
-            "rows" in p
-            and ("last_step" in p or p.get("rows") == 0)
-            or any(isinstance(v, dict) and "rows" in v for v in p.values())
+        elif ("rows" in p and ("last_step" in p or p.get("rows") == 0)) or any(
+            isinstance(v, dict) and "rows" in v for v in p.values()
         ):
             streams = {"": p} if "rows" in p else {k: v for k, v in p.items() if isinstance(v, dict) and "rows" in v}
             for name, st in streams.items():

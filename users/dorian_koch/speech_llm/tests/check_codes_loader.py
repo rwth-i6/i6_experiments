@@ -265,7 +265,7 @@ def main():
             )
 
         base = MoshiDataConfig(duration_sec=10.0)
-        for label, cfg, kw in (
+        for label, cfg, _kw in (
             ("audio_jitter_sec", MoshiDataConfig(duration_sec=10.0, audio_jitter_sec=0.5), {}),
             ("clamp_text_to_speech", MoshiDataConfig(duration_sec=10.0, clamp_text_to_speech=True), {}),
             (
@@ -292,7 +292,7 @@ def main():
             batch_size=1,
             seed=0,
         )
-        codes, mask = next(iter(loader))
+        codes, _mask = next(iter(loader))
         assert codes.shape[0] == 1, codes.shape
         assert codes.shape[1] == 1 + 2 * K, f"expected 1 text row + {2 * K} audio rows, got {codes.shape}"
         assert codes.shape[2] == 125, codes.shape

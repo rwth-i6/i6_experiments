@@ -292,7 +292,7 @@ def _is_result(path, creator) -> bool:
     if path is getattr(creator, "out_rundir", None):
         return True
     base = os.path.basename(path.get_path())
-    return base.startswith("summary") and base.endswith(".json") or base == "eval.json"
+    return (base.startswith("summary") and base.endswith(".json")) or base == "eval.json"
 
 
 def sinked_paths() -> set:

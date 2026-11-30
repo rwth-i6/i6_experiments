@@ -134,7 +134,7 @@ class WorkerProc:
             return self.call(method, **kw)
         except RuntimeError as e:
             n = len(kw[lists[0]])
-            if "OutOfMemory" not in str(e) and "out of memory" not in str(e) or n <= 1:
+            if ("OutOfMemory" not in str(e) and "out of memory" not in str(e)) or n <= 1:
                 raise
             print(f"[v2] {self.name}.{method}: out of memory on {n} clips, splitting", flush=True)
             h = n // 2

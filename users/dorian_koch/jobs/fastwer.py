@@ -1,8 +1,6 @@
-import collections
-from typing import Dict, List, Sequence, Tuple
+from typing import Sequence, Tuple
 from sisyphus import Job, Task, tk
 from i6_core.util import uopen
-import re
 
 
 class FastButInaccurateWer(Job):
@@ -13,7 +11,6 @@ class FastButInaccurateWer(Job):
         hyp_replacement_list: Sequence[Tuple[str, str]] = [],
         hyp: tk.Path,
     ):
-        import Levenshtein
 
         self.ref = ref  # file with text on each line, i.e. LmDataset
         self.hyp = hyp

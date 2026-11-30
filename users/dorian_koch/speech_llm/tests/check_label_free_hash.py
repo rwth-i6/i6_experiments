@@ -222,7 +222,7 @@ def unit() -> None:
             knowledge={
                 L[0]: {"replies": p, "transcription": x, "grades": x},
                 L[1]: {"replies": y, "transcription": y, "grades": y},
-            },  # fmt: skip
+            },
             selfplay={L[0]: {"conversations": p, "grades": x}, L[1]: {"conversations": y, "grades": y}},
             question_audio=x,
             venv_python_path=x,

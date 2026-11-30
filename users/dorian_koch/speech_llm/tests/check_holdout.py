@@ -111,7 +111,6 @@ def check_degenerate_configs_rejected():
 
 def check_ddp_shards_within_side():
     """Ranks must still partition whichever side they draw from -- holdout must not break sharding."""
-    import moshi_family.moshi_train_data as mtd
 
     c = _corpus(10000, holdout_every=512, holdout_side="train")
     world = 4

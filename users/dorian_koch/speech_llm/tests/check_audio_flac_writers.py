@@ -43,12 +43,12 @@ def _reexec():
 
 def _from_source(path, names, ns):
     tree = ast.parse(open(path).read())
-    body = []
-    for n in tree.body:
-        if isinstance(n, ast.FunctionDef) and n.name in names:
-            body.append(n)
-        elif isinstance(n, ast.Assign) and any(getattr(t, "id", None) in names for t in n.targets):
-            body.append(n)
+    body = [
+        n
+        for n in tree.body
+        if (isinstance(n, ast.FunctionDef) and n.name in names)
+        or (isinstance(n, ast.Assign) and any(getattr(t, "id", None) in names for t in n.targets))
+    ]
     found = {getattr(n, "name", None) or n.targets[0].id for n in body}
     missing = set(names) - found
     assert not missing, f"{os.path.basename(path)} has no {sorted(missing)} (the FLAC writer helper of step 2c)"

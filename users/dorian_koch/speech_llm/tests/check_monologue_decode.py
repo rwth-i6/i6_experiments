@@ -71,7 +71,7 @@ def interleave(word_ids):
     for k, t in enumerate(word_ids):
         out.append(int(t))
         out += [3, 1] if k % 3 == 0 else ([2, 0] if k % 3 == 1 else [3])
-    return out + [3, 3]
+    return [*out, 3, 3]
 
 
 def run_engine(tok, ids, out_wav):

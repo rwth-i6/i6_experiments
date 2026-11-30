@@ -132,7 +132,7 @@ def causality(label: str, rows_to_use, max_cuts: int = 6) -> tuple[int, int]:
             cut = dict(row)
             cut["alignments"] = drop_from(row["alignments"], f)
             cut["alignments_other"] = drop_from(row["alignments_other"], f)
-            c2, m2, w2 = load_one(cut, f"{label}_{i}_cut{f}")
+            c2, _m2, w2 = load_one(cut, f"{label}_{i}_cut{f}")
             tgt_changed = bool((codes[TEXT_ROW, p + f - 1 : p + f + 1] != c2[TEXT_ROW, p + f - 1 : p + f + 1]).any())
             same = torch.equal(w[: p + f + 1], w2[: p + f + 1])
             n_cmp += 1

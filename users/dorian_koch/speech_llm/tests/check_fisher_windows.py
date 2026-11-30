@@ -186,7 +186,7 @@ def run_checks(mod, corpus: dict) -> list[str]:
             rng = np.random.default_rng(k)
             for ch, col in (("A", "audio_user"), ("B", "audio_assistant")):
                 samples, sr = decode(row[col]["bytes"])
-                off = int(round(w["start"] * sr))
+                off = round(w["start"] * sr)
                 conv = rng.integers(-3000, 3000, size=off + samples.shape[0] + 5 * sr, dtype=np.int16)
                 conv[off : off + samples.shape[0]] = samples
                 sf.write(os.path.join(tmp, f"fe_03_{num}{ch}.wav"), conv, sr, format="WAV", subtype="PCM_16")
@@ -284,8 +284,8 @@ MUTANTS = [
         "seek 0.5 s late",
         [
             (
-                "snd.seek(int(round(window_start_sec * sample_rate)))",
-                "snd.seek(int(round((window_start_sec + 0.5) * sample_rate)))",
+                "snd.seek(round(window_start_sec * sample_rate))",
+                "snd.seek(round((window_start_sec + 0.5) * sample_rate))",
             )
         ],
     ),

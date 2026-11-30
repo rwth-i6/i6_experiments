@@ -297,7 +297,7 @@ try:
         with open(cache) as f:
             lines = f.readlines()
         with open(cache, "w") as f:  # an interruption: 3 calls finished, the 4th line cut short
-            f.writelines(lines[:3] + [lines[3][:10]])
+            f.writelines([*lines[:3], lines[3][:10]])
         served.clear()
         again = sb.generate_scenario_batches("m", 1.0, calls5, cache_path=cache)
         assert len(served) == 3 and again == first, (served, again == first)

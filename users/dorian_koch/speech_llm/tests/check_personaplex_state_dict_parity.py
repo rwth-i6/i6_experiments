@@ -51,7 +51,7 @@ except Exception as exc:  # noqa: BLE001
 print(f"[ok] checkpoint                          {CKPT}")
 
 with safe_open(CKPT, framework="pt") as handle:
-    ckpt_shapes = {k: tuple(handle.get_slice(k).get_shape()) for k in handle.keys()}
+    ckpt_shapes = {k: tuple(handle.get_slice(k).get_shape()) for k in handle.keys()}  # noqa: SIM118  safe_open is not iterable
 
 assert len(ckpt_shapes) == EXPECTED_CKPT_KEYS, (
     f"checkpoint has {len(ckpt_shapes)} keys, expected {EXPECTED_CKPT_KEYS}. The upstream weights "

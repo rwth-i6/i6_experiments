@@ -111,7 +111,7 @@ def user_frame_db(user_codes: torch.Tensor) -> np.ndarray:
         with torch.no_grad():
             wav = mimi.decode(user_codes[None].long())[0, 0].numpy()
         n = user_codes.shape[1]
-        hop = int(round(mimi.sample_rate / mimi.frame_rate))
+        hop = round(mimi.sample_rate / mimi.frame_rate)
         x = np.pad(wav, (0, max(0, n * hop - wav.shape[0])))[: n * hop].reshape(n, hop)
         _AUDIO[key] = 10 * np.log10(np.mean(x.astype(np.float64) ** 2, axis=1) + 1e-12)
     return _AUDIO[key]

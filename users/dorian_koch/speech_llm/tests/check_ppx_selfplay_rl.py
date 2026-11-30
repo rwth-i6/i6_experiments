@@ -191,7 +191,7 @@ def gen_outputs(players, segs, mutant=None):
 
             p.lm_gen.step = step
     try:
-        o = gen._run(convs, int(round(CONV_S * FR)))
+        o = gen._run(convs, round(CONV_S * FR))
     finally:
         sp._force_rows = saved
     return gen, o, convs
@@ -200,7 +200,7 @@ def gen_outputs(players, segs, mutant=None):
 def parity(players_fn, label, mutant=None):
     segs = scenario_pairs()
     gen, o, convs = gen_outputs(players_fn(), segs, mutant)
-    n = int(round(CONV_S * FR))
+    n = round(CONV_S * FR)
     (ca, ta), (cb, tb) = reference((make_model(), make_model()), convs, n)
     md = gen.players[0].lm_gen.max_delay
     audio_ok, text_ok = True, True
@@ -582,7 +582,7 @@ def check_early_stop():
     tail_ok, n_tail, worst = True, 0, 0.0
     for b in b_mix:
         a, z = b.rollouts[0].conv, b.rollouts[1].conv
-        k = int(round((z["dur"] - a["dur"]) * ps.FRAME_RATE))
+        k = round((z["dur"] - a["dur"]) * ps.FRAME_RATE)
         tail_ok &= a["stopped"] and not z["stopped"] and k > 0 and int(b.token_mask[0, -k:].sum()) == 0
         n_tail += int(b.token_mask[1, -k:].sum()) if k > 0 else 0
         with torch.no_grad():

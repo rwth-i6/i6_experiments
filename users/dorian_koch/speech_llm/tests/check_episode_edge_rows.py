@@ -173,7 +173,7 @@ def job_part():
         ck(bool(head and tail and straddle), f"[2] f={f}: non-vacuous (head {len(head)}, tail {len(tail)}, "
            f"straddling {len(straddle)})")  # fmt: skip
     ck(bool(raises(lambda: run_job(index=bad_idx))), "[2] a slice index as the episode index raises")
-    Dataset.from_list(corpus + [{"id": "e9#0@a#w0", "duration": 5.0}]).save_to_disk(os.path.join(tmp, "data_x"))
+    Dataset.from_list([*corpus, {"id": "e9#0@a#w0", "duration": 5.0}]).save_to_disk(os.path.join(tmp, "data_x"))
     ck(bool(raises(lambda: run_job(data="data_x"))), "[2] a row without window context raises")
     short = os.path.join(tmp, "short")
     os.makedirs(short)

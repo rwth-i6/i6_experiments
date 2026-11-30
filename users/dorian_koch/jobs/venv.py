@@ -75,9 +75,9 @@ class CreateVenv(Job):
         try:
             venv_python = sqsh_venv.create_venv(env, staging, base_python=self.base_python)
             for pkgs in self.packages:
-                subprocess.check_call([venv_python, "-m", "pip", "install"] + pkgs)
+                subprocess.check_call([venv_python, "-m", "pip", "install", *pkgs])
             for cmd in self.post_install:
-                subprocess.check_call([venv_python] + cmd)
+                subprocess.check_call([venv_python, *cmd])
             if base is not None:
                 self.pack()  # the tree exists on THIS node only: image it before the task ends
             self.out_python_path.set(venv_python)

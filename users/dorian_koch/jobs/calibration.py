@@ -1,10 +1,8 @@
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Dict, Optional
 from sisyphus import Job, Task, tk
 import logging
 from i6_core.util import uopen
 import json
-from returnn.datasets.basic import Vocabulary
-import math
 import numpy as np
 
 
@@ -181,7 +179,7 @@ class CalculateECE(Job):
 
         with uopen(self.out_stats, "wt") as out:
             json.dump({"ece": ece, "signed_ece": signed_ece, "bins": bins}, out, indent=2, sort_keys=True)
-        bins_equalsize, ece_equalsize, signed_ece_equalsize, realece_equalsize = compute_ece(
+        bins_equalsize, ece_equalsize, signed_ece_equalsize, _realece_equalsize = compute_ece(
             confidences=np.concatenate(confidences),
             accuracies=np.concatenate(accuracies),
             n_bins=self.num_bins,

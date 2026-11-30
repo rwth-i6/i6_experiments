@@ -121,7 +121,7 @@ if MODE == "job":
         for col in tot:
             ws = [str(w["text"]) for w in (r[col] or [])]
             lh = rf.lexicon_hits(" ".join(ws), pats)
-            for c, idx in rf.flagged_word_hits(ws, pats, cats):
+            for c, _idx in rf.flagged_word_hits(ws, pats, cats):
                 for cat in c:
                     tot[col][cat][0] += 1
             for cat in cats:
@@ -224,7 +224,7 @@ def word_groups(ids: list) -> list:
 
 def runs_of(mask: np.ndarray) -> list:
     out, s = [], None
-    for i, m in enumerate(list(mask) + [False]):
+    for i, m in enumerate([*list(mask), False]):
         if m and s is None:
             s = i
         elif not m and s is not None:

@@ -1,9 +1,6 @@
-import copy
-from collections import OrderedDict, defaultdict
-import itertools
-from typing import Generator, List, Optional, Set
+from collections import OrderedDict
 
-from sisyphus import Job, Task, tk
+from sisyphus import Job, Task
 
 from i6_core.lib import lexicon
 from i6_core.util import write_xml
@@ -31,6 +28,8 @@ class MergeLexiconWithoutDuplicatesJob(Job):
         yield Task("run", mini_task=True)
 
     def run(self):
+        """Union of the lexica: phonemes by symbol, lemmata by first orth; a duplicate must agree (else assert) and is
+        kept once. Optionally sorted by symbol / orth."""
         merged_lex = lexicon.Lexicon()
 
         lexica: list[lexicon.Lexicon] = []
@@ -43,7 +42,7 @@ class MergeLexiconWithoutDuplicatesJob(Job):
         merged_phonemes = OrderedDict()
         for lex in lexica:
             for symbol, variation in lex.phonemes.items():
-                if symbol in merged_phonemes.keys():
+                if symbol in merged_phonemes:
                     assert variation == merged_phonemes[symbol], "conflicting phoneme variant for phoneme: %s" % symbol
                 else:
                     merged_phonemes[symbol] = variation

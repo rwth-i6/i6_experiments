@@ -12,7 +12,9 @@ alignment, so it cannot be satisfied by a self-consistent but wrong annotation.
 Random sample with a fixed seed -- these corpora are shard merges in sorted key order, so reading
 the head measures one template.
 """
-import os, sys, random
+import os
+import sys
+import random
 sys.path.insert(0, "recipe"); sys.path.insert(0, "recipe/speech_llm/full_duplex")
 os.environ.setdefault("CUDA_HOME", "/usr")
 import numpy as np
@@ -64,10 +66,10 @@ for i in idxs:
 
 ra = np.array(ratios); ef = np.array(early_frames)
 print(f"rows measured: {used}")
-print(f"in-word / out-of-word RMS ratio:")
+print("in-word / out-of-word RMS ratio:")
 print(f"   median {np.median(ra):6.1f}x   mean {ra.mean():6.1f}x   p10 {np.percentile(ra,10):5.1f}x   min {ra.min():.2f}x")
 print(f"   rows below the {MIN_RATIO}x floor: {bad}/{used} ({100*bad/used:.1f}%)")
-print(f"\nword 0 placed BEFORE the assistant makes a sound (frames, 12.5 Hz):")
+print("\nword 0 placed BEFORE the assistant makes a sound (frames, 12.5 Hz):")
 print(f"   median {np.median(ef):+6.1f}   mean {ef.mean():+6.1f}   p90 {np.percentile(ef,90):+6.1f}")
 print(f"   rows where word 0 precedes any sound: {100*(ef>0).mean():.1f}%")
 

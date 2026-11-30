@@ -256,7 +256,7 @@ except ValueError:
 # The speaker-embedding scorer lives in the worker, because perm_repair is deliberately pure numpy
 # -- no torch, no GPU, no I/O -- which is what lets both the worker and this guard import it. So the
 # contract to protect is the handover: scores in, same Viterbi and span machinery out.
-n_frames_t = int(round(clean.shape[1] * FRAME_RATE / SR))
+n_frames_t = round(clean.shape[1] * FRAME_RATE / SR)
 starts_t = np.arange(0, n_frames_t - WINDOW_FRAMES, HOP_FRAMES, dtype=np.int64)
 # a decisive "swapped" verdict over the middle third, "direct" elsewhere
 marg_t = np.full(len(starts_t), 2.0)
@@ -331,8 +331,8 @@ check(
 # Use the EMBEDDING geometry (6 s windows, 12 s hop) and make the inverted run a MINORITY island:
 # if it is the majority the globally-correct answer really is "the whole episode is inverted", and
 # the fixture proves nothing. 50 windows = 600 s, the length injected end-to-end.
-hop_e = int(round(12.0 * FRAME_RATE))
-win_e = int(round(6.0 * FRAME_RATE))
+hop_e = round(12.0 * FRAME_RATE)
+win_e = round(6.0 * FRAME_RATE)
 n_e = 300
 starts_e = (np.arange(n_e) * hop_e).astype(np.int64)
 marg_raw = np.full(n_e, 0.5)
@@ -390,7 +390,8 @@ check(
     rep1.get("skipped"),
 )
 check("...and the audio is untouched", np.array_equal(out1, clean))
-many = list(turns) + [
+many = [
+    *list(turns),
     {"speaker": "SPEAKER_X", "start": 1.0, "end": 2.0},
     {"speaker": "SPEAKER_Y", "start": 3.0, "end": 4.0},
 ]

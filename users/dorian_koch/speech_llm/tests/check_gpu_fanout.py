@@ -394,7 +394,6 @@ def check_training_ranks():
         got = _torchrun_nproc(job(hp, comp), vis)
         assert got == want, f"hparams={hp} compute={comp} visible={vis}: {got} ranks, expected {want}"
     # CAN FAIL: the real finetune.py with the pre-fix line reads 1 rank for the compute-channel run
-    import types
 
     from i6_experiments.users.dorian_koch.speech_llm import finetune
 

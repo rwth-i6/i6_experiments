@@ -126,7 +126,7 @@ def main():
     _late_registration_checked()
     print("check_metric_registry:", check())
     _mutant("entry removed", lambda t: tuple(m for m in t if m.legacy != "correct_rate"))
-    _mutant("entry duplicated", lambda t: t + (M.Metric(r"correct_rat(?P<x>e)", "dup.{x}", "frac", "mutant"),))
+    _mutant("entry duplicated", lambda t: (*t, M.Metric(r"correct_rat(?P<x>e)", "dup.{x}", "frac", "mutant")))
     print("check_metric_registry OK")
 
 
