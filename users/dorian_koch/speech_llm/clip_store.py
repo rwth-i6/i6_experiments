@@ -143,6 +143,8 @@ def write_clips(out_path, items, *, monologues=None, traces=None) -> None:
 
     from datasets import Dataset
 
+    from .output_checksums import save_to_disk_checksummed
+
     monologues = monologues or {}
     traces = traces or {}
     out_path = str(out_path)
@@ -202,9 +204,9 @@ def write_clips(out_path, items, *, monologues=None, traces=None) -> None:
             rows[COL_TRACE].append(traces.get(index))
 
         if not parts:
-            # Everything fit in one chunk (the common case, and every empty write): straight out,
-            # no staging round trip.
-            Dataset.from_dict(rows, features=features).save_to_disk(out_path)
+            # Everything fit in one chunk (the common case, and every empty write): no parts to concatenate.
+            # Written node-local, copied, verified uncached + SHA256SUMS (output_checksums).
+            save_to_disk_checksummed(Dataset.from_dict(rows, features=features), out_path)
             return
         flush()
 
@@ -212,7 +214,7 @@ def write_clips(out_path, items, *, monologues=None, traces=None) -> None:
 
         # The staged parts are memory-mapped, so this streams instead of loading the corpus back in.
         loaded = [load_from_disk(p) for p in parts]
-        concatenate_datasets(loaded).save_to_disk(out_path)
+        save_to_disk_checksummed(concatenate_datasets(loaded), out_path)
     finally:
         # Drop the mmaps before the files they point at go away.
         del loaded

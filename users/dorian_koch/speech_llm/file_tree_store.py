@@ -71,8 +71,12 @@ def pack_tree(src_dir, out_path, *, validate_json: bool = True) -> int:
 
     ``validate_json``: ``json.loads`` every ``*.json`` first and raise naming the file (NUL holes, truncation).
     The dataset is re-read and compared byte for byte against the source before this returns.
+    That re-read is served from the page cache, so it is not a storage check; the copy to ``out_path`` is verified
+    uncached and recorded in ``SHA256SUMS`` (``output_checksums``).
     """
     from datasets import Dataset, Features, Value, concatenate_datasets, load_from_disk
+
+    from .output_checksums import save_to_disk_checksummed
 
     src = Path(src_dir)
     rels = _walk(src)
@@ -114,11 +118,11 @@ def pack_tree(src_dir, out_path, *, validate_json: bool = True) -> int:
             rows[COL_DATA].append(data)
             used += len(data)
         if not parts:
-            Dataset.from_dict(rows, features=features).save_to_disk(out_path)
+            save_to_disk_checksummed(Dataset.from_dict(rows, features=features), out_path)
         else:
             flush()
             loaded = [load_from_disk(p) for p in parts]
-            concatenate_datasets(loaded).save_to_disk(out_path)
+            save_to_disk_checksummed(concatenate_datasets(loaded), out_path)
     finally:
         del loaded
         shutil.rmtree(tmpdir, ignore_errors=True)
