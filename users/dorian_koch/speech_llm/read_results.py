@@ -96,6 +96,16 @@ def _humdial(p: dict) -> str:
     )
 
 
+def _mcif(p: dict) -> str:
+    """One line for an MCIF short-track summary: per metric and language the text-stream score (/ the speech
+    transcript's, when scored)."""
+    cells = []
+    for key, c in sorted(p["metrics"].items()):
+        t, s = c.get("text"), c.get("speech")
+        cells.append(f"{key} {_num(t, '{:.3f}')}" + ("" if "speech" not in c else f"/{_num(s, '{:.3f}')}"))
+    return f"MCIF {p.get('mcif')} text/speech: " + " ".join(cells)
+
+
 def render(rec: dict) -> tuple[str, bool]:
     """``(one-line text, recognised)`` for a record of any kind."""
     parts = _parts(rec)
@@ -133,6 +143,8 @@ def render(rec: dict) -> tuple[str, bool]:
             out.append(line)
         elif p.get("humdial") in ("transcribe", "score"):  # HumDialTranscribe / HumDialScore
             out.append(_humdial(p))
+        elif p.get("mcif") and isinstance(p.get("metrics"), dict):  # McifDuplexSummary
+            out.append(_mcif(p))
         elif "sft_report" in p and isinstance(p.get("totals"), dict):  # SftDataReport
             t = p["totals"]
             out.append(

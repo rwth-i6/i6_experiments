@@ -1113,6 +1113,10 @@
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_humdial_inputs.py": {
   "env": "setup"
  },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_mcif_duplex.py": {
+  "env": "setup",
+  "timeout": 900
+ },
  "recipe/speech_llm/full_duplex/humdial/tests/test_humdial.py": {
   "env": "module"
  }

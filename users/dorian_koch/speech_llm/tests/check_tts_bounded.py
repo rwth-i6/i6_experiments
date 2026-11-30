@@ -42,6 +42,7 @@ except ImportError:
 
 import numpy as np  # noqa: E402
 
+import asr_worker_client as awc  # noqa: E402 -- call_slices lives here (chatterbox_v2_inference imports it)
 import chatterbox_v2_inference as inf  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm import tts  # noqa: E402
 
@@ -102,12 +103,14 @@ def check_sliced_calls() -> list[str]:
         got = a.check(wavs, SR, refs, lang)
         sliced_calls = list(getattr(a, worker).calls)
         b = _annotators(backend)
-        old = inf.ANN_CALL
+        # the reference is ONE call: patch the slicer itself (assigning ``ANN_CALL`` cannot change ``call_slices``'
+        # default, bound at definition, so the old reference was sliced as well; review 2026-11-30)
+        old = awc.call_slices
         try:
-            inf.ANN_CALL = 10**9
+            awc.call_slices = lambda valid, per_call=None: [(0, len(valid))]
             ref = b.check(wavs, SR, refs, lang)
         finally:
-            inf.ANN_CALL = old
+            awc.call_slices = old
         if [g["asr_text"] for g in got] != [r["asr_text"] for r in ref]:
             bad.append(f"{backend}: sliced annotator calls give other results than one call")
         if max(sliced_calls) > inf.ANN_CALL or len(sliced_calls) < 2:
@@ -210,10 +213,23 @@ def _concat_global(paths, out):  # mutant: the index over the whole group
     return out
 
 
+def _slices_every(valid, n):
+    """``call_slices`` with a slice boundary every ``n`` transcribable clips (``n`` not a multiple of ``ASR_BATCH``)."""
+    out, a, k = [], 0, 0
+    for i, v in enumerate(valid):
+        k += bool(v)
+        if k == n:
+            out.append((a, i + 1))
+            a, k = i + 1, 0
+    return out + ([(a, len(valid))] if a < len(valid) else [])
+
+
 MUTANTS = {
-    "one call per chunk": (check_sliced_calls, inf, dict(call_slices=lambda valid, per_call=0: [(0, len(valid))])),
-    "slices by clip count, not transcribable clips": (check_sliced_calls, inf, dict(
+    "one call per chunk": (check_sliced_calls, awc, dict(call_slices=lambda valid, per_call=0: [(0, len(valid))])),
+    "slices by clip count, not transcribable clips": (check_sliced_calls, awc, dict(
         call_slices=lambda valid, per_call=None: [(a, min(a + inf.ANN_CALL, len(valid))) for a in range(0, len(valid), inf.ANN_CALL)])),
+    "slices of 255 transcribable clips (a forward batch split across calls)": (check_sliced_calls, awc, dict(
+        call_slices=lambda valid, per_call=255: _slices_every(valid, 255))),
     "parakeet edge from the input rate": (check_sliced_calls, inf, dict(
         parakeet_valid=lambda pcms, sr: [len(p) >= int(0.1 * sr) for p in pcms])),
     "seed key = index in the whole group": (check_seed_by_part, tts, dict(concat_group_inputs=_concat_global)),
