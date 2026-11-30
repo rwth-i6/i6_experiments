@@ -215,7 +215,10 @@ def run_checks(mod, corpus: dict) -> list[str]:
             truncated_raises = True
         rounding = os.path.join(tmp, "rounding.wav")
         sf.write(rounding, np.zeros(sr * 10 - 40, dtype=np.int16), sr, format="WAV", subtype="PCM_16")
-        padded = decode(job._slice_window_wav(rounding, 0.0, 10.0))[0].shape[0] == sr * 10
+        try:  # a mutant may raise here (the seek mutant reads past the end); that is a failure, not a crash
+            padded = decode(job._slice_window_wav(rounding, 0.0, 10.0))[0].shape[0] == sr * 10
+        except RuntimeError:
+            padded = False
     check(truncated_raises and padded, "[5b] a 4 s wav under a 10 s window raises; 5 ms of rounding is zero-padded")
 
     # [6] independent signal: the agent's words sit on the assistant channel's energy
