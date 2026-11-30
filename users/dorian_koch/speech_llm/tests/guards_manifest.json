@@ -1086,5 +1086,8 @@
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_compile_depformer.py": {
   "env": "module",
   "timeout": 900
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_merged_rows.py": {
+  "env": "module"
  }
 }
