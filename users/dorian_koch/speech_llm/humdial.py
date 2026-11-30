@@ -30,8 +30,8 @@ from sisyphus import Job, Task, tk
 from .file_tree_store import materialise_tree, pack_tree
 from .inference_harness import BackendInferenceMixin, write_pair_manifest
 
+#: the scorer (``humdial.layout.CODE_REPO`` / ``CODE_COMMIT``, which the guard clones too; 2026-05-28, head on 2026-11-30)
 HUMDIAL_CODE_REPO = "https://github.com/ASLP-lab/Hum-Dial"
-#: the scorer revision (2026-05-28, the repo's head on 2026-11-30)
 HUMDIAL_CODE_COMMIT = "dbbd8adf86bbb459aad6d07f6c8cc1572e267803"
 HUMDIAL_DATA_REPO = "ASLP-lab/HumDial-FDBench"
 #: the dataset revision (2026-04-24, its head on 2026-11-30)
@@ -185,8 +185,8 @@ class HumDialInference(BackendInferenceMixin, Job):
             "reply_rate": stats[0]["sr"],
             "cut_longer": sum(1 for s in stats if s["cut"] > 0),
             "padded_shorter": sum(1 for s in stats if s["cut"] < 0),
-            "max_cut_s": round(max(s["cut"] for s in stats) / stats[0]["sr"], 3),
-            "max_pad_s": round(-min(s["cut"] for s in stats) / stats[0]["sr"], 3),
+            "max_cut_s": round(max(0, *(s["cut"] for s in stats)) / stats[0]["sr"], 3),
+            "max_pad_s": round(max(0, *(-s["cut"] for s in stats)) / stats[0]["sr"], 3),
         }
         print("[humdial]", fit, flush=True)
         Path(self.out_fit.get_path()).write_text(json.dumps(fit, indent=2))
@@ -226,7 +226,9 @@ class HumDialTranscribe(Job):
         self.out_summary = self.output_path("summary.json")
         self.out_counts = self.output_path("counts.json")
         self.out_tree = self.output_path("transcripts", directory=True)
-        self.rqmt = {"gpu": 1, "cpu": 8, "mem": 32, "time": 4}
+        # 8 parallel ASR processes + 5 Silero workers (humdial.transcribe); the GPU mostly idles: upstream's ASR is
+        # one file per call (smoke 2026-11-30: 0.55 s a file with 4 processes)
+        self.rqmt = {"gpu": 1, "cpu": 16, "mem": 64, "time": 4}
 
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
