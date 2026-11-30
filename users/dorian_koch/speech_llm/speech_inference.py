@@ -483,6 +483,9 @@ class SpeechInference(BackendInferenceMixin, Job):
         fdb_task: str | None = None,
         asr_venv_python: tk.AbstractPath | None = None,
     ):
+        """Arguments as the class docstring and the comments below; most are excluded from the hash at their defaults
+        (``__sis_hash_exclude__``). ``offline_extra_args``: driver CLI args, strings or ``tk.Path`` job outputs (never a
+        job output as a path string; ``legacy_path_hash``)."""
         assert mode in ("knowledge", "fdb"), mode
         self.mode = mode
         # Interpreter the server/offline driver runs under (None -> the worker's own .venv).
@@ -495,10 +498,13 @@ class SpeechInference(BackendInferenceMixin, Job):
         # Offline driver: a script under dorian_koch/ OR a ``python -m <module>`` (moshi_family lib).
         self.offline_script = offline_script
         self.offline_module = offline_module
+        # 🔴 A job output in the driver args is its tk.Path, NEVER a path string (str(job.out_x), .get_path(), a literal
+        # /…/work/… path): a string records no dependency and its hash moves with the setup root. resolve_args turns
+        # Paths into strings at run time. Args declared before 2026-11-30 with a string keep their hash through
+        # legacy_path_hash.legacy_str_hashed (frozen sites; never extend). Guard: check_no_raw_job_paths.
         self.offline_extra_args = tuple(offline_extra_args)
-        # Job outputs that ``offline_extra_args`` names as path strings (``--voice_prompt_dir``, ``--question_context``):
-        # held here so Sisyphus records the dependency (the reader waits, and cleanup sees it). Not hashed (``hash``).
-        # Never pass another job's file as a bare string without listing its output here (check_no_raw_job_paths).
+        # Legacy (unhashed): job outputs that older ``offline_extra_args`` named as path strings, held so Sisyphus
+        # recorded the dependency. Not needed when the arg is the tk.Path itself; kept so pickled jobs still load.
         self.extra_inputs = tuple(extra_inputs)
         # Cloud realtime backend => remote model, no GPU: run as a login-node mini_task.
         self.cloud_api = cloud_api

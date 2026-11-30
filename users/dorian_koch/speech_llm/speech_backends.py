@@ -283,7 +283,7 @@ def personaplex_family_backend_spec(
     temp_text: float | None = None,
     top_k_text: int | None = None,
     voice: str | None = None,
-    voice_prompt_dir: str | None = None,
+    voice_prompt_dir=None,
     extra_inputs: tuple = (),
 ) -> BackendSpec:
     """PersonaPlex via the local ``moshi_family.personaplex`` sub-package (latest torch, owned code).
@@ -313,12 +313,16 @@ def personaplex_family_backend_spec(
     if top_k_text is not None:
         extra = (*extra, "--top_k_text", str(top_k_text))
     # ``voice`` (None = the driver default NATM1.pt, args unchanged so no eval re-hashes): the agent voice prompt, a
-    # ``.pt`` in the model's voices.tgz or a wav basename in ``voice_prompt_dir`` (an absolute dir; the voice study,
-    # track_persona_voice)
+    # ``.pt`` in the model's voices.tgz or a wav basename in ``voice_prompt_dir`` (the voice study, track_persona_voice).
+    # A dir a job made is passed as that job's tk.Path, never as a path string (legacy_path_hash.py); a str is only for
+    # a fixed absolute dir outside work/.
     if voice is not None:
         extra = (*extra, "--voice", voice)
     if voice_prompt_dir is not None:
-        assert voice is not None and os.path.isabs(voice_prompt_dir), (voice, voice_prompt_dir)
+        is_job_output = getattr(voice_prompt_dir, "creator", None) is not None
+        assert voice is not None and (
+            is_job_output or (os.path.isabs(voice_prompt_dir) and "/work/" not in voice_prompt_dir)
+        ), (voice, voice_prompt_dir)
         extra = (*extra, "--voice_prompt_dir", voice_prompt_dir)
     return BackendSpec(
         name="personaplex_family" if lora_rank is None else f"personaplex_family_lora{lora_rank}",

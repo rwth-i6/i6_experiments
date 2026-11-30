@@ -8,10 +8,12 @@ deleted ``RLFinetune.FESvleKrAwPk``'s checkpoint_1400 because ``ResolveOverlayCh
 run dir by raw path (``track_rl.py`` salvage); its 17 finished evals can no longer be re-run. This must never
 happen again, nor become a pattern.
 
-Checks every graph job's inputs (creator-less path into a job dir under work/) and attributes (a string naming a job
-dir under work/ is allowed ONLY if that job is also a recorded input of the reader, e.g. ``SpeechInference``'s
-``offline_extra_args`` string plus the same output in ``extra_inputs``: the hash keeps the string, the dependency is
-real). ``KNOWN`` lists deliberate exceptions; anything else fails. ``--strict`` ignores ``KNOWN``.
+Checks every graph job's inputs (creator-less path into a job dir under work/) and attributes: a STRING naming a job
+dir under work/ fails, dependency or not (2026-11-30). Until then a string plus the same output in ``extra_inputs``
+was allowed; that kept a hash that moves with the setup root (a worktree view re-hashed 72 jobs). Pass the job's
+``tk.Path``; the jobs declared with a string keep their hash through ``legacy_path_hash.legacy_str_hashed`` (frozen).
+``KNOWN`` lists deliberate exceptions; anything else fails. ``--strict`` ignores ``KNOWN``.
+``--mutant unwrap_legacy``: every legacy wrapper replaced by its old string (= the code before 2026-11-30) -> fails.
 Also fails on a ``tk.Path`` used as a dict KEY in a job's attributes that is not a recorded input: Sisyphus does not
 walk dict keys, so the job runs before that path exists (``AggregateFoldersJob`` until 2026-10-29, now ``add_input``).
 2026-10-16: the four sites found at creation (TEXT_PROBE_QUESTIONS, VOICE_WAVS_JOB['know'], two --voice_prompt_dir
@@ -93,10 +95,17 @@ def unregistered_key_paths(j) -> list[str]:
 def main():
     strict = "--strict" in sys.argv
     config_manager.load_configs(["recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"])
+    if "--mutant" in sys.argv and sys.argv[sys.argv.index("--mutant") + 1] == "unwrap_legacy":
+        from i6_experiments.users.dorian_koch.speech_llm.legacy_path_hash import LegacyStrHashedPath
+
+        for j in tk.sis_graph.jobs():
+            if isinstance(getattr(j, "offline_extra_args", None), tuple):
+                j.offline_extra_args = tuple(
+                    a.legacy_str if isinstance(a, LegacyStrHashedPath) else a for a in j.offline_extra_args
+                )
     found, keyed = {}, {}
     for j in tk.sis_graph.jobs():
         reader = f"{type(j).__name__}.{os.path.basename(j._sis_path()).split('.')[-1]}"
-        deps = {os.path.basename(p.creator._sis_path()) for p in j._sis_inputs if p.creator is not None}
         bad_keys = unregistered_key_paths(j)
         if bad_keys:
             keyed[reader] = bad_keys
@@ -110,7 +119,7 @@ def main():
                 continue
             for s in strings(v):
                 m = JOB_DIR.search(s)
-                if m and m.group(1) not in deps:  # named as a string AND not a recorded dependency
+                if m:  # a job dir named as a string: never, even with the dependency recorded (pass the tk.Path)
                     found.setdefault(m.group(1), set()).add(f"{reader}.{k}")
     for r, ks in sorted(keyed.items()):
         print(f"FAIL  {r}: {len(ks)} tk.Path dict key(s) not recorded as inputs: {ks[:2]}")

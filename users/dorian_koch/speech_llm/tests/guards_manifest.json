@@ -214,6 +214,10 @@
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_lead_in_default.py": {
   "env": "setup"
  },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_legacy_path_hash.py": {
+  "env": "setup",
+  "graph": true
+ },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_legacy_pins.py": {
   "env": "setup",
   "graph": true
