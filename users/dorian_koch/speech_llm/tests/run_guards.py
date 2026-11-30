@@ -44,6 +44,7 @@ ROOTS = (
     "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_*.py",
     "recipe/speech_llm/full_duplex/moshi_family/haru/tests/check_*.py",
     "recipe/speech_llm/full_duplex/interaction_bench/tests/test_*.py",
+    "recipe/speech_llm/full_duplex/humdial/tests/test_*.py",
 )
 OUT_ROOT = os.path.join("/hpcwork", os.environ.get("USER", "tt201262"), "guard_runs")
 VENV_GLOB = "work/i6_experiments/users/dorian_koch/jobs/venv/CreateVenv.{name}/output/venv/bin/python"

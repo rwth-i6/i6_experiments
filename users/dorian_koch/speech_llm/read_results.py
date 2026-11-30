@@ -75,17 +75,21 @@ def _overall(p) -> dict:
 def _humdial(p: dict) -> str:
     """One line for a HumDial-FDBench summary: the judge-free part (``HumDialTranscribe``) or the score."""
     if p["humdial"] == "score":
-        h = p.get("headline") or {}
+        full = p.get("full") is True
+        h = (p.get("headline") if full else p.get("partial_headline")) or {}
+        judge = p.get("judge") if p.get("leaderboard_judge") else f"{p.get('judge')}, NOT the leaderboard judge"
+        tag = "" if full else f"PARTIAL ({'; '.join(p.get('partial') or ['no coverage record'])}) "
         return (
-            f"HumDial {'+'.join(p.get('langs') or [])} [{p.get('judge')}]: Int {_num(h.get('Int'), '{:.1f}')} "
+            f"{tag}HumDial {'+'.join(p.get('langs') or [])} [judge {judge}]: Int {_num(h.get('Int'), '{:.1f}')} "
             f"Rej {_num(h.get('Rej'), '{:.1f}')} Delay {_num(h.get('Delay'), '{:.3f}')}s Final {_num(h.get('Final'), '{:.1f}')}"
         )
     w = p.get("without_judge") or {}
     lat = w.get("latency") or {}
     parts = w.get("parts") or {}
     pause = (p.get("categories") or {}).get("pause") or {}
+    tag = "" if p.get("full") is True else f"PARTIAL (limit {p.get('limit')}, {len(p.get('categories') or {})} categories) "
     return (
-        f"HumDial {p.get('lang')} (no judge): L {_num(w.get('Delay'), '{:.3f}')}s (stop {_num(lat.get('stop'), '{:.2f}')}"
+        f"{tag}HumDial {p.get('lang')} (no judge): L {_num(w.get('Delay'), '{:.3f}')}s (stop {_num(lat.get('stop'), '{:.2f}')}"
         f" resp {_num(lat.get('response'), '{:.2f}')} first {_num(lat.get('first_response'), '{:.2f}')}), "
         f"pause rej {_num(pause.get('rejection_rate'), '{:.3f}')}, "
         f"3rd-party-before rej {_num(parts.get('third_party_before_rejection'), '{:.3f}')}"
