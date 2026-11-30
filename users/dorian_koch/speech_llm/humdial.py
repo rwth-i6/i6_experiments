@@ -10,7 +10,7 @@ Jobs:
   * ``HumDialTranscribe`` -- the scorer minus the LLM judge: ASR, Silero VAD timing, first-response delays, the two
     timestamp-judged rejection rates (``summary.json``, ``counts.json``, the transcripts as a packed tree).
   * ``HumDialJudge``      -- upstream ``eval.py`` on the transcripts with an OpenAI-compatible judge.
-  * ``HumDialScore``      -- Int / Rej / Delay / Final per language and pooled (``summary.json``).
+  * ``HumDialScore``      -- Int / Rej / Delay / Final per language and combined (``summary.json``).
   * ``humdial_benchmark_py`` -- wiring of one model.
 """
 
@@ -322,7 +322,7 @@ class HumDialJudge(Job):
 
 
 class HumDialScore(Job):
-    """The leaderboard's numbers (``humdial.aggregate.scores``) per language and with the languages pooled. ``counts``:
+    """The leaderboard's numbers (``humdial.aggregate.scores``) per language and combined as the leaderboard does (``aggregate.combine``). ``counts``:
     ``{lang: HumDialTranscribe.out_counts}``; ``judges``: ``{lang: HumDialJudge.out_judge}``. ``summary.json``."""
 
     def __init__(self, *, counts: dict, judges: dict, judge_model: str):
@@ -349,8 +349,8 @@ class HumDialScore(Job):
         out = {"humdial": "score", "judge": self.judge_model, "langs": sorted(per_lang)}
         out["per_lang"] = {lang: aggregate.scores(c) for lang, c in per_lang.items()}
         if len(per_lang) > 1:
-            out["pooled"] = aggregate.scores(aggregate.pool(list(per_lang.values())))
-        out["headline"] = out.get("pooled") or next(iter(out["per_lang"].values()))
+            out["combined"] = aggregate.combine(out["per_lang"])
+        out["headline"] = out.get("combined") or next(iter(out["per_lang"].values()))
         with open(self.out_summary.get_path(), "w") as f:
             json.dump(out, f, indent=2)
 
