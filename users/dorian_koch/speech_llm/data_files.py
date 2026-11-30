@@ -6,11 +6,15 @@ downstream). A data file is instead named by a data root (``DATA_ROOTS``) and it
 :func:`data_path` (a ``tk.Path``) or :func:`data_str` (a ``str``, for driver args and spec fields) put it at
 ``DATA_ROOTS[root]/<rel>`` and hash it by ``"data:<rel>"`` (the root's name is not hashed: a file may change roots).
 Moving the data = changing a root (or copying it to the same ``rel`` under another root): no hash moves.
+So a ``rel`` names ONE file whichever root holds it (intended: a move between roots must not re-hash); two different
+files at the same ``rel`` under two roots would hash as one. The guard's [7] fails a graph that reads one ``rel``
+from two locations.
 
 The files that entered hashed arguments by their absolute path before 2026-11-30 keep that path as their hash key
 (``LEGACY_DATA_KEYS``, frozen, never extend): byte for byte the hash the absolute path had, so no finished job moves,
 while the file's location still comes from its root. Guard: ``tests/check_portable_hashes.py`` (fails on a hashed
-creator-less path or path string by absolute path that is not in this list).
+creator-less path or path string by absolute path that is not in this list, and on a path with a data key that was
+written by hand instead of through these helpers, so it would not follow a moved root).
 """
 
 from __future__ import annotations
