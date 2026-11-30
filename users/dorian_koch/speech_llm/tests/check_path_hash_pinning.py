@@ -7,10 +7,10 @@ another cluster -- and ``FisherSphToWav`` re-hashes, then ``FisherToMoshiTrainDa
 Fisher-trained arm. ~400 GB of ``fisher_prep`` is orphaned and the arms retrain, for a change that
 moved no data and no code.
 
-``training.py`` therefore pins those paths with ``hash_overwrite`` (``track_rl.py``'s one absolute ``work/``
-reference, the ckpt1400 salvage, was removed on 2026-10-29). This check exists because that pinning is **invisible when
-it works** -- nothing fails, nothing warns, and the damage only shows up on a migration nobody is
-doing the day the pin is removed.
+``training_corpora.py`` (``training.py`` before the C2 split) therefore pins those paths with ``hash_overwrite``
+(``track_rl.py``'s one absolute ``work/`` reference, the ckpt1400 salvage, was removed on 2026-10-29). This check
+exists because that pinning is **invisible when it works** -- nothing fails, nothing warns, and the damage only shows
+up on a migration nobody is doing the day the pin is removed.
 
 Two things are checked, and both matter:
 
@@ -90,7 +90,8 @@ print("[ok] decoupling works    a moved-but-pinned path keeps its hash; a moved 
 
 # --- 4. the recipe really uses the pins ----------------------------------------------------------
 # Checking the property without checking the call sites would pass happily on an unpinned recipe. Since 2026-11-30 the
-# pins live in data_files.LEGACY_DATA_KEYS and training.py's _fisher_path() goes through data_files.data_path.
+# pins live in data_files.LEGACY_DATA_KEYS and training_corpora.py's _fisher_path() (training.py's before the C2 split)
+# goes through data_files.data_path.
 from i6_experiments.users.dorian_koch.speech_llm import data_files  # noqa: E402
 
 for p, want in PINNED.items():
@@ -101,12 +102,12 @@ for p, want in PINNED.items():
         failures.append(f"data_files.LEGACY_DATA_KEYS no longer pins {rel!r} to {p!r}")
     elif digest(data_files.data_path(rel, root="personal")) != want:
         failures.append(f"data_files.data_path({rel!r}) no longer hashes as the pinned {p!r}")
-src = (RECIPE / "speech_llm/full_duplex/sis_recipe/doriank/training.py").read_text()
+src = (RECIPE / "speech_llm/full_duplex/sis_recipe/doriank/training_corpora.py").read_text()
 if 'data_path(f"corpora/fisher/{rel}", root="personal")' not in src:
-    failures.append("training.py's _fisher_path() no longer goes through data_files.data_path")
+    failures.append("training_corpora.py's _fisher_path() no longer goes through data_files.data_path")
 if src.count("_fisher_path(") < 5:  # the def + 4 call sites
     failures.append(
-        f"expected 4+ _fisher_path() call sites in training.py, found {src.count('_fisher_path(') - 1} "
+        f"expected 4+ _fisher_path() call sites in training_corpora.py, found {src.count('_fisher_path(') - 1} "
         f"-- a Fisher path added without pinning?"
     )
 # A tk.Path built from a Fisher literal is unpinned (AST: any tk.Path(...) whose first argument names corpora/fisher).
@@ -120,8 +121,8 @@ _unpinned = [
     and "fisher" in ast.unparse(n.args[0])
 ]
 if _unpinned:
-    failures.append(f"training.py builds a Fisher tk.Path directly (line {_unpinned}) -- unpinned")
-print("[ok] call sites pinned   training.py routes all 4 Fisher paths through _fisher_path() -> data_files")
+    failures.append(f"training_corpora.py builds a Fisher tk.Path directly (line {_unpinned}) -- unpinned")
+print("[ok] call sites pinned   training_corpora.py routes all 4 Fisher paths through _fisher_path() -> data_files")
 
 if failures:
     print("\nFAILED:", file=sys.stderr)

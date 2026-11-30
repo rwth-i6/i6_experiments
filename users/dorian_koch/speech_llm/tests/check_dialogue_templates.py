@@ -234,7 +234,7 @@ _weighted = {_pick_template(str(i))[1] for i in range(n_templates * 100)}
 # recipe module names it as a quoted key. Reading the recipe text keeps this honest -- a template
 # declared and then never named by any corpus is exactly the dead template we are looking for.
 _recipe_src = ""
-for _fn in ("training.py", "pipelines.py"):
+for _fn in ("training.py", "training_corpora.py", "pipelines.py"):
     _p = os.path.join("recipe/speech_llm/full_duplex/sis_recipe/doriank", _fn)
     if os.path.exists(_p):
         _recipe_src += open(_p).read()

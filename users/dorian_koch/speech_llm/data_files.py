@@ -32,7 +32,7 @@ LEGACY_DATA_KEYS = {
     # the voice bank's jre00 prompt (analysis/live_voice_bank.py, 2026-09-24): Haru evals and RL, the voice study
     "talk/voice_bank/previews/jre00.wav": "/hpcwork/p0023999/tt201262/talk/voice_bank/previews/jre00.wav",
     # --- the second list (see above); nothing may follow it
-    # LDC Fisher English (training.py: FisherSphToWav, PrepareFisherDatasetJob)
+    # LDC Fisher English (training_corpora.py: FisherSphToWav, PrepareFisherDatasetJob)
     "corpora/fisher/LDC2004S13": "/hpcwork/tt201262/corpora/fisher/LDC2004S13",
     "corpora/fisher/LDC2005S13": "/hpcwork/tt201262/corpora/fisher/LDC2005S13",
     "corpora/fisher/LDC2004T19/fe_03_p1_tran/data/trans": "/hpcwork/tt201262/corpora/fisher/LDC2004T19/fe_03_p1_tran/data/trans",

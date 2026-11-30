@@ -327,6 +327,10 @@ def seek_problems(src):
     return out
 
 
+#: Launchers written after the 2026-09-16 seek fix (Haru SFT: 2026-11-21): no pre-seek runs to keep, seek on by default.
+BORN_SEEKING = {"haru/finetune_launcher.py"}
+
+
 def check_every_launcher_seeks_by_steps_times_grad_accum():
     srcs = _launcher_sources()
     streamed = {r: s for r, s in srcs.items() if "run_training(" in s}
@@ -335,10 +339,12 @@ def check_every_launcher_seeks_by_steps_times_grad_accum():
         probs = seek_problems(src)
         check(not probs, f"{r}: seeks by start_step * grad_accum after the checkpoint scan {probs or ''}")
         if r != "moshi_finetune_launcher.py":
-            # Old runs must resume exactly as they trained: the seek is opt-in, default off.
+            # Old runs must resume exactly as they trained: the seek is opt-in, default off. A launcher born
+            # after the seek (BORN_SEEKING) has no such runs and seeks by default.
+            default = r in BORN_SEEKING
             check(
-                'cfg.get("resume_data_position", False)' in src and "resume_data_position else 0" in src,
-                f"{r}: the seek is gated on resume_data_position (default False)",
+                f'cfg.get("resume_data_position", {default})' in src and "resume_data_position else 0" in src,
+                f"{r}: the seek is gated on resume_data_position (default {default})",
             )
     # Can fail: the moshi launcher with the 2026-09-16 fix undone, and one seeking by STEPS.
     moshi = srcs["moshi_finetune_launcher.py"]

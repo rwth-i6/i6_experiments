@@ -134,7 +134,16 @@ same_w = len(old_seen) == len(new_seen) == 3 and all(
     np.array_equal(x0, x1) and np.array_equal(y0, y1) for (x0, y0), (x1, y1) in zip(old_seen, new_seen)
 )
 ck(same_w, "the augmented waveforms handed to the encoder are identical (3 variants x 2 channels)")
-ck(json.dumps(old_meta, sort_keys=True) == json.dumps(new_meta, sort_keys=True), "draw records identical")
+# The pinned source runs against today's train_data_common, whose AugmentDraw grew the telephone / codec fields
+# (2026-11-19, None when they do not fire); its ``dataclasses.asdict`` records carry them, today's ``record()`` drops
+# them so stored records stay as they were. Compare against the pinned records as they were written then.
+from moshi_family.train_data_common import _LATE_DRAW_FIELDS  # noqa: E402
+
+old_meta_then = {
+    k: [{f: x for f, x in r.items() if not (f in _LATE_DRAW_FIELDS and x is None)} for r in v] if k in ("a", "b") else v
+    for k, v in old_meta.items()
+}
+ck(json.dumps(old_meta_then, sort_keys=True) == json.dumps(new_meta, sort_keys=True), "draw records identical")
 eff = {
     "+".join(k for k in ("gain_db", "noise_db", "echo_scale") if r[k] is not None) for ch in "ab" for r in new_meta[ch]
 }
