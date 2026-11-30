@@ -198,6 +198,52 @@ def main() -> int:
         "supplying them would re-run every annotate job and every corpus built from one"
     )
     print("PASS  MoshiAnnotate's env channels do not reach the hash (~400 GB of corpora stay put)")
+    return _check_worker_venv_jobs()
+
+
+# Guest jobs that use torchcodec IN THE WORKER PROCESS (datasets Audio() in run()), so the worker itself must run
+# under a job venv: ``common.TorchcodecWorker``. 2026-11-30: the prefix-LM MCIF data job ran under the manager
+# .venv (no torchcodec) and died at its first Audio encode. Checked finished or not: a rerun must work too.
+WORKER_VENV_JOBS = ("McifToHfOggJob",)
+
+
+def _check_worker_venv_jobs() -> int:
+    from i6_experiments.users.dorian_koch.speech_llm.common import TorchcodecWorker
+
+    from sisyphus import gs
+    from speech_llm.full_duplex.sis_recipe.doriank import track_mcif
+
+    jobs = [j for j in tk.sis_graph.jobs() if type(j).__name__ in WORKER_VENV_JOBS]
+    if not track_mcif.MCIF:
+        print(f"SKIP  worker-torchcodec jobs: the MCIF track is off ({len(jobs)} such job(s) in the graph)")
+        return 0
+    assert jobs, f"no {WORKER_VENV_JOBS} in the graph with MCIF on: the check below would pass vacuously"
+    from i6_experiments.users.dorian_koch.misc.torchcodec_worker import SHIM
+
+    assert os.access(SHIM, os.X_OK), f"{SHIM} is not executable: every wrapped worker would fail to start"
+    bad = []
+    for j in jobs:
+        w = j._sis_worker_wrapper
+        # The command the manager would submit, composed as Task.get_worker_call does (that method needs a
+        # runnable job, and a job still waiting for its venv / FFmpeg inputs is not one).
+        sis_cmd = list(gs.SIS_COMMAND) if isinstance(gs.SIS_COMMAND, list) else gs.SIS_COMMAND.split()
+        call = w(j, "run", [*sis_cmd, gs.CMD_WORKER, j._sis_path(), "run"])
+        ok = (
+            isinstance(w, TorchcodecWorker)
+            and TorchcodecWorker.LAUNCHER in call
+            and w.venv_python.get() in call
+            and os.path.realpath(w.venv_python.get()) != os.path.realpath(sys.executable)  # not the manager .venv
+            and {w.venv_python, w.ffmpeg_path} <= set(j._sis_inputs)
+        )
+        if not ok:
+            bad.append(f"{type(j).__name__}.{j._sis_id().split('.')[-1]}  worker call: {call}")
+    if bad:
+        print(f"FAIL  {len(bad)} of {len(jobs)} worker-torchcodec job(s) run their worker under the manager .venv:")
+        for b in bad:
+            print(f"        {b}")
+        print("      TorchcodecWorker.apply(job, venv_python=chatterbox_venv(), ffmpeg_path=InstallFFmpeg().out_path)")
+        return 1
+    print(f"PASS  all {len(jobs)} worker-torchcodec job(s) run their worker under a torchcodec job venv")
     return 0
 
 

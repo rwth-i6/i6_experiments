@@ -497,6 +497,44 @@ def add_venv_python_lib_to_env(venv_python_path, env: dict) -> None:
     env["LD_LIBRARY_PATH"] = lib + ":" + env.get("LD_LIBRARY_PATH", "")
 
 
+class TorchcodecWorker:
+    """Run a job's Sisyphus WORKER under a job venv with torchcodec, its libraries on the loader path.
+
+    For a job that reads or writes ``datasets`` ``Audio()`` in-process (``datasets`` >= 4 needs torchcodec for both)
+    and that we may not edit: the manager ``.venv`` has no torchcodec, so the worker must run elsewhere. Installed
+    via :meth:`apply` as the job's ``_sis_worker_wrapper`` (per job, never hashed, never pickled), and the venv and
+    FFmpeg build become extra inputs (ordering only: ``add_input`` does not touch the hash). The launcher
+    ``misc/torchcodec_worker.py`` runs on the worker's node and calls :func:`add_torchcodec_to_env` there, since a
+    packed venv's mount path is only known on that node.
+    """
+
+    LAUNCHER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "misc", "torchcodec_worker.py")
+
+    def __init__(self, base_wrapper, *, venv_python: tk.Path, ffmpeg_path: tk.Path):
+        self.base_wrapper = base_wrapper
+        self.venv_python = venv_python
+        self.ffmpeg_path = ffmpeg_path
+
+    @classmethod
+    def apply(cls, job, *, venv_python: tk.Path, ffmpeg_path: tk.Path) -> None:
+        """Route ``job``'s worker through ``venv_python`` (needs ``datasets``, torchcodec and CUDA NPP; the launcher puts
+        the manager's site-packages last on ``sys.path`` for the worker's own tooling)."""
+        if isinstance(job._sis_worker_wrapper, cls):
+            return
+        job.add_input(venv_python)
+        job.add_input(ffmpeg_path)
+        job._sis_worker_wrapper = cls(job._sis_worker_wrapper, venv_python=venv_python, ffmpeg_path=ffmpeg_path)
+
+    def __call__(self, job, task_name, call):
+        import sys as _sys
+
+        # The launcher runs call[1] as a script: interpreter flags there (`python -u sis ...`) are not supported.
+        if call[0] != _sys.executable or call[1].startswith("-"):
+            raise RuntimeError(f"TorchcodecWorker: worker call is not '<manager python> <sis script> ...': {call[:3]}")
+        call = [_sys.executable, self.LAUNCHER, self.venv_python.get(), self.ffmpeg_path.get(), "--", *call[1:]]
+        return self.base_wrapper(job, task_name, call)
+
+
 def moshi_family_lib_parent() -> str:
     """Absolute dir to put on PYTHONPATH so ``import moshi_family...`` resolves in a job venv.
 
