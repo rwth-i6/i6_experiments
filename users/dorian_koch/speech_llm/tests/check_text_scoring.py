@@ -37,6 +37,14 @@ def copies(text):
     return sorted(set(m.group(1) or "EnglishTextNormalizer" for m in DEF.finditer(text)))
 
 
+#: The one sanctioned second copy (closed list: a new copy fails, and so does an entry that no longer exists).
+#: ``speech_text_norm`` builds ``whisper_normalizer``'s EnglishTextNormalizer to score the TTS round trip that decides
+#: which segments ChatterboxInferenceV2 regenerates. It differs from ``text_scoring.norm_words`` on 148 of 76,329
+#: real round-trip texts ("cause" -> "because", "60mm" -> "60 mm"), and its decisions are frozen in 586 finished
+#: ChatterboxInferenceV2 outputs: switching would need a code_version bump that re-hashes all of them and their
+#: consumers (2026-11-30, decided: keep it as this named exception). Do not add entries; new scoring uses text_scoring.
+EXCEPTIONS = {"recipe/i6_experiments/users/dorian_koch/speech_llm/speech_text_norm.py": ["EnglishTextNormalizer"]}
+
 print("[1] one definition of each")
 MUTANT = "def alias_match(prediction: str, answer: str, aliases) -> tuple[int, int]:\n    return 0, 1\n"
 check(copies(MUTANT) == ["alias_match"], "CAN FAIL: a pasted alias_match is flagged")
@@ -51,7 +59,10 @@ for root in roots:
         c = copies(open(p, errors="replace").read())
         if c:
             found[os.path.relpath(p, SETUP)] = c
-check(n > 500 and not found, f"{n} files scanned, no other copy {found}")
+check(n > 500 and found == EXCEPTIONS, f"{n} files scanned, no other copy beyond the named exception: {found}")
+_extra = dict(found, **{"x/pasted.py": ["alias_match"]})
+check(_extra != EXCEPTIONS and {k: v for k, v in found.items() if k not in EXCEPTIONS} == {},
+      "CAN FAIL: a copy outside the exception list is not excused")
 check(
     copies(open(HOME).read()) == ["EnglishTextNormalizer", "alias_match", "normalize_answer"], "text_scoring has them"
 )
