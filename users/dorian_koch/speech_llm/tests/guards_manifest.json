@@ -1078,5 +1078,9 @@
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_steward_events.py": {
   "env": "setup"
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_compile_depformer.py": {
+  "env": "module",
+  "timeout": 900
  }
 }
