@@ -215,7 +215,10 @@ init = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 
 kw = {a.arg: d for a, d in zip(init.args.kwonlyargs, init.args.kw_defaults)}
 assert "drop_channel_collisions" in kw and ast.literal_eval(kw["drop_channel_collisions"]) is False
 excl = next(
-    n for n in cls.body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "__sis_hash_exclude__"
+    n
+    for n in cls.body
+    if isinstance(n, (ast.Assign, ast.AnnAssign))
+    and getattr(n.targets[0] if isinstance(n, ast.Assign) else n.target, "id", "") == "__sis_hash_exclude__"
 )
 ex = ast.literal_eval(excl.value)
 assert ex.get("drop_channel_collisions", "missing") is False, f"must be excluded only at False: {ex}"

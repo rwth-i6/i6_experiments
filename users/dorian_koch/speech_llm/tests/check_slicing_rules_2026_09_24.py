@@ -330,7 +330,10 @@ kw = {a.arg: d for a, d in zip(init.args.kwonlyargs, init.args.kw_defaults)}
 assert ast.literal_eval(kw["min_intruder_sec"]) == 0.0
 ex = ast.literal_eval(
     next(
-        n for n in cls.body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "__sis_hash_exclude__"
+        n
+        for n in cls.body
+        if isinstance(n, (ast.Assign, ast.AnnAssign))
+        and getattr(n.targets[0] if isinstance(n, ast.Assign) else n.target, "id", "") == "__sis_hash_exclude__"
     ).value
 )
 assert ex.get("min_intruder_sec", "missing") == 0.0, ex

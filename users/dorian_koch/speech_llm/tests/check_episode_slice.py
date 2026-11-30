@@ -199,7 +199,12 @@ for kw in (
 ):
     check(f"{kw} is a constructor arg", kw in params)
 excl = next(
-    (n for n in cls.body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "__sis_hash_exclude__"),
+    (
+        n
+        for n in cls.body
+        if isinstance(n, (ast.Assign, ast.AnnAssign))
+        and getattr(n.targets[0] if isinstance(n, ast.Assign) else n.target, "id", "") == "__sis_hash_exclude__"
+    ),
     None,
 )
 excluded = {k.value for k in excl.value.keys} if excl is not None else set()
