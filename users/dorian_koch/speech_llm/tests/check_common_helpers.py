@@ -301,7 +301,9 @@ else:
 
 # --- chatterbox_inference: reproducibility-critical helpers -------------------------------------
 
-_HEAVY = ["torch", "torchaudio", "chatterbox", "chatterbox.tts_turbo", "datasets", "clip_codec"]
+# chatterbox_fast / _mtl: the batched Turbo / Multilingual V3 paths the worker imports as siblings when run as a script
+_HEAVY = ["torch", "torchaudio", "chatterbox", "chatterbox.tts_turbo", "datasets", "clip_codec", "chatterbox_fast",
+          "chatterbox_fast_mtl"]  # fmt: skip
 _saved = {name: sys.modules.get(name) for name in _HEAVY}
 for name in _HEAVY:
     stub = types.ModuleType(name)

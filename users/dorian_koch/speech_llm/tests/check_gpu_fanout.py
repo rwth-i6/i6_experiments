@@ -297,7 +297,7 @@ def check_wiring():
         )
     }
     # converted jobs
-    assert src["tts.py"].count("run_worker_script_per_gpu(") == 1, "ChatterboxInference"
+    assert src["tts.py"].count("run_worker_script_per_gpu(") == 2, "ChatterboxInference + ChatterboxInferenceV2"
     assert src["knowledge_benchmark.py"].count("run_worker_script_per_gpu(") == 2, (
         "ChatterboxSingleSpeakerInference + WhisperTranscription"
     )
@@ -306,7 +306,7 @@ def check_wiring():
     assert "def _driver_shards" in src["speech_inference.py"] and "nested_shard(" in src["speech_inference.py"]
     assert 'name=f"offline_manifest.gpu{k}.json"' in src["speech_inference.py"], "FDB manifests per GPU"
     # every merge happens in index/row order, never by finish order
-    assert "merge_hf_parts(out_hf" in src["tts.py"] and "merge_hf_parts(out_hf" in src["moshi.py"]
+    assert src["tts.py"].count("merge_hf_parts(out_hf") == 2 and "merge_hf_parts(out_hf" in src["moshi.py"]
     assert "merge_clip_datasets(out_dir, parts)" in src["knowledge_benchmark.py"]
     assert (
         src["knowledge_benchmark.py"].count("merge_jsonl_parts(") == 1
@@ -315,6 +315,7 @@ def check_wiring():
     # workers take the flags the jobs send
     for w, flag in (
         ("chatterbox_inference.py", "--sub_shard"),
+        ("chatterbox_v2_inference.py", "--sub_shard"),
         ("moshi_annotate_inference.py", "--sub_shard"),
         ("chatterbox_benchmark_inference.py", "--shard"),
         ("whisper_benchmark_inference.py", "--shard"),
