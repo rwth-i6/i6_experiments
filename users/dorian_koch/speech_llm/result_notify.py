@@ -239,6 +239,8 @@ SINK_KINDS = {
     "RLFinetune": "rl",
     "RLFinetuneV2": "rl",
     "InteractionBenchGrade": "interaction_bench",
+    "HumDialTranscribe": "humdial_asr",
+    "HumDialScore": "humdial",
     "SftDataReport": "sft_data",
 }
 

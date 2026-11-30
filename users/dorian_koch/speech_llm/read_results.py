@@ -72,6 +72,26 @@ def _overall(p) -> dict:
     return {}
 
 
+def _humdial(p: dict) -> str:
+    """One line for a HumDial-FDBench summary: the judge-free part (``HumDialTranscribe``) or the score."""
+    if p["humdial"] == "score":
+        h = p.get("headline") or {}
+        return (
+            f"HumDial {'+'.join(p.get('langs') or [])} [{p.get('judge')}]: Int {_num(h.get('Int'), '{:.1f}')} "
+            f"Rej {_num(h.get('Rej'), '{:.1f}')} Delay {_num(h.get('Delay'), '{:.3f}')}s Final {_num(h.get('Final'), '{:.1f}')}"
+        )
+    w = p.get("without_judge") or {}
+    lat = w.get("latency") or {}
+    parts = w.get("parts") or {}
+    pause = (p.get("categories") or {}).get("pause") or {}
+    return (
+        f"HumDial {p.get('lang')} (no judge): L {_num(w.get('Delay'), '{:.3f}')}s (stop {_num(lat.get('stop'), '{:.2f}')}"
+        f" resp {_num(lat.get('response'), '{:.2f}')} first {_num(lat.get('first_response'), '{:.2f}')}), "
+        f"pause rej {_num(pause.get('rejection_rate'), '{:.3f}')}, "
+        f"3rd-party-before rej {_num(parts.get('third_party_before_rejection'), '{:.3f}')}"
+    )
+
+
 def render(rec: dict) -> tuple[str, bool]:
     """``(one-line text, recognised)`` for a record of any kind."""
     parts = _parts(rec)
@@ -107,6 +127,8 @@ def render(rec: dict) -> tuple[str, bool]:
                 a, n = sum(v["agree"] for v in agree.values()), sum(v["n"] for v in agree.values())
                 line += f"; agree w/ upstream {a}/{n}"
             out.append(line)
+        elif p.get("humdial") in ("transcribe", "score"):  # HumDialTranscribe / HumDialScore
+            out.append(_humdial(p))
         elif "sft_report" in p and isinstance(p.get("totals"), dict):  # SftDataReport
             t = p["totals"]
             out.append(

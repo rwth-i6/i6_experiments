@@ -1,0 +1,418 @@
+"""HumDial-FDBench (ICASSP 2026 HumDial Challenge Track 2, arXiv 2604.21406) for moshi_family models.
+
+The official scorer (github ASLP-lab/Hum-Dial ``Full-Duplex_Interaction/evaluation`` at ``HUMDIAL_CODE_COMMIT``) runs
+unmodified; the models answer through their offline drivers (the duplex seam). Runtime code, design and the
+deviation list: ``speech_llm/full_duplex/humdial`` (``layout.PROTOCOL_NOTES``).
+
+Jobs:
+  * ``HumDialData``       -- the test zip at ``HUMDIAL_DATA_REVISION`` (one file; jobs unpack what they need node-local).
+  * ``HumDialInference``  -- one model, one language: a reply per input wav, cut to the input (packed tree).
+  * ``HumDialTranscribe`` -- the scorer minus the LLM judge: ASR, Silero VAD timing, first-response delays, the two
+    timestamp-judged rejection rates (``summary.json``, ``counts.json``, the transcripts as a packed tree).
+  * ``HumDialJudge``      -- upstream ``eval.py`` on the transcripts with an OpenAI-compatible judge.
+  * ``HumDialScore``      -- Int / Rej / Delay / Final per language and pooled (``summary.json``).
+  * ``humdial_benchmark_py`` -- wiring of one model.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+from typing import ClassVar
+
+from sisyphus import Job, Task, tk
+
+from .file_tree_store import materialise_tree, pack_tree
+from .inference_harness import BackendInferenceMixin, write_pair_manifest
+
+HUMDIAL_CODE_REPO = "https://github.com/ASLP-lab/Hum-Dial"
+#: the scorer revision (2026-05-28, the repo's head on 2026-11-30)
+HUMDIAL_CODE_COMMIT = "dbbd8adf86bbb459aad6d07f6c8cc1572e267803"
+HUMDIAL_DATA_REPO = "ASLP-lab/HumDial-FDBench"
+#: the dataset revision (2026-04-24, its head on 2026-11-30)
+HUMDIAL_DATA_REVISION = "ed1770a6265ffe9f0e5cd999290936ccab43482b"
+HUMDIAL_DATA_FILE = "Humdial-Track2-Test.zip"
+HUMDIAL_DATA_SHA256 = "50de11aeb1520301719d8784751ad1843b9764dc052de0b692566f87f9e3d995"
+
+
+def _humdial_lib():
+    """``speech_llm/full_duplex`` on sys.path (absolute, so the worker's cwd does not matter) -> ``humdial`` pkg."""
+    from .common import moshi_family_lib_parent
+
+    lib = moshi_family_lib_parent()
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    import humdial.layout
+
+    return humdial
+
+
+class HumDialData(Job):
+    """The test zip from the HF dataset at a pinned revision (login node, needs internet), sha256-checked."""
+
+    def __init__(self, *, revision: str = HUMDIAL_DATA_REVISION, sha256: str = HUMDIAL_DATA_SHA256):
+        self.revision = revision
+        self.sha256 = sha256
+        self.out_zip = self.output_path(HUMDIAL_DATA_FILE)
+        self.out_manifest = self.output_path("manifest.json")
+
+    def tasks(self):
+        yield Task("run", mini_task=True)
+
+    def run(self):
+        import collections
+        import hashlib
+        import urllib.request
+
+        url = f"https://huggingface.co/datasets/{HUMDIAL_DATA_REPO}/resolve/{self.revision}/{HUMDIAL_DATA_FILE}"
+        part = self.out_zip.get_path() + ".part"
+        h = hashlib.sha256()
+        with urllib.request.urlopen(url, timeout=600) as r, open(part, "wb") as f:
+            while chunk := r.read(1 << 22):
+                h.update(chunk)
+                f.write(chunk)
+        assert h.hexdigest() == self.sha256, (h.hexdigest(), self.sha256)
+        os.replace(part, self.out_zip.get_path())
+        counts = collections.Counter(
+            "/".join(n.split("/")[1:3])
+            for n in zipfile.ZipFile(self.out_zip.get_path()).namelist()
+            if n.endswith(".wav")
+        )
+        with open(self.out_manifest.get_path(), "w") as f:
+            json.dump({"url": url, "sha256": self.sha256, "wavs": dict(sorted(counts.items()))}, f, indent=2)
+
+
+def extract_lang(zip_path: str, lang: str, dst: Path, categories=()) -> Path:
+    """The language's category dirs from the test zip into ``dst``; returns ``dst/<lang dir>``."""
+    lay = _humdial_lib().layout
+    prefix = lay.LANG_DIRS[lang] + "/"
+    with zipfile.ZipFile(zip_path) as z:
+        for n in z.namelist():
+            if not n.startswith(prefix) or n.endswith("/"):
+                continue
+            if categories and n[len(prefix) :].split("/")[0] not in categories:
+                continue
+            z.extract(n, dst)
+    return dst / lay.LANG_DIRS[lang]
+
+
+class HumDialInference(BackendInferenceMixin, Job):
+    """Every input wav of one language (``categories`` / ``limit``: a subset) through the backend's offline driver in
+    manifest mode; each reply cut / zero-padded to its input (``humdial.layout.fit_to_input``). Output: a packed tree
+    (``file_tree_store``) of ``<category>/<stem>_output.wav`` + ``fit.json``.
+
+    Backend identity as hashable primitives, as ``SpeechInference``'s offline path takes them: the driver module and
+    its arguments, the model venv's python, the overlay, the seed (the drivers seed batch n with seed + its first
+    clip's index) and the batch size."""
+
+    __sis_hash_exclude__: ClassVar[dict] = {
+        "categories": (),
+        "limit": 0,
+        "lora_weights": None,
+        "lora_config": None,
+        "code_version": 1,
+    }
+
+    def __init__(
+        self,
+        *,
+        data_zip: tk.Path,
+        lang: str,
+        venv_python_path,
+        offline_module: str,
+        offline_extra_args: tuple = (),
+        lora_weights: tk.Path | None = None,
+        lora_config: tk.Path | None = None,
+        seed: int | None = None,
+        batch_size: int = 16,
+        categories: tuple = (),
+        limit: int = 0,
+        code_version: int = 1,
+    ):
+        assert lang in ("en", "zh"), lang
+        self.data_zip = data_zip
+        self.lang = lang
+        self.venv_python_path = venv_python_path
+        self.offline_module = offline_module
+        self.offline_extra_args = tuple(offline_extra_args)
+        self.lora_weights = lora_weights
+        self.lora_config = lora_config
+        self.seed = seed
+        self.batch_size = batch_size
+        self.categories = tuple(categories)
+        self.limit = limit
+        self.code_version = code_version
+        # what BackendInferenceMixin._offline reads; no server, script or retrieval LLM on this path
+        self.offline_script = None
+        self.retrieval_llm = None
+        self.out_dir = self.output_path("replies", directory=True)
+        self.out_fit = self.output_path("fit.json")
+        self.rqmt = {"gpu": 1, "cpu": 4, "mem": 48, "time": 6}
+
+    def tasks(self):
+        yield Task("run", rqmt=self.rqmt)
+
+    def _python_exe(self):
+        return self.venv_python_path.get()
+
+    def run(self):
+        """Node-local scratch (``SpeechInference._scratch``): the language's inputs unzipped, the driver's replies; only
+        the packed tree reaches /hpcwork. The driver does not resume: a retry starts over."""
+        from .speech_inference import SpeechInference
+
+        lay = _humdial_lib().layout
+        scratch = SpeechInference._scratch("humdial")
+        data = extract_lang(self.data_zip.get_path(), self.lang, scratch / "data", self.categories)
+        replies = scratch / "replies"
+        names = self.categories or tuple(c.name for c in lay.CATEGORIES)
+        items = [
+            (w, replies / name / lay.output_name(w.name))
+            for name in names
+            for w in lay.select_items(data / name, self.limit)
+        ]
+        print(f"[humdial] {self.lang}: {len(items)} clips in {len(names)} categories", flush=True)
+        manifest = write_pair_manifest(items)
+        self._offline(python_exe=self._python_exe(), manifest=manifest, batch_size=self.batch_size)
+        stats = [lay.fit_to_input(i, o) for i, o in items]
+        fit = {
+            "clips": len(stats),
+            "audio_h": round(sum(s["in_s"] for s in stats) / 3600, 3),
+            "reply_rate": stats[0]["sr"],
+            "cut_longer": sum(1 for s in stats if s["cut"] > 0),
+            "padded_shorter": sum(1 for s in stats if s["cut"] < 0),
+            "max_cut_s": round(max(s["cut"] for s in stats) / stats[0]["sr"], 3),
+            "max_pad_s": round(-min(s["cut"] for s in stats) / stats[0]["sr"], 3),
+        }
+        print("[humdial]", fit, flush=True)
+        Path(self.out_fit.get_path()).write_text(json.dumps(fit, indent=2))
+        n = pack_tree(replies, self.out_dir.get_path())
+        print(f"[humdial] packed {n} replies", flush=True)
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+class HumDialTranscribe(Job):
+    """``humdial.transcribe`` in the scoring venv (upstream's requirements.txt; models in its image, ``humdial.assets``)
+    on one inference job's replies. Outputs: ``summary.json`` (per category: first-response delay, rejection rate,
+    stop / response latency; L and its score without the judge), ``counts.json`` (per-item values, the judge-free
+    inputs of ``HumDialScore``), ``transcripts`` (every json the scorer wrote, packed: the judge reads it)."""
+
+    __sis_hash_exclude__: ClassVar[dict] = {"categories": (), "limit": 0, "code_version": 1}
+
+    def __init__(
+        self,
+        *,
+        code_dir: tk.Path,
+        data_zip: tk.Path,
+        replies: tk.Path,
+        lang: str,
+        eval_python,
+        categories: tuple = (),
+        limit: int = 0,
+        code_version: int = 1,
+    ):
+        self.code_dir = code_dir
+        self.data_zip = data_zip
+        self.replies = replies
+        self.lang = lang
+        self.eval_python = eval_python
+        self.categories = tuple(categories)
+        self.limit = limit
+        self.code_version = code_version
+        self.out_summary = self.output_path("summary.json")
+        self.out_counts = self.output_path("counts.json")
+        self.out_tree = self.output_path("transcripts", directory=True)
+        self.rqmt = {"gpu": 1, "cpu": 8, "mem": 32, "time": 4}
+
+    def tasks(self):
+        yield Task("run", rqmt=self.rqmt)
+
+    def run(self):
+        from .common import worker_env
+        from .speech_inference import SpeechInference
+
+        scratch = SpeechInference._scratch("humdial_score")
+        data = extract_lang(self.data_zip.get_path(), self.lang, scratch / "data", self.categories)
+        replies = materialise_tree(self.replies.get_path(), scratch / "replies")
+        work = scratch / "work"
+        cmd = [self.eval_python.get(), "-m", "humdial.transcribe", "--code", self.code_dir.get_path(),
+               "--data", str(data), "--replies", str(replies), "--lang", self.lang, "--work", str(work),
+               "--out_counts", self.out_counts.get_path(), "--out_summary", self.out_summary.get_path(),
+               "--limit", str(self.limit)]  # fmt: skip
+        if self.categories:
+            cmd += ["--categories", ",".join(self.categories)]
+        print("[humdial]", " ".join(cmd), flush=True)
+        subprocess.run(cmd, env=worker_env(offline=True, pythonpath="lib"), check=True)
+        keep = scratch / "transcripts"
+        lay = _humdial_lib().layout
+        dirs = [c.name for c in lay.CATEGORIES] + ["talk_to_others_for_eval", "timing"]
+        for d in dirs:
+            for f in (work / d).rglob("*.json") if (work / d).is_dir() else ():
+                dst = keep / f.relative_to(work)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(f, dst)
+        n = pack_tree(keep, self.out_tree.get_path())
+        print(f"[humdial] packed {n} transcripts", flush=True)
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+class HumDialJudge(Job):
+    """``humdial.judge``: upstream ``eval.py`` on one ``HumDialTranscribe``'s transcripts. ``judge_model`` is served by
+    ``vllm_server`` on this job's GPU (``base_url`` None), or reached at ``base_url`` with the key in
+    ``$<api_key_env>`` (a login-node task: compute nodes have no internet). Output ``judge.json``: per category the
+    tag counts, the passed count and every item's tags."""
+
+    __sis_hash_exclude__: ClassVar[dict] = {"base_url": None, "api_key_env": "", "code_version": 1}
+
+    def __init__(
+        self,
+        *,
+        code_dir: tk.Path,
+        transcripts: tk.Path,
+        eval_python,
+        judge_model: str,
+        base_url: str | None = None,
+        api_key_env: str = "",
+        code_version: int = 1,
+    ):
+        self.code_dir = code_dir
+        self.transcripts = transcripts
+        self.eval_python = eval_python
+        self.judge_model = judge_model
+        self.base_url = base_url
+        self.api_key_env = api_key_env
+        self.code_version = code_version
+        self.out_judge = self.output_path("judge.json")
+        if base_url is None:
+            from .common import vllm_gpu_mem_gb
+
+            self.rqmt = {"gpu": 1, "cpu": 4, "mem": 48, "time": 4, "gpu_mem_gb": vllm_gpu_mem_gb(judge_model)}
+        else:
+            self.rqmt = None
+
+    def tasks(self):
+        yield Task("run", mini_task=True) if self.rqmt is None else Task("run", rqmt=self.rqmt)
+
+    def _judge(self, tree: str, url: str) -> None:
+        from .common import worker_env
+
+        cmd = [self.eval_python.get(), "-m", "humdial.judge", "--code", self.code_dir.get_path(), "--tree", tree,
+               "--base_url", url, "--model", self.judge_model, "--out", self.out_judge.get_path()]  # fmt: skip
+        if self.api_key_env:
+            cmd += ["--api_key_env", self.api_key_env]
+        print("[humdial]", " ".join(cmd), flush=True)
+        subprocess.run(cmd, env=worker_env(offline=False, pythonpath="lib"), check=True)
+
+    def run(self):
+        from .common import vllm_server
+        from .file_tree_store import tree_root
+
+        with tree_root(self.transcripts.get_path(), name="transcripts") as tree:
+            if self.base_url is not None:
+                self._judge(tree, self.base_url)
+                return
+            with vllm_server(self.judge_model) as url:
+                self._judge(tree, url)
+
+
+class HumDialScore(Job):
+    """The leaderboard's numbers (``humdial.aggregate.scores``) per language and with the languages pooled. ``counts``:
+    ``{lang: HumDialTranscribe.out_counts}``; ``judges``: ``{lang: HumDialJudge.out_judge}``. ``summary.json``."""
+
+    def __init__(self, *, counts: dict, judges: dict, judge_model: str):
+        assert set(counts) == set(judges), (sorted(counts), sorted(judges))
+        self.counts = counts
+        self.judges = judges
+        self.judge_model = judge_model
+        self.out_summary = self.output_path("summary.json")
+
+    def tasks(self):
+        yield Task("run", mini_task=True)
+
+    def run(self):
+        _humdial_lib()
+        import humdial.aggregate as aggregate
+
+        per_lang = {}
+        for lang in sorted(self.counts):
+            cats = json.loads(Path(self.counts[lang].get_path()).read_text())["categories"]
+            judged = json.loads(Path(self.judges[lang].get_path()).read_text())["categories"]
+            for name, j in judged.items():
+                cats[name]["judged"] = j["judged"]
+            per_lang[lang] = cats
+        out = {"humdial": "score", "judge": self.judge_model, "langs": sorted(per_lang)}
+        out["per_lang"] = {lang: aggregate.scores(c) for lang, c in per_lang.items()}
+        if len(per_lang) > 1:
+            out["pooled"] = aggregate.scores(aggregate.pool(list(per_lang.values())))
+        out["headline"] = out.get("pooled") or next(iter(out["per_lang"].values()))
+        with open(self.out_summary.get_path(), "w") as f:
+            json.dump(out, f, indent=2)
+
+
+def humdial_eval_venv() -> tk.AbstractPath:
+    from speech_llm.full_duplex.sis_recipe.doriank.venvs import humdial_eval_venv as _v
+
+    return _v()
+
+
+def humdial_benchmark_py(
+    tag: str,
+    *,
+    backend,
+    venv_python,
+    langs=("en",),
+    seed: int | None = None,
+    batch_size: int = 16,
+    moshi_checkpoint: tk.Path | None = None,
+    checkpoint_step: int | None = None,
+    moshi_overlay_kind: str = "lora",
+    judge: dict | None = None,
+    code_version: int = 1,
+) -> dict:
+    """One model on HumDial-FDBench: per language inference + transcription (+ judge and score with ``judge``:
+    ``HumDialJudge`` keywords). ``backend``: a ``BackendSpec`` with an ``offline_module``; the checkpoint keywords as
+    ``fdb_benchmark_py`` (``ppx_ckpt(...).ckpt``). Registers ``humdial/<tag>/<lang>/{replies,transcripts,
+    asr/summary.json}`` and, judged, ``humdial/<tag>/summary.json``. Returns ``{lang: HumDialTranscribe}``."""
+    from i6_core.tools.git import CloneGitRepositoryJob
+
+    from .knowledge_benchmark import resolve_lora
+
+    assert backend.offline_module and backend.server is None, f"{tag}: HumDial runs offline drivers only"
+    lora_weights, lora_config = resolve_lora(moshi_checkpoint, checkpoint_step, moshi_overlay_kind)
+    code = CloneGitRepositoryJob(url=HUMDIAL_CODE_REPO, commit=HUMDIAL_CODE_COMMIT, checkout_folder_name="Hum-Dial",
+                                 files_to_checkout=["Full-Duplex_Interaction/evaluation"]).out_repository  # fmt: skip
+    data = HumDialData()
+    tk.register_output("benchmark/humdial/data", data.out_zip)
+    tk.register_output("benchmark/humdial/code", code)  # also the guard's checkout (humdial/tests/test_humdial.py)
+    eval_python = humdial_eval_venv()
+    out = {}
+    judges = {}
+    for lang in langs:
+        inf = HumDialInference(
+            data_zip=data.out_zip, lang=lang, venv_python_path=venv_python, offline_module=backend.offline_module,
+            offline_extra_args=backend.offline_extra_args, lora_weights=lora_weights, lora_config=lora_config,
+            seed=seed, batch_size=batch_size, code_version=code_version,
+        )  # fmt: skip
+        # rqmt is not hashed; the backend's memory (PersonaPlex 48 GB for the checkpoint prefetch, Haru 32, ...)
+        inf.rqmt = {**inf.rqmt, "mem": max(inf.rqmt["mem"], (backend.rqmt_override or {}).get("mem", 0))}
+        tr = HumDialTranscribe(code_dir=code, data_zip=data.out_zip, replies=inf.out_dir, lang=lang,
+                               eval_python=eval_python)  # fmt: skip
+        tk.register_output(f"humdial/{tag}/{lang}/replies", inf.out_dir)
+        tk.register_output(f"humdial/{tag}/{lang}/transcripts", tr.out_tree)
+        tk.register_output(f"humdial/{tag}/{lang}/asr/summary.json", tr.out_summary)
+        tr.add_alias(f"humdial/{tag}/{lang}/transcribe")
+        inf.add_alias(f"humdial/{tag}/{lang}/inference")
+        out[lang] = tr
+        if judge:
+            j = HumDialJudge(code_dir=code, transcripts=tr.out_tree, eval_python=eval_python, **judge)
+            tk.register_output(f"humdial/{tag}/{lang}/judge.json", j.out_judge)
+            judges[lang] = j.out_judge
+    if judge:
+        sc = HumDialScore(counts={lang: tr.out_counts for lang, tr in out.items()}, judges=judges,
+                          judge_model=judge["judge_model"])  # fmt: skip
+        tk.register_output(f"humdial/{tag}/summary.json", sc.out_summary)
+    return out
