@@ -7,6 +7,7 @@ jobs actually produce. Guards three things that fail silently in production:
   * jobs never need to name a partition themselves.
 """
 
+import logging as _logging
 import textwrap
 
 src = open("settings.py").read()
@@ -249,7 +250,35 @@ _seen = {select_gpu_partition(time_h=8, spread_key=f"job{i}", rqmt=_r8) for i in
 assert _seen == {"c23g", "c25g"}, _seen
 print(f"[ok] {'unavailable partition is skipped':38s} -> 'node configuration is not available' = never starts")
 
-# Live smoke: the real probe returns a time (login node) or None (no sbatch here) -- never raises.
+# The manager re-routes every queued job each loop (~15 s): a decision is logged once per job and again only
+# when its outcome changes, not every loop (2026-11-30: ~1,500 identical lines in 7 min for 50 jobs).
+_lines = []
+
+
+class _Grab(_logging.Handler):
+    def emit(self, record):
+        if "[routing]" in record.getMessage() and "estimated start" in record.getMessage():
+            _lines.append(record.getMessage())
+
+
+_h = _Grab()
+_logging.getLogger().addHandler(_h)
+_lvl = _logging.getLogger().level
+_logging.getLogger().setLevel(_logging.INFO)
+_fake({"c23g": _now, "c25g": _now + 3 * 86400})
+for _ in range(30):
+    assert select_gpu_partition(time_h=8, spread_key="spam_job", rqmt=_r8) == "c23g"
+_n_same = len(_lines)
+_fake({"c23g": _now + 3 * 86400, "c25g": _now})
+assert select_gpu_partition(time_h=8, spread_key="spam_job", rqmt=_r8) == "c25g"
+_n_changed = len(_lines)
+assert select_gpu_partition(time_h=8, spread_key="other_job", rqmt=_r8) == "c25g"
+_logging.getLogger().removeHandler(_h)
+_logging.getLogger().setLevel(_lvl)
+assert _n_same == 1, f"30 routings of one job with the same outcome logged {_n_same} lines, want 1"
+assert _n_changed == 2 and len(_lines) == 3, f"a changed outcome / a new job must log again: {_lines}"
+print(f"[ok] {'routing logged once per outcome':38s} -> 30 identical routings: 1 line; change / new job: +1 each")
+
 ns["_estimated_start"] = _real_probe
 _t = _real_probe("c23g", _r8)
 assert _t is None or isinstance(_t, float), _t
