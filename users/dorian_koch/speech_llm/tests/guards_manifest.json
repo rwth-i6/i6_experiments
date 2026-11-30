@@ -1041,6 +1041,9 @@
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_loss_nonfinite_prefetch.py": {
   "env": "setup"
  },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_resume_failed_rows.py": {
+  "env": "setup"
+ },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_offline_addon_python.py": {
   "env": "setup"
  },

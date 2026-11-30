@@ -5,7 +5,12 @@
      same NaN gives a finite loss (``nan_to_num``), the numerical failure hidden.
   2. PREFETCH SHUTDOWN. Closing the ``prefetch_batches`` iterator stops and joins its producer thread and closes the
      source; the stream is the serial one, item for item, and a producer exception reaches the consumer. CAN FAIL: the
-     committed (HEAD) version leaves the producer running after the close.
+     version before 2026-11-27 leaves the producer running after the close.
+  3. PREFETCH SHUTDOWN, the cases the 2026-11-27 generator missed (audit 2026-11-30): a consumer that never took an
+     item, then dropped or closed (the Haru anchor builds its iterator at start-up), and interpreter exit with a live
+     iterator, taken from or not (subprocess: the source must be closed and no producer alive in a late ``atexit``).
+     CAN FAIL: the generator version (speech_llm ``PRE_SHUTDOWN``) leaves the producer running and never closes the
+     source in every one of these cases.
 
 Setup venv, CPU, seconds::
 
@@ -31,6 +36,33 @@ import moshi_family.train_data_common as tdc  # noqa: E402
 FAILS: list = []
 #: the speech_llm commit before the prefetch shutdown fix (the CAN-FAIL reference)
 PRE_FIX = "d32274655e"
+#: the speech_llm commit before ``PrefetchIterator`` (the generator with stop + join in its ``finally``)
+PRE_SHUTDOWN = "d9fa52c3"
+
+#: a child interpreter: a live prefetch iterator over a slow source at exit -> prints what a late atexit hook sees
+EXIT_CHILD = r"""
+import atexit, os, sys, threading, time
+closed = []
+# registered BEFORE the module under test is imported, so it runs AFTER the module's own hooks (atexit is LIFO)
+atexit.register(lambda: print("EXIT alive=%d closed=%d" % (
+    sum(t.name == "prefetch" and t.is_alive() for t in threading.enumerate()), len(closed)), flush=True))
+sys.path.insert(0, sys.argv[1])
+import importlib.util
+import moshi_family
+spec = importlib.util.spec_from_file_location("moshi_family.tdc_under_test", sys.argv[2])
+tdc = importlib.util.module_from_spec(spec); sys.modules[spec.name] = tdc; spec.loader.exec_module(tdc)
+def src():
+    try:
+        while True:
+            time.sleep(0.02)
+            yield 1
+    finally:
+        closed.append(True)
+G = tdc.prefetch_batches(src(), depth=2)
+if sys.argv[3] == "started":
+    next(G)
+time.sleep(0.2)
+"""
 
 
 def check(ok: bool, what: str) -> None:
@@ -88,6 +120,52 @@ def counting(closed: list):
             i += 1
     finally:
         closed.append(True)
+
+
+def old_module(commit: str, td: str, name: str):
+    """(module, path) of ``train_data_common.py`` at speech_llm ``commit``."""
+    rel = "full_duplex/moshi_family/train_data_common.py"
+    repo = os.path.join(SETUP, "recipe", "speech_llm")
+    src = subprocess.run(
+        ["git", "-C", repo, "show", f"{commit}:./{rel}"], capture_output=True, text=True, check=True
+    ).stdout
+    path = os.path.join(td, f"{name}.py")
+    with open(path, "w") as f:
+        f.write(src)
+    spec = importlib.util.spec_from_file_location(f"moshi_family.{name}", path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod, path
+
+
+def shutdown_cases(mod, path: str) -> dict:
+    """{case: True when the producer was stopped and joined and the source closed} for ``mod.prefetch_batches``. An
+    old version leaks its producers into this process: run it after the current one."""
+    import gc
+
+    out = {}
+    for case in ("unstarted_dropped", "unstarted_closed"):
+        closed: list = []
+        before = set(prefetch_threads())  # 2d's old producer is still running: watch only this case's
+        it = mod.prefetch_batches(counting(closed), depth=2)
+        time.sleep(0.2)
+        mine = [th for th in prefetch_threads() if th not in before]
+        if case == "unstarted_closed":
+            it.close()
+        del it
+        gc.collect()
+        t0 = time.time()
+        while any(th.is_alive() for th in mine) and time.time() - t0 < 2.0:
+            time.sleep(0.05)
+        out[case] = len(mine) == 1 and not mine[0].is_alive() and closed == [True]
+    for case in ("exit_started", "exit_unstarted"):
+        r = subprocess.run([sys.executable, "-c", EXIT_CHILD, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"),
+                            path, case.split("_")[1]], capture_output=True, text=True, timeout=180, check=False)  # fmt: skip
+        line = next((x for x in r.stdout.splitlines() if x.startswith("EXIT")), r.stdout + r.stderr[-300:])
+        out[case] = line.strip() == "EXIT alive=0 closed=1"
+        out[case + "_seen"] = line.strip()
+    return out
 
 
 def main() -> int:
@@ -154,6 +232,25 @@ def main() -> int:
             _ = [next(it) for _ in range(5)]
             it.close()
             check(not wait_gone(1.0), "2d CAN FAIL: the old prefetch leaves its producer running after the close")
+
+    # 3. shutdown of an unstarted consumer and at interpreter exit
+    new = shutdown_cases(tdc, tdc.__file__)
+    for case in ("unstarted_dropped", "unstarted_closed", "exit_started", "exit_unstarted"):
+        check(new[case], f"3 {case}: producer stopped + joined, source closed"
+              + (f" ({new[case + '_seen']})" if case + "_seen" in new else ""))  # fmt: skip
+    with tempfile.TemporaryDirectory() as td:
+        old, path = old_module(PRE_SHUTDOWN, td, "tdc_pre_shutdown")
+        with open(path) as f:
+            has_fix = "class PrefetchIterator" in f.read()
+        if has_fix:
+            print("NOTE: PRE_SHUTDOWN already has PrefetchIterator", flush=True)
+        else:
+            was = shutdown_cases(old, path)
+            caught = [
+                c for c in ("unstarted_dropped", "unstarted_closed", "exit_started", "exit_unstarted") if not was[c]
+            ]
+            check(len(caught) == 4, f"3x CAN FAIL: the generator version fails {caught} "
+                  f"(exit: {was['exit_started_seen']!r} / {was['exit_unstarted_seen']!r})")  # fmt: skip
     print("ALL PASS" if not FAILS else f"{len(FAILS)} FAIL")
     return 1 if FAILS else 0
 

@@ -850,6 +850,8 @@ aug_gain_prob: {float(hp.get("aug_gain_prob", 0.0))}
 stored_user_augment: {"true" if hp.get("stored_user_augment") else "false"}
 aug_noise_prob: {float(hp.get("aug_noise_prob", 0.0))}
 aug_echo_reverb_prob: {float(hp.get("aug_echo_reverb_prob", 0.0))}
+aug_telephone_prob: {float(hp.get("aug_telephone_prob", 0.0))}
+aug_codec_prob: {float(hp.get("aug_codec_prob", 0.0))}
 aug_clip_peak: {hp.get("aug_clip_peak", "null")}
 token_corrupt_audio_prob: {float(hp.get("token_corrupt_audio_prob", 0.0))}
 text_pad_target_share: {hp.get("text_pad_target_share", "null")}
@@ -1017,8 +1019,9 @@ def _render_haru_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: i
     ``max_s``, ``save_every``; optional ``micro_batch``, ``lr_schedule``, ``weight_decay``, ``grad_clip``, ``lora_scaling``,
     ``word_overlap``, ``eval_every``, ``heldout_every``, ``heldout_max``, ``heldout_seed``, the user-stream augmentation
     (``aug_{gain,noise,echo_reverb,telephone,codec}_prob``, ``aug_clip_peak``, ``aug_noise_dir`` a ``tk.Path``),
-    ``item_rng`` (``"stream"`` / ``"per_item"``: ``row_item_stream``; absent = ``"stream"``, written only when set, so
-    arms without it keep their hash) and the run-side ``gradient_checkpointing`` / ``log_every``."""
+    ``item_rng`` (``"stream"`` / ``"per_item"`` / ``"per_item_rank"``: ``row_item_stream``; absent = ``"stream"``,
+    written only when set, so arms without it keep their hash), ``resume_failed_rows`` (``row_item_stream``'s
+    ``failed_rows_log``; absent = off) and the run-side ``gradient_checkpointing`` / ``log_every``."""
     hp = getattr(job, "hparams", None) or {}  # not a copy: unread_hparams tracks the reads on the job's dict
     need = ("voice_dir", "lr", "warmup_steps", "grad_accum", "audio_weight", "text_pad_weight", "text_segment_gap",
             "text_at", "text_offset", "lead_in_frames", "max_s", "save_every")  # fmt: skip
@@ -1027,11 +1030,14 @@ def _render_haru_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: i
     known = set(need) | {"micro_batch", "lr_schedule", "weight_decay", "grad_clip", "lora_scaling", "word_overlap",
                          "eval_every", "heldout_every", "heldout_max", "heldout_seed", "aug_gain_prob", "aug_noise_prob",
                          "aug_echo_reverb_prob", "aug_telephone_prob", "aug_codec_prob", "aug_clip_peak",
-                         "aug_noise_dir", "gradient_checkpointing", "log_every", "item_rng"}  # fmt: skip
+                         "aug_noise_dir", "gradient_checkpointing", "log_every", "item_rng",
+                         "resume_failed_rows"}  # fmt: skip
     unknown = sorted(set(hp) - known)
     assert not unknown, f"Haru lib: unknown hparams {unknown}"
     assert (hp.get("aug_noise_prob") or 0) == 0 or hp.get("aug_noise_dir") is not None, "aug_noise_prob needs aug_noise_dir"
-    assert hp.get("item_rng", "stream") in ("stream", "per_item"), f"Haru lib: item_rng {hp.get('item_rng')!r}"
+    assert hp.get("item_rng", "stream") in ("stream", "per_item", "per_item_rank"), f"Haru lib: item_rng {hp.get('item_rng')!r}"
+    assert not hp.get("resume_failed_rows") or hp.get("item_rng") in ("per_item", "per_item_rank"), (
+        "Haru lib: resume_failed_rows needs a per-item item_rng")
 
     def val(k):
         v = hp[k]

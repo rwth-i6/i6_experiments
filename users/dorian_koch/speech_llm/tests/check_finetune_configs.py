@@ -292,4 +292,24 @@ assert "fused_lora_add: true" in mlora.render_config(
 )
 print("[ok] moshi_lib_full: fused_lora_add refused; moshi_lib renders it")
 
+# --------------------------------------------------------------------------------------------
+# base-Moshi lib: every AudioAugment probability reaches the launcher's knobs. The renderer dropped
+# telephone_prob / codec_prob (declared 2026-11-19, hashed, read by the launcher, never rendered), so a
+# base-Moshi arm setting them trained without them (check_train_config's declared-vs-rendered check
+# failed). Drives the real chain: AudioAugment.to_hparams -> render_config -> YAML -> read_knobs.
+# --------------------------------------------------------------------------------------------
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+from moshi_family.moshi_finetune_launcher import read_knobs  # noqa: E402
+from speech_llm.full_duplex.sis_recipe.doriank.train_config import AudioAugment  # noqa: E402
+
+AUG = {"gain_prob": 0.11, "noise_prob": 0.0, "echo_reverb_prob": 0.13, "telephone_prob": 0.15, "codec_prob": 0.17}
+for name, ad in (("moshi_lib", MOSHI_LIB_ADAPTER), ("moshi_lib_full", MOSHI_LIB_FULL_ADAPTER)):
+    knobs = read_knobs(yaml.safe_load(ad.render_config(
+        _FakeJob(SINGLE, hparams=AudioAugment(**AUG).to_hparams(), adapter=ad), ad.batch_size, 10)))
+    got = {k: getattr(knobs, f"aug_{k}") for k in AUG}
+    assert got == AUG, f"{name}: the launcher reads {got}, the arm set {AUG} -- a declared augmentation dropped"
+    knobs0 = read_knobs(yaml.safe_load(ad.render_config(_FakeJob(SINGLE, hparams={}, adapter=ad), ad.batch_size, 10)))
+    assert all(getattr(knobs0, f"aug_{k}") == 0.0 for k in AUG), f"{name}: unset augmentation not 0"
+print("[ok] moshi_lib(_full): every AudioAugment probability (telephone, codec incl.) reaches read_knobs; unset = 0")
+
 print("\nALL CHECKS PASSED")
