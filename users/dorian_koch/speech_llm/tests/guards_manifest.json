@@ -1092,6 +1092,9 @@
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_portable_hashes.py": {
   "env": "setup",
-  "graph": true
+  "graph": true,
+  "args": [
+   "--strict"
+  ]
  }
 }

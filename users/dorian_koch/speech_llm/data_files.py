@@ -1,27 +1,46 @@
-"""Data files outside the work dir (voice bank, ...): hashed by a key that does not depend on where they live.
+"""Data files outside the work dir (voice bank, corpora, feeds): hashed by a key that does not depend on where they live.
 
 A creator-less ``tk.Path("/abs/file")`` or an absolute path string in a hashed job argument hashes by its absolute
 path: moving the file, another cluster or another user's copy re-hashes every job that reads it (and everything
-downstream). A data file is instead named by its path RELATIVE to ``DATA_ROOT``: :func:`data_path` (a ``tk.Path``) or
-:func:`data_str` (a ``str``, for driver args and spec fields) put it at ``DATA_ROOT/<rel>`` and hash it by
-``"data:<rel>"``. Moving the data = changing ``DATA_ROOT`` (or the file's ``rel``-preserving copy): no hash moves.
+downstream). A data file is instead named by a data root (``DATA_ROOTS``) and its path RELATIVE to it:
+:func:`data_path` (a ``tk.Path``) or :func:`data_str` (a ``str``, for driver args and spec fields) put it at
+``DATA_ROOTS[root]/<rel>`` and hash it by ``"data:<rel>"`` (the root's name is not hashed: a file may change roots).
+Moving the data = changing a root (or copying it to the same ``rel`` under another root): no hash moves.
 
 The files that entered hashed arguments by their absolute path before 2026-11-30 keep that path as their hash key
 (``LEGACY_DATA_KEYS``, frozen, never extend): byte for byte the hash the absolute path had, so no finished job moves,
-while the file's location still comes from ``DATA_ROOT``. Guard: ``tests/check_portable_hashes.py`` (fails on a hashed
+while the file's location still comes from its root. Guard: ``tests/check_portable_hashes.py`` (fails on a hashed
 creator-less path or path string by absolute path that is not in this list).
 """
 
 from __future__ import annotations
 
-#: where the data files live (location only: changing it moves no hash)
-DATA_ROOT = "/hpcwork/p0023999/tt201262"
+#: where the data files live, by name (location only: changing one moves no hash)
+DATA_ROOTS = {
+    "project": "/hpcwork/p0023999/tt201262",  # the project's hpcwork (voice bank, probes)
+    "personal": "/hpcwork/tt201262",  # the personal hpcwork (corpora, feeds)
+}
 
-#: rel path under ``DATA_ROOT`` -> the absolute path it was hashed as before 2026-11-30 (FROZEN; never add one: a new
-#: data file hashes by ``"data:<rel>"``)
+#: rel path -> the absolute path it was hashed as before 2026-11-30 (FROZEN; never add one: a new data file hashes by
+#: ``"data:<rel>"``). Two lists, both closed:
+#: * 2026-11-30 (first): jre00, the one file converted with this module.
+#: * 2026-11-30 (second, the ONLY sanctioned extension; the user chose frozen keys over re-keying): the six files the
+#:   guard listed as pending (Fisher x4, the JRE feed, the CTC head transcripts). Re-keying them would re-run Fisher
+#:   prep, its training data and every Fisher-trained arm, the podcast corpus and the CTC-question evals. The four
+#:   Fisher keys were already pinned by ``hash_overwrite`` in ``training.py`` since 2026-08 (``check_path_hash_pinning``).
 LEGACY_DATA_KEYS = {
     # the voice bank's jre00 prompt (analysis/live_voice_bank.py, 2026-09-24): Haru evals and RL, the voice study
     "talk/voice_bank/previews/jre00.wav": "/hpcwork/p0023999/tt201262/talk/voice_bank/previews/jre00.wav",
+    # --- the second list (see above); nothing may follow it
+    # LDC Fisher English (training.py: FisherSphToWav, PrepareFisherDatasetJob)
+    "corpora/fisher/LDC2004S13": "/hpcwork/tt201262/corpora/fisher/LDC2004S13",
+    "corpora/fisher/LDC2005S13": "/hpcwork/tt201262/corpora/fisher/LDC2005S13",
+    "corpora/fisher/LDC2004T19/fe_03_p1_tran/data/trans": "/hpcwork/tt201262/corpora/fisher/LDC2004T19/fe_03_p1_tran/data/trans",
+    "corpora/fisher/LDC2005T19/fe_03_p2_tran/data/trans": "/hpcwork/tt201262/corpora/fisher/LDC2005T19/fe_03_p2_tran/data/trans",
+    # the JRE RSS snapshot (track_podcast.JRE_FEED: PodcastWorkIndex)
+    "podcast_feeds/jre_GLT1412515089_2026-09-19.xml": "/hpcwork/tt201262/podcast_feeds/jre_GLT1412515089_2026-09-19.xml",
+    # the CTC arm's head transcripts (track_persona_depth.CTC_QCTX_HYPS: HeadTranscriptQuestions)
+    "user_text_probe/head_eval_ctc/per_unit.jsonl": "/hpcwork/p0023999/tt201262/user_text_probe/head_eval_ctc/per_unit.jsonl",
 }
 
 
@@ -54,11 +73,11 @@ class DataStr(str):
         return tk.Path(str(self), hash_overwrite=(None, self.hash_key))
 
 
-def data_str(rel: str) -> DataStr:
-    """``DATA_ROOT/<rel>`` as a str, hashed by :func:`hash_key`."""
-    return DataStr(f"{DATA_ROOT}/{rel}", hash_key(rel))
+def data_str(rel: str, root: str = "project") -> DataStr:
+    """``DATA_ROOTS[root]/<rel>`` as a str, hashed by :func:`hash_key`."""
+    return DataStr(f"{DATA_ROOTS[root]}/{rel}", hash_key(rel))
 
 
-def data_path(rel: str):
-    """``DATA_ROOT/<rel>`` as a creator-less ``tk.Path``, hashed by :func:`hash_key`."""
-    return data_str(rel).path()
+def data_path(rel: str, root: str = "project"):
+    """``DATA_ROOTS[root]/<rel>`` as a creator-less ``tk.Path``, hashed by :func:`hash_key`."""
+    return data_str(rel, root).path()

@@ -19,7 +19,7 @@ Two things are checked, and both matter:
      exactly what a creator-less path already hashes. If a sisyphus upgrade changed that, every pin
      would silently become a *different* hash and cascade the retrain this guard exists to prevent.
   2. The pinned literals still hash to the values the existing job dirs were built with. This is what
-     catches somebody "tidying up" ``_FISHER_HASH_ROOT`` to follow ``_fisher_root`` after the corpus
+     catches somebody re-keying the Fisher entries of ``data_files.LEGACY_DATA_KEYS`` after the corpus
      moves -- the single most natural way to undo the fix.
 
 Run from the setup root, no GPU needed:
@@ -89,17 +89,27 @@ if tk.Path(moved)._sis_hash() == tk.Path(original)._sis_hash():
 print("[ok] decoupling works    a moved-but-pinned path keeps its hash; a moved unpinned one does not")
 
 # --- 4. the recipe really uses the pins ----------------------------------------------------------
-# Checking the property without checking the call sites would pass happily on an unpinned recipe.
+# Checking the property without checking the call sites would pass happily on an unpinned recipe. Since 2026-11-30 the
+# pins live in data_files.LEGACY_DATA_KEYS and training.py's _fisher_path() goes through data_files.data_path.
+from i6_experiments.users.dorian_koch.speech_llm import data_files  # noqa: E402
+
+for p, want in PINNED.items():
+    if "/corpora/fisher/" not in p:
+        continue
+    rel = p.split("/hpcwork/tt201262/", 1)[1]
+    if data_files.LEGACY_DATA_KEYS.get(rel) != p:
+        failures.append(f"data_files.LEGACY_DATA_KEYS no longer pins {rel!r} to {p!r}")
+    elif digest(data_files.data_path(rel, root="personal")) != want:
+        failures.append(f"data_files.data_path({rel!r}) no longer hashes as the pinned {p!r}")
 src = (RECIPE / "speech_llm/full_duplex/sis_recipe/doriank/training.py").read_text()
-if "_FISHER_HASH_ROOT" not in src or "hash_overwrite" not in src:
-    failures.append("training.py no longer pins the Fisher paths")
-if src.count("_fisher_path(") < 4:
+if 'data_path(f"corpora/fisher/{rel}", root="personal")' not in src:
+    failures.append("training.py's _fisher_path() no longer goes through data_files.data_path")
+if src.count("_fisher_path(") < 5:  # the def + 4 call sites
     failures.append(
-        f"expected 4+ _fisher_path() call sites in training.py, found {src.count('_fisher_path(')} "
+        f"expected 4+ _fisher_path() call sites in training.py, found {src.count('_fisher_path(') - 1} "
         f"-- a Fisher path added without pinning?"
     )
-# A tk.Path built from _fisher_root WITHOUT hash_overwrite= is unpinned (AST, so the helper's own pinned call, which
-# ruff put on one line in b4ca9a00, does not read as a hit).
+# A tk.Path built from a Fisher literal is unpinned (AST: any tk.Path(...) whose first argument names corpora/fisher).
 _unpinned = [
     n.lineno
     for n in ast.walk(ast.parse(src))
@@ -107,12 +117,11 @@ _unpinned = [
     and isinstance(n.func, ast.Attribute)
     and n.func.attr == "Path"
     and n.args
-    and "_fisher_root" in ast.unparse(n.args[0])
-    and not any(k.arg == "hash_overwrite" for k in n.keywords)
+    and "fisher" in ast.unparse(n.args[0])
 ]
 if _unpinned:
-    failures.append(f"training.py builds a Fisher tk.Path directly from _fisher_root (line {_unpinned}) -- unpinned")
-print("[ok] call sites pinned   training.py routes all 4 Fisher paths through _fisher_path()")
+    failures.append(f"training.py builds a Fisher tk.Path directly (line {_unpinned}) -- unpinned")
+print("[ok] call sites pinned   training.py routes all 4 Fisher paths through _fisher_path() -> data_files")
 
 if failures:
     print("\nFAILED:", file=sys.stderr)
