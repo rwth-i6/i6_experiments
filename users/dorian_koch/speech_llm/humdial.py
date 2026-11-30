@@ -268,7 +268,7 @@ class HumDialJudge(Job):
     ``$<api_key_env>`` (a login-node task: compute nodes have no internet). Output ``judge.json``: per category the
     tag counts, the passed count and every item's tags."""
 
-    __sis_hash_exclude__: ClassVar[dict] = {"base_url": None, "api_key_env": "", "code_version": 1}
+    __sis_hash_exclude__: ClassVar[dict] = {"base_url": None, "api_key_env": "", "code_version": 1, "categories": ()}
 
     def __init__(
         self,
@@ -280,9 +280,11 @@ class HumDialJudge(Job):
         base_url: str | None = None,
         api_key_env: str = "",
         code_version: int = 1,
+        categories: tuple = (),
     ):
         self.code_dir = code_dir
         self.transcripts = transcripts
+        self.categories = tuple(categories)  # the transcribe job's subset (judged ones among them); () = all
         self.eval_python = eval_python
         self.judge_model = judge_model
         self.base_url = base_url
@@ -306,6 +308,8 @@ class HumDialJudge(Job):
                "--base_url", url, "--model", self.judge_model, "--out", self.out_judge.get_path()]  # fmt: skip
         if self.api_key_env:
             cmd += ["--api_key_env", self.api_key_env]
+        if self.categories:
+            cmd += ["--categories", ",".join(self.categories)]
         print("[humdial]", " ".join(cmd), flush=True)
         subprocess.run(cmd, env=worker_env(offline=False, pythonpath="lib"), check=True)
 
@@ -410,7 +414,8 @@ def humdial_benchmark_py(
         inf.add_alias(f"humdial/{tag}/{lang}/inference")
         out[lang] = tr
         if judge:
-            j = HumDialJudge(code_dir=code, transcripts=tr.out_tree, eval_python=eval_python, **judge)
+            j = HumDialJudge(code_dir=code, transcripts=tr.out_tree, eval_python=eval_python,
+                             categories=tr.categories, **judge)  # fmt: skip
             tk.register_output(f"humdial/{tag}/{lang}/judge.json", j.out_judge)
             judges[lang] = j.out_judge
     if judge:
