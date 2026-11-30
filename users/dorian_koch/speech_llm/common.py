@@ -212,6 +212,20 @@ _VLLM_MODEL_ARGS: dict[str, list[str]] = {
     ],
     # audio judge (2026-10-19): the model card's flags (vLLM >= 0.20; our image registers the architecture) -- its
     # own processor code, the reasoning split, audio files read from the shared filesystem by path
+    # IWSLT IF RL judge (the constrained track's LLM; Qwen3.8-27B's family): thinking off server-side, text only, a
+    # Mamba cache block per running sequence as Qwen3.8-27B
+    "Qwen/Qwen3.5-4B": [
+        "--max-model-len",
+        "8192",
+        "--reasoning-parser",
+        "qwen3",
+        "--default-chat-template-kwargs",
+        '{"enable_thinking": false}',
+        "--limit-mm-per-prompt",
+        '{"image": 0, "video": 0}',
+        "--max-num-seqs",
+        "128",
+    ],
     "nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16": [
         "--max-model-len",
         "32768",
