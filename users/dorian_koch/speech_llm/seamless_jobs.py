@@ -233,6 +233,8 @@ class SeamlessSegmentEncodeJob(Job):
         self.audio_dir = audio_dir
         # > 0: each span is encoded WITH this much trailing silence as one stream, stored for the RL generator
         # (``Segment.tail_codes``); 0 (hash-excluded) = the old fresh-state tail built at run time
+        if not silence_tail_s >= 0:
+            raise ValueError(f"silence_tail_s must be >= 0, got {silence_tail_s}")
         self.silence_tail_s = silence_tail_s
         self.hf_repo = hf_repo
         self.per_axis_cap = per_axis_cap
@@ -335,5 +337,8 @@ def seamless_codes_data_dir(
         vad_backend=vad_backend,
         silence_tail_s=silence_tail_s,
     )
-    tk.register_output(f"seamless/{label}_{split}/codes", encode.out_dir)
+    # a stored-tail corpus is a different output: its own alias (the legacy alias stays as it was)
+    tk.register_output(
+        f"seamless/{label}_{split}/codes" + ("_one_stream_tail" if silence_tail_s else ""), encode.out_dir
+    )
     return encode.out_dir

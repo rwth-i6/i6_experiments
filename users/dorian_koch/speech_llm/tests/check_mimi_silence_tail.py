@@ -2,20 +2,26 @@
 
 WHY. ``RolloutGenerator._silence_tail_codes`` encodes the reply window's silence from a FRESH Mimi state, while the PCM
 path encodes user audio + zeros as one stream, so its first silence frames still carry the speech's encoder state:
-only ~39% of codebook-0 frames agree. ``seamless_encode_main.encode_span_with_tail`` stores the one-stream tail with
-the span; ``CodesSegmentSource`` hands it over as ``Segment.tail_codes``; ``RolloutGenerator._segment_tail_codes`` uses it.
-Real Mimi, real speech (JRE rows), CPU, ~1 min. Reference = the PCM path (per-frame streaming encode of span + zeros).
-  [1] stored tail vs the PCM path's tail: codebook-0 agreement >= 0.9; the fresh-state tail is < 0.6 (the residual).
-  [2] the span part is the old offline encode (frame count identical, codes equal), so tail_frames=0 users are unchanged.
+only a fraction of codebook-0 frames agree. ``seamless_encode_main.encode_span_with_tail`` stores the one-stream tail with
+the span; ``CodesSegmentSource`` hands it over as ``Segment.tail_codes``; ``RolloutGenerator.generate`` uses it.
+Real Mimi, real speech (JRE rows), CPU, ~1 min. The reference is the REAL PCM path: ``generate()`` on a ``user_pcm``
+segment with a recording stub for ``lm_gen`` (the frames it feeds the LM are the reference codes).
+  [1] generate() on stored-tail codes feeds the same number of frames as on the PCM segment (7.3 s clip, 12 s capture:
+      241 whole frames) and its tail agrees with the PCM path's on >= 90% of codebook-0; the fresh-state tail < 60%.
+  [2] the span part is the old offline encode (codes equal up to the partial last frame).
   [3] CodesSegmentSource splits the stored array into user_codes / tail_codes; no tail_frames key = tail_codes None.
-  [4] the generator feeds the stored tail (first capture_s worth of frames), falls back to the fresh tail without one,
-      and raises when the stored tail is shorter than capture_s.
-  [5] CAN FAIL: the tail encoded separately (fresh state) fails [1]; a generator that ignores tail_codes fails [4].
-  [6] SeamlessSegmentEncodeJob: silence_tail_s=0 keeps the old hash (hash-excluded), > 0 is a different job.
+  [4] _segment_tail_codes: stored tail truncated to capture_s, fresh fallback, raises when too short.
+  [5] CAN FAIL: tail encoded separately; user span padded to a whole frame first (242 frames); a generate() whose
+      tail comes from _silence_tail_codes(state) (bypassing the stored tail).
+  [6] SeamlessSegmentEncodeJob: silence_tail_s=0 keeps the hash, > 0 is a new job; two seamless_codes_data_dir calls
+      (legacy / stored tail) register two distinct output aliases; negative silence_tail_s is refused.
+  [7] seamless_encode_main.main(): negative --silence_tail_s raises RuntimeError; a run where every interaction fails
+      raises instead of writing an empty index.jsonl (the mutant without the check writes one).
 
     CUDA_HOME=/usr PYTHONPATH=recipe/speech_llm/full_duplex:recipe .venv/bin/python <this file>   (setup root, CPU)
 """
 
+import contextlib
 import json
 import os
 import sys
@@ -25,22 +31,24 @@ from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
-sys.path.insert(
-    0, os.path.join(os.getcwd(), "recipe", "sisyphus")
-)  # the real package, not recipe/sisyphus as a namespace
+# the real package, not recipe/sisyphus as a namespace
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from datasets import load_from_disk  # noqa: E402
 
 from moshi.models import loaders as ml  # noqa: E402
+from moshi_family.rl import seamless_encode_main  # noqa: E402
 from moshi_family.rl.generator import RolloutGenerator  # noqa: E402
+from moshi_family.rl.rollout import Segment  # noqa: E402
 from moshi_family.rl.seamless_encode_main import encode_span_with_tail  # noqa: E402
 from moshi_family.rl.segments import CodesSegmentSource  # noqa: E402
 
 FS = 1920
 TAIL_S = 12.0
 TAIL = round(TAIL_S * 12.5)
+G = 2
 
 mimi = ml.CheckpointInfo.from_hf_repo("kyutai/moshiko-pytorch-bf16").get_mimi(device="cpu")
 mimi.set_num_codebooks(8)
@@ -60,48 +68,94 @@ for i in range(50):
         break
 user = np.concatenate(pieces)[: round(7.3 * 24000)].astype(np.float32)
 assert user.size % FS != 0
-n_user = -(-user.size // FS)
+n_full = user.size // FS  # whole frames of the span
+n_total = (user.size + round(TAIL_S * 24000)) // FS  # what the PCM path feeds (it drops the partial frame)
+assert n_total == n_full + TAIL == 241, (n_total, n_full)
+
+mimi_g = ml.CheckpointInfo.from_hf_repo("kyutai/moshiko-pytorch-bf16").get_mimi(device="cpu")
+mimi_g.set_num_codebooks(8)
+mimi_g.streaming_forever(G)  # as InferenceState
+
+
+class RecordingLm:
+    """lm_gen stub: records every frame generate() feeds, returns no tokens (generate then fails on an empty stack)."""
+
+    lm_model = SimpleNamespace(dep_q=8)
+
+    def __init__(self):
+        self.fed = []
+
+    def reset_streaming(self):
+        pass
+
+    def step(self, codes_in):
+        self.fed.append(codes_in[0, :, 0].clone())
+
+
+state = SimpleNamespace(mimi=mimi_g, frame_size=FS, lm_gen=RecordingLm())
+model = SimpleNamespace(device="cpu", state=state, sample_rate=24000)
+gen = RolloutGenerator(model, None, num_samples=G, capture_s=TAIL_S)
+
+
+def fed_frames(segment, generator=gen) -> torch.Tensor:
+    """The codes ``generate`` feeds the LM, [ncb, T] (the first frame is stepped twice: delay warmup)."""
+    state.lm_gen.fed = []
+    with contextlib.suppress(RuntimeError, ValueError, IndexError):  # torch.stack of the empty token list
+        generator.generate(segment)
+    return torch.stack(state.lm_gen.fed[1:], dim=1)
+
+
+def seg_codes(codes, tail=None):
+    return Segment(
+        segment_id="s", axis="pause", user_codes=codes.numpy(), tail_codes=None if tail is None else tail.numpy()
+    )
+
 
 with torch.no_grad():
-    # PCM path: user + zeros, one frame per call from a fresh streaming state (RolloutGenerator.generate)
-    pcm = np.concatenate([user, np.zeros(n_user * FS - user.size + TAIL * FS, np.float32)])
-    with mimi.streaming(1):
-        ref = torch.cat(
-            [mimi.encode(torch.from_numpy(pcm[s : s + FS])[None, None]) for s in range(0, pcm.size, FS)], -1
-        )[0]
-    ref_tail = ref[:, n_user:]
-
+    pcm_fed = fed_frames(Segment(segment_id="p", axis="pause", user_pcm=user, sample_rate=24000))
     stored = torch.from_numpy(encode_span_with_tail(mimi, user, TAIL).astype(np.int64))
-    old = mimi.encode(torch.from_numpy(user)[None, None])[0]  # what tail_frames=0 stores today
-    assert stored.shape[1] == n_user + TAIL, stored.shape
-    tail = stored[:, n_user:]
+    old = mimi.encode(torch.from_numpy(user)[None, None])[0]  # what tail_frames=0 stores today (partial frame padded)
+    assert stored.shape[1] == n_full + TAIL, stored.shape
+    stored_fed = fed_frames(seg_codes(stored[:, :n_full], stored[:, n_full:]))
+    fresh_fed = fed_frames(seg_codes(old))  # legacy: no stored tail -> fresh-state tail
 
-    def agree(t):
-        return float((t[0] == ref_tail[0]).float().mean())
+    def tail_agree(fed):
+        return float((fed[0, -TAIL:] == pcm_fed[0, -TAIL:]).float().mean())
 
-    # [5] mutant: the span encoded alone, the tail encoded separately from a fresh state
-    sep = mimi.encode(torch.zeros(1, 1, TAIL * FS))[0]
-    mutant = torch.cat([old, sep], 1)[:, n_user:]
-    g = 2
-    mimi_g = ml.CheckpointInfo.from_hf_repo("kyutai/moshiko-pytorch-bf16").get_mimi(device="cpu")
-    mimi_g.set_num_codebooks(8)
-    mimi_g.streaming_forever(g)
-    state = SimpleNamespace(mimi=mimi_g, frame_size=FS)
-    gen = RolloutGenerator(SimpleNamespace(device="cpu", state=state), None, num_samples=g, capture_s=TAIL_S)
-    fresh = gen._silence_tail_codes(state).cpu()
+    assert pcm_fed.shape[1] == n_total, pcm_fed.shape
+    assert stored_fed.shape[1] == n_total, (stored_fed.shape, n_total)
+    a_new, a_fresh = tail_agree(stored_fed), tail_agree(fresh_fed)
+    assert a_new >= 0.9, a_new
+    assert a_fresh < 0.6, a_fresh
+    print(
+        f"[1] generate(): stored tail feeds {stored_fed.shape[1]} frames as the PCM path; tail {a_new:.1%} of cb0 equal, fresh-state {a_fresh:.1%}"
+    )
 
-a_new, a_fresh, a_mut = agree(tail), agree(fresh), agree(mutant)
-assert a_new >= 0.9, a_new
-assert a_fresh < 0.6 and a_mut < 0.6, (a_fresh, a_mut)
-print(f"[1] stored tail vs PCM path: {a_new:.1%} of codebook-0 frames equal; fresh-state tail {a_fresh:.1%}")
-print(f"[5] CAN FAIL: the separately encoded tail (the mutant) agrees on {a_mut:.1%} < 60%")
+    head_eq = float((stored[:, : n_full - 1] == old[:, : n_full - 1]).float().mean())
+    assert head_eq >= 0.999, head_eq
+    print(f"[2] span part: {head_eq:.2%} of the tokens equal the old offline encode")
 
-assert old.shape[1] == n_user, (old.shape, n_user)
-head_eq = float((stored[:, : n_user - 1] == old[:, : n_user - 1]).float().mean())
-assert head_eq >= 0.999, head_eq
-print(
-    f"[2] span part: {n_user} frames as the old offline encode, {head_eq:.2%} of the tokens equal (the partial last frame aside)"
-)
+    # [5] mutants
+    sep = mimi.encode(torch.zeros(1, 1, TAIL * FS))[0]  # tail encoded separately, from a fresh state
+    sep_fed = fed_frames(seg_codes(old[:, :n_full], sep))
+    a_sep = tail_agree(sep_fed)
+    assert a_sep < 0.6, a_sep
+    wav = np.zeros(-(-user.size // FS) * FS + TAIL * FS, np.float32)  # span padded to a whole frame first
+    wav[: user.size] = user
+    padded = mimi.encode(torch.from_numpy(wav)[None, None])[0]
+    assert padded.shape[1] == n_total + 1, padded.shape
+    real = RolloutGenerator._segment_tail_codes
+    RolloutGenerator._segment_tail_codes = lambda self, seg, st: self._silence_tail_codes(st)  # ignores tail_codes
+    try:
+        bypass_fed = fed_frames(seg_codes(stored[:, :n_full], stored[:, n_full:]))
+    finally:
+        RolloutGenerator._segment_tail_codes = real
+    a_bypass = tail_agree(bypass_fed)
+    assert a_bypass < 0.6, a_bypass
+    print(
+        f"[5] CAN FAIL: separate tail encode {a_sep:.1%}; pad-then-append makes {padded.shape[1]} frames, not {n_total}; "
+        f"generate() bypassing the stored tail {a_bypass:.1%} (all fail [1])"
+    )
 
 # [3] CodesSegmentSource
 with tempfile.TemporaryDirectory() as d:
@@ -121,48 +175,99 @@ with tempfile.TemporaryDirectory() as d:
         segs[s.tail_codes is not None] = s
 assert set(segs) == {True, False}, "both index rows should be drawn"
 with_tail, without = segs[True], segs[False]
-assert with_tail.user_codes.shape[1] == n_user and with_tail.tail_codes.shape[1] == TAIL
-assert np.array_equal(with_tail.tail_codes, tail.numpy()) and np.array_equal(
-    with_tail.user_codes, stored[:, :n_user].numpy()
-)
-assert without.user_codes.shape[1] == n_user and without.tail_codes is None
+assert with_tail.user_codes.shape[1] == n_full and with_tail.tail_codes.shape[1] == TAIL
+assert np.array_equal(with_tail.tail_codes, stored[:, n_full:].numpy())
+assert np.array_equal(with_tail.user_codes, stored[:, :n_full].numpy())
+assert without.tail_codes is None
 print(
     "[3] CodesSegmentSource: tail_frames splits the array into user_codes + tail_codes; none stored = tail_codes None"
 )
 
-# [4] generator
+# [4] _segment_tail_codes
+fresh = gen._silence_tail_codes(state).cpu()
 got = gen._segment_tail_codes(with_tail, state).cpu()
-assert torch.equal(got, tail[:, :TAIL]) and not torch.equal(got, fresh), "generator did not use the stored tail"
+assert torch.equal(got, stored[:, n_full:]) and not torch.equal(got, fresh), "generator did not use the stored tail"
 assert torch.equal(gen._segment_tail_codes(without, state).cpu(), fresh), (
     "no stored tail must give the fresh-state tail"
 )
-short = RolloutGenerator(SimpleNamespace(device="cpu", state=state), None, num_samples=g, capture_s=TAIL_S + 4)
+short = RolloutGenerator(model, None, num_samples=G, capture_s=TAIL_S + 4)
 try:
     short._segment_tail_codes(with_tail, state)
     raise AssertionError("a stored tail shorter than capture_s must raise")
 except RuntimeError as e:
     assert "silence_tail_s" in str(e), e
-half = RolloutGenerator(SimpleNamespace(device="cpu", state=state), None, num_samples=g, capture_s=TAIL_S / 2)
-assert torch.equal(half._segment_tail_codes(with_tail, state).cpu(), tail[:, : TAIL // 2])
-print("[4] generator: stored tail used (truncated to capture_s), fresh tail without one, raises when too short")
-real = RolloutGenerator._segment_tail_codes
-RolloutGenerator._segment_tail_codes = lambda self, seg, st: self._silence_tail_codes(st)  # mutant: ignores tail_codes
-try:
-    mut_got = gen._segment_tail_codes(with_tail, state).cpu()
-finally:
-    RolloutGenerator._segment_tail_codes = real
-assert not torch.equal(mut_got, tail[:, :TAIL]), "mutant passed the [4] check"
-print("[5] CAN FAIL: a generator that ignores tail_codes returns the fresh tail, so [4]'s first assert fails")
+half = RolloutGenerator(model, None, num_samples=G, capture_s=TAIL_S / 2)
+assert torch.equal(half._segment_tail_codes(with_tail, state).cpu(), stored[:, n_full : n_full + TAIL // 2])
+print(
+    "[4] _segment_tail_codes: stored tail used (truncated to capture_s), fresh tail without one, raises when too short"
+)
 
-# [6] hash
-from i6_experiments.users.dorian_koch.speech_llm import seamless_jobs as sj  # noqa: E402
-
-assert sj.SeamlessSegmentEncodeJob.__sis_hash_exclude__["silence_tail_s"] == 0.0
+# [6] hash, aliases
 import inspect  # noqa: E402
+
+from i6_experiments.users.dorian_koch.speech_llm import seamless_jobs as sj  # noqa: E402
 
 assert inspect.signature(sj.SeamlessSegmentEncodeJob.__init__).parameters["silence_tail_s"].default == 0.0
 base = dict(venv_python_path="/x/python", audio_dir="/x/audio", hf_repo="r", per_axis_cap=2000, both_directions=True)
 h = sj.SeamlessSegmentEncodeJob.hash
 assert h(base) == h({**base, "silence_tail_s": 0.0}) and h(base) != h({**base, "silence_tail_s": 12.0})
-print("[6] SeamlessSegmentEncodeJob: silence_tail_s=0 keeps the hash, 12.0 is a new job")
+aliases = []
+orig_register = sj.tk.register_output
+sj.tk.register_output = lambda alias, path, *a, **k: aliases.append(alias)
+try:
+    sj.seamless_codes_data_dir(venv_python_path=sj.tk.Path("/x/python"))
+    legacy = list(aliases)
+    sj.seamless_codes_data_dir(venv_python_path=sj.tk.Path("/x/python"), silence_tail_s=12.0)
+finally:
+    sj.tk.register_output = orig_register
+new = aliases[len(legacy) :]
+a_legacy = [a for a in legacy if a.endswith("/codes")]
+a_new = [a for a in new if "/codes" in a]
+assert a_legacy == ["seamless/improvised_dev/codes"], legacy  # the legacy alias is unchanged
+assert len(a_new) == 1 and a_new[0] != a_legacy[0], (legacy, new)
+try:
+    sj.SeamlessSegmentEncodeJob(venv_python_path="/x", audio_dir=None, silence_tail_s=-1.0)
+    raise AssertionError("negative silence_tail_s accepted by the job")
+except ValueError:
+    pass
+print(f"[6] job hash unchanged at silence_tail_s=0; aliases {a_legacy[0]!r} vs {a_new[0]!r}; negative refused")
+
+# [7] main()
+SRC = Path(seamless_encode_main.__file__).read_text()
+
+
+def run_main(main_fn, *argv):
+    old_argv = sys.argv
+    sys.argv = ["seamless_encode_main", *argv]
+    try:
+        main_fn()
+    finally:
+        sys.argv = old_argv
+
+
+with tempfile.TemporaryDirectory() as d:
+    audio, out = Path(d) / "audio", Path(d) / "out"
+    audio.mkdir()
+    out.mkdir()
+    (audio / "manifest.jsonl").write_text(json.dumps({"key": "k", "files": ["a", "b"]}) + "\n")  # no transcripts: fails
+    args = ["--audio_dir", str(audio), "--out_dir", str(out), "--both_directions"]
+    try:
+        run_main(seamless_encode_main.main, *args, "--silence_tail_s", "-1")
+        raise AssertionError("negative --silence_tail_s accepted")
+    except RuntimeError as e:
+        assert "silence_tail_s" in str(e), e
+    try:
+        run_main(seamless_encode_main.main, *args)
+        raise AssertionError("every interaction failed but main() succeeded")
+    except RuntimeError as e:
+        assert "no segment encoded" in str(e), e
+    assert not (out / "index.jsonl").exists(), "an empty index.jsonl was written"
+    # mutant: without the check main() ends successfully with an empty index
+    ns = {"__name__": "mutant"}
+    exec(compile(SRC.replace("    if not index:\n", "    if False:\n"), "mutant", "exec"), ns)
+    run_main(ns["main"], *args)
+    assert (out / "index.jsonl").exists() and (out / "index.jsonl").read_text() == ""
+print(
+    "[7] main(): negative --silence_tail_s and an all-failed run raise (no empty index.jsonl); CAN FAIL: the mutant without the check writes one"
+)
 print("OK")
