@@ -295,6 +295,9 @@
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_no_gen_cache_left.py": {
   "env": "setup"
  },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_analysis_tools_aliases.py": {
+  "env": "setup"
+ },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_no_raw_job_paths.py": {
   "env": "setup",
   "graph": true
