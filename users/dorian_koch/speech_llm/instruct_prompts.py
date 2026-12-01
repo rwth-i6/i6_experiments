@@ -30,11 +30,12 @@ import re
 
 from sisyphus import Job, Task, tk
 
+from speech_llm.full_duplex.text_scoring import count_words
+
 from .common import map_concurrent, vllm_gpu_mem_gb
 
 DOLLY_KEEP = ("open_qa", "general_qa", "brainstorming", "creative_writing", "classification")
 INSTRUCT_SOURCES = ("dolly15k", "oasst2_en")
-_WORD = re.compile(r"[A-Za-z0-9']+")
 # Requests a voice reply cannot serve, caught before the LLM call (the LLM filter catches the rest)
 _FORMAT_RE = re.compile(
     r"```|\bcode\b|\bpython\b|javascript|\bjava\b|c\+\+|\bsql\b|\bregex\b|\bhtml\b|\bcss\b|\bjson\b|\blatex\b|"
@@ -45,8 +46,7 @@ MAX_Q_WORDS = 60
 MAX_REF_CHARS = 3000
 
 
-def n_words(text: str) -> int:
-    return len(_WORD.findall(text or ""))
+n_words = count_words  # the one word rule (``text_scoring.SPOKE_WORD``; check_spoke_words.py)
 
 
 def rule_drop(question: str, reference: str) -> str | None:

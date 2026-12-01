@@ -34,12 +34,13 @@ from __future__ import annotations
 from typing import ClassVar
 import dataclasses
 import json
-import math
 import os
 import re
 import time
 
 from sisyphus import Job, Task, tk
+
+from speech_llm.full_duplex.text_scoring import count_words, wilson_bounds
 
 from .common import vllm_gpu_mem_gb
 
@@ -91,8 +92,6 @@ DEFAULT_CAPTURE_S = 20.0
 SOURCES = ("monologue", "asr", "reference")
 
 #: Upstream's explicit verdict for the SimpleQA / LlamaQ prompts; anything else falls back to a substring test.
-#: A word for ``spoke``: the same rule as evalstats.spoke and the trainer (check_spoke_words.py).
-_SPOKE_WORD = re.compile(r"[A-Za-z0-9']+")
 _EXPLICIT_VERDICT = r"[Tt]he score is \[(Correct|Incorrect)\]"
 
 
@@ -355,13 +354,11 @@ class MRQAResponses(Job):
 
 
 def _wilson(k: int, n: int, z: float = 1.96):
+    """``text_scoring.wilson_bounds`` rounded to 4 decimals as a list; None at n == 0 (this summary's convention)."""
     if n == 0:
         return None
-    p = k / n
-    d = 1 + z * z / n
-    c = (p + z * z / (2 * n)) / d
-    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
-    return [round(c - h, 4), round(c + h, 4)]
+    lo, hi = wilson_bounds(k, n, z)
+    return [round(lo, 4), round(hi, 4)]
 
 
 def summarize(rows: list[dict], sources=SOURCES) -> dict:
@@ -396,7 +393,7 @@ def summarize(rows: list[dict], sources=SOURCES) -> dict:
             empty = sum(1 for r in sub if r["scores"].get(src) is None and not r["texts"].get(src))
             # spoke uses the knowledge tables' rule (>= 1 word, evalstats.spoke): a reply of only
             # punctuation or non-Latin script is silent there. n_empty stays upstream's rule ("" only).
-            silent = sum(1 for r in sub if len(_SPOKE_WORD.findall(r["texts"].get(src) or "")) == 0)
+            silent = sum(1 for r in sub if count_words(r["texts"].get(src)) == 0)
             judged = [s for s in scores if s in (0, 1)]
             k = sum(judged)
             block[src] = {
@@ -584,7 +581,7 @@ class MRQAScore(Job):
             for r in rows:
                 f.write(json.dumps({k: v for k, v in r.items() if k != "model_text"}) + "\n")
         summary = summarize(rows, self.sources)
-        summary["rules"] = {"spoke": "word"}  # >= 1 _SPOKE_WORD; absent = the old non-empty-text rule
+        summary["rules"] = {"spoke": "word"}  # >= 1 word (text_scoring.count_words); absent = the old non-empty-text rule
         summary["judge"] = {
             "model": self.judge_llm,
             "upstream": f"{up.UPSTREAM_REPO}@{up.UPSTREAM_COMMIT}",

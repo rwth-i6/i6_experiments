@@ -5,12 +5,14 @@ tokens (``evalstats.n_words`` / ``read_benchmarks.py``), the RL length term coun
 (``moshi_family/rl/knowledge_reward.count_words``). Over 244,526 saved replies, 142 had >= 1 whitespace token but 0
 regex words -- all punctuation ('... ... ...', '--') or non-Latin-only Whisper output ('ご視聴ありがとうございました',
 'Продолжение следует...'), none judged correct -- so the ledger called them "spoke". Now ``evalstats.n_words`` is a
-stdlib COPY of the trainer's rule (the login-node analysis code cannot import the trainer), and every analysis caller
-goes through ``evalstats.spoke`` / ``n_words`` at >= 1 word.
+``text_scoring.count_words`` (the stdlib module shared with the trainer: the login-node analysis code cannot import
+the trainer itself), and every analysis caller goes through ``evalstats.spoke`` / ``n_words`` at >= 1 word. (2026-12-01:
+the trainer, evalstats, the prompt filter and MRQA's ``spoke`` are ONE function now, no copies; [1] pins that.)
 
   [1] parity: ``knowledge_reward.count_words`` (imported for real), ``evalstats.n_words`` and
-      ``instruct_prompts.n_words`` (prompt filter, AST-extracted: importing it needs sisyphus) give the same count on
-      a battery of verbatim saved replies + English edge cases; the trainer's pattern is the canonical one.
+      ``instruct_prompts.n_words`` (prompt filter: its source must BE ``text_scoring.count_words``, importing it needs
+      sisyphus) give the same count on a battery of verbatim saved replies + English edge cases; the trainer's pattern
+      is the canonical one. (``check_text_metrics.py`` holds the random-input parity against the old copies.)
   [2] real callers: a sandbox setup (copies of ``read_benchmarks.py`` + ``analysis/*.py`` + a fixture
       ``output/benchmark/llm_judge/n9/<tag>``) runs ``read_benchmarks.py`` and ``analysis/cond_acc.py`` as
       subprocesses; both must print spoke 44.4% / acc|spoke 50.0% (whitespace rule: 88.9% / 25.0%).
@@ -23,7 +25,7 @@ MRQA's ``n_empty`` (upstream evaluator: non-empty text; its ``spoke`` uses the s
 corpus / prompt / self-play-rate word counts.
 
 CAN FAIL: ``--selftest`` mutates the sandbox copies (never the real files) and requires a flag for each: evalstats
-back to ``str.split``; evalstats regex drifts to ``[A-Za-z0-9]+``; ``read_benchmarks.conditioned`` counts its own
+back to ``str.split``; ``text_scoring``'s regex drifts to ``[A-Za-z0-9]+``; ``read_benchmarks.conditioned`` counts its own
 ``len(reply.split())``; ``cond_acc.py`` gets a private ``len(i["reply"].split())``.
 
 Run from the setup root, no GPU, ~5 s:
@@ -109,18 +111,25 @@ def check_parity(es_path):
     sys.path.insert(0, str(FD))
     from moshi_family.rl import knowledge_reward as kr
 
+    sys.modules.pop("text_scoring", None)  # evalstats (a sandbox copy) must import ITS ``text_scoring``, not the cached real one
     es = load_evalstats(es_path)
     fails = []
     if kr._WORD.pattern != r"[A-Za-z0-9']+":
         fails.append(f"trainer pattern changed to {kr._WORD.pattern!r}: re-measure the ledger before following it")
-    ip = re.compile(ast_word_pattern(I6 / "speech_llm" / "instruct_prompts.py"))
+    # the ONE word rule is ``text_scoring.count_words``: the trainer, evalstats and the prompt filter must all be it
+    ts = es._text_scoring()
+    if ts.SPOKE_WORD.pattern != kr._WORD.pattern:
+        fails.append(f"text_scoring.SPOKE_WORD {ts.SPOKE_WORD.pattern!r} != the trainer's {kr._WORD.pattern!r}")
+    ip_src = (I6 / "speech_llm" / "instruct_prompts.py").read_text()  # importing it needs sisyphus: read the source
+    if "n_words = count_words" not in ip_src or "text_scoring import count_words" not in ip_src:
+        fails.append("instruct_prompts.n_words is not text_scoring.count_words")
     for r in BATTERY:
-        a, b, c = kr.count_words(r), es.n_words(r), len(ip.findall(r))
+        a, b, c = kr.count_words(r), es.n_words(r), len(re.findall(r"[A-Za-z0-9']+", r))
         if not (a == b == c):
-            fails.append(f"{r!r}: trainer {a}, evalstats {b}, instruct_prompts {c}")
-    mrqa = ast_word_pattern(I6 / "speech_llm" / "moshirag_qa_bench.py", "_SPOKE_WORD")
-    if mrqa != kr._WORD.pattern:
-        fails.append(f"moshirag_qa_bench._SPOKE_WORD {mrqa!r} != the trainer's {kr._WORD.pattern!r}")
+            fails.append(f"{r!r}: trainer {a}, evalstats {b}, the pinned pattern {c}")
+    mrqa_src = (I6 / "speech_llm" / "moshirag_qa_bench.py").read_text()
+    if "_SPOKE_WORD" in mrqa_src or "count_words(r[" not in mrqa_src:
+        fails.append("moshirag_qa_bench: its spoke rule is not text_scoring.count_words")
     if es.SPOKE_MIN_WORDS != 1:
         fails.append(f"evalstats.SPOKE_MIN_WORDS = {es.SPOKE_MIN_WORDS} (must be >= 1)")
     return fails
@@ -128,12 +137,19 @@ def check_parity(es_path):
 
 def make_sandbox(root):
     shutil.copy(SETUP / "read_benchmarks.py", root / "read_benchmarks.py")
+    # evalstats finds ``text_scoring`` from ITS setup root: give the sandbox its own copy (the mutants edit this one)
+    ts_dir = root / "recipe" / "speech_llm" / "full_duplex"
+    ts_dir.mkdir(parents=True)
+    shutil.copy(FD / "text_scoring.py", ts_dir / "text_scoring.py")
     shutil.copytree(ANALYSIS, root / "analysis", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"), symlinks=True)
     # analysis/evalstats.py & co. are symlinks into the repo: copy them as files, or a mutant would edit the real one.
     for f in (root / "analysis").glob("*.py"):
         if f.is_symlink():
             shutil.copy((ANALYSIS / f.name).resolve(), f.with_suffix(".copy"))
             os.replace(f.with_suffix(".copy"), f)  # rename replaces the link itself
+    # the checked evalstats is THIS tree's file, not what the setup-root ``analysis/`` link points at (in a worktree view
+    # the link leads to the main checkout)
+    shutil.copy(FD / "analysis_tools" / "evalstats.py", root / "analysis" / "evalstats.py")
     d = root / "output" / "benchmark" / "llm_judge" / f"n{len(FIXTURE)}" / TAG
     d.mkdir(parents=True)
     n = len(FIXTURE)
@@ -256,14 +272,14 @@ def main():
         (
             "evalstats -> str.split",
             "analysis/evalstats.py",
-            'return len(_WORD.findall(reply or ""))',
+            "return _text_scoring().count_words(reply)",
             'return len((reply or "").split())',
         ),
         (
-            "evalstats regex drift",
-            "analysis/evalstats.py",
-            '_WORD = re.compile(r"[A-Za-z0-9\']+")',
-            '_WORD = re.compile(r"[A-Za-z0-9]+")',
+            "text_scoring regex drift",
+            "recipe/speech_llm/full_duplex/text_scoring.py",
+            'SPOKE_WORD = re.compile(r"[A-Za-z0-9\']+")',
+            'SPOKE_WORD = re.compile(r"[A-Za-z0-9]+")',
         ),
         (
             "read_benchmarks private split",
