@@ -9,10 +9,12 @@ Through the REAL ``personaplex.live.build_live_core`` (its ``PersonaPlexModel`` 
      pool (``output/rl_selfplay/voices`` ``clip_flac``);
   2. a session on the default voice primes the LM from CODES (``prime_from_codes``), those codes are the clip's
      encode (``persona_voice_codes.encode_voice_file`` on a fresh Mimi), no ``.pt`` embedding is loaded, and the
-     session record says how many frames were encoded;
-  3. the encode is single-pass and one frame per Mimi call (every ``encode`` call during the voice prompt gets
-     ``[1, 1, frame]``): never the multi-frame streaming encode (CLAUDE.md trap);
-  4. the server resolves ``wav:`` (record: file + digest) and refuses a missing file;
+     session record says how many frames were encoded and the sha256 of the bytes encoded;
+  3. the encode is single-pass and one frame per Mimi call (every ``encode`` call of the adapter's voice Mimi gets
+     ``[1, 1, frame]``): never the multi-frame streaming encode (CLAUDE.md trap); the model's own Mimi -- streaming
+     at batch 2 here -- is not touched (a voice is encoded at batch 1 whatever the model streams at);
+  4. the server resolves ``wav:`` (record: file + digest) and refuses a missing file; a missing DEFAULT clip fails
+     the server at start-up (``_page_voice``), not every conversation;
   5. with the REAL Mimi (CPU): the default clip re-encoded == the pool's stored codes on most frames (the pool's codes
      were encoded from the float clip, the file is its 16-bit FLAC);
   6. CAN FAIL: mutant ``pt_default`` (the default back to NATF2.pt) fails 1 and 2; mutant ``chunked_encode`` (the
@@ -27,6 +29,7 @@ moshi_family venv, CPU, ~1 min, from the setup root::
 
 import asyncio
 import contextlib
+import hashlib
 import os
 import sys
 import tempfile
@@ -40,6 +43,7 @@ from moshi_family.live import server as ls
 from moshi_family.personaplex import engine
 from moshi_family.personaplex import live as pl
 from moshi_family.personaplex import selfplay as sp
+from moshi_family.personaplex.duplex import PersonaPlexDuplex
 from moshi_family.rl.tests import check_ppx_rollout_parity as tiny
 
 POOL = "output/rl_selfplay/voices"
@@ -87,15 +91,21 @@ def patched(obj, name, value):
         setattr(obj, name, saved)
 
 
+#: the adapter's voice Mimi (``PersonaPlexDuplex.voice_mimi``, a real Mimi in production)
+VOICE_MIMI = RecMimi()
+
+
 def build_core(td: str):
-    """``build_live_core`` with the tiny model (and a recording Mimi that streams at batch 1, as the live one)."""
+    """``build_live_core`` with the tiny model (its own Mimi a recording stub streaming at batch 2) and the recording
+    stub as the voice Mimi."""
     m = tiny.make_model(greedy=True)
     m.mimi, m.other_mimi = RecMimi(), RecMimi()
-    m.mimi.streaming_forever(1)
+    m.mimi.streaming_forever(2)
     m.hf_repo = "tiny"
     args = types.SimpleNamespace(hf_repo="tiny", overlay=None, lora_rank=None, lora_scaling=2.0, temp_text=0.7,
                                  temp_audio=0.8, voice_prompt_dir=None)  # fmt: skip
-    with patched(engine, "PersonaPlexModel", lambda *a, **k: m), patched(engine, "resolve_voice_dir", lambda *a: td):
+    with (patched(engine, "PersonaPlexModel", lambda *a, **k: m), patched(engine, "resolve_voice_dir", lambda *a: td),
+          patched(PersonaPlexDuplex, "voice_mimi", lambda self: VOICE_MIMI)):  # fmt: skip
         return pl.build_live_core(args, jre_voices={}, voice_index=None), m
 
 
@@ -108,13 +118,15 @@ def session(core, m, voice):
         got["codes"] = np.asarray(codes)
         return orig(lm_gen, mimi, codes, text_ids)
 
+    VOICE_MIMI.calls.clear()
     m.mimi.calls.clear()
     try:
-        with patched(sp, "prime_from_codes", prime), contextlib.redirect_stdout(open(os.devnull, "w")):
+        with (patched(sp, "prime_from_codes", prime), patched(PersonaPlexDuplex, "voice_mimi", lambda self: VOICE_MIMI),
+              contextlib.redirect_stdout(open(os.devnull, "w"))):  # fmt: skip
             core.begin_sync(voice, "You enjoy having a good conversation.")
     except Exception as e:  # noqa: BLE001  (a mutant may not get this far)
-        return None, list(m.mimi.calls), {"error": f"{type(e).__name__}: {e}"}
-    return got.get("codes"), list(m.mimi.calls), dict(core.session_info)
+        return None, list(VOICE_MIMI.calls), {"error": f"{type(e).__name__}: {e}", "model_mimi": len(m.mimi.calls)}
+    return got.get("codes"), list(VOICE_MIMI.calls), {**core.session_info, "model_mimi": len(m.mimi.calls)}
 
 
 def pool_clips() -> dict:
@@ -153,8 +165,14 @@ def run_checks(mutant=None) -> dict:
         )
         out["2 no .pt embedding loaded"] = m.lm_gen.voice_prompt_embeddings is None
         out["2 record: encoded frames"] = info.get("voice_encoded_frames") == (None if ref is None else ref.shape[1])
+        digest = None
+        if path and os.path.isfile(path):
+            with open(path, "rb") as f:
+                digest = hashlib.sha256(f.read()).hexdigest()[:12]
+        out["2 record: sha256 of the bytes encoded"] = digest is not None and info.get("voice_sha256") == digest
         fs = int(tiny.SR / tiny.FR)
         out["3 encode: one frame per Mimi call"] = bool(calls) and all(c == (1, 1, fs) for c in calls)
+        out["3 the model's own Mimi (streaming at batch 2) untouched"] = info.get("model_mimi") == 0
         out["_detail"] = f"voice {voice!r}, {len(calls)} encode calls {sorted(set(calls))[:3]}, info {info}"
     return out
 
@@ -180,6 +198,12 @@ def check_server():
     check(r is not None and info.get("pool") == "wav" and len(info.get("sha256", "")) == 12,
           f"4 server: wav: resolved, record names the file + digest ({info.get('path')})")  # fmt: skip
     check(r_bad is None and closed_bad, "4 server: a missing wav: file is refused")
+    try:
+        ls._page_voice(types.SimpleNamespace(default_voice="wav:/nonexistent/clip.flac"), core, None)
+        refused = False
+    except FileNotFoundError:
+        refused = True
+    check(refused, "4 server start-up: a missing default clip fails at once")
 
 
 def check_real_mimi(path: str, stored: np.ndarray):
