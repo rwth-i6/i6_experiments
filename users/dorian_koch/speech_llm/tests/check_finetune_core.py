@@ -142,6 +142,20 @@ def check_save_resume():
             (d4 / "config.json").read_text() == "", "2e CAN FAIL: a resume checking existence only keeps it truncated"
         )
         (d4 / "config.json").write_text(json.dumps({"lora": {"rank": 4}, "step": 4}))
+        # 2f. a newer save killed before its sidecar (weights only): the resume from step 4 must keep step 4's sidecar
+        d6 = ck.dir(6)
+        d6.mkdir(parents=True)
+        (d6 / "lora.safetensors").write_bytes((d4 / "lora.safetensors").read_bytes())
+        step = ckpts_of(fc, out, Tiny(), torch.optim.AdamW([Tiny().lora_A], lr=1e-2)).resume()
+        check(step == 4 and (d4 / "trainer_state.pt").exists(), "2f a newer partial save: the resumed sidecar is kept")
+        bad = core_variant("            if start_step == max(self.saved_steps(), default=start_step):\n",
+                           "            if True:\n")  # fmt: skip
+        ckpts_of(bad, out, Tiny(), torch.optim.AdamW([Tiny().lora_A], lr=1e-2)).resume()
+        check(not (d4 / "trainer_state.pt").exists(), "2g CAN FAIL: an unconditional prune deletes it")
+        import shutil
+
+        shutil.rmtree(d6.parent)
+        tl.save_trainer_state(d4, step=4, optimizer=opt)
 
         # 3. no rewrite of the newest committed checkpoint (the final save repeating the last in-loop one)
         before = (d4 / "lora.safetensors").read_bytes()
