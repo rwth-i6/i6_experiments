@@ -6,6 +6,8 @@
   Three of six copies skipped a missing FFmpeg silently (the c25g libavutil crash).
 * RL reward timing: rewards accumulate wall-clock only through ``judge_call.Timings`` (one subclass bypassed the
   parent's lock), and ``_ensure_client`` is defined once (``JsonJudge``).
+* run merge: ``select_windows`` and ``row_filters.merged_runs`` share ``row_filters.merge_runs`` (the same-speaker
+  merge of the window stretch rule).
 
 Each rule is also run on a mutated copy that reintroduces the duplicate, to show it can fail.
 
@@ -66,6 +68,16 @@ def timing_copies(sources: dict) -> list:
     return out
 
 
+def run_merge_copies(sources: dict) -> list:
+    """Same-speaker run merges (``runs[-1][2] = max(runs[-1][2], ...)``) outside ``row_filters.merge_runs``."""
+    return [
+        f"{name}:{i}"
+        for name, src in sources.items()
+        for i, line in enumerate(src.splitlines(), 1)
+        if "runs[-1][2] = max(" in line.split("#", 1)[0] and name != "row_filters.py"
+    ]
+
+
 def main():
     i6 = {p.name: p.read_text() for p in sorted(I6.glob("*.py"))}
     rl = {p.name: p.read_text() for p in sorted(RL.glob("*.py"))}
@@ -89,6 +101,12 @@ def main():
         "x.py": "class R:\n    def score(self):\n        self._t_asr += 1.0\n    def _ensure_client(self):\n        pass\n"
     }
     check(timing_copies(copy) == ["x.py:3", "x.py:4"], "...and re-added counters / client factories are caught")
+
+    bad = run_merge_copies(i6)
+    check(not bad, f"the same-speaker run merge is row_filters.merge_runs only ({bad})")
+    check("runs[-1][2] = max(" in i6["row_filters.py"], "...and it is still defined there")
+    copy = {"x.py": "def _merge(xs):\n    runs = []\n    runs[-1][2] = max(runs[-1][2], 1)\n"}
+    check(run_merge_copies(copy) == ["x.py:3"], "...and a re-added copy is caught")
 
     if FAILURES:
         print(f"\n{len(FAILURES)} FAILED")

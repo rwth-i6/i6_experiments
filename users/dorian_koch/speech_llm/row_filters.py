@@ -65,10 +65,9 @@ def _rows_hours(idx, dur) -> dict:
 # ---------------------------------------------------------------------------------------------
 # monologue: the longest single-speaker stretch inside a window
 # ---------------------------------------------------------------------------------------------
-def merged_runs(turns: list[dict]) -> list[list]:
-    """``select_windows``' stretch runs: ALL diarized turns (any speaker, any length) sorted by start, consecutive
-    same-speaker turns merged (end = the max end). ``[[speaker, start, end], ...]``."""
-    ts = sorted(((str(t["speaker"]), float(t["start"]), float(t["end"])) for t in turns), key=lambda t: t[1])
+def merge_runs(ts) -> list[list]:
+    """Consecutive same-speaker ``(speaker, start, end)`` tuples (already sorted by start) merged, end = the max end.
+    ``[[speaker, start, end], ...]``. The one merge rule of ``podcast_ingest.select_windows`` and :func:`merged_runs`."""
     runs = []
     for t in ts:
         if runs and runs[-1][0] == t[0]:
@@ -76,6 +75,13 @@ def merged_runs(turns: list[dict]) -> list[list]:
         else:
             runs.append(list(t))
     return runs
+
+
+def merged_runs(turns: list[dict]) -> list[list]:
+    """``select_windows``' stretch runs: ALL diarized turns (any speaker, any length) sorted by start, consecutive
+    same-speaker turns merged (end = the max end). ``[[speaker, start, end], ...]``."""
+    ts = sorted(((str(t["speaker"]), float(t["start"]), float(t["end"])) for t in turns), key=lambda t: t[1])
+    return merge_runs(ts)
 
 
 def longest_stretch(runs: list[list], a: float, b: float) -> tuple:

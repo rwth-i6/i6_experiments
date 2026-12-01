@@ -1892,19 +1892,11 @@ def select_windows(
     """
     import numpy as np
 
+    from i6_experiments.users.dorian_koch.speech_llm.row_filters import merge_runs as _merge
+
     if duration < min_sec:
         return []
     ts = sorted(((str(t["speaker"]), float(t["start"]), float(t["end"])) for t in turns), key=lambda t: t[1])
-
-    def _merge(xs):
-        runs = []
-        for t in xs:
-            if runs and runs[-1][0] == t[0]:
-                runs[-1][2] = max(runs[-1][2], t[2])
-            else:
-                runs.append(list(t))
-        return runs
-
     runs = _merge(ts)
     sub = _merge([t for t in ts if t[2] - t[1] >= turn_min_sec])
     if not runs or len(sub) < min_turns:
