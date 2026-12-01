@@ -197,17 +197,20 @@ def _eval_source_and_gate(src: str):
         eval_iter, fixed = g["_build_eval_source"](knobs, None, [("/fake/corpus", 1.0, None)], log=lambda m: None)
     finally:
         mtd.build_mixed_data_loader = real
-    gate = eval_fn_gate_src(src)
-    passed = eval(compile(ast.Expression(gate), "<gate>", "eval"), {"eval_iter": eval_iter, "fixed_batches": fixed})
-    return fixed, bool(passed)
+    # the whole eval_fn= argument, evaluated: is the callback what run_training receives?
+    arg = eval_fn_arg_src(src)
+    sentinel = object()
+    got = eval(compile(ast.Expression(arg), "<eval_fn=>", "eval"),
+               {"eval_iter": eval_iter, "fixed_batches": fixed, "eval_fn": sentinel})  # fmt: skip
+    return fixed, got is sentinel
 
 
-def eval_fn_gate_src(src: str) -> ast.AST:
+def eval_fn_arg_src(src: str) -> ast.AST:
     for node in ast.walk(ast.parse(src)):
         if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "run_training":
             for kw in node.keywords:
                 if kw.arg == "eval_fn":
-                    return kw.value.test
+                    return kw.value
     raise AssertionError("no run_training(eval_fn=...) call")
 
 
@@ -229,6 +232,12 @@ def check_fixed_batches_evaluate():
         pass
     bad_gate = src.replace("(eval_iter is not None or fixed_batches is not None)", "eval_iter is not None", 1)
     assert bad_gate != src and _eval_source_and_gate(bad_gate) == ([0, 1, 2], False), "self-test: old gate not caught"
+    swapped = src.replace(
+        "eval_fn=eval_fn if (eval_iter is not None or fixed_batches is not None) else None",
+        "eval_fn=None if (eval_iter is not None or fixed_batches is not None) else eval_fn",
+        1,
+    )
+    assert swapped != src and _eval_source_and_gate(swapped) == ([0, 1, 2], False), "self-test: swapped branches"
     print("[ok] eval_fixed_batches builds its batches and run_training gets the eval_fn (both old bugs caught)")
 
 

@@ -122,17 +122,38 @@ def check_save_resume():
         check(step == 4 and torch.equal(model2.lora_A.detach(), want) and (d4 / "config.json").exists(),
               "2b resume() restores step 4 and releases it")  # fmt: skip
 
-        # 3. no rewrite of a committed checkpoint
-        before = (d / "lora.safetensors").read_bytes()
+        # 2c/2d. a config.json truncated by an old launcher's in-place write, and older sidecars a kill left before the
+        # prune: resume() repairs the one and prunes the other
+        (d4 / "config.json").write_text("")
+        stale = ck.dir(1)
+        stale.mkdir(parents=True)
+        tl.save_trainer_state(stale, step=1, optimizer=opt)
+        model3 = Tiny()
+        opt3 = torch.optim.AdamW([model3.lora_A], lr=1e-2)
+        ckpts_of(fc, out, model3, opt3).resume()
+        check(json.loads((d4 / "config.json").read_text()) == {"lora": {"rank": 4}, "step": 4},
+              "2c resume() rewrites a truncated config.json")  # fmt: skip
+        check(not (stale / "trainer_state.pt").exists(), "2d resume() prunes the sidecars a kill left before the prune")
+        (d4 / "config.json").write_text("")
+        bad = core_variant("            if not config_parses(ckpt_dir / CHECKPOINT_CONFIG_NAME):\n",
+                           "            if not (ckpt_dir / CHECKPOINT_CONFIG_NAME).exists():\n")  # fmt: skip
+        ckpts_of(bad, out, Tiny(), torch.optim.AdamW([Tiny().lora_A], lr=1e-2)).resume()
+        check(
+            (d4 / "config.json").read_text() == "", "2e CAN FAIL: a resume checking existence only keeps it truncated"
+        )
+        (d4 / "config.json").write_text(json.dumps({"lora": {"rank": 4}, "step": 4}))
+
+        # 3. no rewrite of the newest committed checkpoint (the final save repeating the last in-loop one)
+        before = (d4 / "lora.safetensors").read_bytes()
         with torch.no_grad():
             model.lora_A.add_(1.0)
-        ck.save(2, True)
-        check((d / "lora.safetensors").read_bytes() == before and any("not rewritten" in m for m in logs),
+        ck.save(4, True)
+        check((d4 / "lora.safetensors").read_bytes() == before and any("not rewritten" in m for m in logs),
               "3a a committed step saved again stays byte-identical")  # fmt: skip
         bad = core_variant("        if checkpoint_committed(ckpt_dir):\n", "        if False:\n")
-        ckpts_of(bad, out, model, opt).save(2, True)
+        ckpts_of(bad, out, model, opt).save(4, True)
         check(
-            (d / "lora.safetensors").read_bytes() != before, "3b CAN FAIL: without the committed check it is rewritten"
+            (d4 / "lora.safetensors").read_bytes() != before, "3b CAN FAIL: without the committed check it is rewritten"
         )
 
     # 4. keep_last

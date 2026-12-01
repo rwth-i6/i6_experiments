@@ -330,6 +330,30 @@ def seek_problems(src):
 BORN_SEEKING = {"haru/finetune_launcher.py"}
 
 
+def forwards_seek(src) -> list:
+    """[] if the adapter's ``make_loader(skip_batches)`` passes ``skip_batches=skip_batches`` to every loader it calls
+    (a callee named ``*loader`` or ``micro_batches``); else what is wrong. The core computes the seek, the adapter must
+    not drop it."""
+    import ast
+
+    fns = [n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == "make_loader"]
+    if len(fns) != 1 or "skip_batches" not in [a.arg for a in fns[0].args.args + fns[0].args.kwonlyargs]:
+        return ["no make_loader(skip_batches) method"]
+
+    def name(f):
+        return f.id if isinstance(f, ast.Name) else (f.attr if isinstance(f, ast.Attribute) else "")
+
+    loaders = [c for c in ast.walk(fns[0]) if isinstance(c, ast.Call) and (name(c.func).endswith("loader") or name(c.func) == "micro_batches")]
+    if not loaders:
+        return ["make_loader builds no loader"]
+    bad = [
+        c.lineno
+        for c in loaders
+        if not any(k.arg == "skip_batches" and isinstance(k.value, ast.Name) and k.value.id == "skip_batches" for k in c.keywords)
+    ]
+    return [f"line {ln}: a loader call without skip_batches=skip_batches" for ln in bad]
+
+
 def core_sequence_src() -> str:
     """``finetune_core.run_finetune``'s source: the seek of every launcher on the shared core."""
     import ast
@@ -358,6 +382,14 @@ def check_every_launcher_seeks_by_steps_times_grad_accum():
                 and "resume_data_position else 0" in (core if on_core else src),
                 f"{r}: the seek is gated on resume_data_position (default {default})",
             )
+        if on_core:  # ... and the adapter hands the core's seek to every loader it builds
+            fwd = forwards_seek(src)
+            check(not fwd, f"{r}: make_loader passes its skip_batches to every loader call {fwd or ''}")
+    for r, old, new, what in (
+        ("moshirag_finetune_launcher.py", "skip_batches=skip_batches", "skip_batches=0", "MoshiRAG drops the seek"),
+        ("audex/finetune_launcher.py", "seed=k.seed, skip_batches=skip_batches", "seed=k.seed", "an Audex loader without it"),
+    ):
+        check(old in srcs[r] and forwards_seek(srcs[r].replace(old, new, 1)), f"can fail: {what} is flagged")
     # Can fail: the core with its seek undone or seeking before the checkpoint scan.
     for old, new, what in (
         ("make_loader(skip_batches=skip)", "make_loader(skip_batches=0)", "the core builds the loader without the seek"),
