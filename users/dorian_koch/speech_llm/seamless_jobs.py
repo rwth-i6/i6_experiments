@@ -269,8 +269,9 @@ class SeamlessSegmentEncodeJob(Job):
         ]
         if self.both_directions:
             args.append("--both_directions")
-        if self.silence_tail_s:
-            args += ["--silence_tail_s", self.silence_tail_s]
+        silence_tail_s = getattr(self, "silence_tail_s", 0.0)  # jobs unpickled from before the arg lack it
+        if silence_tail_s:
+            args += ["--silence_tail_s", silence_tail_s]
         run_worker_script(
             self.venv_python_path.get(),
             script,
@@ -339,7 +340,7 @@ def seamless_codes_data_dir(
     )
     # a stored-tail corpus is a different output: its own alias (the legacy alias stays as it was)
     tk.register_output(
-        f"seamless/{label}_{split}/codes" + (f"_one_stream_tail_{silence_tail_s:g}s" if silence_tail_s else ""),
+        f"seamless/{label}_{split}/codes" + (f"_one_stream_tail_{silence_tail_s!r}s" if silence_tail_s else ""),
         encode.out_dir,
     )
     return encode.out_dir

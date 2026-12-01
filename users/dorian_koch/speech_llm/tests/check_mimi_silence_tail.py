@@ -196,6 +196,37 @@ print(
     f"[1b] capture_s={CAP}: generate() feeds {cap_fed.shape[1]} frames on the stored-tail path and {pcm_cap.shape[1]} on the PCM path; the separately rounded window feeds {mut_cap.shape[1]}; a longer capture raises"
 )
 
+# [1c] a stored tail with ZERO whole frames: span frame-aligned, silence_tail_s=0.04 (960 samples), capture_s=0.04.
+# The index key marks the stored-tail format (value 0 is not "legacy"); both paths feed all 91 span frames.
+user0 = user[: n_full * FS]
+gen_tiny = RolloutGenerator(model, None, num_samples=G, capture_s=0.04)
+with torch.no_grad():
+    pcm_tiny = fed_frames(Segment(segment_id="p", axis="pause", user_pcm=user0, sample_rate=24000), gen_tiny)
+    stored_tiny = torch.from_numpy(encode_span_with_tail(mimi, user0, round(0.04 * 24000)).astype(np.int64))
+    assert stored_tiny.shape[1] == n_full == 91 and pcm_tiny.shape[1] == 91, (stored_tiny.shape, pcm_tiny.shape)
+    with tempfile.TemporaryDirectory() as d0:
+        root0 = Path(d0)
+        (root0 / "codes" / "pause").mkdir(parents=True)
+        np.save(root0 / "codes/pause/a.npy", stored_tiny.numpy().astype(np.int16))
+        row = {"axis": "pause", "codes": "codes/pause/a.npy", "frame_rate": 12.5, "response_origin_s": 1.0, "focal_start_s": 0.0}  # fmt: skip
+        (root0 / "index.jsonl").write_text(json.dumps({**row, "tail_frames": 0, "span_remainder": 0}))
+        seg_tiny = CodesSegmentSource(str(root0), seed=0).sample("pause", 0.0)
+        (root0 / "index.jsonl").write_text(json.dumps(row))  # legacy row: no tail keys
+        seg_legacy_row = CodesSegmentSource(str(root0), seed=0).sample("pause", 0.0)
+    assert seg_tiny.tail_codes is not None and seg_tiny.tail_codes.shape[1] == 0, "zero-frame tail read as legacy"
+    assert seg_legacy_row.tail_codes is None
+    tiny_fed = fed_frames(seg_tiny, gen_tiny)
+    assert tiny_fed.shape[1] == pcm_tiny.shape[1] == 91, tiny_fed.shape
+    # mutant: the zero-frame tail treated as legacy -> the fresh-tail fallback has no frames to concatenate
+    try:
+        gen_tiny._segment_tail_codes(seg_legacy_row, state)
+        raise AssertionError("the legacy fallback should fail for a sub-frame capture window")
+    except ValueError:  # torch.cat of an empty list
+        pass
+print(
+    "[1c] zero-frame stored tail (frame-aligned span, silence_tail_s=capture_s=0.04): both paths feed 91 frames; read as legacy it fails"
+)
+
 # [3] CodesSegmentSource
 with tempfile.TemporaryDirectory() as d:
     root = Path(d)
@@ -250,31 +281,52 @@ assert inspect.signature(sj.SeamlessSegmentEncodeJob.__init__).parameters["silen
 base = dict(venv_python_path="/x/python", audio_dir="/x/audio", hf_repo="r", per_axis_cap=2000, both_directions=True)
 h = sj.SeamlessSegmentEncodeJob.hash
 assert h(base) == h({**base, "silence_tail_s": 0.0}) and h(base) != h({**base, "silence_tail_s": 12.0})
-aliases = []
 orig_register = sj.tk.register_output
-sj.tk.register_output = lambda alias, path, *a, **k: aliases.append(alias)
+
+
+def codes_aliases(silence_tail_s):
+    got = []
+    sj.tk.register_output = lambda alias, path, *a, **k: got.append(alias)
+    try:
+        kw = {"silence_tail_s": silence_tail_s} if silence_tail_s else {}
+        sj.seamless_codes_data_dir(venv_python_path=sj.tk.Path("/x/python"), **kw)
+    finally:
+        sj.tk.register_output = orig_register
+    (alias,) = [a for a in got if "/codes" in a]
+    return alias
+
+
+a_legacy = codes_aliases(0.0)
+assert a_legacy == "seamless/improvised_dev/codes", a_legacy  # the legacy alias is unchanged
+# every stored-tail duration is its own alias, also 12.07997 vs 12.08 (same under :g, 150 vs 151 stored frames)
+stored_aliases = {s_: codes_aliases(s_) for s_ in (12.0, 16.0, 12.07997, 12.08)}
+assert len({a_legacy, *stored_aliases.values()}) == 5, stored_aliases
+a_new = [stored_aliases[12.0]]
+# a job unpickled from before the arg has no silence_tail_s: run() must still build its command
+cmds = []
+real_run_worker, real_pp = sj.run_worker_script, sj._moshi_family_pythonpath
+sj.run_worker_script = lambda py, script, args, **k: cmds.append(list(args))
+sj._moshi_family_pythonpath = lambda: "/x/lib"
 try:
-    sj.seamless_codes_data_dir(venv_python_path=sj.tk.Path("/x/python"))
-    legacy = list(aliases)
-    sj.seamless_codes_data_dir(venv_python_path=sj.tk.Path("/x/python"), silence_tail_s=12.0)
-    n12 = len(aliases)
-    sj.seamless_codes_data_dir(venv_python_path=sj.tk.Path("/x/python"), silence_tail_s=16.0)
+    for tail_s, expect in ((0.0, False), (12.0, True)):
+        job = sj.SeamlessSegmentEncodeJob(
+            venv_python_path=sj.tk.Path("/x/python"), audio_dir=sj.tk.Path("/x/audio"), silence_tail_s=tail_s
+        )
+        job.run()
+        assert ("--silence_tail_s" in cmds[-1]) == expect, cmds[-1]
+    del job.__dict__["silence_tail_s"]  # as an old job.save
+    job.run()
+    assert "--silence_tail_s" not in cmds[-1], cmds[-1]
 finally:
-    sj.tk.register_output = orig_register
-new = aliases[len(legacy) : n12]
-new16 = aliases[n12:]
-a_legacy = [a for a in legacy if a.endswith("/codes")]
-a_new = [a for a in new if "/codes" in a]
-assert a_legacy == ["seamless/improvised_dev/codes"], legacy  # the legacy alias is unchanged
-a_new16 = [a for a in new16 if "/codes" in a]
-assert len(a_new) == 1 and a_new[0] != a_legacy[0], (legacy, new)
-assert len(a_new16) == 1 and a_new16[0] not in (a_new[0], a_legacy[0]), (a_new, a_new16)  # 12 s vs 16 s differ
+    sj.run_worker_script, sj._moshi_family_pythonpath = real_run_worker, real_pp
 try:
     sj.SeamlessSegmentEncodeJob(venv_python_path="/x", audio_dir=None, silence_tail_s=-1.0)
     raise AssertionError("negative silence_tail_s accepted by the job")
 except ValueError:
     pass
-print(f"[6] job hash unchanged at silence_tail_s=0; aliases {a_legacy[0]!r} vs {a_new[0]!r}; negative refused")
+print(
+    f"[6] job hash unchanged at silence_tail_s=0; aliases {a_legacy!r} vs {a_new[0]!r} (4 distinct stored-tail aliases); old-pickle run() ok; negative refused"
+)
 
 # [7] main()
 SRC = Path(seamless_encode_main.__file__).read_text()
