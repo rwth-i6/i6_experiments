@@ -8,15 +8,19 @@ the evals and the analysis, with each caller's own conventions kept (external-re
       (``moshirag_qa_bench._wilson``, ``instruct_prompts.n_words``) by AST. Wilson at n == 0: evalstats ``(nan, nan)``,
       forced_choice ``(0.0, 0.0)``, MRQA ``None``; evalstats clips to [0, 1], MRQA rounds to 4 decimals as a list.
       Floats compare by ``==`` (bit-identical), not by tolerance.
+  [2b] evalstats (a single file synced next to ``read_benchmarks.py``, no recipe import) carries its OWN copies, pinned
+      to ``text_scoring`` by AST (wrapper differences excepted); [3] a copy of it runs alone in an empty dir with an empty
+      PYTHONPATH and equals the old values; a ``text_scoring`` import in it fails ([2b] and [3]).
   [2] SINGLE: nobody but ``text_scoring`` defines ``count_words`` / ``words`` / ``wer`` / ``is_garbled`` /
       ``wilson_bounds`` or compiles the ``[A-Za-z0-9']+`` word pattern (AST over the callers and the recipe trees); the
-      named wrappers only delegate. CAN FAIL: mutants of the shared functions differ from the old copies, and
+      ``evalstats.py`` is the one standalone exception ([2b]). CAN FAIL: mutants of the shared functions differ from the old copies, and
       re-added copies are flagged.
 
     ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd <setup root> && python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_text_metrics.py'
 """
 
 import ast
+import copy
 import glob
 import importlib.util
 import json
@@ -24,7 +28,6 @@ import math
 import os
 import random
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -267,9 +270,6 @@ check(
 
 print("[2] one definition")
 OWN = {"count_words", "words", "wer", "is_garbled", "wilson_bounds", "n_words"}
-WRAPPERS = {  # file -> the thin wrappers it may define (they delegate to text_scoring)
-    "analysis_tools/evalstats.py": {"n_words", "words", "wer", "is_garbled"},
-}
 
 
 def defs(path):
@@ -283,16 +283,12 @@ for rel in (
     "moshi_family/rl/knowledge_reward.py",
     "moshi_family/rl/forced_choice.py",
     "moshi_family/eval_voice_codes.py",
-    "analysis_tools/evalstats.py",
 ):
-    extra = defs(FD / rel) - WRAPPERS.get(rel, set())
+    extra = defs(FD / rel)
     bad += [f"{rel}: def {x}" for x in sorted(extra)]
 for rel in ("instruct_prompts.py", "moshirag_qa_bench.py"):
     bad += [f"{rel}: def {x}" for x in sorted(defs(I6 / rel))]
 check(not bad, f"no second definition of the shared functions ({bad})")
-for rel in sorted(WRAPPERS):
-    body = (FD / rel).read_text()
-    check(body.count("_text_scoring().") >= 5, f"{rel}: its wrappers delegate to text_scoring")
 LIT = "[A-Za-z0-9']+"
 
 
@@ -307,7 +303,8 @@ def compiles_word_pattern(src):
 pat_files = []
 for root in (FD, I6):
     for p in glob.glob(str(root / "**" / "*.py"), recursive=True):
-        if "/tests/" in p or "/old/" in p or Path(p).name == "text_scoring.py":
+        # evalstats.py is a standalone file with its own pinned copy ([2b])
+        if "/tests/" in p or "/old/" in p or Path(p).name in ("text_scoring.py", "evalstats.py"):
             continue
         try:
             if LIT in Path(p).read_text(errors="replace") and compiles_word_pattern(
@@ -322,19 +319,101 @@ check(
     "CAN FAIL: a re-added word pattern is detected",
 )
 check(
-    "_GARBLE_RUN" not in (FD / "moshi_family/rl/ppx_policy.py").read_text()
-    and "_GARBLE_RUN" not in (FD / "analysis_tools/evalstats.py").read_text(),
-    "no private garble pattern",
+    "_GARBLE_RUN" not in (FD / "moshi_family/rl/ppx_policy.py").read_text(), "no private garble pattern in ppx_policy"
 )
 with tempfile.TemporaryDirectory() as _td:
     _tmp = Path(_td) / "copy.py"
     _tmp.write_text("def count_words(t):\n    return 0\n")
     check(defs(_tmp) == {"count_words"}, "CAN FAIL: a re-added def is detected by the scan")
 
-print("[3] evalstats imported as a package, no setup tree (only the checkout's src/ on PYTHONPATH, cwd a scratch dir)")
+print(
+    "[2b] evalstats carries its OWN copies (a standalone file: no recipe import); they are pinned to text_scoring by AST"
+)
+
+
+def _fn(tree, name):
+    return next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == name)
+
+
+def _norm(fn_node, rename, keep_asserts=False):
+    """Signature + body of a function with the docstring, ``assert`` statements and names (``rename``) normalised."""
+    fn_node = copy.deepcopy(fn_node)
+    body = fn_node.body
+    if body and isinstance(body[0], ast.Expr) and isinstance(getattr(body[0], "value", None), ast.Constant):
+        body = body[1:]
+    fn_node.body = [s for s in body if keep_asserts or not isinstance(s, ast.Assert)]
+    for n in ast.walk(fn_node):
+        if isinstance(n, ast.Name) and n.id in rename:
+            n.id = rename[n.id]
+        if isinstance(n, ast.arg):
+            n.annotation = None  # type hints are not behaviour
+            n.arg = rename.get(n.arg, n.arg)
+    return ast.dump(ast.Module(body=fn_node.body, type_ignores=[])) + ast.dump(fn_node.args)
+
+
+def _assign(tree, name):
+    for n in tree.body:
+        if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in n.targets):
+            return ast.dump(n.value)
+    return None
+
+
+def _wilson_core(fn_node, rename):
+    return [ast.dump(s.value) for s in map(lambda s: _renamed(s, rename), fn_node.body) if isinstance(s, ast.Assign)]
+
+
+def _renamed(stmt, rename):
+    stmt = copy.deepcopy(stmt)
+    for n in ast.walk(stmt):
+        if isinstance(n, ast.Name) and n.id in rename:
+            n.id = rename[n.id]
+    return stmt
+
+
+def evalstats_pins(es_src):
+    """What differs between evalstats' own copies and ``text_scoring``'s functions (the per-caller wrapper parts excepted:
+    ``wer``'s string assert, ``wilson``'s n == 0 return and [0, 1] clip)."""
+    es, ts = ast.parse(es_src), ast.parse((FD / "text_scoring.py").read_text())
+    bad = []
+    pairs = [("words", "words", {}), ("wer", "wer", {}), ("is_garbled", "is_garbled", {}),
+             ("n_words", "count_words", {"reply": "text", "_WORD": "SPOKE_WORD"})]  # fmt: skip
+    for e, t, rn in pairs:
+        if _norm(_fn(es, e), rn) != _norm(_fn(ts, t), {}):
+            bad.append(f"evalstats.{e} != text_scoring.{t}")
+    if _assign(es, "_WORD") != _assign(ts, "SPOKE_WORD"):
+        bad.append("evalstats._WORD != text_scoring.SPOKE_WORD")
+    if _assign(es, "_GARBLE_RUN") != _assign(ts, "_GARBLE_RUN"):
+        bad.append("evalstats._GARBLE_RUN != text_scoring._GARBLE_RUN")
+    if _wilson_core(_fn(es, "wilson"), {"den": "d"}) != _wilson_core(_fn(ts, "wilson_bounds"), {}):
+        bad.append("evalstats.wilson core != text_scoring.wilson_bounds")
+    if any(
+        (isinstance(n, ast.ImportFrom) and (n.module or "").split(".")[-1] == "text_scoring")
+        or (isinstance(n, ast.Import) and any(a.name.split(".")[-1] == "text_scoring" for a in n.names))
+        for n in es.body
+    ):
+        bad.append("evalstats imports text_scoring at module level")
+    return bad
+
+
+es_text = (FD / "analysis_tools" / "evalstats.py").read_text()
+check(not evalstats_pins(es_text), f"evalstats' copies equal text_scoring's functions ({evalstats_pins(es_text)})")
+for label, old, new in (
+    ("word regex", '_WORD = re.compile(r"[A-Za-z0-9\']+")', '_WORD = re.compile(r"[A-Za-z0-9]+")'),
+    ("wer cost", "prev + (r != h)", "prev + 2 * (r != h)"),
+    ("garbled cut", "len(w) > 22", "len(w) > 23"),
+    ("wilson term", "z * z / (4 * n * n)", "z * z / (4 * n)"),
+):
+    check(
+        es_text.count(old) >= 1 and evalstats_pins(es_text.replace(old, new, 1)),
+        f"CAN FAIL: a drifted copy ({label}) is caught",
+    )
+check(evalstats_pins("import text_scoring\n" + es_text), "CAN FAIL: a module-level text_scoring import is caught")
+
+print("[3] evalstats runs ALONE: a copy in an empty scratch dir, empty PYTHONPATH, no recipe, no package")
 PROBE = (
-    "import json, math\n"
-    "import speech_llm.full_duplex.analysis_tools.evalstats as es\n"
+    "import json, math, sys\n"
+    "sys.path.insert(0, '.')\n"
+    "import evalstats as es\n"
     "def j(x):\n"
     "    return [None if isinstance(v, float) and math.isnan(v) else v for v in x] if isinstance(x, tuple) else x\n"
     "print(json.dumps({'spoke': [es.spoke('hello'), es.spoke('...'), es.n_words(\"it's a 9-5\")],\n"
@@ -351,12 +430,13 @@ WANT = {
 }
 
 
-def run_probe(src_dir):
+def run_alone(src_text):
     with tempfile.TemporaryDirectory() as scratch:
+        (Path(scratch) / "evalstats.py").write_text(src_text)
         r = subprocess.run(
             [sys.executable, "-c", PROBE],
             cwd=scratch,
-            env={"PYTHONPATH": str(src_dir), "PATH": os.environ.get("PATH", ""), "HOME": scratch},
+            env={"PATH": os.environ.get("PATH", ""), "HOME": scratch},  # no PYTHONPATH
             capture_output=True,
             text=True,
             check=False,
@@ -364,29 +444,10 @@ def run_probe(src_dir):
     return (json.loads(r.stdout), "") if r.returncode == 0 else (None, r.stderr[-300:])
 
 
-SRC = (SETUP / "recipe" / "speech_llm").resolve().parent  # the checkout's src/ (recipe/speech_llm links into it)
-got, err = run_probe(SRC)
-check(got == WANT, f"spoke / wilson / wer / words / is_garbled equal the old copies: {err or got}")
-with tempfile.TemporaryDirectory() as td:  # a package tree whose evalstats lost the in-package fallback
-    pkg = Path(td) / "speech_llm" / "full_duplex"
-    (pkg / "analysis_tools").mkdir(parents=True)
-    (Path(td) / "speech_llm" / "__init__.py").write_text("")
-    (pkg / "__init__.py").write_text("")
-    shutil.copy(FD / "text_scoring.py", pkg / "text_scoring.py")
-    es_src = (FD / "analysis_tools" / "evalstats.py").read_text()
-    anchor = "    from speech_llm.full_duplex import text_scoring\n"
-    check(es_src.count(anchor) == 1, "the fallback line is where the mutant expects it")
-    (pkg / "analysis_tools" / "evalstats.py").write_text(es_src)
-    ok_copy, err_copy = run_probe(td)
-    check(ok_copy == WANT, f"the same layout with the real evalstats works: {err_copy or ok_copy}")
-    (pkg / "analysis_tools" / "evalstats.py").write_text(
-        es_src.replace(anchor, "    raise ModuleNotFoundError('text_scoring')\n")
-    )
-    mut, err_mut = run_probe(td)
-    check(
-        mut is None and "ModuleNotFoundError" in err_mut,
-        "CAN FAIL: without the in-package fallback the import chain breaks",
-    )
+got, err = run_alone(es_text)
+check(got == WANT, f"spoke / wilson / wer / words / is_garbled equal the old values: {err or got}")
+mut, err_mut = run_alone("import text_scoring\n" + es_text)
+check(mut is None and "ModuleNotFoundError" in err_mut, "CAN FAIL: a text_scoring import in the copy breaks it")
 
 if FAILURES:
     print(f"\nFAILED ({len(FAILURES)}): {FAILURES[:6]}")

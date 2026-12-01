@@ -345,16 +345,23 @@ def _dialogue_bindings(src, fname="<src>"):
     return {k: v for k, v in out.items() if k != "__builtins__"}
 
 
+def _is_dialogue_import(n):
+    return isinstance(n, ast.ImportFrom) and (n.module or "").split(".")[-1] == "dialogue_text"
+
+
+def _bound(body):
+    return {a.asname or a.name for n in body if _is_dialogue_import(n) for a in n.names}
+
+
 def _try_branches_cover(src, needed):
-    """Every ``try`` / ``except ImportError`` branch of the file that imports from ``dialogue_text`` binds ``needed``."""
-    ok = True
-    for t in (n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Try)):
-        for body in [t.body, *[h.body for h in t.handlers]]:
-            nodes = [n for n in body if isinstance(n, ast.ImportFrom) and (n.module or "").endswith("dialogue_text")]
-            if nodes:
-                bound = {a.asname or a.name for n in nodes for a in n.names}
-                ok &= needed <= bound
-    return ok
+    """EVERY import path of the file binds ``needed``: each ``try`` that holds a ``dialogue_text`` import must bind all of
+    them in its body AND in each ``except`` handler (a branch binding fewer, or nothing, fails: the manager env takes
+    the handler); a file without such a ``try`` must bind them at module level. At least one import path must exist."""
+    tree = ast.parse(src)
+    tries = [t for t in ast.walk(tree) if isinstance(t, ast.Try) and any(_is_dialogue_import(n) for b in [t.body, *[h.body for h in t.handlers]] for n in b)]
+    if not tries:
+        return needed <= _bound(tree.body)
+    return all(needed <= _bound(b) for t in tries for b in [t.body, *[h.body for h in t.handlers]])
 
 
 def _i6_namespace(judge_src=None, bench_src=None):
@@ -401,12 +408,27 @@ def check_dialogue_imports():
     judge_src = open(os.path.join(I6, "selfplay_judge.py")).read()
     bench_src = open(os.path.join(I6, "selfplay_bench.py")).read()
     reward_src = open(os.path.join(FD, "moshi_family", "rl", "selfplay_reward.py")).read()
-    check("selfplay_judge imports EMPTY_TRANSCRIPT + two_sided_transcript from dialogue_text",
-          {"EMPTY_TRANSCRIPT", "two_sided_transcript"} <= set(_dialogue_bindings(judge_src)))  # fmt: skip
-    check("selfplay_bench imports the reply parser (as parse_reply) from dialogue_text",
-          "parse_reply" in _dialogue_bindings(bench_src))  # fmt: skip
-    check("selfplay_reward binds all three in every import branch",
-          _try_branches_cover(reward_src, {"EMPTY_TRANSCRIPT", "two_sided_transcript", "parse_reply"}))  # fmt: skip
+    need_j, need_b = {"EMPTY_TRANSCRIPT", "two_sided_transcript"}, {"parse_reply"}
+    need_r = need_j | need_b
+    check("selfplay_judge binds EMPTY_TRANSCRIPT + two_sided_transcript from dialogue_text on every import path",
+          _try_branches_cover(judge_src, need_j))  # fmt: skip
+    check("selfplay_bench binds the reply parser (as parse_reply) from dialogue_text on every import path",
+          _try_branches_cover(bench_src, need_b))  # fmt: skip
+    check("selfplay_reward binds all three in the try body AND in the ImportError handler",
+          _try_branches_cover(reward_src, need_r))  # fmt: skip
+    handler = [ln for ln in reward_src.splitlines(keepends=True) if "from speech_llm.full_duplex.dialogue_text import" in ln]
+    assert len(handler) == 2, "mutation anchor moved in selfplay_reward.py (the handler's two imports)"
+    dropped = reward_src
+    for ln in handler:
+        dropped = dropped.replace(ln, "    pass\n", 1)
+    check("CAN FAIL: both handler imports replaced by pass is caught (a branch binding NOTHING)",
+          not _try_branches_cover(dropped, need_r))  # fmt: skip
+    one = reward_src.replace(handler[0], "    pass\n", 1)
+    check("CAN FAIL: a handler binding only some of the names is caught", not _try_branches_cover(one, need_r))
+    check("CAN FAIL: selfplay_judge importing only EMPTY_TRANSCRIPT is caught",
+          not _try_branches_cover(judge_src.replace("import EMPTY_TRANSCRIPT, two_sided_transcript", "import EMPTY_TRANSCRIPT"), need_j))  # fmt: skip
+    check("CAN FAIL: selfplay_bench without the parser import is caught",
+          not _try_branches_cover(bench_src.replace("import parse_judge_reply as parse_reply", "import EMPTY_TRANSCRIPT"), need_b))  # fmt: skip
     dropped = judge_src.replace("import EMPTY_TRANSCRIPT, two_sided_transcript", "import EMPTY_TRANSCRIPT")
     assert dropped != judge_src, "mutation anchor moved in selfplay_judge.py"
     try:

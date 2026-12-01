@@ -5,9 +5,10 @@ tokens (``evalstats.n_words`` / ``read_benchmarks.py``), the RL length term coun
 (``moshi_family/rl/knowledge_reward.count_words``). Over 244,526 saved replies, 142 had >= 1 whitespace token but 0
 regex words -- all punctuation ('... ... ...', '--') or non-Latin-only Whisper output ('ご視聴ありがとうございました',
 'Продолжение следует...'), none judged correct -- so the ledger called them "spoke". Now ``evalstats.n_words`` is a
-``text_scoring.count_words`` (the stdlib module shared with the trainer: the login-node analysis code cannot import
-the trainer itself), and every analysis caller goes through ``evalstats.spoke`` / ``n_words`` at >= 1 word. (2026-12-01:
-the trainer, evalstats, the prompt filter and MRQA's ``spoke`` are ONE function now, no copies; [1] pins that.)
+a standalone COPY of ``text_scoring.count_words`` (evalstats is a single file synced next to ``read_benchmarks.py``: it
+imports nothing of the recipe; ``check_text_metrics.py`` AST-pins the copies to ``text_scoring``), and every analysis
+caller goes through ``evalstats.spoke`` / ``n_words`` at >= 1 word. (2026-12-01: the trainer, the prompt filter and MRQA's
+``spoke`` ARE ``text_scoring.count_words``; [1] pins the pattern in all of them.)
 
   [1] parity: ``knowledge_reward.count_words`` (imported for real), ``evalstats.n_words`` and
       ``instruct_prompts.n_words`` (prompt filter: its source must BE ``text_scoring.count_words``, importing it needs
@@ -117,9 +118,12 @@ def check_parity(es_path):
     if kr._WORD.pattern != r"[A-Za-z0-9']+":
         fails.append(f"trainer pattern changed to {kr._WORD.pattern!r}: re-measure the ledger before following it")
     # the ONE word rule is ``text_scoring.count_words``: the trainer, evalstats and the prompt filter must all be it
-    ts = es._text_scoring()
+    import text_scoring as ts  # the stdlib module the trainer's rule lives in (full_duplex is on sys.path above)
+
     if ts.SPOKE_WORD.pattern != kr._WORD.pattern:
         fails.append(f"text_scoring.SPOKE_WORD {ts.SPOKE_WORD.pattern!r} != the trainer's {kr._WORD.pattern!r}")
+    if es._WORD.pattern != kr._WORD.pattern:  # evalstats is standalone: its own copy of the rule
+        fails.append(f"evalstats._WORD {es._WORD.pattern!r} != the trainer's {kr._WORD.pattern!r}")
     ip_src = (I6 / "speech_llm" / "instruct_prompts.py").read_text()  # importing it needs sisyphus: read the source
     if "n_words = count_words" not in ip_src or "text_scoring import count_words" not in ip_src:
         fails.append("instruct_prompts.n_words is not text_scoring.count_words")
@@ -137,10 +141,6 @@ def check_parity(es_path):
 
 def make_sandbox(root):
     shutil.copy(SETUP / "read_benchmarks.py", root / "read_benchmarks.py")
-    # evalstats finds ``text_scoring`` from ITS setup root: give the sandbox its own copy (the mutants edit this one)
-    ts_dir = root / "recipe" / "speech_llm" / "full_duplex"
-    ts_dir.mkdir(parents=True)
-    shutil.copy(FD / "text_scoring.py", ts_dir / "text_scoring.py")
     shutil.copytree(ANALYSIS, root / "analysis", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"), symlinks=True)
     # analysis/evalstats.py & co. are symlinks into the repo: copy them as files, or a mutant would edit the real one.
     for f in (root / "analysis").glob("*.py"):
@@ -272,14 +272,14 @@ def main():
         (
             "evalstats -> str.split",
             "analysis/evalstats.py",
-            "return _text_scoring().count_words(reply)",
+            'return len(_WORD.findall(reply or ""))',
             'return len((reply or "").split())',
         ),
         (
-            "text_scoring regex drift",
-            "recipe/speech_llm/full_duplex/text_scoring.py",
-            'SPOKE_WORD = re.compile(r"[A-Za-z0-9\']+")',
-            'SPOKE_WORD = re.compile(r"[A-Za-z0-9]+")',
+            "evalstats regex drift",
+            "analysis/evalstats.py",
+            '_WORD = re.compile(r"[A-Za-z0-9\']+")',
+            '_WORD = re.compile(r"[A-Za-z0-9]+")',
         ),
         (
             "read_benchmarks private split",
