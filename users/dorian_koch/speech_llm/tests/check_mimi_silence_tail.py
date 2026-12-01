@@ -15,8 +15,12 @@ segment with a recording stub for ``lm_gen`` (the frames it feeds the LM are the
       tail comes from _silence_tail_codes(state) (bypassing the stored tail).
   [6] SeamlessSegmentEncodeJob: silence_tail_s=0 keeps the hash, > 0 is a new job; two seamless_codes_data_dir calls
       (legacy / stored tail) register two distinct output aliases; negative silence_tail_s is refused.
-  [7] seamless_encode_main.main(): negative --silence_tail_s raises RuntimeError; a run where every interaction fails
-      raises instead of writing an empty index.jsonl (the mutant without the check writes one).
+  [6b] graph-time validation (job and seamless_codes_data_dir): values that would round to (almost) no samples
+      (1e-5, 0.04 < one Mimi frame), inf, nan raise ValueError (the old code gave 1e-5 a new hash + alias for the
+      legacy output); 12, 12.0, np.float64(12) are ONE job hash, with np.int64(12) ONE alias (the old code made
+      ``np.float64(12.0)`` part of the alias).
+  [7] seamless_encode_main.main(): negative, sub-frame, inf, nan --silence_tail_s raise RuntimeError; a run where
+      every interaction fails raises instead of writing an empty index.jsonl (the mutant without the check writes one).
 
     CUDA_HOME=/usr PYTHONPATH=recipe/speech_llm/full_duplex:recipe .venv/bin/python <this file>   (setup root, CPU)
 """
@@ -196,8 +200,9 @@ print(
     f"[1b] capture_s={CAP}: generate() feeds {cap_fed.shape[1]} frames on the stored-tail path and {pcm_cap.shape[1]} on the PCM path; the separately rounded window feeds {mut_cap.shape[1]}; a longer capture raises"
 )
 
-# [1c] a stored tail with ZERO whole frames: span frame-aligned, silence_tail_s=0.04 (960 samples), capture_s=0.04.
-# The index key marks the stored-tail format (value 0 is not "legacy"); both paths feed all 91 span frames.
+# [1c] a stored tail with ZERO whole frames: span frame-aligned, 960 tail samples, capture_s=0.04. The jobs refuse a
+# silence_tail_s below one frame ([6b]), so they never write one; the reader still handles it. The index key marks the
+# stored-tail format (value 0 is not "legacy"); both paths feed all 91 span frames.
 user0 = user[: n_full * FS]
 gen_tiny = RolloutGenerator(model, None, num_samples=G, capture_s=0.04)
 with torch.no_grad():
@@ -324,6 +329,33 @@ try:
     raise AssertionError("negative silence_tail_s accepted by the job")
 except ValueError:
     pass
+# [6b] graph-time validation and normalisation
+for bad in (1e-5, 0.04, -1.0, float("inf"), float("nan")):
+    for build in (
+        lambda v: sj.SeamlessSegmentEncodeJob(venv_python_path="/x", audio_dir=None, silence_tail_s=v),
+        lambda v: sj.seamless_codes_data_dir(venv_python_path=sj.tk.Path("/x/python"), silence_tail_s=v),
+    ):
+        try:
+            build(bad)
+            raise AssertionError(f"silence_tail_s={bad} accepted at graph time")
+        except ValueError:
+            pass
+ids = {
+    sj.SeamlessSegmentEncodeJob(venv_python_path="/x", audio_dir=None, silence_tail_s=v)._sis_id()
+    for v in (12, 12.0, np.float64(12.0))  # np.int64 fails in sisyphus' own path extraction: helper only
+}
+assert len(ids) == 1, ids
+twelve = {codes_aliases(v) for v in (12, 12.0, np.float64(12.0), np.int64(12))}
+assert twelve == {"seamless/improvised_dev/codes_one_stream_tail_12.0s"}, twelve
+legacy_ids = {
+    sj.SeamlessSegmentEncodeJob(venv_python_path="/x", audio_dir=None, **kw)._sis_id()
+    for kw in ({}, {"silence_tail_s": 0}, {"silence_tail_s": 0.0}, {"silence_tail_s": np.float64(0)})
+}
+assert len(legacy_ids) == 1, legacy_ids
+assert sj.normalize_silence_tail_s(sj.MIMI_FRAME_S) == 0.08
+print(
+    f"[6b] 1e-5 / 0.04 / -1 / inf / nan refused by job and helper; 12, 12.0, np.float64 -> one hash; with np.int64 one alias {twelve.pop()!r}"
+)
 print(
     f"[6] job hash unchanged at silence_tail_s=0; aliases {a_legacy!r} vs {a_new[0]!r} (4 distinct stored-tail aliases); old-pickle run() ok; negative refused"
 )
@@ -351,11 +383,12 @@ def fresh_dirs(d, name):
 
 with tempfile.TemporaryDirectory() as d:
     args, out = fresh_dirs(d, "neg")
-    try:
-        run_main(seamless_encode_main.main, *args, "--silence_tail_s", "-1")
-        raise AssertionError("negative --silence_tail_s accepted")
-    except RuntimeError as e:
-        assert "silence_tail_s" in str(e), e
+    for bad in ("-1", "1e-5", "0.04", "inf", "nan"):
+        try:
+            run_main(seamless_encode_main.main, *args, "--silence_tail_s", bad)
+            raise AssertionError(f"--silence_tail_s {bad} accepted")
+        except RuntimeError as e:
+            assert "silence_tail_s" in str(e), e
     # default path: every interaction failed, and main() still finishes with an empty index (as before the opt-in)
     args, out = fresh_dirs(d, "default")
     run_main(seamless_encode_main.main, *args)
@@ -375,6 +408,6 @@ with tempfile.TemporaryDirectory() as d:
     run_main(ns["main"], *args, "--silence_tail_s", "12")
     assert (out / "index.jsonl").exists() and (out / "index.jsonl").read_text() == ""
 print(
-    "[7] main(): negative --silence_tail_s raises; all-failed: the default path still writes its empty index, the opt-in raises; CAN FAIL: the mutant without the check writes one"
+    "[7] main(): negative / sub-frame / inf / nan --silence_tail_s raise; all-failed: the default path still writes its empty index, the opt-in raises; CAN FAIL: the mutant without the check writes one"
 )
 print("OK")

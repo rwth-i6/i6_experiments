@@ -21,6 +21,7 @@ import csv
 import hashlib
 import io
 import json
+import math
 import os
 import random
 import urllib.request
@@ -37,6 +38,19 @@ FILELIST_URL = "https://raw.githubusercontent.com/facebookresearch/seamless_inte
 #: no longer changes a rebuild under the same hash.
 FILELIST_COMMIT = "29f819d1d6610fabd0e9d9d3bea67afb644dde9e"
 FILELIST_SHA256 = "e8ecdfd690286502193489b638208b70d1834dc3e25e2145050618e14dd568dc"
+
+#: One Mimi frame (1920 samples at 24 kHz, 12.5 Hz): the shortest stored silence tail
+MIMI_FRAME_S = 0.08
+
+
+def normalize_silence_tail_s(silence_tail_s) -> float:
+    """``silence_tail_s`` as a plain Python float (hashed and put into the alias: 12, 12.0 and np.float64(12) are one
+    job). 0 = legacy; otherwise finite and at least one Mimi frame (a shorter value would round to (almost) no
+    samples in the worker, a new hash for the legacy output). ValueError otherwise."""
+    s = float(silence_tail_s)
+    if not (s == 0 or (math.isfinite(s) and s >= MIMI_FRAME_S)):
+        raise ValueError(f"silence_tail_s must be 0 or a finite value >= {MIMI_FRAME_S} s (one Mimi frame), got {s}")
+    return s
 
 
 class SeamlessInteractionIndexJob(Job):
@@ -233,9 +247,7 @@ class SeamlessSegmentEncodeJob(Job):
         self.audio_dir = audio_dir
         # > 0: each span is encoded WITH this much trailing silence as one stream, stored for the RL generator
         # (``Segment.tail_codes``); 0 (hash-excluded) = the old fresh-state tail built at run time
-        if not silence_tail_s >= 0:
-            raise ValueError(f"silence_tail_s must be >= 0, got {silence_tail_s}")
-        self.silence_tail_s = silence_tail_s
+        self.silence_tail_s = normalize_silence_tail_s(silence_tail_s)
         self.hf_repo = hf_repo
         self.per_axis_cap = per_axis_cap
         self.both_directions = both_directions
@@ -246,6 +258,13 @@ class SeamlessSegmentEncodeJob(Job):
         self.seed = seed
         self.out_dir = self.output_path("data", directory=True)
         self.rqmt = rqmt or {"gpu": 1, "cpu": 6, "mem": 32, "time": 8}
+
+    @classmethod
+    def hash(cls, parsed_args):
+        # sisyphus hashes the raw kwargs before __init__ runs: validate and normalise here too (12 == 12.0 == np.float64)
+        if "silence_tail_s" in parsed_args:
+            parsed_args = {**parsed_args, "silence_tail_s": normalize_silence_tail_s(parsed_args["silence_tail_s"])}
+        return super().hash(parsed_args)
 
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
@@ -322,6 +341,7 @@ def seamless_codes_data_dir(
 ) -> tk.Path:
     """Build index -> sharded download -> merge -> encode and return the per-axis codes ``data_dir``
     (consumed by ``rl.segments.CodesSegmentSource`` via ``RLFinetune(segment_source="codes")``)."""
+    silence_tail_s = normalize_silence_tail_s(silence_tail_s)
     audio_dir = seamless_audio_dir(
         venv_python_path=venv_python_path,
         label=label,
