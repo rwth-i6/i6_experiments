@@ -339,6 +339,7 @@ def seamless_codes_data_dir(
     )
     # a stored-tail corpus is a different output: its own alias (the legacy alias stays as it was)
     tk.register_output(
-        f"seamless/{label}_{split}/codes" + ("_one_stream_tail" if silence_tail_s else ""), encode.out_dir
+        f"seamless/{label}_{split}/codes" + (f"_one_stream_tail_{silence_tail_s:g}s" if silence_tail_s else ""),
+        encode.out_dir,
     )
     return encode.out_dir

@@ -68,6 +68,7 @@ for i in range(50):
         break
 user = np.concatenate(pieces)[: round(7.3 * 24000)].astype(np.float32)
 assert user.size % FS != 0
+REM = user.size % FS  # span samples beyond the last whole frame
 n_full = user.size // FS  # whole frames of the span
 n_total = (user.size + round(TAIL_S * 24000)) // FS  # what the PCM path feeds (it drops the partial frame)
 assert n_total == n_full + TAIL == 241, (n_total, n_full)
@@ -105,18 +106,22 @@ def fed_frames(segment, generator=gen) -> torch.Tensor:
     return torch.stack(state.lm_gen.fed[1:], dim=1)
 
 
-def seg_codes(codes, tail=None):
+def seg_codes(codes, tail=None, remainder=0):
     return Segment(
-        segment_id="s", axis="pause", user_codes=codes.numpy(), tail_codes=None if tail is None else tail.numpy()
+        segment_id="s",
+        axis="pause",
+        user_codes=codes.numpy(),
+        tail_codes=None if tail is None else tail.numpy(),
+        span_remainder=remainder,
     )
 
 
 with torch.no_grad():
     pcm_fed = fed_frames(Segment(segment_id="p", axis="pause", user_pcm=user, sample_rate=24000))
-    stored = torch.from_numpy(encode_span_with_tail(mimi, user, TAIL).astype(np.int64))
+    stored = torch.from_numpy(encode_span_with_tail(mimi, user, TAIL * FS).astype(np.int64))
     old = mimi.encode(torch.from_numpy(user)[None, None])[0]  # what tail_frames=0 stores today (partial frame padded)
     assert stored.shape[1] == n_full + TAIL, stored.shape
-    stored_fed = fed_frames(seg_codes(stored[:, :n_full], stored[:, n_full:]))
+    stored_fed = fed_frames(seg_codes(stored[:, :n_full], stored[:, n_full:], REM))
     fresh_fed = fed_frames(seg_codes(old))  # legacy: no stored tail -> fresh-state tail
 
     def tail_agree(fed):
@@ -147,7 +152,7 @@ with torch.no_grad():
     real = RolloutGenerator._segment_tail_codes
     RolloutGenerator._segment_tail_codes = lambda self, seg, st: self._silence_tail_codes(st)  # ignores tail_codes
     try:
-        bypass_fed = fed_frames(seg_codes(stored[:, :n_full], stored[:, n_full:]))
+        bypass_fed = fed_frames(seg_codes(stored[:, :n_full], stored[:, n_full:], REM))
     finally:
         RolloutGenerator._segment_tail_codes = real
     a_bypass = tail_agree(bypass_fed)
@@ -157,6 +162,40 @@ with torch.no_grad():
         f"generate() bypassing the stored tail {a_bypass:.1%} (all fail [1])"
     )
 
+# [1b] a capture window that is not a whole number of frames: the PCM path concatenates span and silence before
+# splitting, so the frame count depends on the span's remainder; compare real generate() on both paths
+CAP = 12.07
+gen_cap = RolloutGenerator(model, None, num_samples=G, capture_s=CAP)
+with torch.no_grad():
+    pcm_cap = fed_frames(Segment(segment_id="p", axis="pause", user_pcm=user, sample_rate=24000), gen_cap)
+    stored_cap = torch.from_numpy(encode_span_with_tail(mimi, user, round(CAP * 24000)).astype(np.int64))
+    seg_cap = seg_codes(stored_cap[:, :n_full], stored_cap[:, n_full:], REM)
+    cap_fed = fed_frames(seg_cap, gen_cap)
+    assert pcm_cap.shape[1] == (user.size + round(CAP * 24000)) // FS == 242
+    assert stored_cap.shape[1] - n_full == 151 and cap_fed.shape[1] == pcm_cap.shape[1], (cap_fed.shape, pcm_cap.shape)
+    a_cap = float((cap_fed[0, n_full:] == pcm_cap[0, n_full:]).float().mean())
+    assert a_cap >= 0.9, a_cap
+    # mutant: the capture rounded separately from the span (151 stored frames, 150 taken -> 241 fed)
+    real = RolloutGenerator._segment_tail_codes
+    RolloutGenerator._segment_tail_codes = lambda self, seg, st: torch.from_numpy(
+        seg.tail_codes[:, : round(CAP * 24000) // FS]
+    ).long()
+    try:
+        mut_cap = fed_frames(seg_cap, gen_cap)
+    finally:
+        RolloutGenerator._segment_tail_codes = real
+    assert mut_cap.shape[1] == 241 != pcm_cap.shape[1]
+# a capture window longer than the stored tail still raises
+for cap_s in (CAP + 0.1, 13.0):
+    try:
+        RolloutGenerator(model, None, num_samples=G, capture_s=cap_s)._segment_tail_codes(seg_cap, state)
+        raise AssertionError(f"capture_s={cap_s} longer than the stored tail did not raise")
+    except RuntimeError:
+        pass
+print(
+    f"[1b] capture_s={CAP}: generate() feeds {cap_fed.shape[1]} frames on the stored-tail path and {pcm_cap.shape[1]} on the PCM path; the separately rounded window feeds {mut_cap.shape[1]}; a longer capture raises"
+)
+
 # [3] CodesSegmentSource
 with tempfile.TemporaryDirectory() as d:
     root = Path(d)
@@ -164,7 +203,7 @@ with tempfile.TemporaryDirectory() as d:
     np.save(root / "codes/pause/a.npy", stored.numpy().astype(np.int16))
     np.save(root / "codes/pause/b.npy", old.numpy().astype(np.int16))
     rows = [
-        {"axis": "pause", "codes": "codes/pause/a.npy", "frame_rate": 12.5, "response_origin_s": 1.0, "focal_start_s": 0.0, "tail_frames": TAIL},
+        {"axis": "pause", "codes": "codes/pause/a.npy", "frame_rate": 12.5, "response_origin_s": 1.0, "focal_start_s": 0.0, "tail_frames": TAIL, "span_remainder": REM},
         {"axis": "pause", "codes": "codes/pause/b.npy", "frame_rate": 12.5, "response_origin_s": 1.0, "focal_start_s": 0.0},
     ]  # fmt: skip
     (root / "index.jsonl").write_text("\n".join(json.dumps(x) for x in rows))
@@ -178,7 +217,7 @@ with_tail, without = segs[True], segs[False]
 assert with_tail.user_codes.shape[1] == n_full and with_tail.tail_codes.shape[1] == TAIL
 assert np.array_equal(with_tail.tail_codes, stored[:, n_full:].numpy())
 assert np.array_equal(with_tail.user_codes, stored[:, :n_full].numpy())
-assert without.tail_codes is None
+assert without.tail_codes is None and with_tail.span_remainder == REM
 print(
     "[3] CodesSegmentSource: tail_frames splits the array into user_codes + tail_codes; none stored = tail_codes None"
 )
@@ -218,13 +257,18 @@ try:
     sj.seamless_codes_data_dir(venv_python_path=sj.tk.Path("/x/python"))
     legacy = list(aliases)
     sj.seamless_codes_data_dir(venv_python_path=sj.tk.Path("/x/python"), silence_tail_s=12.0)
+    n12 = len(aliases)
+    sj.seamless_codes_data_dir(venv_python_path=sj.tk.Path("/x/python"), silence_tail_s=16.0)
 finally:
     sj.tk.register_output = orig_register
-new = aliases[len(legacy) :]
+new = aliases[len(legacy) : n12]
+new16 = aliases[n12:]
 a_legacy = [a for a in legacy if a.endswith("/codes")]
 a_new = [a for a in new if "/codes" in a]
 assert a_legacy == ["seamless/improvised_dev/codes"], legacy  # the legacy alias is unchanged
+a_new16 = [a for a in new16 if "/codes" in a]
 assert len(a_new) == 1 and a_new[0] != a_legacy[0], (legacy, new)
+assert len(a_new16) == 1 and a_new16[0] not in (a_new[0], a_legacy[0]), (a_new, a_new16)  # 12 s vs 16 s differ
 try:
     sj.SeamlessSegmentEncodeJob(venv_python_path="/x", audio_dir=None, silence_tail_s=-1.0)
     raise AssertionError("negative silence_tail_s accepted by the job")
@@ -245,29 +289,40 @@ def run_main(main_fn, *argv):
         sys.argv = old_argv
 
 
-with tempfile.TemporaryDirectory() as d:
-    audio, out = Path(d) / "audio", Path(d) / "out"
-    audio.mkdir()
+def fresh_dirs(d, name):
+    audio, out = Path(d) / name / "audio", Path(d) / name / "out"
+    audio.mkdir(parents=True)
     out.mkdir()
     (audio / "manifest.jsonl").write_text(json.dumps({"key": "k", "files": ["a", "b"]}) + "\n")  # no transcripts: fails
-    args = ["--audio_dir", str(audio), "--out_dir", str(out), "--both_directions"]
+    return ["--audio_dir", str(audio), "--out_dir", str(out), "--both_directions"], out
+
+
+with tempfile.TemporaryDirectory() as d:
+    args, out = fresh_dirs(d, "neg")
     try:
         run_main(seamless_encode_main.main, *args, "--silence_tail_s", "-1")
         raise AssertionError("negative --silence_tail_s accepted")
     except RuntimeError as e:
         assert "silence_tail_s" in str(e), e
+    # default path: every interaction failed, and main() still finishes with an empty index (as before the opt-in)
+    args, out = fresh_dirs(d, "default")
+    run_main(seamless_encode_main.main, *args)
+    assert (out / "index.jsonl").read_text() == ""
+    # opt-in path: raises, no empty index
+    args, out = fresh_dirs(d, "optin")
     try:
-        run_main(seamless_encode_main.main, *args)
-        raise AssertionError("every interaction failed but main() succeeded")
+        run_main(seamless_encode_main.main, *args, "--silence_tail_s", "12")
+        raise AssertionError("opt-in: every interaction failed but main() succeeded")
     except RuntimeError as e:
         assert "no segment encoded" in str(e), e
     assert not (out / "index.jsonl").exists(), "an empty index.jsonl was written"
-    # mutant: without the check main() ends successfully with an empty index
+    # mutant: without the check the opt-in run ends successfully with an empty index
+    args, out = fresh_dirs(d, "mutant")
     ns = {"__name__": "mutant"}
-    exec(compile(SRC.replace("    if not index:\n", "    if False:\n"), "mutant", "exec"), ns)
-    run_main(ns["main"], *args)
+    exec(compile(SRC.replace("    if not index and tail_samples:", "    if False:"), "mutant", "exec"), ns)
+    run_main(ns["main"], *args, "--silence_tail_s", "12")
     assert (out / "index.jsonl").exists() and (out / "index.jsonl").read_text() == ""
 print(
-    "[7] main(): negative --silence_tail_s and an all-failed run raise (no empty index.jsonl); CAN FAIL: the mutant without the check writes one"
+    "[7] main(): negative --silence_tail_s raises; all-failed: the default path still writes its empty index, the opt-in raises; CAN FAIL: the mutant without the check writes one"
 )
 print("OK")
