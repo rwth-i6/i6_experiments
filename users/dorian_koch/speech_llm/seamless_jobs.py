@@ -207,7 +207,13 @@ class MergeSeamlessAudio(Job):
 class SeamlessSegmentEncodeJob(Job):
     """Per-axis Mimi-encode the merged Seamless audio -> ``codes/`` + ``index.jsonl`` (the RL data_dir)."""
 
-    __sis_hash_exclude__: ClassVar[dict] = {"sample_rate": 24000, "vad_backend": "silero", "seed": 0, "rqmt": None}
+    __sis_hash_exclude__: ClassVar[dict] = {
+        "sample_rate": 24000,
+        "vad_backend": "silero",
+        "seed": 0,
+        "rqmt": None,
+        "silence_tail_s": 0.0,
+    }
 
     def __init__(
         self,
@@ -220,10 +226,14 @@ class SeamlessSegmentEncodeJob(Job):
         vad_backend: str = "silero",
         sample_rate: int = 24000,
         seed: int = 0,
+        silence_tail_s: float = 0.0,
         rqmt: dict | None = None,
     ):
         self.venv_python_path = venv_python_path
         self.audio_dir = audio_dir
+        # > 0: each span is encoded WITH this much trailing silence as one stream, stored for the RL generator
+        # (``Segment.tail_codes``); 0 (hash-excluded) = the old fresh-state tail built at run time
+        self.silence_tail_s = silence_tail_s
         self.hf_repo = hf_repo
         self.per_axis_cap = per_axis_cap
         self.both_directions = both_directions
@@ -257,6 +267,8 @@ class SeamlessSegmentEncodeJob(Job):
         ]
         if self.both_directions:
             args.append("--both_directions")
+        if self.silence_tail_s:
+            args += ["--silence_tail_s", self.silence_tail_s]
         run_worker_script(
             self.venv_python_path.get(),
             script,
@@ -303,6 +315,7 @@ def seamless_codes_data_dir(
     both_directions: bool = True,
     vad_backend: str = "silero",
     hf_repo: str = "kyutai/moshiko-pytorch-bf16",
+    silence_tail_s: float = 0.0,
 ) -> tk.Path:
     """Build index -> sharded download -> merge -> encode and return the per-axis codes ``data_dir``
     (consumed by ``rl.segments.CodesSegmentSource`` via ``RLFinetune(segment_source="codes")``)."""
@@ -320,6 +333,7 @@ def seamless_codes_data_dir(
         per_axis_cap=per_axis_cap,
         both_directions=both_directions,
         vad_backend=vad_backend,
+        silence_tail_s=silence_tail_s,
     )
     tk.register_output(f"seamless/{label}_{split}/codes", encode.out_dir)
     return encode.out_dir
