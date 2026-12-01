@@ -461,6 +461,57 @@ class EvalVoiceCodes(Job):
         subprocess.run(cmd, env=env, check=True)
 
 
+class RlVoicePool(Job):
+    """The RL voice pool: distinct voices for every RL scenario, a TRAIN split and a HELD-OUT split (eval / live only).
+    Worker ``moshi_family.rl_voice_pool`` (its docstring: windows, the two speaker embedders, privacy filter against
+    ``references``, dedupe at the same-speaker ``thresholds`` of either model, held-out draw away from
+    ``heldout_exclude``, independent verification). ``new``: ``{origin: voice dir}`` of synthetic voices made for this
+    pool (held-out candidates); ``train_only``: ``{origin: voice dir}`` of synthetic voices that may only train (the SFT
+    pool: Haru trained on it); ``real``: an ``EvalVoiceCodes`` dataset of real CC0 clips kept as train voices
+    (``real_min_active``: its own activity floor). Fails when fewer than ``min_train`` distinct train voices survive.
+    Outputs ``train`` / ``heldout`` (``EvalVoiceCodes`` format + ``origin``, ``gender``, ``full_flac``),
+    ``heldout_clips`` (``<n>_<gender>_<name>.flac`` + ``index.json``), ``summary.json`` (the report)."""
+
+    def __init__(self, *, venv_python_path: tk.Path, new: dict, train_only: dict, real: tk.Path, references: list,
+                 heldout_exclude: list, lang: str = "en", n_heldout: int = 128, min_train: int = 1024, seed: int = 0,
+                 voice_sec: float = 4.0, min_active: float = 0.7, real_min_active: float = 0.6,
+                 thresholds: dict | None = None):  # fmt: skip
+        self.venv_python_path = venv_python_path
+        self.new, self.train_only, self.real = dict(new), dict(train_only), real
+        self.references, self.heldout_exclude = list(references), list(heldout_exclude)
+        self.lang, self.n_heldout, self.min_train, self.seed = lang, int(n_heldout), int(min_train), int(seed)
+        self.voice_sec, self.min_active, self.real_min_active = float(voice_sec), float(min_active), float(real_min_active)
+        self.thresholds = dict(thresholds or {"ecapa": 0.570, "wespeaker": 0.635})
+        self.out_train = self.output_path("train", directory=True)
+        self.out_heldout = self.output_path("heldout", directory=True)
+        self.out_heldout_clips = self.output_path("heldout_clips", directory=True)
+        self.out_report = self.output_path("summary.json")  # sink kind voice_pool (result_notify)
+        self.out_work = self.output_path("work", directory=True)
+
+    def tasks(self):
+        yield Task("run", rqmt={"gpu": 1, "cpu": 8, "mem": 48, "time": 3})
+
+    def run(self):
+        g = lambda p: p.get_path()  # noqa: E731
+        spec = {"new": {k: g(v) for k, v in self.new.items()}, "train_only": {k: g(v) for k, v in self.train_only.items()},
+                "real": g(self.real), "references": [g(p) for p in self.references],
+                "heldout_exclude": [g(p) for p in self.heldout_exclude], "lang": self.lang, "n_heldout": self.n_heldout,
+                "min_train": self.min_train, "seed": self.seed, "voice_sec": self.voice_sec,
+                "min_active": self.min_active, "real_min_active": self.real_min_active, "thresholds": self.thresholds,
+                "hf_repo": "nvidia/personaplex-7b-v1", "work": self.out_work.get_path(),
+                "out_train": self.out_train.get_path(), "out_heldout": self.out_heldout.get_path(),
+                "out_heldout_clips": self.out_heldout_clips.get_path(), "out_report": self.out_report.get_path()}  # fmt: skip
+        path = os.path.join(self.out_work.get_path(), "spec.json")
+        with open(path, "w") as f:
+            json.dump(spec, f, indent=1)
+        env = dict(os.environ)
+        env["PYTHONPATH"] = prepend_pythonpath(_moshi_pythonpath(), env.get("PYTHONPATH"))
+        env.setdefault("HF_HUB_OFFLINE", "1")
+        cmd = [self.venv_python_path.get(), "-u", "-m", "moshi_family.rl_voice_pool", path]
+        print("[rl-voice-pool] start: " + " ".join(cmd), flush=True)
+        subprocess.run(cmd, env=env, check=True)
+
+
 class SelfPlayScenarioSet(Job):
     """The self-play INPUT dataset of a scenario set (``SPJ2_SCENARIOS[spec]``) with voices from ``voices``
     (``EvalVoiceCodes``): ``scenario_rows`` -- every scenario ``replicates`` times, level ``spj2``. Also writes

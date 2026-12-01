@@ -1157,5 +1157,11 @@
  },
  "recipe/speech_llm/full_duplex/humdial/tests/test_humdial.py": {
   "env": "module"
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_group_voice_draw.py": {
+  "env": "module"
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_rl_voice_pool.py": {
+  "env": "module"
  }
 }

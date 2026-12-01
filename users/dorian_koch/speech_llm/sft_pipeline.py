@@ -389,7 +389,9 @@ def build_voice_pool(*, personas: tk.Path, env: dict, langs: list[str], n_assist
     if n_parler:
         sources.append(SftParlerVoices(parler_python=env["parler"], annotate_python=env["annotate"],
                                        texts=texts.out_texts, n_per_gender=n_parler, seed=seed).out_dir)  # fmt: skip
-    return SftVoicePool(sources=sources)
+    pool = SftVoicePool(sources=sources)
+    pool.texts = texts  # not hashed: the voice texts, for other voice sets (the RL voice pool)
+    return pool
 
 
 # ---------------------------------------------------------------------------------------------------------------

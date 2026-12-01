@@ -243,6 +243,7 @@ SINK_KINDS = {
     "HumDialScore": "humdial",
     "McifDuplexSummary": "mcif",
     "SftDataReport": "sft_data",
+    "RlVoicePool": "voice_pool",
 }
 
 

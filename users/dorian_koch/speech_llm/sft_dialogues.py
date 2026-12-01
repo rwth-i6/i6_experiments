@@ -2663,6 +2663,83 @@ class SftDesignVoices(Job):
         shutil.copytree(f"{w}/voices", self.out_dir.get())
 
 
+#: broadened VoiceDesign attributes for the RL voice pool (``rl_voice_descriptions``): more timbres (two per voice),
+#: energies and accents incl. non-native English than ``voice_descriptions``; a 100-voice female pilot gave 51 distinct
+#: voices (ECAPA same-speaker threshold) vs 44 with ``voice_descriptions``
+RL_VD_TIMBRE = VD_TIMBRE + ["nasal", "gravelly", "thin", "full-bodied", "smoky", "reedy", "velvety", "throaty",
+                            "creaky", "airy", "metallic", "mellow"]  # fmt: skip
+RL_VD_ENERGY = VD_ENERGY + ["matter-of-fact", "dry and deadpan", "nervous and hesitant", "bubbly", "sleepy and slow",
+                            "authoritative", "sarcastic", "earnest", "shy and quiet", "brisk and efficient"]  # fmt: skip
+RL_VD_ACCENT = VD_REGION["en"] + ["from Texas", "from Boston", "from Wales", "from Jamaica", "from South Africa",
+                                  "from New Zealand", "from Nigeria", "from India", "from the Philippines",
+                                  "from Singapore", "who grew up in Spain", "who grew up in Germany",
+                                  "who grew up in France", "who grew up in Brazil", "who grew up in Poland",
+                                  "who grew up in China", "who grew up in Japan", "who grew up in Russia",
+                                  "who grew up in Italy", "who grew up in Mexico"]  # fmt: skip
+
+
+def rl_voice_descriptions(gender: str, n: int, seed: int = 0) -> list[str]:
+    """``n`` distinct English VoiceDesign descriptions of ``gender`` voices for the RL voice pool: age 18-82, two
+    timbres, an energy, a pace and an accent from ``RL_VD_ACCENT``; clean close-microphone recording."""
+    rng = random.Random(f"rlvd/{gender}/{seed}")
+    out, seen = [], set()
+    while len(out) < n:
+        d = (f"A {rng.randint(18, 82)}-year-old {'woman' if gender == 'female' else 'man'} {rng.choice(RL_VD_ACCENT)}, "
+             f"speaking English with a noticeable accent, with a {rng.choice(VD_PITCH)} pitched, "
+             f"{rng.choice(RL_VD_TIMBRE)}, {rng.choice(RL_VD_TIMBRE)} voice. Speaks {rng.choice(VD_PACE['user'])} in "
+             f"a {rng.choice(RL_VD_ENERGY)} way, with natural, varied conversational intonation. Clear close-microphone "
+             "recording, no background noise, no music.")  # fmt: skip
+        if d not in seen:
+            seen.add(d)
+            out.append(d)
+    return out
+
+
+class RlDesignVoices(Job):
+    """English VoiceDesign voices for the RL voice pool (``selfplay_bench.RlVoicePool``): ``n_female`` / ``n_male``
+    ``rl_voice_descriptions`` voices, each speaking an English text of ``texts`` (``SftVoiceTexts``, in rotation),
+    kept when Qwen3-ASR reads them back (``sft_voice_design.py``, as ``SftDesignVoices``). ``out_dir``:
+    ``en/user/<gender>/vdrl_<k>.wav`` + transcript."""
+
+    def __init__(self, *, tts_python: tk.AbstractPath, annotate_python: tk.AbstractPath, texts: tk.Path,
+                 n_female: int, n_male: int, seed: int = 0, model: str = "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+                 asr_model: str = "Qwen/Qwen3-ASR-0.6B"):  # fmt: skip
+        self.tts_python, self.annotate_python, self.texts = tts_python, annotate_python, texts
+        self.n_female, self.n_male, self.seed, self.model, self.asr_model = n_female, n_male, seed, model, asr_model
+        self.out_work = self.output_path("work", directory=True)
+        self.out_dir = self.output_path("voices", directory=True)
+
+    def tasks(self):
+        yield Task("run", rqmt={"gpu": 1, "cpu": 4, "mem": 32, "time": 3})
+
+    def run(self):
+        import shutil
+        import subprocess
+
+        from huggingface_hub import snapshot_download
+
+        w = self.out_work.get()
+        if not os.path.exists(f"{w}/jobs.json"):
+            tx = sorted(set(voice_prompt_texts(self.texts.get(), ["en"])["en"]))
+            assert tx, "no English voice-prompt texts"
+            random.Random(f"rlvd/texts/{self.seed}").shuffle(tx)
+            jobs, k = [], 0
+            for g, n in (("female", self.n_female), ("male", self.n_male)):
+                for d in rl_voice_descriptions(g, n, seed=self.seed):
+                    jobs.append({"id": f"{g}_{k}", "lang": "en", "role": "user", "gender": g, "instruct": d,
+                                 "text": tx[k % len(tx)], "language": "English", "name": f"vdrl_{k}"})  # fmt: skip
+                    k += 1
+            with open(f"{w}/jobs.json", "w", encoding="utf-8") as f:
+                json.dump(jobs, f, ensure_ascii=False, indent=1)
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sft_voice_design.py")
+        print(f"[RlDesignVoices] start: {self.n_female} female + {self.n_male} male", flush=True)
+        subprocess.run([self.tts_python.get(), script, "gen", w, snapshot_download(self.model)], check=True)
+        subprocess.run([self.annotate_python.get(), script, "check", w, self.asr_model], check=True)
+        if os.path.isdir(self.out_dir.get()):
+            shutil.rmtree(self.out_dir.get())
+        shutil.copytree(f"{w}/voices", self.out_dir.get())
+
+
 class SftPodcastVoices(Job):
     """``select_podcast_voices``: distinct English podcast speakers (``pool``: a ``KnowledgeVoicePool`` dataset) by
     gender, expressiveness and Chatterbox's speaker embedding (``tts_python``: the Chatterbox venv). CPU."""
