@@ -184,10 +184,18 @@ def parity(tmp):
     clips = make_clips(tmp)
     wav_dir, arrow_dir = write_stores(tmp, clips)
     print("[1] clip stores + audio loaders: shared == the old copies, bitwise")
+    # the expected indices come from the FIXTURE (written above), never from a reader: the arrow store holds the mono
+    # clips only (a stereo clip is covered through the wav dir)
+    expected = {"wav": sorted(clips), "arrow": sorted(i for i, (x, _) in clips.items() if x.ndim == 1)}
     for name, d in (("wav", wav_dir), ("arrow", arrow_dir)):
         old, new = OLD_open_clips(d), worker_io.open_clips(d)
-        keys = sorted(old.keys()) if isinstance(old, dict) else sorted(new.keys())
-        check(sorted(new.keys()) == keys, f"{name}: keys {keys}")
+        keys = expected[name]
+        # (the old whisper arrow store has no keys(): probe it by membership)
+        check(
+            len(keys) > 0 and all(i in old for i in keys) and 99 not in old,
+            f"{name}: the old reader holds the fixture's indices",
+        )
+        check(len(keys) > 0 and sorted(new.keys()) == keys, f"{name}: the shared reader returns exactly {keys}")
         for i in keys:
             check(i in new and 99 not in new, f"{name}: clip {i} membership")
             o_ent, n_ent = old[i], new[i]
@@ -199,6 +207,14 @@ def parity(tmp):
         p = os.path.join(wav_dir, f"{i}.wav")
         check(same(OLD_voicebench_load_audio(p), worker_io.load_audio(p)), f"voicebench path {i}: == old (bitwise)")
     check(worker_io.open_clips(os.path.join(tmp, "nonexistent")) == {}, "missing dir -> {}")
+    print("[1a] CAN FAIL: a reader returning {} for a nonempty store fails the index check")
+    real_open = worker_io.open_clips
+    worker_io.open_clips = lambda p: {}
+    try:
+        got = worker_io.open_clips(arrow_dir)
+        check(sorted(got.keys()) != expected["arrow"], "the real check expression fails on the patched reader")
+    finally:
+        worker_io.open_clips = real_open
     print("[1b] CAN FAIL: a wrong target rate in the shared loader is caught by the parity compare")
     worker_io.TARGET_SR = 22050
     try:

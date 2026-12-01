@@ -11,8 +11,8 @@
 
 Each rule is also run on a mutated copy that reintroduces the duplicate, to show it can fail.
 
-Standard library only; run from the setup root:
-    python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_shared_helpers.py
+The run-merge case imports the real ``row_filters`` / ``select_windows`` (sisyphus): setup venv, run from the setup root:
+    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_shared_helpers.py
 """
 
 import ast
@@ -69,13 +69,50 @@ def timing_copies(sources: dict) -> list:
 
 
 def run_merge_copies(sources: dict) -> list:
-    """Same-speaker run merges (``runs[-1][2] = max(runs[-1][2], ...)``) outside ``row_filters.merge_runs``."""
-    return [
-        f"{name}:{i}"
-        for name, src in sources.items()
-        for i, line in enumerate(src.splitlines(), 1)
-        if "runs[-1][2] = max(" in line.split("#", 1)[0] and name != "row_filters.py"
-    ]
+    """Same-speaker run merges (an assignment to ``<runs>[-1][2]``) anywhere but INSIDE ``row_filters.merge_runs``:
+    every other function of every module, row_filters.py's own ``merged_runs`` included, is flagged (AST: the
+    innermost function around each such assignment)."""
+    out = []
+    for name, src in sources.items():
+        tree = ast.parse(src)
+        for fn in [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))] + [tree]:
+            inner = [c for c in ast.walk(fn) if c is not fn and isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef))]
+            nested = {id(x) for f in inner for x in ast.walk(f)}
+            for n in ast.walk(fn):
+                if id(n) in nested:
+                    continue
+                if isinstance(n, (ast.Assign, ast.AugAssign)):
+                    tgts = n.targets if isinstance(n, ast.Assign) else [n.target]
+                    for t in tgts:
+                        if (
+                            isinstance(t, ast.Subscript)
+                            and isinstance(t.slice, ast.Constant)
+                            and t.slice.value == 2
+                            and isinstance(t.value, ast.Subscript)
+                            and isinstance(t.value.slice, ast.UnaryOp)
+                            and isinstance(t.value.slice.operand, ast.Constant)
+                            and t.value.slice.operand.value == 1
+                        ):
+                            who = getattr(fn, "name", "<module>")
+                            if not (name == "row_filters.py" and who == "merge_runs"):
+                                out.append(f"{name}:{n.lineno} ({who})")
+    return sorted(set(out))
+
+
+def run_merge_agree(RF, select_windows, merged_runs=None) -> bool:
+    """Both callers must see the same stretch for same-speaker turns 0-10 s and 1-3 s (nested: a merge that overwrites
+    the end with the latest turn's end reads 3 s): ``merged_runs`` -> 10 s, and ``select_windows`` accepts a window
+    exactly from ``max_stretch_sec`` = that stretch on (and rejects just below it)."""
+    merged_runs = merged_runs or RF.merged_runs
+    turns = [{"speaker": "A", "start": 0.0, "end": 10.0}, {"speaker": "A", "start": 1.0, "end": 3.0},
+             {"speaker": "B", "start": 10.5, "end": 14.0}]  # fmt: skip
+    stretch, who = RF.longest_stretch(merged_runs(turns), 0.0, 14.0)
+    kw = dict(min_sec=10, max_sec=14, min_turns=1, turn_min_sec=0.5)
+    return (
+        (stretch, who) == (10.0, "A")
+        and bool(select_windows(turns, 14.0, max_stretch_sec=10, **kw))
+        and not (select_windows(turns, 14.0, max_stretch_sec=9.5, **kw))
+    )
 
 
 def main():
@@ -104,9 +141,40 @@ def main():
 
     bad = run_merge_copies(i6)
     check(not bad, f"the same-speaker run merge is row_filters.merge_runs only ({bad})")
-    check("runs[-1][2] = max(" in i6["row_filters.py"], "...and it is still defined there")
+    check(run_merge_copies({"row_filters.py": i6["row_filters.py"].replace("def merge_runs(", "def other(")}) != [],
+          "...and it is still defined there (renaming merge_runs flags it)")  # fmt: skip
     copy = {"x.py": "def _merge(xs):\n    runs = []\n    runs[-1][2] = max(runs[-1][2], 1)\n"}
-    check(run_merge_copies(copy) == ["x.py:3"], "...and a re-added copy is caught")
+    check(run_merge_copies(copy) == ["x.py:3 (_merge)"], "...and a re-added copy is caught")
+    priv = i6["row_filters.py"].replace(
+        "    return merge_runs(ts)\n",
+        "    runs = []\n    for t in ts:\n        if runs and runs[-1][0] == t[0]:\n            runs[-1][2] = t[2]\n        else:\n            runs.append(list(t))\n    return runs\n",
+        1,
+    )
+    check(priv != i6["row_filters.py"] and any("(merged_runs)" in x for x in run_merge_copies({"row_filters.py": priv})),
+          "...and a private loop inside row_filters.merged_runs is caught (only merge_runs is exempt)")  # fmt: skip
+
+    sys.path[:0] = [str(SETUP / "recipe"), str(SETUP / "recipe" / "sisyphus")]
+    from i6_experiments.users.dorian_koch.speech_llm import row_filters as RF
+    from i6_experiments.users.dorian_koch.speech_llm.podcast_ingest import select_windows
+
+    check(
+        run_merge_agree(RF, select_windows),
+        "turns 0-10 s + 1-3 s (one speaker): merged_runs and select_windows agree on 10 s",
+    )
+
+    def overwriting(turns):  # the mutant: a private loop that overwrites the end with the latest turn's end
+        ts = sorted(((str(t["speaker"]), float(t["start"]), float(t["end"])) for t in turns), key=lambda t: t[1])
+        runs = []
+        for t in ts:
+            if runs and runs[-1][0] == t[0]:
+                runs[-1][2] = t[2]
+            else:
+                runs.append(list(t))
+        return runs
+
+    check(
+        not run_merge_agree(RF, select_windows, overwriting), "CAN FAIL: an overwriting merge reads 3 s and disagrees"
+    )
 
     if FAILURES:
         print(f"\n{len(FAILURES)} FAILED")

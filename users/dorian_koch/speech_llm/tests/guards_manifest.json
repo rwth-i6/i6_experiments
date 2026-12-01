@@ -489,7 +489,7 @@
   "timeout": 1800
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_shared_helpers.py": {
-  "env": "login"
+  "env": "setup"
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_shared_train_loader.py": {
   "env": "login"
