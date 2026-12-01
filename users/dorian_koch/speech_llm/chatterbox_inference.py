@@ -12,38 +12,17 @@ from datasets import Features, Value, Sequence, Audio, Dataset, load_from_disk
 try:  # imported as part of the package (tests)
     from . import chatterbox_fast, chatterbox_fast_mtl
     from .clip_codec import wav_to_flac
+    from .worker_io import write_progress as _write_progress
 except ImportError:  # run as a script under the job venv: the sibling files
     import chatterbox_fast
     import chatterbox_fast_mtl
     from clip_codec import wav_to_flac
+    from worker_io import write_progress as _write_progress
 
 #: ``--language``: None = Chatterbox Turbo (English); a language id = Chatterbox Multilingual V3 (chatterbox_fast_mtl)
 LANGUAGE = None
 
 print("Imports successful", flush=True)
-
-
-# NOTE: deliberately duplicated, do not "consolidate" into common.py. This file is a standalone
-# worker script: the Job ships it to a compute node and runs it with the *job's own* venv, which has
-# neither sisyphus nor i6_experiments importable (common.py's first line is `from sisyphus import
-# tk`). A shared import here would break the job at startup. Keep the copy small and identical.
-def _write_progress(done, total, path="progress.json"):
-    """Write a tiny {done,total} marker so Sisyphus Job.completed_fraction can
-    report progress. Lands in cwd, which is the job work dir."""
-    import tempfile
-
-    d = os.path.dirname(os.path.abspath(path)) or "."
-    fd, tmp = tempfile.mkstemp(dir=d, prefix=".progress-")
-    try:
-        with os.fdopen(fd, "w") as f:
-            json.dump({"done": int(done), "total": int(total)}, f)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
 
 
 SPEAKER_ALIAS = {}

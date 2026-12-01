@@ -58,8 +58,10 @@ from datasets import load_from_disk, Dataset, Features, List, Value, Audio
 
 try:  # imported as part of the package (tests)
     from .clip_codec import wav_to_flac
+    from .worker_io import write_progress as _write_progress
 except ImportError:  # run as a script under the job venv: the sibling file
     from clip_codec import wav_to_flac
+    from worker_io import write_progress as _write_progress
 from concurrent.futures import ProcessPoolExecutor
 import functools
 
@@ -101,25 +103,6 @@ def _audio_cell(samples, sample_rate):
     cell = {"array": samples, "sampling_rate": sample_rate}
     flac = wav_to_flac(Audio().encode_example(cell)["bytes"])
     return cell if flac is None else {"bytes": flac, "path": None}
-
-
-def _write_progress(done, total, path="progress.json"):
-    """Write a tiny {done,total} marker so Sisyphus Job.completed_fraction can
-    report progress. Lands in cwd, which is the job work dir."""
-    import tempfile
-
-    d = os.path.dirname(os.path.abspath(path)) or "."
-    fd, tmp = tempfile.mkstemp(dir=d, prefix=".progress-")
-    try:
-        with os.fdopen(fd, "w") as f:
-            json.dump({"done": int(done), "total": int(total)}, f)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
 
 
 # On-disk schema for the per-row alignments column. Stored as a struct (list of

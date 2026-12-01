@@ -10,28 +10,14 @@ import argparse
 import json
 import os
 
-import numpy as np
-import soundfile as sf
 import torch
-import torchaudio
 from datasets import load_from_disk
 from faster_whisper import BatchedInferencePipeline, WhisperModel
 
-TARGET_SR = 16000
-
-
-# NOTE: deliberately duplicated across the standalone worker scripts -- see the note in
-# chatterbox_inference.py. These run under a job venv with no sisyphus/i6_experiments on the path,
-# so they cannot import common.py.
-def load_audio(path: str) -> np.ndarray:
-    audio, sr = sf.read(path, dtype="float32")
-    if audio.ndim > 1:
-        audio = audio.mean(axis=1)
-    if audio.size == 0:
-        return np.zeros(0, dtype=np.float32)
-    if sr != TARGET_SR:
-        audio = torchaudio.functional.resample(torch.from_numpy(audio), sr, TARGET_SR).numpy()
-    return audio
+try:
+    from .worker_io import TARGET_SR, load_audio
+except ImportError:  # run as a script under the job venv: the sibling file
+    from worker_io import TARGET_SR, load_audio
 
 
 def main():

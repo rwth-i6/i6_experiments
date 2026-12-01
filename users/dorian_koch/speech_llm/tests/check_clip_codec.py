@@ -140,13 +140,13 @@ def _check_readers(tmp, name, path, want):
     for i, x in want.items():
         pcm = src.segment(i).user_pcm
         assert np.array_equal(pcm, np.concatenate([lead, x])), f"{name}: knowledge_segments clip {i}"
-    tree = ast.parse(open(os.path.join(D, "whisper_benchmark_inference.py")).read())
-    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_LazyArrowClips")
+    tree = ast.parse(open(os.path.join(D, "worker_io.py")).read())
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "LazyArrowClips")
     ns = {"np": np, "decode_row": clip_codec.decode_row}
-    exec(compile(ast.Module(body=[cls], type_ignores=[]), "whisper_benchmark_inference.py", "exec"), ns)
-    w = ns["_LazyArrowClips"](load_from_disk(path))
+    exec(compile(ast.Module(body=[cls], type_ignores=[]), "worker_io.py", "exec"), ns)
+    w = ns["LazyArrowClips"](load_from_disk(path))
     for i, x in want.items():
-        assert np.array_equal(w[i][0], x) and w[i][1] == SR, f"{name}: whisper clip {i}"
+        assert np.array_equal(w[i][0], x) and w[i][1] == SR, f"{name}: worker clip {i}"
 
 
 def main():

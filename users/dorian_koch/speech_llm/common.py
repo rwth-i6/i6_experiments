@@ -9,6 +9,8 @@ import socket
 import random
 from contextlib import ExitStack, contextmanager
 
+from .worker_io import write_progress  # the worker-side marker writer lives next to the workers (no sisyphus import)
+
 #: The HF **hub** cache -- the directory that holds ``models--*`` / ``datasets--*``. This is the
 #: value for ``HF_HUB_CACHE``, NOT for ``HF_HOME``.
 HF_CACHE_DIR = tk.Path("/hpcwork/p0023999/common_hf_home/hub", hash_overwrite="HF_CACHE_DIR")
@@ -913,30 +915,6 @@ def map_concurrent(fn, items, *, concurrency: int, progress_path: str | None = N
         raise
     ex.shutdown(wait=True)
     return out
-
-
-def write_progress(done: int, total: int, path: str = "progress.json") -> None:
-    """Worker-side: atomically write a {done, total} progress marker.
-
-    Call this from an inference loop; the file lands in the process cwd, which is
-    the Sisyphus job work dir, so Job.completed_fraction() can read it back.
-    """
-    import json
-    import os
-    import tempfile
-
-    d = os.path.dirname(os.path.abspath(path)) or "."
-    fd, tmp = tempfile.mkstemp(dir=d, prefix=".progress-")
-    try:
-        with os.fdopen(fd, "w") as f:
-            json.dump({"done": int(done), "total": int(total)}, f)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
 
 
 def job_progress_fraction(

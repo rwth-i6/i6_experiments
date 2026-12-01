@@ -13,66 +13,18 @@ import json
 import os
 import time
 
-import numpy as np
-import soundfile as sf
 import torch
-import torchaudio
 from datasets import load_from_disk
 
 try:
-    from .clip_codec import decode_row
+    from .worker_io import load_audio, open_clips
 except ImportError:  # run as a script under the job venv: the sibling file
-    from clip_codec import decode_row
+    from worker_io import load_audio, open_clips
 
 
 TARGET_SR = 16000
 # full attention is quadratic in length; past this, switch to local attention (NeMo's long-form setting)
 LOCAL_ATTN_ABOVE_S = 600
-
-
-class _LazyArrowClips:
-    """Arrow clip store decoded one clip per lookup (as in whisper_benchmark_inference.py)."""
-
-    def __init__(self, ds):
-        self._ds = ds
-        self._row = {int(i): k for k, i in enumerate(ds["index"])}
-
-    def __contains__(self, i):
-        return i in self._row
-
-    def keys(self):
-        return self._row.keys()
-
-    def __getitem__(self, i):
-        r = self._ds[self._row[i]]
-        return decode_row(r), int(r["sampling_rate"])
-
-
-def open_clips(path: str):
-    """``{index: (samples, sr) | wav path}`` over an arrow clip store or a dir of ``<i>.wav`` (clip_store layouts)."""
-    p = str(path)
-    if os.path.isfile(os.path.join(p, "dataset_info.json")) or os.path.isfile(os.path.join(p, "state.json")):
-        return _LazyArrowClips(load_from_disk(p))
-    out = {}
-    for name in os.listdir(p) if os.path.isdir(p) else []:
-        if name.endswith(".wav") and name[:-4].isdigit():
-            out[int(name[:-4])] = os.path.join(p, name)
-    return out
-
-
-def load_audio(entry) -> np.ndarray:
-    if isinstance(entry, tuple):
-        audio, sr = entry
-    else:
-        audio, sr = sf.read(entry, dtype="float32")
-    audio = np.asarray(audio, dtype=np.float32)
-    if audio.ndim > 1:
-        audio = audio.mean(axis=1)
-    if audio.size == 0:
-        return np.zeros(0, dtype=np.float32)
-    if int(sr) != TARGET_SR:
-        audio = torchaudio.functional.resample(torch.from_numpy(audio), int(sr), TARGET_SR).numpy()
-    return audio.astype(np.float32)
 
 
 def load_model(name: str, device: str):
