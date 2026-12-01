@@ -112,6 +112,9 @@
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_finetune_configs.py": {
   "env": "setup"
  },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_finetune_core.py": {
+  "env": "setup"
+ },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_finetune_hparams_read.py": {
   "env": "setup",
   "graph": true
