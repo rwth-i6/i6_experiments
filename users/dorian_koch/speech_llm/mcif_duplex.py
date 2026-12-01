@@ -412,6 +412,13 @@ def mcif_eval_venv():
     return _v()
 
 
+def mcif_eval_python() -> tk.Path:
+    """The scorer venv's ``bin/python`` as a path. ``McifEvalJob`` runs ``<dir of python_exe>/mcif_eval``, so it needs
+    the interpreter's own path: the venv's ``out_python_path`` is a Variable, whose ``get_path()`` is the file holding
+    the path (``output/venv_python_path``), not the interpreter."""
+    return mcif_eval_venv().creator.out_env_path.join_right("bin/python")
+
+
 def _mcif_data():
     """The prefix-LM setup's MCIF data job (short track) and its references."""
     from speech_llm.prefix_lm.sis_recipe.data.mcif import get_mcif_hf_ogg
@@ -429,7 +436,7 @@ def mcif_score(hyps: dict, *, prefix: str) -> dict:
     out = {}
     for lang, h in hyps.items():
         j = McifEvalJob(hyp_text_dict=h, track="short", lang=lang, ref=data.out_refs[lang],
-                        python_exe=mcif_eval_venv(), mwer_segmenter_root=McifMwerSegmenter().out_root)  # fmt: skip
+                        python_exe=mcif_eval_python(), mwer_segmenter_root=McifMwerSegmenter().out_root)  # fmt: skip
         j.rqmt = {"gpu": 1, "cpu": 4, "mem": 32, "time": 2}
         j.add_alias(f"{prefix}/{lang}/eval")
         tk.register_output(f"{prefix}/{lang}/report.json", j.out_report)

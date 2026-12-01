@@ -16,6 +16,9 @@ start three driver processes that exit before any model loads).
 [7] the real drivers: base Moshi refuses ``--clip_prompts`` (no text-prompt channel: argparse exit 2); PersonaPlex and
     Haru accept it and fail on a clip without a prompt BEFORE loading a model.
 [8] a worker error during transcription, or a failed start handshake, is raised and the worker process is shut down (never left on the GPU).
+[9] ``mcif_score`` builds the real ``McifEvalJob`` whose scorer (``<dir of python_exe>/mcif_eval``, as its ``run``
+    derives it) is an executable file: passing the venv's Variable put it at ``output/mcif_eval`` and every eval
+    failed with FileNotFoundError (2026-12-01). Needs the built ``mcif_eval_venv``.
 """
 
 from __future__ import annotations
@@ -246,6 +249,7 @@ sys.stdin.buffer.read()
 
 FAKE_WORKER = """import os, pickle, struct, sys
 open(os.environ["MCIF_FAKE_PID"], "w").write(str(os.getpid()))
+
 def w(o):
     b = pickle.dumps(o); sys.stdout.buffer.write(struct.pack("<Q", len(b)) + b); sys.stdout.buffer.flush()
 w({"ready": True})
@@ -281,8 +285,22 @@ def c8():
                 check(want in str(e) and not alive, f"[8] {what} raised ({e}) and the worker shut down: alive={alive}")
 
 
+def c9():
+    from sisyphus import tk
+
+    from speech_llm.full_duplex.sis_recipe.doriank.track_mcif import use_cluster_ffmpeg
+
+    use_cluster_ffmpeg()  # the MCIF data job reads ffmpeg at construction
+    rep = md.mcif_score({"de": tk.Path("/dev/null")}, prefix="probe/check_mcif_duplex")["de"]
+    job = rep.creator
+    scorer = os.path.join(os.path.dirname(job.python_exe.get_path()), "mcif_eval")
+    check(os.path.isfile(scorer) and os.access(scorer, os.X_OK), f"[9] McifEvalJob's scorer is an executable: {scorer}")
+
+
 if __name__ == "__main__":
-    for c in (c1, c2, c3, c4, c5, c6, c7, c8):
-        c()
+    only = sys.argv[1:]  # e.g. ``c9``: run just these checks
+    for c in (c1, c2, c3, c4, c5, c6, c7, c8, c9):
+        if not only or c.__name__ in only:
+            c()
     print(f"\n{len(FAILS)} FAIL" if FAILS else "\nALL PASS")
     sys.exit(1 if FAILS else 0)
