@@ -480,6 +480,8 @@ class RlVoicePool(Job):
         self.new, self.train_only, self.real = dict(new), dict(train_only), real
         self.references, self.heldout_exclude = list(references), list(heldout_exclude)
         self.lang, self.n_heldout, self.min_train, self.seed = lang, int(n_heldout), int(min_train), int(seed)
+        assert self.n_heldout % 2 == 0, f"n_heldout {n_heldout}: half female, half male"
+        assert self.references, "RlVoicePool: the privacy filter needs real reference speakers"
         self.voice_sec, self.min_active, self.real_min_active = float(voice_sec), float(min_active), float(real_min_active)
         self.thresholds = dict(thresholds or {"ecapa": 0.570, "wespeaker": 0.635})
         self.out_train = self.output_path("train", directory=True)
