@@ -118,11 +118,16 @@ def ensure_json(path: str, obj) -> bool:
     except (OSError, ValueError):  # missing, truncated or not JSON
         pass
     tmp = f"{path}.tmp.{os.getpid()}"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False, indent=1)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:  # a kill mid-write: the final name keeps what it had, the temp goes
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
     return True
 
 
