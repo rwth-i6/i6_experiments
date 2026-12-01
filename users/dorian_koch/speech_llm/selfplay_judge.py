@@ -25,6 +25,8 @@ from sisyphus import Job, Task, tk
 from .common import json_schema_format, map_concurrent, vllm_gpu_mem_gb, vllm_server
 from .label_free_hash import hash_bytes, label_free_hash, values_canon  # noqa: F401
 
+from speech_llm.full_duplex.dialogue_text import EMPTY_TRANSCRIPT, two_sided_transcript  # noqa: F401  (re-exported)
+
 #: Versioned rubrics. The CONTENT is hashed into every job (``rubric_digest``): editing one re-runs.
 COHERENCE_RUBRICS = {
     "coherence_v1": {
@@ -59,9 +61,6 @@ _JUDGE_JSON_SCHEMA = {
     "additionalProperties": False,
 }
 
-#: The transcript of a conversation with no recognised word on either channel (still rated).
-EMPTY_TRANSCRIPT = "(no words were recognised on either channel)"
-
 #: Requests in flight against the vLLM server (run-side, not hashed; persona_prompts measured 192 for
 #: gpt-oss-120b on one H100).
 JUDGE_CONCURRENCY = 192
@@ -80,27 +79,6 @@ PINNED_RUBRIC_DIGESTS = {"coherence_v1": "1512cf772a9ab49b"}
 def _with_rubric_digest(a: dict) -> dict:
     digest = rubric_digest(a["rubric"])
     return a if digest == PINNED_RUBRIC_DIGESTS.get(a["rubric"]) else {**a, "rubric_digest": digest}
-
-
-def two_sided_transcript(words_a: list[dict], words_b: list[dict], dur: float, gap: float = 1.5) -> str:
-    """Both channels as utterances (one channel's consecutive words < ``gap`` s apart), ordered by onset,
-    ``[12.3] A: ...`` per line. Words with an onset outside ``[0, dur)`` are dropped (the real rows' first
-    word can start before the window). Same grouping rule as ``persona_prompts._dialogue_text``."""
-    utts = []
-    for who, ws in (("A", words_a), ("B", words_b)):
-        cur = None
-        for w in sorted((w for w in ws if 0 <= float(w["start"]) < dur), key=lambda w: float(w["start"])):
-            s, e = float(w["start"]), float(w["end"])
-            if cur and s - cur["end"] < gap:
-                cur["words"].append(str(w["text"]))
-                cur["end"] = e
-            else:
-                cur = {"who": who, "start": s, "end": e, "words": [str(w["text"])]}
-                utts.append(cur)
-    utts.sort(key=lambda u: (u["start"], u["who"]))
-    if not utts:
-        return EMPTY_TRANSCRIPT
-    return "\n".join(f"[{u['start']:.1f}] {u['who']}: {' '.join(u['words'])}" for u in utts)
 
 
 def bootstrap_ci(xs: list[float], n_boot: int = 10000, seed: int = 0) -> tuple[float, float] | None:

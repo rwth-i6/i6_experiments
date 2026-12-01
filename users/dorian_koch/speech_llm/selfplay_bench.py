@@ -48,6 +48,7 @@ from .selfplay_judge import EMPTY_TRANSCRIPT, two_sided_transcript  # noqa: F401
 
 # module level: a Sisyphus worker cannot import a recipe package lazily after its chdir (check_worker_lazy_imports)
 from speech_llm.full_duplex.comprehension_tasks import KINDS as COMPREHENSION_KINDS
+from speech_llm.full_duplex.dialogue_text import parse_judge_reply as parse_reply
 
 #: Scenario sets, versioned. The CONTENT is hashed into every job (``scenario_digest``): editing one re-runs.
 #: ``(category, name, prompt A, prompt B)``; the Minimal line is prepended by ``SelfPlayScenarioSet``.
@@ -983,24 +984,7 @@ def parse_judge_reply(raw: str) -> dict:
     """``{metric: {"score": int 1-5, "reason": str}}`` from a judge reply, or ValueError. Takes the outermost
     ``{...}``; every metric must be present with an INTEGER score in 1..5 (no bools, floats, strings) and a
     non-empty reason (whitespace collapsed, capped at ``SPJ2_REASON_CHARS``)."""
-    raw = (raw or "").strip()
-    i, j = raw.find("{"), raw.rfind("}")
-    if i < 0 or j <= i:
-        raise ValueError("no JSON object in the reply")
-    d = json.loads(raw[i : j + 1])
-    out = {}
-    for m in SPJ2_METRICS:
-        item = d.get(m) if isinstance(d, dict) else None
-        if not isinstance(item, dict):
-            raise ValueError(f"{m}: missing")
-        s = item.get("score")
-        if isinstance(s, bool) or not isinstance(s, int) or s not in (1, 2, 3, 4, 5):
-            raise ValueError(f"{m}: score {s!r}")
-        reason = " ".join(str(item.get("reason") or "").split())
-        if not reason:
-            raise ValueError(f"{m}: empty reason")
-        out[m] = {"score": s, "reason": reason[:SPJ2_REASON_CHARS]}
-    return out
+    return parse_reply(raw, SPJ2_METRICS, SPJ2_REASON_CHARS)
 
 
 def derived_scores(scores: dict) -> dict:

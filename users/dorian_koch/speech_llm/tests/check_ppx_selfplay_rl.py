@@ -334,9 +334,13 @@ def check_routing():
 # ---- 4. reward -----------------------------------------------------------------------------------------------------
 def _i6_namespace():
     """The i6 originals, cut out by AST (``selfplay_bench`` / ``selfplay_judge`` import sisyphus)."""
-    ns = {"json": json, "hashlib": __import__("hashlib")}
+    import dialogue_text
+
+    # the transcript builder and the reply parser are ONE shared copy (``dialogue_text``; ``check_dialogue_text.py``
+    # holds the parity against the old per-module copies); ``selfplay_bench.parse_judge_reply`` binds it as ``parse_reply``
+    ns = {"json": json, "hashlib": __import__("hashlib"), "parse_reply": dialogue_text.parse_judge_reply,
+          "EMPTY_TRANSCRIPT": dialogue_text.EMPTY_TRANSCRIPT, "two_sided_transcript": dialogue_text.two_sided_transcript}  # fmt: skip
     for fname, names in (
-        ("selfplay_judge.py", ("EMPTY_TRANSCRIPT", "two_sided_transcript")),
         ("selfplay_bench.py", ("SPJ2_METRICS", "SPJ2_REASON_CHARS", "SPJ2_RUBRICS", "_ITEM_SCHEMA", "SPJ2_JSON_SCHEMA",
                                "render_judge_message", "parse_judge_reply")),
     ):  # fmt: skip
