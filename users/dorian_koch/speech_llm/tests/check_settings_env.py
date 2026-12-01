@@ -1,10 +1,16 @@
-"""Every environment variable a graph job asserts at run time is set by the setup's ``settings.py``.
+"""Every environment variable a graph job asserts at run time reaches the job's process.
 
-Jobs read these from ``DEFAULT_ENVIRONMENT_SET``; ``settings.py`` is not in git, so a variable a shared job module
-starts to require (e.g. prefix_lm's ``raw_download`` scratch dir) is missing on this setup until someone adds it, and
-every job using it dies in its first second. What would go wrong without this guard:
+``settings.py`` is not in git, so a variable a shared job module starts to require (e.g. prefix_lm's
+``raw_download`` scratch dir) is missing on this setup until someone adds it, and every job using it dies in its
+first second. Where to add it is a trap: with ``CLEANUP_ENVIRONMENT = False`` sisyphus never applies
+``DEFAULT_ENVIRONMENT_SET`` (``sisyphus/job.py``); a job inherits the process env of the manager / worker, and
+``settings.py`` runs in both. So this guard drives the worker's path in a fresh interpreter with the variable
+removed: load the real settings (``sisyphus.global_settings``), build a Job, apply its environment the way
+``sisyphus/worker.py`` does (``job._sis_environment.modify_environment()``), then read ``os.environ``.
+What would go wrong without this guard:
   * ``SPEECH_LLM_RAW_SCRATCH_DIR`` unset -> EuroParl-ST / CoVoST2 / GigaST / LibriSQA data jobs fail with
-    "env var not set" (happened 2026-12-01 on the first EuroParl-ST build)
+    "env var not set" (2026-12-01, the first EuroParl-ST build: twice, the second time because the fix went into
+    ``DEFAULT_ENVIRONMENT_SET``, which the first version of this guard read and wrongly passed)
   * the variable set but its directory missing or unwritable -> the same jobs fail at ``makedirs``
 
 The variable names are imported from the modules that read them, so a rename there is followed here.
@@ -15,7 +21,9 @@ Run from the setup root:
 """
 
 import argparse
+import json
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -27,6 +35,23 @@ sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 FAILS = []
+
+# Runs in a fresh interpreter: what a sisyphus worker sees before and while running a task.
+_PROBE = """
+import json, os, sys
+sys.path[:0] = [{recipe!r}, {sisyphus!r}]
+from sisyphus import global_settings as gs
+from sisyphus.job import Job
+
+class _Probe(Job):
+    def tasks(self):
+        return []
+
+job = _Probe()
+if getattr(job, "_sis_environment", None):
+    job._sis_environment.modify_environment()
+print("PROBE_ENV " + json.dumps({{v: os.environ.get(v) for v in {names!r}}}))
+"""
 
 
 def check(name, ok, detail=""):
@@ -42,18 +67,29 @@ def required_dirs():
     return {raw_download.ENV_VAR: "prefix_lm raw_download (EuroParl-ST, CoVoST2, GigaST, LibriSQA data jobs)"}
 
 
+def job_env(names, settings):
+    env = {k: v for k, v in os.environ.items() if k not in names}
+    if settings:
+        env["SIS_GLOBAL_SETTINGS_FILE"] = os.path.abspath(settings)
+    code = _PROBE.format(recipe=str(SETUP / "recipe"), sisyphus=str(SETUP / "recipe" / "sisyphus"), names=list(names))
+    res = subprocess.run(
+        [sys.executable, "-c", code], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False
+    )
+    out = res.stdout.decode("utf8", "replace")
+    line = next((x for x in out.splitlines() if x.startswith("PROBE_ENV ")), None)
+    assert res.returncode == 0 and line, f"probe failed (rc {res.returncode}):\n{out[-3000:]}"
+    return json.loads(line[len("PROBE_ENV ") :])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--settings", help="settings file to check instead of the setup's settings.py")
     a = ap.parse_args()
-    if a.settings:
-        os.environ["SIS_GLOBAL_SETTINGS_FILE"] = os.path.abspath(a.settings)
-    from sisyphus import global_settings as gs
-
-    env = gs.DEFAULT_ENVIRONMENT_SET
-    for var, who in required_dirs().items():
-        val = env.get(var)
-        check(f"{var} set ({who})", bool(val), f"not in DEFAULT_ENVIRONMENT_SET of {gs.GLOBAL_SETTINGS_FILE}")
+    need = required_dirs()
+    got = job_env(list(need), a.settings)
+    for var, who in need.items():
+        val = got.get(var)
+        check(f"{var} reaches the job ({who})", bool(val), "unset in the worker after the job env is applied")
         if not val:
             continue
         ok = os.path.isdir(val)
