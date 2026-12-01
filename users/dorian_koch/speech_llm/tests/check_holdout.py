@@ -181,7 +181,59 @@ def check_eval_actually_runs():
     print("[ok] eval_fn is gated on the eval source that was actually built")
 
 
+def _eval_source_and_gate(src: str):
+    """``_build_eval_source`` and the ``eval_fn=`` gate of a (possibly mutated) launcher source, on the REAL
+    ``read_knobs`` of a ``holdout_every`` + ``eval_fixed_batches`` config, the loaders replaced by a stub stream ->
+    (fixed batches built, eval_fn passed to run_training)."""
+    import moshi_family.moshi_train_data as mtd
+
+    g: dict = {"__name__": "moshi_family.moshi_finetune_launcher"}
+    exec(compile(src, "<launcher>", "exec"), g)
+    knobs = g["read_knobs"]({"train_data": "/fake/corpus", "holdout_every": 4, "eval_fixed_batches": True,
+                             "eval_batches": 3})  # fmt: skip
+    real = mtd.build_mixed_data_loader
+    mtd.build_mixed_data_loader = lambda *a, **k: iter(range(10**6))
+    try:
+        eval_iter, fixed = g["_build_eval_source"](knobs, None, [("/fake/corpus", 1.0, None)], log=lambda m: None)
+    finally:
+        mtd.build_mixed_data_loader = real
+    gate = eval_fn_gate_src(src)
+    passed = eval(compile(ast.Expression(gate), "<gate>", "eval"), {"eval_iter": eval_iter, "fixed_batches": fixed})
+    return fixed, bool(passed)
+
+
+def eval_fn_gate_src(src: str) -> ast.AST:
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "run_training":
+            for kw in node.keywords:
+                if kw.arg == "eval_fn":
+                    return kw.value.test
+    raise AssertionError("no run_training(eval_fn=...) call")
+
+
+def check_fixed_batches_evaluate():
+    """eval_fixed_batches (2026-12-01): the real knob reader + eval-source builder + run_training gate. Two bugs, both
+    silent until an arm set the knob: the 2026-11-26 launcher split read ``knobs.evalfixed_batches_batches`` (an
+    AttributeError at startup for every holdout/eval_data arm, after the model load), and the gate passed eval_fn only
+    when ``eval_iter`` was set, which the fixed-batch path sets to None (no eval at all)."""
+    src = (LIB / "moshi_family/moshi_finetune_launcher.py").read_text()
+    fixed, passed = _eval_source_and_gate(src)
+    assert fixed == [0, 1, 2] and passed, (fixed, passed)
+    # CAN FAIL: each bug re-introduced in the real source is caught.
+    bad_attr = src.replace("knobs.eval_fixed_batches:", "knobs.evalfixed_batches_batches:", 1)
+    assert bad_attr != src
+    try:
+        _eval_source_and_gate(bad_attr)
+        raise AssertionError("self-test: the misspelt knob no longer fails")
+    except AttributeError:
+        pass
+    bad_gate = src.replace("(eval_iter is not None or fixed_batches is not None)", "eval_iter is not None", 1)
+    assert bad_gate != src and _eval_source_and_gate(bad_gate) == ([0, 1, 2], False), "self-test: old gate not caught"
+    print("[ok] eval_fixed_batches builds its batches and run_training gets the eval_fn (both old bugs caught)")
+
+
 if __name__ == "__main__":
+    check_fixed_batches_evaluate()
     check_disjoint_and_covering()
     check_deterministic_across_calls()
     check_disabled_is_a_noop()

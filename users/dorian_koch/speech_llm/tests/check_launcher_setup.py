@@ -34,7 +34,10 @@ alone and deadlocks). That rule
 covers the training objective, i.e. calls inside ``loss_step``; eval/diagnostic losses elsewhere may
 use fixed yardstick weights on purpose (base Moshi's held-out losses run at the default pad weight).
 
-Launchers are discovered as ``moshi_family/**/*launcher.py``, so a new one is checked the day it lands.
+Launchers are discovered as ``moshi_family/**/*launcher.py``, so a new one is checked the day it lands. A launcher
+on the shared core (it calls ``finetune_core.run_finetune``) gets ``resume_data_position`` from the core: the seek
+rule is checked on ``finetune_core.py`` and the launcher must read the key (its family's default); its DDP wrapper may
+be built by ``finetune_core.ddp_wrap`` into an attribute (``self.lm = ddp_wrap(...)``) that ``loss_step`` calls.
 
 CAN FAIL: the self-test re-runs every rule on an in-memory mutation of the REAL launcher source that
 re-introduces the bug the rule exists for (each old string asserted present), and requires a flag.
@@ -53,7 +56,11 @@ MOSHI_FAMILY = SETUP / "recipe" / "speech_llm" / "full_duplex" / "moshi_family"
 CONCERNS = ("fp32_master_weights", "resume_data_position", "ddp", "loss_norm", "train_perf")
 #: The duplex CE losses (text + audio streams); ``loss_norm`` is about their denominator.
 DUPLEX_LOSSES = {"moshi_loss", "personaplex_loss", "moshirag_loss", "paper_weight_loss", "duplex_ce_loss"}
-RESUME_CALLS = {"resume_from_checkpoint", "restore_trainer_state"}
+RESUME_CALLS = {"resume_from_checkpoint", "restore_trainer_state", "resume"}
+#: The shared launcher core (not a launcher itself: no ``*launcher.py`` name).
+CORE = MOSHI_FAMILY / "finetune_core.py"
+#: Calls that build a DDP wrapper.
+DDP_BUILDERS = {"DistributedDataParallel", "ddp_wrap"}
 EXPECTED_AT_LEAST = {
     "moshi_finetune_launcher.py",
     "moshirag_finetune_launcher.py",
@@ -96,8 +103,34 @@ def _is_steps_times_accum(node) -> bool:
     return False
 
 
-def analyse(src: str) -> tuple[dict, list[str], dict]:
-    """-> (implemented {concern: bool}, problems that no opt-out excuses, SETUP_OPT_OUTS)."""
+def _seeks(tree, calls) -> tuple[list[int], int | None, int | None]:
+    """(lines of loader calls passing skip_batches=<start_step * grad_accum>, first resume line, first run_training line)."""
+    skip_names = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Assign) and _is_steps_times_accum(n.value):
+            skip_names |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+    resume_line = min((c.lineno for c in calls if _name(c.func) in RESUME_CALLS), default=None)
+    train_line = min((c.lineno for c in calls if _name(c.func) == "run_training"), default=None)
+    seek_lines = [
+        c.lineno
+        for c in calls
+        if isinstance(_kw(c).get("skip_batches"), ast.Name) and _kw(c)["skip_batches"].id in skip_names
+    ]
+    return seek_lines, resume_line, train_line
+
+
+def _target_key(t) -> str | None:
+    """``x`` or ``self.x`` -> its key; anything else None."""
+    if isinstance(t, ast.Name):
+        return t.id
+    if isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name) and t.value.id == "self":
+        return f"self.{t.attr}"
+    return None
+
+
+def analyse(src: str, core_src: str | None = None) -> tuple[dict, list[str], dict]:
+    """-> (implemented {concern: bool}, problems that no opt-out excuses, SETUP_OPT_OUTS). ``core_src``: the shared
+    core's source (default: the file) for a launcher that runs through ``run_finetune``."""
     tree = ast.parse(src)
     problems: list[str] = []
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
@@ -130,34 +163,33 @@ def analyse(src: str) -> tuple[dict, list[str], dict]:
         for c in calls
     )
 
-    # resume_data_position
-    skip_names = set()
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Assign) and _is_steps_times_accum(n.value):
-            skip_names |= {t.id for t in n.targets if isinstance(t, ast.Name)}
-    resume_line = min((c.lineno for c in calls if _name(c.func) in RESUME_CALLS), default=None)
-    train_line = min((c.lineno for c in calls if _name(c.func) == "run_training"), default=None)
-    seek_lines = [
-        c.lineno
-        for c in calls
-        if isinstance(_kw(c).get("skip_batches"), ast.Name) and _kw(c)["skip_batches"].id in skip_names
-    ]
+    # resume_data_position (on the core for a launcher that runs through it)
+    on_core = any(_name(c.func) == "run_finetune" for c in calls)
+    where = ""
+    if on_core:
+        core_tree = ast.parse(core_src if core_src is not None else CORE.read_text())
+        # the core's own sequence only (run_finetune): a resume call inside a helper above it says nothing about order
+        run = next(n for n in ast.walk(core_tree) if isinstance(n, ast.FunctionDef) and n.name == "run_finetune")
+        seek_lines, resume_line, train_line = _seeks(run, [n for n in ast.walk(run) if isinstance(n, ast.Call)])
+        where = "finetune_core.py "
+        if seek_lines and not _reads_key(tree, "resume_data_position"):
+            problems.append("runs through finetune_core but never reads resume_data_position (the core seeks by it)")
+    else:
+        seek_lines, resume_line, train_line = _seeks(tree, calls)
     impl["resume_data_position"] = bool(seek_lines)
     for ln in seek_lines:
         if resume_line is None or ln < resume_line:
-            problems.append(f"line {ln}: the loader seeks BEFORE the checkpoint scan -- start_step is not known yet")
+            problems.append(f"{where}line {ln}: the loader seeks BEFORE the checkpoint scan -- start_step is not known yet")
         if train_line is not None and ln > train_line:
-            problems.append(f"line {ln}: the loader seeks after the training loop started")
+            problems.append(f"{where}line {ln}: the loader seeks after the training loop started")
 
     # ddp + the forward rule
     ddp_names = set()
     for n in ast.walk(tree):
-        if (
-            isinstance(n, ast.Assign)
-            and isinstance(n.value, ast.Call)
-            and _name(n.value.func) == "DistributedDataParallel"
+        if isinstance(n, ast.Assign) and any(
+            isinstance(c, ast.Call) and _name(c.func) in DDP_BUILDERS for c in ast.walk(n.value)
         ):
-            ddp_names |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+            ddp_names |= {k for k in map(_target_key, n.targets) if k is not None}
     loss_steps = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "loss_step"]
     ls_calls = [c for fn in loss_steps for c in ast.walk(fn) if isinstance(c, ast.Call)]
     for c in ls_calls:
@@ -166,7 +198,7 @@ def analyse(src: str) -> tuple[dict, list[str], dict]:
                 f"line {c.lineno}: loss_step calls .{c.func.attr}() -- that bypasses DDP's reducer (no grad "
                 f"sync) and FSDP's all-gather; call the (wrapped) module instead"
             )
-    calls_wrapper = any(isinstance(c.func, ast.Name) and c.func.id in ddp_names for c in ls_calls)
+    calls_wrapper = any(_target_key(c.func) in ddp_names for c in ls_calls)
     impl["ddp"] = bool(ddp_names) and calls_wrapper
     reads_world = any(isinstance(n, ast.Constant) and n.value == "WORLD_SIZE" for n in ast.walk(tree))
     if ddp_names and loss_steps and not calls_wrapper:
@@ -227,8 +259,8 @@ def analyse(src: str) -> tuple[dict, list[str], dict]:
     return impl, problems, opt_outs
 
 
-def verdict(src: str) -> list[str]:
-    impl, problems, opt_outs = analyse(src)
+def verdict(src: str, core_src: str | None = None) -> list[str]:
+    impl, problems, opt_outs = analyse(src, core_src)
     out = list(problems)
     for c in CONCERNS:
         if impl[c] and c in opt_outs:
@@ -249,7 +281,7 @@ MUTATIONS = [
     ),
     (
         "audex/finetune_launcher.py",
-        "                text_pad_weight=full_stage1_text_pad_weight,\n",
+        "                text_pad_weight=self.full_stage1_text_pad_weight,\n",
         "",
         "bug 2: the full_stage1 moshi_loss call drops text_pad_weight",
         "lacks ['text_pad_weight']",
@@ -262,15 +294,29 @@ MUTATIONS = [
         "calls .forward_train()",
     ),
     (
-        "moshirag_finetune_launcher.py",
-        "loader = _make_loader(skip_batches=_skip)",
-        "loader = _make_loader()",
-        "bug 4: MoshiRAG restarts its data stream on resume",
+        "finetune_core.py -> moshirag_finetune_launcher.py",
+        "loader = adapter.make_loader(skip_batches=skip)",
+        "loader = adapter.make_loader()",
+        "bug 4: the core (MoshiRAG) restarts its data stream on resume",
         "resume_data_position: neither",
     ),
     (
+        "finetune_core.py -> haru/finetune_launcher.py",
+        "    start_step = ckpts.resume()\n",
+        "    start_step = 0\n",
+        "the core seeks without a checkpoint scan (Haru)",
+        "seeks BEFORE the checkpoint scan",
+    ),
+    (
         "moshirag_finetune_launcher.py",
-        ', weighted_mean=loss_norm == "weight")',
+        "out = self.lm(codes, condition_tensors=None, ref_schedule=ref_schedule)",
+        "out = self.core(codes, condition_tensors=None, ref_schedule=ref_schedule)",
+        "MoshiRAG loss_step calls the unwrapped LM (no grad sync)",
+        "loss_step never calls it",
+    ),
+    (
+        "moshirag_finetune_launcher.py",
+        ', weighted_mean=self.k.loss_norm == "weight")',
         ")",
         "bug 5: MoshiRAG reads loss_norm and ignores it",
         "reads loss_norm but",
@@ -338,10 +384,16 @@ def main():
         else:
             print(f"[ok] {r:36s} {summary}")
     print()
+    core_src = CORE.read_text()
     for r, old, new, what, expect in MUTATIONS:
-        src = rel[r].read_text()
-        assert old in src, f"self-test: {r} no longer contains {old!r} -- update the mutation for {what!r}"
-        flagged = [f for f in verdict(src.replace(old, new, 1)) if expect in f]
+        if r.startswith("finetune_core.py -> "):  # mutate the core, judge a launcher on it
+            r = r.split(" -> ")[1]
+            assert old in core_src, f"self-test: finetune_core.py no longer contains {old!r} -- update {what!r}"
+            flagged = [f for f in verdict(rel[r].read_text(), core_src.replace(old, new, 1)) if expect in f]
+        else:
+            src = rel[r].read_text()
+            assert old in src, f"self-test: {r} no longer contains {old!r} -- update the mutation for {what!r}"
+            flagged = [f for f in verdict(src.replace(old, new, 1)) if expect in f]
         if flagged:
             print(f"[ok] can fail: {what:58s} -> {flagged[0][:90]}")
         else:

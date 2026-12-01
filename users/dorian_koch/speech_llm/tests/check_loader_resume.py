@@ -314,7 +314,7 @@ def seek_problems(src):
         for k in c.keywords
         if k.arg == "skip_batches" and isinstance(k.value, ast.Name) and k.value.id in skip_names
     ]
-    resume = [c.lineno for c in calls if name(c.func) in ("resume_from_checkpoint", "restore_trainer_state")]
+    resume = [c.lineno for c in calls if name(c.func) in ("resume_from_checkpoint", "restore_trainer_state", "resume")]
     train = [c.lineno for c in calls if name(c.func) == "run_training"]
     if not seeks:
         return ["no loader call passes skip_batches=<start_step * grad_accum>"]
@@ -330,21 +330,40 @@ def seek_problems(src):
 BORN_SEEKING = {"haru/finetune_launcher.py"}
 
 
+def core_sequence_src() -> str:
+    """``finetune_core.run_finetune``'s source: the seek of every launcher on the shared core."""
+    import ast
+
+    src = (SETUP / "recipe/speech_llm/full_duplex/moshi_family/finetune_core.py").read_text()
+    fn = next(n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == "run_finetune")
+    return ast.get_source_segment(src, fn)
+
+
 def check_every_launcher_seeks_by_steps_times_grad_accum():
     srcs = _launcher_sources()
-    streamed = {r: s for r, s in srcs.items() if "run_training(" in s}
+    core = core_sequence_src()
+    streamed = {r: s for r, s in srcs.items() if "run_training(" in s or "run_finetune(" in s}
     check(len(streamed) >= 4, f"{len(streamed)} launchers train through run_training: {sorted(streamed)}")
     for r, src in streamed.items():
-        probs = seek_problems(src)
-        check(not probs, f"{r}: seeks by start_step * grad_accum after the checkpoint scan {probs or ''}")
+        on_core = "run_finetune(" in src  # the core seeks for it (finetune_core.run_finetune)
+        probs = seek_problems(core if on_core else src)
+        check(not probs, f"{r}: seeks by start_step * grad_accum after the checkpoint scan {probs or ''}"
+              + (" (in finetune_core)" if on_core else ""))  # fmt: skip
         if r != "moshi_finetune_launcher.py":
             # Old runs must resume exactly as they trained: the seek is opt-in, default off. A launcher born
             # after the seek (BORN_SEEKING) has no such runs and seeks by default.
             default = r in BORN_SEEKING
             check(
-                f'cfg.get("resume_data_position", {default})' in src and "resume_data_position else 0" in src,
+                f'cfg.get("resume_data_position", {default})' in src
+                and "resume_data_position else 0" in (core if on_core else src),
                 f"{r}: the seek is gated on resume_data_position (default {default})",
             )
+    # Can fail: the core with its seek undone or seeking before the checkpoint scan.
+    for old, new, what in (
+        ("make_loader(skip_batches=skip)", "make_loader(skip_batches=0)", "the core builds the loader without the seek"),
+        ("start_step = ckpts.resume()", "start_step = 0", "the core seeks with no checkpoint scan"),
+    ):
+        check(old in core and seek_problems(core.replace(old, new, 1)), f"can fail: {what} is flagged")
     # Can fail: the moshi launcher with the 2026-09-16 fix undone, and one seeking by STEPS.
     moshi = srcs["moshi_finetune_launcher.py"]
     for old, new, what in (

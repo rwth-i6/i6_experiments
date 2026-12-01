@@ -254,16 +254,16 @@ def unpruned_launchers(moshi_family_dir: Path) -> list:
 MF = Path(os.getcwd()) / "recipe" / "speech_llm" / "full_duplex" / "moshi_family"
 bad = unpruned_launchers(MF)
 assert not bad, f"save_trainer_state without a following prune_optimizer_state: {bad}"
-# ...and the scan can fail: a copy of the RL launcher with its prune removed is reported.
-# (the RL launchers save through train_loop.commit_checkpoint, which prunes; the MoshiRAG launcher calls both itself)
+# ...and the scan can fail: a save that writes the sidecar and never prunes is reported. (The RL launchers and every
+# launcher on finetune_core save through train_loop.commit_checkpoint, which prunes; the Moshi and PersonaPlex
+# launchers call both themselves.)
 fake = Path(tempfile.mkdtemp(prefix="unpruned-")) / "moshi_family"
 fake.mkdir(parents=True)
-rl_src = (MF / "moshirag_finetune_launcher.py").read_text()
-assert "prune_optimizer_state(out_dir" in rl_src
-(fake / "moshirag_finetune_launcher.py").write_text(rl_src.replace("prune_optimizer_state(out_dir", "pass  # (out_dir"))
-assert unpruned_launchers(fake) == [
-    f"moshirag_finetune_launcher.py:{rl_src.count(chr(10), 0, rl_src.index('save_trainer_state(ckpt_dir')) + 1}"
-], unpruned_launchers(fake)
+ok_src = "def save_fn(step):\n    save_trainer_state(ckpt_dir, step=step, optimizer=opt)\n    prune_optimizer_state(out_dir)\n"
+(fake / "x_launcher.py").write_text(ok_src)
+assert unpruned_launchers(fake) == [], unpruned_launchers(fake)
+(fake / "x_launcher.py").write_text(ok_src.replace("prune_optimizer_state(out_dir", "pass  # (out_dir"))
+assert unpruned_launchers(fake) == ["x_launcher.py:2"], unpruned_launchers(fake)
 print("[ok] every launcher prunes after saving its sidecar (and the scan reports one that does not)")
 
 print("\ncheckpoint/resume round-trips, and refuses every partial checkpoint")
