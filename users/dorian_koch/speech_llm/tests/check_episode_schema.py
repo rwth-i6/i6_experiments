@@ -5,9 +5,9 @@ valid, loads fine, indexes fine, and is silently missing the data the entire who
 exists to capture. `speaker_embeddings` in particular is only obtainable during the one 173 GPU-h
 pass we are paying for; noticing later that the column was never written means re-running all of it.
 
-The other half is regression: `podcast_duplex_main.py` is the TESTED path and the reference the new
-one is validated against, so its schema must be byte-for-byte what it was before the episode schema
-was added. Adding a branch to a shared function is exactly how that gets broken quietly.
+The other half is regression: the dialogue schema (still written by `podcast_slice_main.py` via
+`part_features("dialogue")`) must be byte-for-byte what it was before the episode schema was added.
+Adding a branch to a shared function is exactly how that gets broken quietly.
 
 Runs on the login node: `datasets` and `moshi_family.podcast_ingest_main` are stubbed, and the real
 `codes_features` key list is recovered from its SOURCE by AST so the base schema is still pinned to

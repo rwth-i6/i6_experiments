@@ -297,7 +297,6 @@ max-statements = 80
 "**/full_duplex/moshi_family/personaplex/train_data.py" = ["PLW0108", "SIM115"]
 "**/full_duplex/moshi_family/personaplex/voice_reembed.py" = ["C901", "PERF401"]
 "**/full_duplex/moshi_family/podcast_asr.py" = ["PERF401"]
-"**/full_duplex/moshi_family/podcast_duplex_main.py" = ["B904", "C901", "PERF401", "PLR0912", "PLR0915", "SIM105"]
 "**/full_duplex/moshi_family/podcast_episode_main.py" = ["B904", "PERF401", "SIM105"]
 "**/full_duplex/moshi_family/podcast_ingest_main.py" = ["B904", "C901", "PERF401", "PLR0912", "PLR0915", "SIM105", "SIM108", "SIM115"]
 "**/full_duplex/moshi_family/podcast_mimi_encode.py" = ["PERF401", "SIM115"]

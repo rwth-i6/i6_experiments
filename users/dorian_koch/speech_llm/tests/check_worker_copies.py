@@ -1,12 +1,10 @@
 """Guard: helpers deliberately COPIED between standalone worker scripts stay identical.
 
-Why (duplication audit item 8, 2026-10-12): ``podcast_duplex_main.py`` (JRE separation, DuplexChat venv) and
-``podcast_episode_main.py`` (episode diarisation, DuplexChat venv) run as standalone scripts in a foreign venv
-(torch 2.11) that must not import the ``moshi_family`` package, so they cannot share a module and each carries its
-own ``ffmpeg_to_wav`` / ``download`` / ``xcorr``. ``ffmpeg_to_wav`` is the TIME BASE of every diarised span (its own
-docstring: "Keep the flags identical to podcast_duplex_main.ffmpeg_to_wav"), ``xcorr`` is the only check that
-separation happened. Today: ``ffmpeg_to_wav`` and ``download`` are AST-identical (docstrings and comments aside),
-``xcorr`` is written differently but computes the same float64 zero-lag Pearson correlation.
+Why (duplication audit item 8, 2026-10-12): ``podcast_episode_main.py`` (episode diarisation, DuplexChat venv) and ``podcast_ingest_main.py`` run as
+standalone scripts in a foreign venv (torch 2.11) that must not import the ``moshi_family`` package, so they cannot
+share a module and each carries its own ``next_part_index`` / ``xcorr``. ``xcorr`` is the only check that
+separation happened. (Until 2026-12 a third copy, ``podcast_duplex_main.py``, also carried ``ffmpeg_to_wav`` and
+``download``; that worker was deleted with ``PodcastDuplexIngest``, so those pairs are gone.)
 
 Open Yap (``openyap_ingest_main.py``, ``openyap_common.py``) copies the JRE reference-clip rule: the exclusive-span
 cut, the clip-length constants and the zero-lag ``xcorr``. Both write ``speaker_ref_meta_json`` that
@@ -31,19 +29,16 @@ import numpy as np
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 MF = SETUP / "recipe" / "speech_llm" / "full_duplex" / "moshi_family"
-A, B = "podcast_duplex_main.py", "podcast_episode_main.py"
+B = "podcast_episode_main.py"
 OY, OC = "openyap_ingest_main.py", "openyap_common.py"
 PI = "podcast_ingest_main.py"
-FILES = (A, B, OY, OC, PI)
+FILES = (B, OY, OC, PI)
 #: (file a, function in a, file b, function in b)
 AST_PAIRS = [
-    (A, "ffmpeg_to_wav", B, "ffmpeg_to_wav"),
-    (A, "download", B, "download"),
     (B, "_exclusive_spans", OC, "exclusive_spans"),
-    (PI, "next_part_index", A, "next_part_index"),
     (PI, "next_part_index", B, "next_part_index"),
 ]
-NUMERIC_PAIRS = [(A, "xcorr", B, "xcorr"), (B, "xcorr", OY, "zero_lag_xcorr")]
+NUMERIC_PAIRS = [(B, "xcorr", OY, "zero_lag_xcorr")]
 CONST_PAIRS = [(B, OY, "SPEAKER_REF_SEC"), (B, OY, "SPEAKER_REF_MIN_EXCLUSIVE_SEC")]
 
 
@@ -107,8 +102,7 @@ def check(srcs: dict[str, str]) -> list[str]:
 
 
 MUTATIONS = [
-    (B, '            "-ar",\n', '            "-r",\n', "one ffmpeg_to_wav copy changes a flag", "ffmpeg_to_wav"),
-    (A, "    x, y = x - x.mean(), y - y.mean()\n", "", "one xcorr copy drops the mean subtraction", "xcorr: input"),
+    (B, "    a -= a.mean()\n", "", "the episode worker xcorr drops the mean subtraction", "zero_lag_xcorr: input"),
     (OY, "    a -= a.mean()\n", "", "the Open Yap xcorr drops the mean subtraction", "zero_lag_xcorr: input"),
     (
         OC,
@@ -118,7 +112,7 @@ MUTATIONS = [
         "exclusive_spans",
     ),
     (OY, "SPEAKER_REF_SEC = 30.0\n", "SPEAKER_REF_SEC = 20.0\n", "the Open Yap clip length changes", "SPEAKER_REF_SEC"),
-    (A, "max(taken, default=-1) + 1", "len(taken)", "one part numbering counts parts", "next_part_index"),
+    (B, "max(taken, default=-1) + 1", "len(taken)", "one part numbering counts parts", "next_part_index"),
 ]
 
 
