@@ -294,12 +294,22 @@ def c9():
     rep = md.mcif_score({"de": tk.Path("/dev/null")}, prefix="probe/check_mcif_duplex")["de"]
     job = rep.creator
     scorer = os.path.join(os.path.dirname(job.python_exe.get_path()), "mcif_eval")
-    check(os.path.isfile(scorer) and os.access(scorer, os.X_OK), f"[9] McifEvalJob's scorer is an executable: {scorer}")
+    venv = md.mcif_eval_venv().creator
+    want = os.path.join(venv.out_env_path.get_path(), "bin", "mcif_eval")
+    check(scorer == want, f"[9] McifEvalJob's scorer is the venv's bin/mcif_eval: {scorer}")
+    if venv._sis_finished():
+        check(os.access(scorer, os.X_OK), f"[9] the built venv's scorer is an executable: {scorer}")
+    else:
+        print(f"SKIP [9] executable check: mcif_eval_venv not built yet ({venv._sis_path()})", flush=True)
 
 
 if __name__ == "__main__":
+    checks = (c1, c2, c3, c4, c5, c6, c7, c8, c9)
     only = sys.argv[1:]  # e.g. ``c9``: run just these checks
-    for c in (c1, c2, c3, c4, c5, c6, c7, c8, c9):
+    unknown = set(only) - {c.__name__ for c in checks}
+    if unknown:
+        sys.exit(f"unknown checks {sorted(unknown)}; known: {[c.__name__ for c in checks]}")
+    for c in checks:
         if not only or c.__name__ in only:
             c()
     print(f"\n{len(FAILS)} FAIL" if FAILS else "\nALL PASS")
