@@ -19,9 +19,13 @@ the evals and the analysis, with each caller's own conventions kept (external-re
 import ast
 import glob
 import importlib.util
+import json
 import math
+import os
 import random
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -326,6 +330,63 @@ with tempfile.TemporaryDirectory() as _td:
     _tmp = Path(_td) / "copy.py"
     _tmp.write_text("def count_words(t):\n    return 0\n")
     check(defs(_tmp) == {"count_words"}, "CAN FAIL: a re-added def is detected by the scan")
+
+print("[3] evalstats imported as a package, no setup tree (only the checkout's src/ on PYTHONPATH, cwd a scratch dir)")
+PROBE = (
+    "import json, math\n"
+    "import speech_llm.full_duplex.analysis_tools.evalstats as es\n"
+    "def j(x):\n"
+    "    return [None if isinstance(v, float) and math.isnan(v) else v for v in x] if isinstance(x, tuple) else x\n"
+    "print(json.dumps({'spoke': [es.spoke('hello'), es.spoke('...'), es.n_words(\"it's a 9-5\")],\n"
+    "  'wilson': [j(es.wilson(1, 1)), j(es.wilson(3, 10)), j(es.wilson(0, 0))],\n"
+    "  'wer': es.wer(['a', 'b', 'c'], ['a', 'x', 'c', 'd']), 'words': es.words('Hi, there! it\\'s 9'),\n"
+    "  'garbled': [es.is_garbled('x' * 30), es.is_garbled('fine')]}))\n"
+)
+WANT = {
+    "spoke": [True, False, OLD_count_words("it's a 9-5")],
+    "wilson": [list(OLD_wilson_evalstats(1, 1)), list(OLD_wilson_evalstats(3, 10)), [None, None]],
+    "wer": OLD_wer(["a", "b", "c"], ["a", "x", "c", "d"]),
+    "words": OLD_words("Hi, there! it's 9"),
+    "garbled": [OLD_is_garbled("x" * 30), OLD_is_garbled("fine")],
+}
+
+
+def run_probe(src_dir):
+    with tempfile.TemporaryDirectory() as scratch:
+        r = subprocess.run(
+            [sys.executable, "-c", PROBE],
+            cwd=scratch,
+            env={"PYTHONPATH": str(src_dir), "PATH": os.environ.get("PATH", ""), "HOME": scratch},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    return (json.loads(r.stdout), "") if r.returncode == 0 else (None, r.stderr[-300:])
+
+
+SRC = (SETUP / "recipe" / "speech_llm").resolve().parent  # the checkout's src/ (recipe/speech_llm links into it)
+got, err = run_probe(SRC)
+check(got == WANT, f"spoke / wilson / wer / words / is_garbled equal the old copies: {err or got}")
+with tempfile.TemporaryDirectory() as td:  # a package tree whose evalstats lost the in-package fallback
+    pkg = Path(td) / "speech_llm" / "full_duplex"
+    (pkg / "analysis_tools").mkdir(parents=True)
+    (Path(td) / "speech_llm" / "__init__.py").write_text("")
+    (pkg / "__init__.py").write_text("")
+    shutil.copy(FD / "text_scoring.py", pkg / "text_scoring.py")
+    es_src = (FD / "analysis_tools" / "evalstats.py").read_text()
+    anchor = "    from speech_llm.full_duplex import text_scoring\n"
+    check(es_src.count(anchor) == 1, "the fallback line is where the mutant expects it")
+    (pkg / "analysis_tools" / "evalstats.py").write_text(es_src)
+    ok_copy, err_copy = run_probe(td)
+    check(ok_copy == WANT, f"the same layout with the real evalstats works: {err_copy or ok_copy}")
+    (pkg / "analysis_tools" / "evalstats.py").write_text(
+        es_src.replace(anchor, "    raise ModuleNotFoundError('text_scoring')\n")
+    )
+    mut, err_mut = run_probe(td)
+    check(
+        mut is None and "ModuleNotFoundError" in err_mut,
+        "CAN FAIL: without the in-package fallback the import chain breaks",
+    )
 
 if FAILURES:
     print(f"\nFAILED ({len(FAILURES)}): {FAILURES[:6]}")

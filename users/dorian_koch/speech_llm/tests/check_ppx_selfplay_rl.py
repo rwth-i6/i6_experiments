@@ -74,6 +74,7 @@ KW.update(
     depformer_dim_feedforward=64, depformer_num_heads=2, depformer_num_layers=1, dep_q=16,
 )  # fmt: skip
 I6 = os.path.join(os.getcwd(), "recipe", "i6_experiments", "users", "dorian_koch", "speech_llm")
+FD = os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex")
 FAIL: list = []
 
 
@@ -332,14 +333,38 @@ def check_routing():
 
 
 # ---- 4. reward -----------------------------------------------------------------------------------------------------
-def _i6_namespace():
-    """The i6 originals, cut out by AST (``selfplay_bench`` / ``selfplay_judge`` import sisyphus)."""
-    import dialogue_text
+def _dialogue_bindings(src, fname="<src>"):
+    """The names a file's REAL ``dialogue_text`` import statements bind: exactly those ``ImportFrom`` nodes (any depth,
+    ``speech_llm.full_duplex.`` stripped because ``full_duplex`` is on this guard's path) executed into a fresh dict.
+    Nothing is injected: a name the file stopped importing is simply absent."""
+    out = {}
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[-1] == "dialogue_text":
+            mod = ast.ImportFrom(module="dialogue_text", names=node.names, level=0)
+            exec(compile(ast.Module([ast.fix_missing_locations(mod)], []), fname, "exec"), out)
+    return {k: v for k, v in out.items() if k != "__builtins__"}
 
-    # the transcript builder and the reply parser are ONE shared copy (``dialogue_text``; ``check_dialogue_text.py``
-    # holds the parity against the old per-module copies); ``selfplay_bench.parse_judge_reply`` binds it as ``parse_reply``
-    ns = {"json": json, "hashlib": __import__("hashlib"), "parse_reply": dialogue_text.parse_judge_reply,
-          "EMPTY_TRANSCRIPT": dialogue_text.EMPTY_TRANSCRIPT, "two_sided_transcript": dialogue_text.two_sided_transcript}  # fmt: skip
+
+def _try_branches_cover(src, needed):
+    """Every ``try`` / ``except ImportError`` branch of the file that imports from ``dialogue_text`` binds ``needed``."""
+    ok = True
+    for t in (n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Try)):
+        for body in [t.body, *[h.body for h in t.handlers]]:
+            nodes = [n for n in body if isinstance(n, ast.ImportFrom) and (n.module or "").endswith("dialogue_text")]
+            if nodes:
+                bound = {a.asname or a.name for n in nodes for a in n.names}
+                ok &= needed <= bound
+    return ok
+
+
+def _i6_namespace(judge_src=None, bench_src=None):
+    """The i6 originals, cut out by AST (``selfplay_bench`` / ``selfplay_judge`` import sisyphus). The shared transcript
+    builder / parser come ONLY from what the real files' ``dialogue_text`` imports bind (``_dialogue_bindings``)."""
+    judge = _dialogue_bindings(judge_src or open(os.path.join(I6, "selfplay_judge.py")).read(), "selfplay_judge.py")
+    bench = _dialogue_bindings(bench_src or open(os.path.join(I6, "selfplay_bench.py")).read(), "selfplay_bench.py")
+    ns = {"json": json, "hashlib": __import__("hashlib"), **bench}
+    ns["EMPTY_TRANSCRIPT"] = judge["EMPTY_TRANSCRIPT"]  # KeyError = selfplay_judge no longer provides it
+    ns["two_sided_transcript"] = judge["two_sided_transcript"]
     for fname, names in (
         ("selfplay_bench.py", ("SPJ2_METRICS", "SPJ2_REASON_CHARS", "SPJ2_RUBRICS", "_ITEM_SCHEMA", "SPJ2_JSON_SCHEMA",
                                "render_judge_message", "parse_judge_reply")),
@@ -371,7 +396,36 @@ class StubJudge(SelfPlayJudgeReward):
                 "error": ""}  # fmt: skip
 
 
+def check_dialogue_imports():
+    """The benchmark modules' and the reward's real imports provide the shared names (and a dropped name fails)."""
+    judge_src = open(os.path.join(I6, "selfplay_judge.py")).read()
+    bench_src = open(os.path.join(I6, "selfplay_bench.py")).read()
+    reward_src = open(os.path.join(FD, "moshi_family", "rl", "selfplay_reward.py")).read()
+    check("selfplay_judge imports EMPTY_TRANSCRIPT + two_sided_transcript from dialogue_text",
+          {"EMPTY_TRANSCRIPT", "two_sided_transcript"} <= set(_dialogue_bindings(judge_src)))  # fmt: skip
+    check("selfplay_bench imports the reply parser (as parse_reply) from dialogue_text",
+          "parse_reply" in _dialogue_bindings(bench_src))  # fmt: skip
+    check("selfplay_reward binds all three in every import branch",
+          _try_branches_cover(reward_src, {"EMPTY_TRANSCRIPT", "two_sided_transcript", "parse_reply"}))  # fmt: skip
+    dropped = judge_src.replace("import EMPTY_TRANSCRIPT, two_sided_transcript", "import EMPTY_TRANSCRIPT")
+    assert dropped != judge_src, "mutation anchor moved in selfplay_judge.py"
+    try:
+        _i6_namespace(judge_src=dropped)
+        caught = False
+    except KeyError:
+        caught = True
+    check("CAN FAIL: selfplay_judge without two_sided_transcript in its dialogue_text import is caught", caught)
+    dropped = bench_src.replace("import parse_judge_reply as parse_reply", "import EMPTY_TRANSCRIPT")
+    assert dropped != bench_src, "mutation anchor moved in selfplay_bench.py"
+    check("CAN FAIL: selfplay_bench without the parse_reply import is caught", "parse_reply" not in _dialogue_bindings(dropped))
+    dropped = reward_src.replace("    from dialogue_text import parse_judge_reply as parse_reply  # noqa: F401  (re-exported)\n", "")
+    assert dropped != reward_src, "mutation anchor moved in selfplay_reward.py"
+    check("CAN FAIL: selfplay_reward missing parse_reply in one branch is caught",
+          not _try_branches_cover(dropped, {"EMPTY_TRANSCRIPT", "two_sided_transcript", "parse_reply"}))  # fmt: skip
+
+
 def check_reward(gen, batches):
+    check_dialogue_imports()
     ns = _i6_namespace()
     rubric = {"text": ns["SPJ2_RUBRICS"]["spj2_judge_v1"], "schema": ns["SPJ2_JSON_SCHEMA"], "metrics": list(ns["SPJ2_METRICS"]),
               "reason_chars": ns["SPJ2_REASON_CHARS"]}  # fmt: skip
