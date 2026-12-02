@@ -16,7 +16,8 @@ their config, hash and behaviour. Mirrors ``check_fast_train_policy.py``:
   [4] ``AudexDuplexFinetune`` / ``RLFinetune(launcher_fixes=...)``: nothing without, the preset with, part
       of the hash only when set, and a key the launcher does not read is refused
   [5] every preset key is read by its family's launcher, and ABSENT means the old behaviour: the
-      ``cfg.get`` default equals the pre-fix value, and the preset value differs from it
+      ``cfg.get`` default equals the pre-fix value, and the preset value differs from it. Except
+      ``resume_data_position`` (DEFAULT_CHANGED): since 2026-12-01 absent = the core's default, on
   [6] the checks can fail: a rule firing for every epoch, and a renderer emitting unset keys, are caught
 
 The hash side of "no existing arm moves" is ``hash_snapshot.py`` over the whole graph; this guard proves
@@ -62,6 +63,10 @@ OLD_BEHAVIOUR = {
     "text_pad_weight_in_full_stage1": False,
     "ddp_static_graph": True,
 }
+#: Keys whose ABSENT behaviour was changed on purpose for every arm, old ones included: a resumed run continues its data
+#: stream (decided 2026-12-01; the default lives in the launchers, so no job re-hashes).
+DEFAULT_CHANGED = {"resume_data_position"}
+CORE_SRC = (LIB / "finetune_core.py").read_text()
 LAUNCHER_OF = {
     "moshi_lib": "moshi_finetune_launcher.py",
     "moshi_lib_full": "moshi_finetune_launcher.py",
@@ -223,6 +228,14 @@ def run_checks(fix_hparams):
         for fam, preset in finetune.LAUNCHER_FIX_PRESETS.items():
             defaults = launcher_defaults(LAUNCHER_OF[fam])
             for k, v in preset.items():
+                if k in DEFAULT_CHANGED:
+                    # absent = the shared core's default since 2026-12-01 (finetune_core.read_resume_data_position)
+                    check(
+                        v is True and k in defaults and defaults[k] is None and "RESUME_DATA_POSITION_DEFAULT = True" in CORE_SRC
+                        and f"read_resume_data_position(cfg.get(\"{k}\")" in "".join((LIB / LAUNCHER_OF[fam]).read_text().split()),
+                        f"{fam}: {LAUNCHER_OF[fam]} reads {k!r} through the core's helper, absent = on (2026-12-01)",
+                    )  # fmt: skip
+                    continue
                 check(
                     k in defaults and defaults[k] == OLD_BEHAVIOUR[k] and v != OLD_BEHAVIOUR[k],
                     f"{fam}: {LAUNCHER_OF[fam]} reads {k!r}, default {defaults.get(k)!r} = old, preset {v!r}",

@@ -172,7 +172,7 @@ def analyse(src: str, core_src: str | None = None) -> tuple[dict, list[str], dic
         run = next(n for n in ast.walk(core_tree) if isinstance(n, ast.FunctionDef) and n.name == "run_finetune")
         seek_lines, resume_line, train_line = _seeks(run, [n for n in ast.walk(run) if isinstance(n, ast.Call)])
         where = "finetune_core.py "
-        # read from the config, or set as a constant knob (base Moshi: ``SimpleNamespace(..., resume_data_position=True)``)
+        # read from the config (finetune_core.read_resume_data_position), or set as a constant knob
         sets_knob = any(k.arg == "resume_data_position" for c in calls for k in c.keywords)
         if seek_lines and not (_reads_key(tree, "resume_data_position") or sets_knob):
             problems.append("runs through finetune_core but never sets resume_data_position (the core seeks by it)")
@@ -311,8 +311,8 @@ MUTATIONS = [
     ),
     (
         "moshi_finetune_launcher.py",
-        ", resume_data_position=True\n",
-        "\n",
+        '    resume_data_position = read_resume_data_position(cfg.get("resume_data_position"))\n',
+        "",
         "base Moshi on the core without its resume_data_position knob",
         "never sets resume_data_position",
     ),

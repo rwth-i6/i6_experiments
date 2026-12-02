@@ -705,6 +705,7 @@ LAUNCHER_FIX_KEYS = {
     "ddp_static_graph": bool,
     "eval_fixed_batches": bool,
     "stable_softmax": bool,
+    "full_ft_sharded": bool,
 }
 
 
@@ -907,7 +908,10 @@ knowledge_probe_audio_n: {hp.get("knowledge_probe_audio_n", 0)}
         )
         + render_launcher_fix_keys(
             hp,
-            ("ddp_static_graph", "eval_fixed_batches", "stable_softmax"),
+            # full_ft_sharded (RULE_MOSHI_FULL_SHARDED): the full finetune's layout; a LoRA arm refuses it.
+            # resume_data_position: rendered only when an arm sets it (false = restart the stream on a resume)
+            ("ddp_static_graph", "eval_fixed_batches", "stable_softmax", "resume_data_position")
+            + (("full_ft_sharded",) if job.adapter.overlay_kind == "full" else ()),
             who="base-Moshi lib",
             rendered_elsewhere=("fp32_master_weights", "loss_norm"),
         )

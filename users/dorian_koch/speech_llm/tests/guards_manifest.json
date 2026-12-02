@@ -145,6 +145,9 @@
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_fsdp_full_ft.py": {
   "env": "setup"
  },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_moshi_full_ft_sharded.py": {
+  "env": "setup"
+ },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_gpu_fanout.py": {
   "env": "setup"
  },

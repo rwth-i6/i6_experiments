@@ -23,7 +23,9 @@ their REAL loader wrappers (PersonaPlex / MoshiRAG ``build_data_loader``, Audex 
 replay-curriculum ``stage1_full_loader``) over a fake table with the decode stubbed, asserting the
 same seek / non-vacuous properties, and the source check covers every launcher that calls
 ``run_training``: it seeks by ``start_step * grad_accum``, after the checkpoint scan, and (outside
-base Moshi) only under ``resume_data_position``, whose default is off so old runs resume as trained.
+base Moshi) only under ``resume_data_position``. Since 2026-12-01 every launcher reads it through the core's
+``read_resume_data_position``, whose default is on (a resumed run continues its stream; only a config that says false,
+or a loader that cannot seek, restarts it): the core helper is driven below, with a mutant default.
 
 Run from the setup root:
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_loader_resume.py
@@ -326,10 +328,6 @@ def seek_problems(src):
     return out
 
 
-#: Launchers written after the 2026-09-16 seek fix (Haru SFT: 2026-11-21): no pre-seek runs to keep, seek on by default.
-BORN_SEEKING = {"haru/finetune_launcher.py"}
-
-
 def forwards_seek(src) -> list:
     """[] if the adapter's ``make_loader(skip_batches)`` passes ``skip_batches=skip_batches`` to every loader it calls
     (a callee named ``*loader``, ``*loader_factory`` or ``micro_batches``); else what is wrong. The core computes the seek, the adapter must
@@ -373,21 +371,11 @@ def check_every_launcher_seeks_by_steps_times_grad_accum():
         probs = seek_problems(core if on_core else src)
         check(not probs, f"{r}: seeks by start_step * grad_accum after the checkpoint scan {probs or ''}"
               + (" (in finetune_core)" if on_core else ""))  # fmt: skip
-        if r == "moshi_finetune_launcher.py":
-            # Base Moshi has no knob: the 2026-09-16 fix made it always continue its stream (a constant knob).
-            check(
-                "resume_data_position=True" in src and "resume_data_position else 0" in (core if on_core else src),
-                f"{r}: the seek is always on (resume_data_position=True, no config key)",
-            )
-        else:
-            # Old runs must resume exactly as they trained: the seek is opt-in, default off. A launcher born
-            # after the seek (BORN_SEEKING) has no such runs and seeks by default.
-            default = r in BORN_SEEKING
-            check(
-                f'cfg.get("resume_data_position", {default})' in src
-                and "resume_data_position else 0" in (core if on_core else src),
-                f"{r}: the seek is gated on resume_data_position (default {default})",
-            )
+        # every launcher binds the knob to the core's helper itself (default on since 2026-12-01)
+        check(
+            reads_resume_default(src) and "resume_data_position else 0" in (core if on_core else src),
+            f"{r}: resume_data_position = read_resume_data_position(cfg.get(\"resume_data_position\"), ...)",
+        )
         if on_core:  # ... and the adapter hands the core's seek to every loader it builds
             fwd = forwards_seek(src)
             check(not fwd, f"{r}: make_loader passes its skip_batches to every loader call {fwd or ''}")
@@ -411,9 +399,56 @@ def check_every_launcher_seeks_by_steps_times_grad_accum():
     ):  # fmt: skip
         check(old in srcs[r] and forwards_seek(srcs[r].replace(old, new, 1)), f"can fail: {what} is flagged")
     moshi = srcs["moshi_finetune_launcher.py"]
-    undone = moshi.replace("resume_data_position=True", "resume_data_position=False", 1)
-    check(undone != moshi and "resume_data_position=True" not in undone, "can fail: base Moshi's seek switched off is flagged")
+    line = '    resume_data_position = read_resume_data_position(cfg.get("resume_data_position"))\n'
+    assert line in moshi, "mutation anchor moved"
+    for new, what in ((line.replace("))\n", ")) and False\n"), "the helper's result discarded"),
+                      (line.replace("read_resume_data_position(", "bool("), "the helper bypassed")):  # fmt: skip
+        check(not reads_resume_default(moshi.replace(line, new, 1)), f"can fail: base Moshi with {what} is flagged")
+    check_resume_default()
 
+
+def reads_resume_default(src) -> bool:
+    """Some ``resume_data_position = read_resume_data_position(cfg.get("resume_data_position"), ...)``: the assigned
+    value IS the helper's call (nothing combined with it), on the config's own key."""
+    import ast
+
+    for n in ast.walk(ast.parse(src)):
+        if (
+            isinstance(n, ast.Assign)
+            and [getattr(t, "id", None) for t in n.targets] == ["resume_data_position"]
+            and isinstance(n.value, ast.Call)
+            and getattr(n.value.func, "id", None) == "read_resume_data_position"
+            and n.value.args
+            and ast.unparse(n.value.args[0]) == "cfg.get('resume_data_position')"
+        ):
+            return True
+    return False
+
+
+def check_resume_default():
+    """The core's helper: absent = on, an explicit false = off, an unseekable loader = off when absent and refused when
+    asked for. CAN FAIL: the pre-2026-12-01 default (off) is caught."""
+    import moshi_family.finetune_core as fc
+
+    def table(read):
+        out = [read(None), read(False), read(True), read(None, seekable=False)]
+        try:
+            read(True, seekable=False)
+            out.append("accepted")
+        except AssertionError:
+            out.append("refused")
+        return out
+
+    want = [True, False, True, False, "refused"]
+    got = table(fc.read_resume_data_position)
+    check(fc.RESUME_DATA_POSITION_DEFAULT is True and got == want,
+          f"read_resume_data_position: absent on, false off, true on, unseekable off / refused ({got})")  # fmt: skip
+    real = fc.RESUME_DATA_POSITION_DEFAULT
+    fc.RESUME_DATA_POSITION_DEFAULT = False
+    try:
+        check(table(fc.read_resume_data_position) != want, "can fail: the old default (off) is flagged")
+    finally:
+        fc.RESUME_DATA_POSITION_DEFAULT = real
 
 def main():
     for fn in (
