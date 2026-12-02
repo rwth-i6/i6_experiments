@@ -644,19 +644,54 @@ class FisherToMoshiTrainData(Job):
         shutil.rmtree(arrow_cache_dir, ignore_errors=True)
 
 
+class FisherTwoSidedCalls(Job):
+    """The Fisher calls of a two-sided corpus (worker ``moshi_family/fisher_twosided_main.py`` ``select``): every call
+    with both channels at 8 kHz, an LDC transcript and at least ``min_call_s``, not in any of ``exclude``; ``hours`` 0 =
+    all of them sorted by call id (the full corpus), else sorted, permuted with ``seed`` and taken until ``hours``.
+    ``out_calls``: call ids, ``.sph`` / transcript paths relative to the corpus roots, durations. CPU, ~7 min with
+    exclusions (their id columns). Hashed: every argument (the corpus paths hash-pinned, as
+    ``training_corpora.fisher_path``)."""
+
+    def __init__(self, *, sph_dirs: list[tk.Path], transcript_dirs: list[tk.Path], exclude: list[tk.Path] = (),
+                 hours: float = 0.0, seed: int = 0, min_call_s: float = 60.0, mimi_python):  # fmt: skip
+        self.sph_dirs, self.transcript_dirs, self.exclude = list(sph_dirs), list(transcript_dirs), list(exclude)
+        self.hours, self.seed, self.min_call_s = float(hours), int(seed), float(min_call_s)
+        self.mimi_python = mimi_python
+        self.out_calls = self.output_path("calls.json")
+
+    def tasks(self):
+        yield Task("run", rqmt={"cpu": 2, "mem": 8, "time": 1})
+
+    def run(self):
+        subprocess.run(
+            [self.mimi_python.get(), _fisher_worker(), "select",
+             "--sph_dirs", *[p.get_path() for p in self.sph_dirs],
+             "--trans_dirs", *[p.get_path() for p in self.transcript_dirs],
+             "--exclude", *[p.get_path() for p in self.exclude],
+             "--hours", str(self.hours), "--seed", str(self.seed), "--min_call_s", str(self.min_call_s),
+             "--out", self.out_calls.get_path()],
+            check=True,
+        )  # fmt: skip
+
+
+def _fisher_worker() -> str:
+    from i6_experiments.users.dorian_koch.speech_llm.common import moshi_family_lib_parent
+
+    return os.path.join(moshi_family_lib_parent(), "moshi_family", "fisher_twosided_main.py")
+
+
 class FisherTwoSidedCodes(Job):
-    """A slice of Fisher calls -> one two-sided Mimi codes row per whole call (the conversation-prefix / recorded-
-    partner corpus layout: both channels' codes, both sides' words). Worker ``moshi_family/fisher_twosided_main.py``
-    (its docstring: the selection rule, Parakeet word timings over the LDC transcript's segments, the offline encode).
+    """One shard of a ``FisherTwoSidedCalls`` list (``calls[shard::num_shards]``) -> one two-sided Mimi codes row per
+    whole call (the conversation-prefix / recorded-partner corpus layout: both channels' codes, both sides' words).
+    Worker ``moshi_family/fisher_twosided_main.py`` (its docstring: Parakeet word timings over the LDC transcript's
+    segments, the offline encode).
 
-    Tasks: ``select`` (CPU; the calls: not in any of ``exclude`` -- the existing Fisher corpora -- sorted, permuted with
-    ``seed``, taken until ``hours``), ``words`` (GPU, the NeMo venv ``asr_python``), ``codes`` (GPU,
-    ``mimi_python``). ``words`` and ``codes`` resume per call. Measured 2026-12-02 on an H100 for 10.1 h: Parakeet 172 s,
-    Mimi 175 s (~2 GPU-h for 200 h). LDC-licensed audio: internal use only.
+    Tasks: ``words`` (GPU, the NeMo venv ``asr_python``), ``codes`` (GPU, ``mimi_python``), each resuming per call
+    (atomic per-call records). Measured 2026-12-02 on an H100: ~4.5 s Parakeet + ~3.4 s Mimi per call. LDC-licensed
+    audio: internal use only.
 
-    Hashed: the corpus and transcript paths (pass them hash-pinned, as ``training_corpora._fisher_path``), ``exclude``,
-    ``hours``, ``seed``, ``min_call_s``, the ASR model, the Mimi repo, ``loudness_norm``, ``code_version``. Not hashed:
-    ``rqmt``, ``asr_batch`` (``hash``)."""
+    Hashed: ``calls``, ``shard`` / ``num_shards``, the corpus roots (pass them hash-pinned), the ASR model, the Mimi
+    repo, ``loudness_norm``, ``code_version``. Not hashed: ``rqmt``, ``asr_batch`` (``hash``)."""
 
     @classmethod
     def hash(cls, parsed_args):
@@ -669,16 +704,15 @@ class FisherTwoSidedCodes(Job):
     def __init__(
         self,
         *,
+        calls: tk.Path,
         sph_dirs: list[tk.Path],
         transcript_dirs: list[tk.Path],
         sph2pipe_path: tk.Path,
-        exclude: list[tk.Path],
         asr_python,
         mimi_python,
         loudness_norm: dict,
-        hours: float = 200.0,
-        seed: int = 0,
-        min_call_s: float = 60.0,
+        shard: int = 0,
+        num_shards: int = 1,
         asr_model: str = "nvidia/parakeet-tdt-0.6b-v3",
         hf_repo: str = "kyutai/moshiko-pytorch-bf16",
         asr_batch: int = 32,
@@ -686,21 +720,21 @@ class FisherTwoSidedCodes(Job):
         rqmt: dict | None = None,
     ):
         assert loudness_norm.get("mode") == "per_track", loudness_norm
+        assert 0 <= shard < num_shards, (shard, num_shards)
+        self.calls = calls
         self.sph_dirs, self.transcript_dirs, self.sph2pipe_path = list(sph_dirs), list(transcript_dirs), sph2pipe_path
-        self.exclude = list(exclude)
         self.asr_python, self.mimi_python = asr_python, mimi_python
         self.loudness_norm = dict(loudness_norm)
-        self.hours, self.seed, self.min_call_s = float(hours), int(seed), float(min_call_s)
+        self.shard, self.num_shards = int(shard), int(num_shards)
         self.asr_model, self.hf_repo, self.asr_batch = asr_model, hf_repo, int(asr_batch)
         self.code_version = int(code_version)
-        self.out_calls = self.output_path("calls.json")
         self.out_words = self.output_path("words.jsonl")
         self.out_dataset = self.output_path("dataset", directory=True)
         self.out_stats = self.output_path("stats.json")
-        self.rqmt = rqmt or {"gpu": 1, "cpu": 8, "mem": 48, "time": 4}
+        # Parakeet's 32 x 30 s batch needs > 10 GB: never a MIG slice
+        self.rqmt = rqmt or {"gpu": 1, "cpu": 8, "mem": 48, "time": 4, "gpu_mem_gb": 24}
 
     def tasks(self):
-        yield Task("select", rqmt={"cpu": 2, "mem": 8, "time": 1})  # ~7 min: the excluded corpora's id columns
         yield Task("words", resume="words", rqmt=self.rqmt)
         yield Task("codes", resume="codes", rqmt=self.rqmt)
 
@@ -709,39 +743,12 @@ class FisherTwoSidedCodes(Job):
 
         return job_progress_fraction(self)
 
-    def _worker(self) -> str:
-        from i6_experiments.users.dorian_koch.speech_llm.common import moshi_family_lib_parent
-
-        return os.path.join(moshi_family_lib_parent(), "moshi_family", "fisher_twosided_main.py")
-
-    def _roots(self) -> list[str]:
-        """``--sph_dirs`` / ``--trans_dirs``: the corpus roots ``calls.json``'s relative paths resolve against now."""
-        return ["--sph_dirs", *[p.get_path() for p in self.sph_dirs],
+    def _common(self) -> list[str]:
+        """The calls, this shard, ``sph2pipe`` and the corpus roots ``calls.json``'s relative paths resolve against."""
+        return ["--calls", self.calls.get_path(), "--shard", str(self.shard), "--num_shards", str(self.num_shards),
+                "--sph2pipe", os.path.join(self.sph2pipe_path.get_path(), "sph2pipe"),
+                "--sph_dirs", *[p.get_path() for p in self.sph_dirs],
                 "--trans_dirs", *[p.get_path() for p in self.transcript_dirs]]  # fmt: skip
-
-    def select(self):
-        subprocess.run(
-            [
-                self.mimi_python.get(),
-                self._worker(),
-                "select",
-                "--sph_dirs",
-                *[p.get_path() for p in self.sph_dirs],
-                "--trans_dirs",
-                *[p.get_path() for p in self.transcript_dirs],
-                "--exclude",
-                *[p.get_path() for p in self.exclude],
-                "--hours",
-                str(self.hours),
-                "--seed",
-                str(self.seed),
-                "--min_call_s",
-                str(self.min_call_s),
-                "--out",
-                self.out_calls.get_path(),
-            ],
-            check=True,
-        )
 
     def words(self):
         from i6_experiments.users.dorian_koch.speech_llm.common import moshi_family_lib_parent, run_worker_script
@@ -751,8 +758,8 @@ class FisherTwoSidedCodes(Job):
 
         run_worker_script(
             self.asr_python.get(),
-            self._worker(),
-            ["words", "--calls", self.out_calls.get_path(), "--sph2pipe", os.path.join(self.sph2pipe_path.get_path(), "sph2pipe"), *self._roots(),
+            _fisher_worker(),
+            ["words", *self._common(),
              "--parakeet_worker", os.path.join(moshi_family_lib_parent(), "moshi_family", "rl", "parakeet_worker.py"),
              "--model", self.asr_model, "--batch", self.asr_batch, "--out", self.out_words.get_path(), "--work", "words_work"],
             log_label="Fisher two-sided words (Parakeet)",
@@ -764,11 +771,49 @@ class FisherTwoSidedCodes(Job):
 
         run_worker_script(
             self.mimi_python.get(),
-            self._worker(),
-            ["codes", "--calls", self.out_calls.get_path(), "--words", self.out_words.get_path(),
-             "--sph2pipe", os.path.join(self.sph2pipe_path.get_path(), "sph2pipe"), *self._roots(), "--hf_repo", self.hf_repo,
+            _fisher_worker(),
+            ["codes", *self._common(), "--words", self.out_words.get_path(), "--hf_repo", self.hf_repo,
              "--loudness_norm", json.dumps(self.loudness_norm, sort_keys=True), "--work", "codes_work",
              "--out_dataset", self.out_dataset.get_path(), "--out_stats", self.out_stats.get_path()],
             log_label="Fisher two-sided codes (Mimi)",
+            extra_env={"PYTHONPATH": moshi_pythonpath()},
+        )  # fmt: skip
+
+
+class FisherTwoSidedSlice(Job):
+    """A slice of the full two-sided corpus (worker ``slice``): ``FisherTwoSidedCalls``'s rule (not in ``exclude``,
+    sorted, permuted with ``seed``, taken until ``hours``) over the full corpus's ``calls``, its rows gathered from the
+    shard ``datasets`` in selection order (no call encoded twice). CPU (~7 min: the excluded corpora's id columns).
+    Hashed: every argument."""
+
+    def __init__(self, *, calls: tk.Path, datasets: list[tk.Path], exclude: list[tk.Path], hours: float, seed: int = 0,
+                 min_call_s: float = 60.0, mimi_python):  # fmt: skip
+        src = getattr(calls, "creator", None)
+        if isinstance(src, FisherTwoSidedCalls) and (float(min_call_s) < src.min_call_s or src.exclude or src.hours):
+            raise ValueError(
+                f"FisherTwoSidedSlice: min_call_s {min_call_s} below the manifest's {src.min_call_s}, or the manifest is "
+                f"not the full corpus (exclude / hours set): calls eligible for the slice would be missing"
+            )
+        self.calls, self.datasets, self.exclude = calls, list(datasets), list(exclude)
+        self.hours, self.seed, self.min_call_s = float(hours), int(seed), float(min_call_s)
+        self.mimi_python = mimi_python
+        self.out_dataset = self.output_path("dataset", directory=True)
+        self.out_calls = self.output_path("calls.json")
+        self.out_stats = self.output_path("stats.json")
+
+    def tasks(self):
+        yield Task("run", rqmt={"cpu": 2, "mem": 16, "time": 1})
+
+    def run(self):
+        from i6_experiments.users.dorian_koch.speech_llm.common import moshi_pythonpath, run_worker_script
+
+        run_worker_script(
+            self.mimi_python.get(),
+            _fisher_worker(),
+            ["slice", "--calls", self.calls.get_path(), "--shards", *[p.get_path() for p in self.datasets],
+             "--exclude", *[p.get_path() for p in self.exclude], "--hours", str(self.hours), "--seed", str(self.seed),
+             "--min_call_s", str(self.min_call_s), "--out_dataset", self.out_dataset.get_path(),
+             "--out_calls", self.out_calls.get_path(), "--out_stats", self.out_stats.get_path()],
+            log_label="Fisher two-sided slice",
             extra_env={"PYTHONPATH": moshi_pythonpath()},
         )  # fmt: skip
