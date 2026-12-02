@@ -28,6 +28,7 @@ MODULES = {
     "RnntQwenRecogJob": "rnnt_llm", "RnntSpeechNbestJob": "speech_qwen_round",
     "CompactGraniteNbestJob": "qwen_benchmark", "ScoreSpeechNbestJob": "speech_qwen_round",
     "SelectSpeechNbestJob": "speech_qwen_round",
+    "FixedScoreQwenNbestJob": "qwen_benchmark", "SelectFixedQwenNbestJob": "qwen_benchmark",
 }
 PATH_FIELDS = {"dataset", "repo", "speech_repo", "granite_repo", "qwen_repo", "auxiliary_repo", "vocabulary",
                "binary", "gate", "config", "rasr_config", "prior", "baseline", "speech_baseline", "candidates",
@@ -56,7 +57,8 @@ def make_entry(choice, dataset, *, score, segments, hypotheses, timing, referenc
                 references=references, runtime_is_parent=False)
 
 
-def run(protocol_file=None, *, datasets=None, output_root=None, alias_root=None, bootstrap_samples=10000):
+def run(protocol_file=None, *, datasets=None, output_root=None, alias_root=None, bootstrap_samples=10000,
+        backfill_prefix=None):
     root = Path(output_root or gs.OUTPUT_DIR).absolute()
     # Resolve the output alias once: subsequent alias changes cannot change
     # this graph's selected protocol identity or inference dependencies.
@@ -73,12 +75,14 @@ def run(protocol_file=None, *, datasets=None, output_root=None, alias_root=None,
         datasets = {k: v for k, v in data.items() if k not in cc.DEV and not k.startswith("loquacious-dev")}
     if set(datasets) & set(cc.DEV) or any(k.startswith("loquacious-dev") for k in datasets):
         raise ValueError("Selected evaluation must not contain development data")
-    existing = cc.scan_exports(root, Path(alias_root or gs.ALIAS_DIR).absolute())
+    # A separate backfill uses frozen stages and stable job identities on its
+    # new datasets. Its caller combines the evidence with the earlier snapshot.
+    existing = [] if backfill_prefix else cc.scan_exports(root, Path(alias_root or gs.ALIAS_DIR).absolute())
     lookup = {(r["group"], r["condition"], r["dataset"]): r for r in existing if r["status"] == "complete"}
     choices = [c for k, c in protocol["selected"].items() if k.endswith(" | fast")]
     choices.sort(key=lambda c: (c["dev"][cc.DEV[0]]["lm"] != "None", c["family"]))
     entries, jobs, baselines, generations = [], [], {}, {}
-    prefix = f"controlled-evaluation/{digest[:16]}"
+    prefix = backfill_prefix or f"controlled-evaluation/{digest[:16]}"
 
     def append_entry(choice, name, prepared, entry):
         entries.append(entry)
@@ -138,10 +142,10 @@ def run(protocol_file=None, *, datasets=None, output_root=None, alias_root=None,
             source = choice["dev"][cc.DEV[1] if name.startswith("loquacious-") else cc.DEV[0]]
             with ExperimentContext(f"{prefix}/{slug}/{name}"):
                 if method == "two-pass":
-                    if not auxiliary.startswith("Speech Qwen"):
-                        raise ValueError("Missing text-Qwen selected evaluation requires an explicit audited pipeline")
                     selection_stage = source["stages"][0]
-                    scoring_stage = next(s for s in source["stages"] if s["job_type"] == "ScoreSpeechNbestJob")
+                    speech = auxiliary.startswith("Speech Qwen")
+                    scorer_type = "ScoreSpeechNbestJob" if speech else "FixedScoreQwenNbestJob"
+                    scoring_stage = next(s for s in source["stages"] if s["job_type"] == scorer_type)
                     gen_stage = next(s for s in source["stages"] if s["job_type"] in {"CompactGraniteNbestJob", "RnntSpeechNbestJob"})
                     gen_key = model, name, gen_stage["parameters"].get("rasr_config", gen_stage["parameters"].get("config"))
                     if gen_key not in generations:
@@ -172,22 +176,32 @@ def run(protocol_file=None, *, datasets=None, output_root=None, alias_root=None,
                             generations[gen_key] = gen.out_candidates, timing
                             jobs.append(gen)
                     candidates, gen_runtime = generations[gen_key]
-                    lm = instantiate(scoring_stage, dataset=prepared.out_dataset, candidates=candidates)
+                    if speech:
+                        lm = instantiate(scoring_stage, dataset=prepared.out_dataset, candidates=candidates)
+                        job = instantiate(selection_stage, candidates=lm.out_scores, generation_runtime=gen_runtime,
+                                          scoring_runtime=lm.out_runtime)
+                        runtime = job.out_runtime
+                    else:
+                        from ...model_pipelines.common.qwen_benchmark import QwenTwoPassRuntimeJob
+
+                        if selection_stage["job_type"] != "SelectFixedQwenNbestJob":
+                            raise ValueError("Expected the frozen text-Qwen selector")
+                        lm = instantiate(scoring_stage, candidates=candidates)
+                        job = instantiate(selection_stage, candidates=lm.out_scores)
+                        runtime = QwenTwoPassRuntimeJob(gen_runtime, lm.out_report).out_report
                     apply_runtime_budget(lm, name)
-                    lm.add_alias("speech-scoring")
+                    lm.add_alias("speech-scoring" if speech else "text-scoring")
                     tk.register_output("candidates", candidates)
-                    tk.register_output("speech-scores", lm.out_scores)
-                    job = instantiate(selection_stage, candidates=lm.out_scores, generation_runtime=gen_runtime,
-                                      scoring_runtime=lm.out_runtime)
+                    tk.register_output("speech-scores" if speech else "text-scores", lm.out_scores)
                     # Selection is CPU-only; do not apply GPU resource overrides.
                     job.add_alias("selection")
                     score = ScoreBenchmarkJob(prepared.out_references, job.out_hypotheses, code_version=scoring_version())
                     score.add_alias("scoring")
                     for label, value in (("hypotheses", job.out_hypotheses), ("scoring", score.out_summary),
-                                         ("segments", score.out_segments), ("runtime", job.out_runtime)):
+                                         ("segments", score.out_segments), ("runtime", runtime)):
                         tk.register_output(label, value)
                     entry = make_entry(choice, name, score=score.out_summary, segments=score.out_segments,
-                                       hypotheses=job.out_hypotheses, timing=job.out_runtime, references=prepared.out_references)
+                                       hypotheses=job.out_hypotheses, timing=runtime, references=prepared.out_references)
                     jobs += [lm, job]
                 else:
                     stage = source["stages"][0]
@@ -207,6 +221,10 @@ def run(protocol_file=None, *, datasets=None, output_root=None, alias_root=None,
     version = hashlib.sha256(cc.analysis_version().encode() + Path(__file__).read_bytes()).hexdigest()
     with ExperimentContext(prefix):
         evidence = cc.CollectSelectedEvaluationJob(entries, code_version=version)
+        if backfill_prefix:
+            evidence.add_alias("evidence")
+            tk.register_output("evaluation.json", evidence.out_snapshot)
+            return dict(jobs=jobs, entries=entries, evidence=evidence, protocol=str(protocol_path))
         report = cc.ControlledComparisonJob(frozen, evidence.out_snapshot, bootstrap_samples=bootstrap_samples,
                                              operating_points=("fast",), code_version=version)
         # This evaluation intentionally schedules only fast choices. Avoid

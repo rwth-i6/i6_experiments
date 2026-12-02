@@ -1,6 +1,6 @@
 # Research plan: when does ASR model combination help?
 
-Recorded: 2026-11-02.
+Recorded 2026-11-02. Execution order revised 2026-12-01.
 
 ## Research question and intended contribution
 
@@ -12,10 +12,13 @@ fusion algorithm universally improves ASR. Positive and negative results should
 establish the roles of model complementarity, search direction, evaluation
 conditions and computational budget.
 
-Current experiments are the exploratory foundation. In particular, the apparent
-failure of AM-led fusion when Speech-Qwen is the stronger recognizer suggests a
-search/objective asymmetry, but does not establish its cause. Distinguish missing
-candidates from poor ranking and pruning before drawing that conclusion.
+The main hypothesis now concerns direction. A strong primary can provide a
+candidate pool that several different recognizers can improve by rescoring it.
+Test whether this gain carries over to one-pass search, what it costs, and whether
+a small amount of target-domain calibration improves the deployment decision.
+Treat the primary's standalone WER as a candidate predictor of gain. Candidate
+coverage, ranking, pruning, and transcription conventions can all affect the
+outcome.
 
 The steps below are ordered by expected insight per amount of work, with
 dependencies and decision gates determining the more expensive follow-ups.
@@ -173,7 +176,8 @@ first. Compare:
 | Strong standalone AM and Speech-Qwen | Required controls |
 | AM-led fusion | Existing asymmetric search |
 | Speech-LLM-led fusion | Reverse the asymmetry |
-| Two-pass/union-pool rescoring | Separate proposal generation from ranking |
+| Single-pool two-pass rescoring | Compare online fusion with rescoring the primary's proposals |
+| Union-pool oracle and score audit | Diagnose candidate availability and ranking |
 
 Keep model checkpoints, preprocessing and evaluation fixed. Tune each search on
 development data and report its accuracy–runtime frontier. Do not introduce a
@@ -257,19 +261,69 @@ The final study should answer whether model complementarity, evaluation
 conditions and search direction explain when combination is worthwhile—not
 merely whether some tuned combination can lower WER.
 
-## Immediate execution order
+## Revised execution order — 2026-12-01
 
-1. Complete Steps 1–4 using existing outputs and pending experiments.
-2. Run a small controlled noise pilot.
-3. Let Step 3 determine the urgency of Speech-LLM-led search.
-4. Develop long-form evaluation as the next substantial evaluation direction.
-5. Add another recognizer only after inspecting its complementarity.
-6. Leave three-model fusion until last.
+The controlled short-form comparison, diagnostics, noise pilot, bidirectional
+rescoring, and Urgent24 backfill are complete. Qwen-ASR 1.7B-first two-pass improves
+on both standalone constituents in average WER for all five tested auxiliary
+models on the seven public Open ASR sets. The best fixed pair, Qwen–Cohere, improves
+from 5.705% to 5.286%. The reverse direction beats standalone Qwen on the same
+average with Cohere and Fluid. This is a result across the tested pairs and domains.
+The expanded pool improves oracle WER but gives higher mean selected WER under
+matched union scoring. The main comparison therefore uses one-pass fusion and
+single-pool two-pass rescoring. [Research findings](MODEL_COMBINATION_RESEARCH_FINDINGS.md)
 
-Do not launch every branch at once. Use the decision gates to avoid expanding
-the experiment grid without sharpening the research question.
+1. **Validate Qwen-first one-pass on full development sets.** Start with Granite
+   CTC and Parakeet RNN-T on LibriSpeech dev-other and Loquacious dev.short. In the
+   128-utterance pilots, at weight 1, Granite averaged 3.143% one-pass versus 3.189%
+   two-pass, and Parakeet RNN-T averaged 3.112% in both. Standalone Qwen averaged
+   3.710%. All four alignment scorers passed completed-path cost checks. Use a
+   small sweep around the stable pilot settings, including weights 0.5 and 1, and
+   reuse the completed standalone and frozen single-pool controls on matching
+   utterances. Report WER against both constituents, I/D/S, RTF, and output-cap
+   hits. Record measured peak memory where available. Treat high-weight TDT
+   repetitions as a separate stability issue. Fluid and low-weight TDT remain
+   follow-ups after the two stable pairs. [Alignment-fusion pilot][alignment-pilot]
+2. **Freeze one setting per pair and run held-out evaluation.** Select on the two
+   full development sets and carry the same setting to all seven Open ASR sets.
+   Compare Qwen-first one-pass, frozen Qwen-first two-pass, both standalones, and
+   the matched reverse direction where available. Use paired per-set differences
+   and an equal-weight Open ASR mean. Compare measured RTF and cap behavior at the
+   same operating point where possible. Advance a one-pass recipe if it recovers
+   the two-pass gain at an acceptable cost or offers a measurable search-time
+   advantage for the intended use case. Open ASR has already informed the research
+   direction. Use it as held-out evaluation relative to tuning, with fresh data
+   reserved for confirmation.
+3. **Test a deployment decision rule using saved public scores.** Rehearse the
+   recording-disjoint calibration experiment with the frozen Qwen–Cohere menu.
+   Compare fixed standalone Qwen, fixed Qwen-first two-pass, calibration-selected
+   standalone, and calibration-selected fusion. Use 30 minutes as the primary
+   labeling budget and 5, 15, and 60 minutes as secondary budgets where feasible.
+   Prespecify the switching margin and runtime budget. A 0.10 WER-point margin is
+   the proposed initial value. Measure evaluation WER, RTF, switch success, and
+   regret relative to the retrospective best frozen system. Use repeated splits
+   to show sensitivity within each domain and report sparse domains separately.
+   Freeze the decision rule before a fresh evaluation. If it performs similarly
+   to the fixed recipe, report the fixed recipe as the simpler deployment result.
+4. **Confirm on AppTek in parallel.** Use untouched short-form data to test
+   Qwen beam 8 plus lowercase Cohere scoring at weight 1 against standalone Qwen
+   and Qwen plus Granite at 0.1. Use recording-level paired intervals and time
+   incremental rescoring separately. The lowercase recipe was chosen after the
+   earlier held-out results were inspected. Those measurements inform the recipe,
+   and the untouched evaluation assesses its reproducibility. Once the public
+   one-pass checks pass, transfer a small frozen Qwen-first one-pass comparison
+   if the AppTek stack and runtime budget support it. [AppTek brief](APPTEK_NEXT_TASKS.md)
+5. **Draft around the measured directional result.** The short-form paper can
+   report the fixed Qwen-first gains, the reverse-direction asymmetry, and the
+   ranking limitation from the matched union diagnostic. The full-dev and fresh
+   evaluations will determine how far the one-pass and deployment claims can go.
+   Natural long-form remains a separate extension. AppTek can validate standalone
+   segmentation and scoring in parallel. Broader noise grids and three-model
+   fusion remain later extensions.
 
-## Current checkpoint: public batch and corrected analyses complete
+[alignment-pilot]: ../../../../../../../../output/reports/asr-lm/qwen-acoustic-prefix.md
+
+## November 2026 checkpoint: public batch and corrected analyses complete
 
 The frozen selected public comparison is complete (234 result cells). The live
 setup is on `berger_dev`; its 63 corrected CPU analyses have finished, reusing
@@ -278,18 +332,16 @@ Granite/Speech-Qwen 1.7B matches the selected old-API result exactly on dev-othe
 under transformers 5.16.1. See the November 14 completion review and migration
 validation for the evidence and limits.
 
-The agreed next work is to consolidate the public study and compare with the
-company-side AppTek results when available. Calibration, union pools, reversed
-search, controlled noise and natural long-form evaluation are optional extensions,
-not requirements for closing this public experiment batch. No additional public
-recognition grid is currently requested. Keep the descriptive conclusions distinct
-from untested causal claims about search or ranking mechanisms.
+At that checkpoint, the next task was to consolidate the public study and compare
+it with the incoming AppTek results. The revised execution order above records
+the priorities after those comparisons and subsequent experiments.
 
 Consolidation completed 2026-11-16: [public study summary](PUBLIC_STUDY_SUMMARY.md)
 and its generated tables record the frozen results, paired intervals, observed
 runtime, corrected attribution, candidate diagnostics and frequency slices.
 The report-only `config/study_summary.py` reproduces the collection without
-recognition jobs. The next external checkpoint is the AppTek evaluation.
+recognition jobs. The company-side evaluation subsequently provided the AppTek
+transfer results summarized in the findings document.
 
 ## Approved independent follow-ups — 2026-11-17
 
