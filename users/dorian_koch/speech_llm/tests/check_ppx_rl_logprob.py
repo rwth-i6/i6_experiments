@@ -75,7 +75,7 @@ class StubMimi(torch.nn.Module):
         v = codes.to(torch.float32).mean(1, keepdim=True) / 2048.0
         return v.expand(-1, -1, FS).contiguous()
 
-    def reset_streaming(self):
+    def reset_streaming(self, reset_mask=None):  # stateless: nothing to reset (per row or all)
         pass
 
     def streaming_forever(self, _b):
