@@ -26,8 +26,9 @@ lengths (and different lengths across rows):
      linearly to the end length; the probe gets the end length; ``seek`` resumes at the same draw.
   6. EARLY STOP (``stop_silent_s``, 2026-10-26; per conversation 2026-10-27). All-silent calls stop early, rows cut
      there keep log-prob parity, the probe runs the whole slot; each conversation ends at its own stop (``conversation_
-     stops``), and inside a scenario a stopped row trains nothing after its end while the others run on. CAN FAIL:
-     stop off, or speech, -> no stop; the old call-wide rule -> conversations end late.
+     stops``), and inside a scenario a stopped row's targets after its end are PAD and it trains nothing there (tokens nor PAD
+     weight) while the others run on. CAN FAIL: stop off, or speech, -> no stop; the old call-wide rule ->
+     conversations end late; the post-end padding dropped, or the own-end cutoff dropped (each caught on its own).
 
 moshi_family venv, CPU, ~1 min:
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && python \\
@@ -53,6 +54,7 @@ from moshi_family.personaplex.components import encode_system_prompt  # noqa: E4
 from moshi_family.personaplex.models import loaders  # noqa: E402
 from moshi_family.personaplex.models.lm import LMGen, LMModel  # noqa: E402
 from moshi_family.rl import ppx_selfplay as ps  # noqa: E402
+from moshi_family.rl import selfplay_rollouts as spr  # noqa: E402
 from moshi_family.rl.ppx_policy import TARGET_ROW  # noqa: E402
 from moshi_family.rl.rollout import AXIS_SELFPLAY, Segment  # noqa: E402
 from moshi_family.rl.selfplay_reward import (  # noqa: E402
@@ -242,10 +244,11 @@ def check_logprob():
         import moshi_family.rl.ppx_selfplay as mod
 
         orig = mod.PpxSelfPlayGenerator._batch
+        assert "_batch" not in mod.PpxSelfPlayGenerator.__dict__, "the driver (rl.selfplay_rollouts) owns _batch"
         keep = []
 
-        def _batch(self, seg, side, conv, rows, score=True):
-            b = orig(self, seg, side, conv, rows, score)
+        def _batch(self, seg, side, conv, rows, ends=None, score=True):
+            b = orig(self, seg, side, conv, rows, ends, score)
             b.stats["_slp"] = torch.stack([r["sample_logp"] for r in rows])
             b.stats["_L"] = rows[0]["L"]
             keep.append(b)
@@ -255,7 +258,7 @@ def check_logprob():
         try:
             batches = list(gen.iter_generate(segs))
         finally:
-            mod.PpxSelfPlayGenerator._batch = orig
+            del mod.PpxSelfPlayGenerator._batch  # back to the inherited driver method (no shadow left)
     check(
         "one batch per (scenario, side), in order",
         [b.segment.segment_id for b in batches] == [s.segment_id for s in segs],
@@ -576,9 +579,10 @@ def check_early_stop():
         if all_silent:
             ps.TEXT_SPECIAL_IDS = frozenset(range(KW["text_card"] + 8))
         orig, keep = ps.PpxSelfPlayGenerator._batch, []
+        assert "_batch" not in ps.PpxSelfPlayGenerator.__dict__, "the driver (rl.selfplay_rollouts) owns _batch"
 
-        def _batch(self, seg, side, conv, rows, score=True):
-            b = orig(self, seg, side, conv, rows, score)
+        def _batch(self, seg, side, conv, rows, ends=None, score=True):
+            b = orig(self, seg, side, conv, rows, ends, score)
             b.stats["_slp"] = torch.stack([r["sample_logp"] for r in rows])
             keep.append(b)
             return b
@@ -593,7 +597,7 @@ def check_early_stop():
                 probe = gen.probe_conversations(segs, 2)
         finally:
             ps.TEXT_SPECIAL_IDS = saved
-            ps.PpxSelfPlayGenerator._batch = orig
+            del ps.PpxSelfPlayGenerator._batch  # back to the inherited driver method (no shadow left)
             ps.conversation_stops = saved_fn
         return gen, batches, probe
 
@@ -658,18 +662,39 @@ def check_early_stop():
         quiet = (c % 2 == 0) & (t > start + stop) & (t < end)
         return torch.where(quiet & (stop_at >= end), torch.full_like(stop_at, t), stop_at)
 
-    gen_m, b_mix, _ = run(1.0, False, stop_even)
-    tail_ok, n_tail, worst = True, 0, 0.0
-    for b in b_mix:
-        a, z = b.rollouts[0].conv, b.rollouts[1].conv
-        k = round((z["dur"] - a["dur"]) * ps.FRAME_RATE)
-        tail_ok &= a["stopped"] and not z["stopped"] and k > 0 and int(b.token_mask[0, -k:].sum()) == 0
-        n_tail += int(b.token_mask[1, -k:].sum()) if k > 0 else 0
-        with torch.no_grad():
-            lp, _ = gen_m.text_logprobs(b.codes, side=b.segment.meta["side"])
-        worst = max(worst, float(((lp - b.stats["_slp"]).abs() * b.token_mask).max()))
-    check("early stop per conversation: a stopped row trains nothing after its own end", tail_ok and n_tail > 0,
-          f"{n_tail} tokens trained on the running rows' tails")  # fmt: skip
+    def mixed():
+        """-> (padded, untrained, n_tail, worst, gen, batches): the stopped row's text targets after its own end are
+        PAD; nothing there is trained (``token_mask`` nor the PAD-weight ``pad_frames``); tokens the running row trains
+        in that tail; the worst log-prob gap on trained tokens."""
+        gen_m, b_mix, _ = run(1.0, False, stop_even)
+        padded = untrained = True
+        n_tail, worst = 0, 0.0
+        for b in b_mix:
+            a, z = b.rollouts[0].conv, b.rollouts[1].conv
+            k = round((z["dur"] - a["dur"]) * ps.FRAME_RATE)
+            ok = a["stopped"] and not z["stopped"] and k > 0
+            padded &= ok and bool((b.codes[0, TARGET_ROW, -k:] == TEXT_PADDING_ID).all())
+            untrained &= ok and int(b.token_mask[0, -k:].sum()) == 0 and int(b.pad_frames[0, -k:].sum()) == 0
+            n_tail += int(b.token_mask[1, -k:].sum()) if k > 0 else 0
+            with torch.no_grad():
+                lp, _ = gen_m.text_logprobs(b.codes, side=b.segment.meta["side"])
+            worst = max(worst, float(((lp - b.stats["_slp"]).abs() * b.token_mask).max()))
+        return padded, untrained, n_tail, worst, gen_m, b_mix
+
+    padded, untrained, n_tail, worst, _gen, b_mix = mixed()
+    check("early stop per conversation: a stopped row's targets after its own end are PAD", padded)
+    check("early stop per conversation: a stopped row trains nothing after its own end (tokens, PAD weight)",
+          untrained and n_tail > 0, f"{n_tail} tokens trained on the running rows' tails")  # fmt: skip
+    # each half can fail on its own: the post-end padding dropped (ppx_selfplay._rows), the own-end cutoff of the
+    # trained span dropped (selfplay_rollouts._batch)
+    with source_mutant(ps.PpxSelfPlayGenerator, "_rows", "y[e:] = TEXT_PADDING_ID", "pass"):
+        m_pad = mixed()
+    check("early stop padding can fail: mutant no post-end PAD", not m_pad[0] and m_pad[1],
+          f"(padded {m_pad[0]}, untrained {m_pad[1]})")  # fmt: skip
+    with source_mutant(spr.SelfPlayRollouts, "_batch", "live = (pos >= L) & (pos < own_end)", "live = pos >= L"):
+        m_end = mixed()
+    check("early stop cutoff can fail: mutant no own-end cutoff", m_end[0] and not m_end[1],
+          f"(padded {m_end[0]}, untrained {m_end[1]})")  # fmt: skip
     check("early stop per conversation: mixed rows keep log-prob parity", worst < 1e-4, f"max |diff| = {worst:.2e}")
     # minimum length (stop_min_s, 2026-10-27): all silent, but none may stop before 3 s; rollouts.jsonl fields
     _, b_min, _ = run(1.0, True, min_s=3.0)
@@ -686,6 +711,24 @@ def check_early_stop():
           sorted({(round(b.stats["stop_s_mean"], 2), round(b.stats["call_s"], 2)) for b in b_min}))  # fmt: skip
     check("early stop per conversation: the batch reports the share", all(b.stats["stopped_early"] == 0.5 for b in b_mix),
           sorted({b.stats["stopped_early"] for b in b_mix}))  # fmt: skip
+
+
+@contextlib.contextmanager
+def source_mutant(cls, name, old, new):
+    """``cls.name`` recompiled from its own source with ``old`` (exactly once) replaced by ``new``, restored after."""
+    import inspect
+    import textwrap
+
+    fn = cls.__dict__[name]
+    src = textwrap.dedent(inspect.getsource(fn))
+    assert src.count(old) == 1, (name, old)
+    ns: dict = {}
+    exec(compile(src.replace(old, new), f"<mutant {name}>", "exec"), sys.modules[fn.__module__].__dict__, ns)
+    setattr(cls, name, ns[name])
+    try:
+        yield
+    finally:
+        setattr(cls, name, fn)
 
 
 def main():
