@@ -181,6 +181,96 @@ class KnowledgeDialogueCodes(Job):
             raise RuntimeError(f"worker wrote no {self.out_summary.get_path()}")
 
 
+class SftDialogueCodes(Job):
+    """Cells of the SFT dialogue corpus (``sft_pipeline``, the corpus of Haru instruction SFT) -> one PersonaPlex codes
+    corpus, built like ``KnowledgeDialogueCodes``'s rows (worker ``moshi_family.sft_dialogue_codes``: steps and columns
+    there), so the PersonaPlex loader and the RL SFT anchor read it as they read Open Yap.
+
+    ``cells``: ``[(name, cell dataset)]``; per cell, ``per_cell`` rows drawn (seeded by ``seed`` and the name) from Haru
+    instruction SFT's train split (1 in ``heldout_every`` held out by id hash, ``haru.sft_data.heldout``) whose system
+    prompt is in ``prompt_lang``. ``voice_dir``: the corpus's voice pool (``SftCorpus.pool.out_dir``); each row's voice
+    prompt is its assistant voice clip, ``voice_sec`` long. ``loudness_norm`` / ``user_augment`` (+ ``noise_pool``):
+    the ingest's dicts. Each dialogue is cut at ``max_sec``. Rows carry both sides' words and no other side's prompt:
+    never swapped. Output ``out_dir`` (dataset) + ``out_summary``."""
+
+    def __init__(
+        self,
+        *,
+        cells: list,
+        voice_dir: tk.Path,
+        venv_python_path: tk.Path,
+        loudness_norm: dict,
+        user_augment: dict,
+        noise_pool: tk.Path | None,
+        per_cell: int,
+        prompt_lang: str = "en",
+        heldout_every: int = 25,
+        seed: int = 0,
+        voice_sec: float = 4.0,
+        max_sec: float = 60.0,
+    ):
+        names = [n for n, _ in cells]
+        assert len(set(names)) == len(names), f"cell names must be unique: {names}"
+        self.cells = [(str(n), p) for n, p in cells]
+        self.voice_dir = voice_dir
+        self.venv_python_path = venv_python_path
+        self.loudness_norm = dict(loudness_norm)
+        self.user_augment = dict(user_augment)
+        assert "noise_pool" not in self.user_augment, "pass the noise pool as noise_pool= (a tk.Path)"
+        draws_noise = float(self.user_augment.get("augment", {}).get("noise_prob", 0.0)) > 0.0
+        assert draws_noise == (noise_pool is not None), "noise_pool goes with a nonzero noise_prob"
+        self.noise_pool = noise_pool
+        self.per_cell = int(per_cell)
+        self.prompt_lang = str(prompt_lang)
+        self.heldout_every = int(heldout_every)
+        self.seed = int(seed)
+        self.voice_sec = float(voice_sec)
+        self.max_sec = float(max_sec)
+        self.out_dir = self.output_path("dataset", directory=True)
+        self.out_summary = self.output_path("summary.json")
+        # one GPU for the offline Mimi encode (1 + variants encodes per row; ~4 rows/s of 60 s expected from
+        # KnowledgeDialogueCodes v7's 11.9 rows/s of ~20 s); decode, loudness and augmentation in CPU threads
+        self.rqmt = {"gpu": 1, "cpu": 8, "mem": 48, "time": 4, "gpu_mem_gb": 20}
+
+    def tasks(self):
+        yield Task("run", rqmt=self.rqmt)
+
+    def completed_fraction(self):
+        return job_progress_fraction(self)
+
+    def info(self):
+        f = job_progress_fraction(self)
+        return None if f is None else f"{100 * f:.1f}% of rows encoded"
+
+    def worker_cmd(self, *, out: str, device: str = "cuda", per_cell: int | None = None) -> list[str]:
+        """The worker's command line (``run``; a guard runs it on a few rows with ``per_cell`` / ``device``)."""
+        aug = dict(self.user_augment)
+        if self.noise_pool is not None:
+            aug["noise_pool"] = self.noise_pool.get_path()
+        return [
+            self.venv_python_path.get(), "-m", "moshi_family.sft_dialogue_codes",
+            "--out", out,
+            "--voice_dir", self.voice_dir.get_path(),
+            "--voice_sec", str(self.voice_sec),
+            "--loudness_norm", json.dumps(self.loudness_norm, sort_keys=True),
+            "--user_augment", json.dumps(aug, sort_keys=True),
+            "--per_cell", str(self.per_cell if per_cell is None else per_cell),
+            "--prompt_lang", self.prompt_lang,
+            "--heldout_every", str(self.heldout_every),
+            "--seed", str(self.seed),
+            "--max_sec", str(self.max_sec),
+            "--device", device,
+            "--progress", "progress.json",
+        ] + [f"{n}={p.get_path()}" for n, p in self.cells]  # fmt: skip
+
+    def run(self):
+        cmd = self.worker_cmd(out=self.out_dir.get_path())
+        print(" ".join(cmd), flush=True)
+        subprocess.run(cmd, env=worker_env(offline=False), check=True)
+        if not os.path.isfile(self.out_summary.get_path()):
+            raise RuntimeError(f"worker wrote no {self.out_summary.get_path()}")
+
+
 class KnowledgeConcatMeta(Job):
     """Per-row turn metadata of a ``KnowledgeDialogueCodes`` corpus for concatenating its dialogues back to back
     (ablation ab_epad1_know30_concat, 2026-09-25; worker ``moshi_family.knowledge_concat``).
