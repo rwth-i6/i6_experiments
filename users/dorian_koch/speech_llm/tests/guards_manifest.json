@@ -942,6 +942,9 @@
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_mix_match.py": {
   "env": "module"
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_garble_v2.py": {
+  "env": "module"
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_one_side_adherence.py": {
   "env": "module"
  },
