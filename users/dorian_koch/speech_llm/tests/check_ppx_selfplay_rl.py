@@ -29,6 +29,9 @@ lengths (and different lengths across rows):
      stops``), and inside a scenario a stopped row's targets after its end are PAD and it trains nothing there (tokens nor PAD
      weight) while the others run on. CAN FAIL: stop off, or speech, -> no stop; the old call-wide rule ->
      conversations end late; the post-end padding dropped, or the own-end cutoff dropped (each caught on its own).
+  7. WEB CHANNEL (``partner["web"]``, ``rl.web_channel``). On codes a 160 ms delay: what each side's LMGen is fed at
+     step t == its partner's output of t - 3 (none: t - 1); the probe hears as before. CAN FAIL: the codes channel
+     unset -> not delayed.
 
 moshi_family venv, CPU, ~1 min:
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && python \\
@@ -713,6 +716,57 @@ def check_early_stop():
           sorted({b.stats["stopped_early"] for b in b_mix}))  # fmt: skip
 
 
+# ---- 7. web channel ------------------------------------------------------------------------------------------------
+def check_web():
+    """``partner["web"]`` (``rl.web_channel``) on codes (no round trip): a 160 ms delay makes what each side's LMGen is
+    fed at step t its partner's output of step t - 1 - 2 (without it: t - 1); the probe hears as before. CAN FAIL: the
+    generator's codes channel unset. (The round trip's channel: ``test_web_channel``.)"""
+    segs = scenario_pairs()
+
+    def run(partner, mask_enabled=True, drop_codes=False):
+        torch.manual_seed(5)
+        with quiet():
+            gen = ps.PpxSelfPlayGenerator([make_model(sampling=True)], num_samples=2, convs_per_call=6,
+                                          conversation_s=CONV_S, partner=partner)  # fmt: skip
+        if drop_codes:
+            gen.web_codes = None
+        gen._group, gen.mask_enabled = 2, mask_enabled
+        fed = []
+        p = gen.players[0]
+        orig = p.lm_gen.step
+
+        def step(heard, _orig=orig):
+            fed.append(heard.detach().clone())
+            return _orig(heard)
+
+        p.lm_gen.step = step
+        convs = [{"prompts": a.meta["prompts"], "voices": a.meta["voices"]} for a, _ in gen._pairs(segs) for _ in range(2)]
+        o = gen._run(convs, round(CONV_S * FR))
+        return o, fed
+
+    def lag_ok(o, fed, d):
+        """fed(t) == partner output (t - 1 - d) once both sides speak, both sides (rows: side 0's C, side 1's C)."""
+        C = o["audio"][0].shape[0]
+        st, en = int(o["start"].max()), min(int(o["end"].min()), len(fed))
+        bad = n = 0
+        for s in (0, 1):
+            for t in range(st + 1 + d, en):
+                heard = fed[t][s * C : (s + 1) * C, :8, 0]
+                bad += int((heard != o["audio"][1 - s][:, :, t - 1 - d]).any(1).sum())
+                n += C
+        return n > 0 and bad == 0, f"{bad} of {n} differ"
+
+    web = {"web": {"delay": {"min_ms": 160.0, "max_ms": 160.0}}}
+    base, d0 = lag_ok(*run(None), 0)
+    check("web channel: indexing (no channel: fed t == partner t - 1)", base, d0)
+    o1, f1 = run(web)
+    a, d1 = lag_ok(o1, f1, 2)
+    check("web channel on codes: a 160 ms delay -> fed t == partner t - 3", a and "web_delay_ms" in o1["partner_stats"],
+          d1)  # fmt: skip
+    check("web channel: the probe hears as before", lag_ok(*run(web, mask_enabled=False), 0)[0])
+    check("web channel can fail: codes channel unset -> not delayed", not lag_ok(*run(web, drop_codes=True), 2)[0])
+
+
 @contextlib.contextmanager
 def source_mutant(cls, name, old, new):
     """``cls.name`` recompiled from its own source with ``old`` (exactly once) replaced by ``new``, restored after."""
@@ -738,6 +792,7 @@ def main():
     check_reward(gen, batches)
     check_source()
     check_early_stop()
+    check_web()
     if FAIL:
         print("\nFAILED:\n  " + "\n  ".join(FAIL))
         sys.exit(1)
