@@ -642,3 +642,133 @@ class FisherToMoshiTrainData(Job):
         Path(self.out_stats.get_path()).write_text(json.dumps(stats, indent=2))
         print(f"[fisher-windows] done: {stats}", flush=True)
         shutil.rmtree(arrow_cache_dir, ignore_errors=True)
+
+
+class FisherTwoSidedCodes(Job):
+    """A slice of Fisher calls -> one two-sided Mimi codes row per whole call (the conversation-prefix / recorded-
+    partner corpus layout: both channels' codes, both sides' words). Worker ``moshi_family/fisher_twosided_main.py``
+    (its docstring: the selection rule, Parakeet word timings over the LDC transcript's segments, the offline encode).
+
+    Tasks: ``select`` (CPU; the calls: not in any of ``exclude`` -- the existing Fisher corpora -- sorted, permuted with
+    ``seed``, taken until ``hours``), ``words`` (GPU, the NeMo venv ``asr_python``), ``codes`` (GPU,
+    ``mimi_python``). ``words`` and ``codes`` resume per call. Measured 2026-12-02 on an H100 for 10.1 h: Parakeet 172 s,
+    Mimi 175 s (~2 GPU-h for 200 h). LDC-licensed audio: internal use only.
+
+    Hashed: the corpus and transcript paths (pass them hash-pinned, as ``training_corpora._fisher_path``), ``exclude``,
+    ``hours``, ``seed``, ``min_call_s``, the ASR model, the Mimi repo, ``loudness_norm``, ``code_version``. Not hashed:
+    ``rqmt``, ``asr_batch`` (``hash``)."""
+
+    @classmethod
+    def hash(cls, parsed_args):
+        """``rqmt`` (time, memory: how it runs) and ``asr_batch`` (speed) never reach the hash."""
+        d = dict(parsed_args)
+        d.pop("rqmt", None)
+        d.pop("asr_batch", None)
+        return super().hash(d)
+
+    def __init__(
+        self,
+        *,
+        sph_dirs: list[tk.Path],
+        transcript_dirs: list[tk.Path],
+        sph2pipe_path: tk.Path,
+        exclude: list[tk.Path],
+        asr_python,
+        mimi_python,
+        loudness_norm: dict,
+        hours: float = 200.0,
+        seed: int = 0,
+        min_call_s: float = 60.0,
+        asr_model: str = "nvidia/parakeet-tdt-0.6b-v3",
+        hf_repo: str = "kyutai/moshiko-pytorch-bf16",
+        asr_batch: int = 32,
+        code_version: int = 1,
+        rqmt: dict | None = None,
+    ):
+        assert loudness_norm.get("mode") == "per_track", loudness_norm
+        self.sph_dirs, self.transcript_dirs, self.sph2pipe_path = list(sph_dirs), list(transcript_dirs), sph2pipe_path
+        self.exclude = list(exclude)
+        self.asr_python, self.mimi_python = asr_python, mimi_python
+        self.loudness_norm = dict(loudness_norm)
+        self.hours, self.seed, self.min_call_s = float(hours), int(seed), float(min_call_s)
+        self.asr_model, self.hf_repo, self.asr_batch = asr_model, hf_repo, int(asr_batch)
+        self.code_version = int(code_version)
+        self.out_calls = self.output_path("calls.json")
+        self.out_words = self.output_path("words.jsonl")
+        self.out_dataset = self.output_path("dataset", directory=True)
+        self.out_stats = self.output_path("stats.json")
+        self.rqmt = rqmt or {"gpu": 1, "cpu": 8, "mem": 48, "time": 4}
+
+    def tasks(self):
+        yield Task("select", rqmt={"cpu": 2, "mem": 8, "time": 1})  # ~7 min: the excluded corpora's id columns
+        yield Task("words", resume="words", rqmt=self.rqmt)
+        yield Task("codes", resume="codes", rqmt=self.rqmt)
+
+    def completed_fraction(self):
+        from i6_experiments.users.dorian_koch.speech_llm.common import job_progress_fraction
+
+        return job_progress_fraction(self)
+
+    def _worker(self) -> str:
+        from i6_experiments.users.dorian_koch.speech_llm.common import moshi_family_lib_parent
+
+        return os.path.join(moshi_family_lib_parent(), "moshi_family", "fisher_twosided_main.py")
+
+    def _roots(self) -> list[str]:
+        """``--sph_dirs`` / ``--trans_dirs``: the corpus roots ``calls.json``'s relative paths resolve against now."""
+        return ["--sph_dirs", *[p.get_path() for p in self.sph_dirs],
+                "--trans_dirs", *[p.get_path() for p in self.transcript_dirs]]  # fmt: skip
+
+    def select(self):
+        subprocess.run(
+            [
+                self.mimi_python.get(),
+                self._worker(),
+                "select",
+                "--sph_dirs",
+                *[p.get_path() for p in self.sph_dirs],
+                "--trans_dirs",
+                *[p.get_path() for p in self.transcript_dirs],
+                "--exclude",
+                *[p.get_path() for p in self.exclude],
+                "--hours",
+                str(self.hours),
+                "--seed",
+                str(self.seed),
+                "--min_call_s",
+                str(self.min_call_s),
+                "--out",
+                self.out_calls.get_path(),
+            ],
+            check=True,
+        )
+
+    def words(self):
+        from i6_experiments.users.dorian_koch.speech_llm.common import moshi_family_lib_parent, run_worker_script
+
+        def no_pythonpath(env):  # the NeMo venv: moshi_family_venv's packages must not load
+            env.pop("PYTHONPATH", None)
+
+        run_worker_script(
+            self.asr_python.get(),
+            self._worker(),
+            ["words", "--calls", self.out_calls.get_path(), "--sph2pipe", os.path.join(self.sph2pipe_path.get_path(), "sph2pipe"), *self._roots(),
+             "--parakeet_worker", os.path.join(moshi_family_lib_parent(), "moshi_family", "rl", "parakeet_worker.py"),
+             "--model", self.asr_model, "--batch", self.asr_batch, "--out", self.out_words.get_path(), "--work", "words_work"],
+            log_label="Fisher two-sided words (Parakeet)",
+            env_hook=no_pythonpath,
+        )  # fmt: skip
+
+    def codes(self):
+        from i6_experiments.users.dorian_koch.speech_llm.common import moshi_pythonpath, run_worker_script
+
+        run_worker_script(
+            self.mimi_python.get(),
+            self._worker(),
+            ["codes", "--calls", self.out_calls.get_path(), "--words", self.out_words.get_path(),
+             "--sph2pipe", os.path.join(self.sph2pipe_path.get_path(), "sph2pipe"), *self._roots(), "--hf_repo", self.hf_repo,
+             "--loudness_norm", json.dumps(self.loudness_norm, sort_keys=True), "--work", "codes_work",
+             "--out_dataset", self.out_dataset.get_path(), "--out_stats", self.out_stats.get_path()],
+            log_label="Fisher two-sided codes (Mimi)",
+            extra_env={"PYTHONPATH": moshi_pythonpath()},
+        )  # fmt: skip
