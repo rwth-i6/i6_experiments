@@ -282,21 +282,31 @@ PARLER_QUALITY = [
 ]
 
 
+def parler_description_space() -> int:
+    """How many distinct Parler descriptions ``parler_jobs`` can draw per gender."""
+    return len(PARLER_EXPR) * len(PARLER_SPEED) * len(PARLER_PITCH) * len(PARLER_QUALITY)
+
+
 def parler_jobs(texts: list[str], n_per_gender: int, seed: int) -> list[dict]:
-    """``sft_parler_voices.py``'s clips: per gender ``n_per_gender`` distinct descriptions, each with an English text
-    (shuffled, in rotation) and its own sampling seed; checked and filed as ``en/user/<gender>/parler_<id>``."""
+    """``sft_parler_voices.py``'s clips: per gender ``n_per_gender`` descriptions, each with an English text (shuffled,
+    in rotation) and its own sampling seed; checked and filed as ``en/user/<gender>/parler_<id>``. The descriptions are
+    distinct until all ``parler_description_space()`` of them are drawn; past that (only then) they repeat in the order
+    drawn, each clip still with its own seed (Parler samples a new speaker per seed). Before 2026-12-02 a request past
+    the space looped forever."""
     tx = sorted(set(texts))
     assert tx, "no English voice-prompt texts"
     random.Random(f"parler/{seed}/texts").shuffle(tx)
+    space = parler_description_space()
     out, k = [], 0
     for g in ("female", "male"):
-        rng, seen = random.Random(f"parler/{g}/{seed}"), set()
-        while len(seen) < n_per_gender:
+        rng, seen = random.Random(f"parler/{g}/{seed}"), []
+        while len(seen) < min(n_per_gender, space):
             d = (f"A {g} speaker delivers {rng.choice(PARLER_EXPR)} speech with {rng.choice(PARLER_SPEED)} and "
                  f"{rng.choice(PARLER_PITCH)}. {rng.choice(PARLER_QUALITY)}")  # fmt: skip
-            if d in seen:
-                continue
-            seen.add(d)
+            if d not in seen:
+                seen.append(d)
+        for j in range(n_per_gender):
+            d = seen[j % len(seen)]
             out.append({"id": f"en_user_{g}_{k}", "name": f"parler_en_user_{g}_{k}", "lang": "en", "role": "user",
                         "gender": g, "instruct": d, "text": tx[k % len(tx)], "seed": seed * 100003 + k})  # fmt: skip
             k += 1
@@ -324,10 +334,9 @@ class SftParlerVoices(Job):
         import subprocess
 
         w, here = self.out_work.get(), os.path.dirname(os.path.abspath(__file__))
-        if not os.path.exists(f"{w}/jobs.json"):
-            texts = sd.voice_prompt_texts(self.texts.get(), ["en"])["en"]
-            with open(f"{w}/jobs.json", "w", encoding="utf-8") as f:
-                json.dump(parler_jobs(texts, self.n_per_gender, self.seed), f, ensure_ascii=False, indent=1)
+        # a retry resumes from a complete manifest without re-reading the texts; a cut one is rebuilt
+        sd.resume_json(f"{w}/jobs.json", lambda: parler_jobs(
+            sd.voice_prompt_texts(self.texts.get(), ["en"])["en"], self.n_per_gender, self.seed))  # fmt: skip
         subprocess.run([self.parler_python.get(), f"{here}/sft_parler_voices.py", w], check=True)
         subprocess.run([self.annotate_python.get(), f"{here}/sft_voice_design.py", "check", w, self.asr_model],
                        check=True)  # fmt: skip

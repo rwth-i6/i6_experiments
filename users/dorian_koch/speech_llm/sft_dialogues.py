@@ -108,6 +108,20 @@ LEVELS = {
 LEVEL_WEIGHTS = {"short": 0.3, "medium": 0.4, "detailed": 0.3}
 
 
+def resume_json(path: str, build):
+    """A job's manifest: the one at ``path`` when it is complete (present and parseable: ``ensure_json`` writes it
+    atomically, so parseable = complete), else ``build()`` written there by ``ensure_json``. A retry resumes from it
+    without re-reading the inputs ``build`` reads; a cut or missing file is rebuilt, never reused."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):  # missing, truncated (pre-atomic writers) or not JSON
+        pass
+    obj = build()
+    ensure_json(path, obj)
+    return obj
+
+
 def ensure_json(path: str, obj) -> bool:
     """``path`` holds exactly ``obj`` as JSON afterwards: kept when it already does, else written atomically (a temp
     file renamed over it), so an interrupted write never leaves a truncated file a retry would reuse. -> rewritten."""
@@ -2742,16 +2756,20 @@ class RlDesignVoices(Job):
         from huggingface_hub import snapshot_download
 
         w = self.out_work.get()
-        tx = sorted(set(voice_prompt_texts(self.texts.get(), ["en"])["en"]))
-        assert tx, "no English voice-prompt texts"
-        random.Random(f"rlvd/texts/{self.seed}").shuffle(tx)
-        jobs, k = [], 0
-        for g, n in (("female", self.n_female), ("male", self.n_male)):
-            for d in rl_voice_descriptions(g, n, seed=self.seed):
-                jobs.append({"id": f"{g}_{k}", "lang": "en", "role": "user", "gender": g, "instruct": d,
-                             "text": tx[k % len(tx)], "language": "English", "name": f"vdrl_{k}"})  # fmt: skip
-                k += 1
-        ensure_json(f"{w}/jobs.json", jobs)  # a retry after a cut write rewrites it, never reuses it
+
+        def build():
+            tx = sorted(set(voice_prompt_texts(self.texts.get(), ["en"])["en"]))
+            assert tx, "no English voice-prompt texts"
+            random.Random(f"rlvd/texts/{self.seed}").shuffle(tx)
+            jobs, k = [], 0
+            for g, n in (("female", self.n_female), ("male", self.n_male)):
+                for d in rl_voice_descriptions(g, n, seed=self.seed):
+                    jobs.append({"id": f"{g}_{k}", "lang": "en", "role": "user", "gender": g, "instruct": d,
+                                 "text": tx[k % len(tx)], "language": "English", "name": f"vdrl_{k}"})  # fmt: skip
+                    k += 1
+            return jobs
+
+        resume_json(f"{w}/jobs.json", build)  # a retry resumes from a complete manifest; a cut one is rebuilt
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sft_voice_design.py")
         print(f"[RlDesignVoices] start: {self.n_female} female + {self.n_male} male", flush=True)
         subprocess.run([self.tts_python.get(), script, "gen", w, snapshot_download(self.model)], check=True)
