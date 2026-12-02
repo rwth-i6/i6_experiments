@@ -172,8 +172,10 @@ def analyse(src: str, core_src: str | None = None) -> tuple[dict, list[str], dic
         run = next(n for n in ast.walk(core_tree) if isinstance(n, ast.FunctionDef) and n.name == "run_finetune")
         seek_lines, resume_line, train_line = _seeks(run, [n for n in ast.walk(run) if isinstance(n, ast.Call)])
         where = "finetune_core.py "
-        if seek_lines and not _reads_key(tree, "resume_data_position"):
-            problems.append("runs through finetune_core but never reads resume_data_position (the core seeks by it)")
+        # read from the config, or set as a constant knob (base Moshi: ``SimpleNamespace(..., resume_data_position=True)``)
+        sets_knob = any(k.arg == "resume_data_position" for c in calls for k in c.keywords)
+        if seek_lines and not (_reads_key(tree, "resume_data_position") or sets_knob):
+            problems.append("runs through finetune_core but never sets resume_data_position (the core seeks by it)")
     else:
         seek_lines, resume_line, train_line = _seeks(tree, calls)
     impl["resume_data_position"] = bool(seek_lines)
@@ -306,6 +308,20 @@ MUTATIONS = [
         "    start_step = 0\n",
         "the core seeks without a checkpoint scan (Haru)",
         "seeks BEFORE the checkpoint scan",
+    ),
+    (
+        "moshi_finetune_launcher.py",
+        ", resume_data_position=True\n",
+        "\n",
+        "base Moshi on the core without its resume_data_position knob",
+        "never sets resume_data_position",
+    ),
+    (
+        "finetune_core.py -> personaplex/finetune_launcher.py",
+        "loader = adapter.make_loader(skip_batches=skip)",
+        "loader = adapter.make_loader()",
+        "the core (PersonaPlex) restarts its data stream on resume",
+        "resume_data_position: neither",
     ),
     (
         "moshirag_finetune_launcher.py",

@@ -54,9 +54,13 @@ def direct_builder_use(src: str) -> set:
 print("[1] the launcher builds through the shared functions")
 tree = ast.parse(LAUNCHER.read_text())
 main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
-calls = called_names(main)
-check({"train_loader_args", "make_train_loader", "make_train_tokenizer"} <= calls, "main() calls all three")
-check(not (calls & BUILDERS), f"main() calls no builder directly ({sorted(calls & BUILDERS)})")
+# on the shared finetune core the loader and tokenizer are built by the launcher's adapter (finetune_core.TrainAdapter)
+adapter = next((n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "PersonaPlexAdapter"), None)
+calls = called_names(main) | (called_names(adapter) if adapter is not None else set())
+check(
+    {"train_loader_args", "make_train_loader", "make_train_tokenizer"} <= calls, "main() and its adapter call all three"
+)
+check(not (calls & BUILDERS), f"main() and its adapter call no builder directly ({sorted(calls & BUILDERS)})")
 
 print("[2] analysis scripts use them too")
 MUTANT = (

@@ -277,10 +277,30 @@ check(
     and "indices=None if full else sub, cache=eval_cache" in " ".join(src.split()),
     "the subset is heldout_loss.subset_indices, evaluated by the same evaluate_set (cache: check_heldout_loss [7])",
 )
-_prep = src.index("heldout_loss.prepare_cache(eval_data, tok, eval_cache)")
-_mk = src.index("loader = _make_loader(skip_batches=_skip)")
+# The eval set is read in _prepare_eval, which the adapter calls in after_resume; the shared core calls after_resume
+# before make_loader (the only place the training loader is built).
+_tree = ast.parse(src)
+_fns = {n.name: n for n in ast.walk(_tree) if isinstance(n, ast.FunctionDef)}
+
+
+def _calls_in(fn, name):
+    return [
+        n
+        for n in ast.walk(fn)
+        if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", None)) == name
+    ]
+
+
+_prep_in = [f for f, n in _fns.items() if _calls_in(n, "_prepare_eval")]
+_loader_in = [f for f, n in _fns.items() if _calls_in(n, "make_train_loader")]
+_core = (SETUP / "recipe/speech_llm/full_duplex/moshi_family/finetune_core.py").read_text()
+_rf = ast.get_source_segment(_core, next(n for n in ast.parse(_core).body if getattr(n, "name", "") == "run_finetune"))
 check(
-    _prep < _mk and src.count("heldout_loss.set_items(") == 0 and src.count("= _make_loader(skip_batches") == 1,
+    "heldout_loss.prepare_cache(eval_data, tok, eval_cache)" in ast.unparse(_fns["_prepare_eval"])
+    and _prep_in == ["after_resume"]
+    and _loader_in == ["make_loader"]
+    and _rf.index("adapter.after_resume(") < _rf.index("adapter.make_loader(")
+    and src.count("heldout_loss.set_items(") == 0,
     "the eval set is read once, BEFORE the loader's prefetch thread starts (a concurrent load_from_disk races on tqdm)",
 )
 check(
@@ -288,8 +308,9 @@ check(
     "the whole set at step 0 and every eval_full_every; the subset otherwise",
 )
 check(
-    ("eval_every=eval_every," in src or "eval_every=knobs.eval_every," in src) and "eval_fn=eval_fn," in src,
-    "eval_every -> TrainConfig, eval_fn -> run_training",
+    ("eval_every=eval_every," in src or "eval_every=knobs.eval_every," in src)
+    and ("eval_fn=eval_fn," in src or ("return self._eval_fn" in src and "eval_fn=adapter.eval_fn()," in _core)),
+    "eval_every -> TrainConfig, eval_fn -> run_training (the adapter's, through the shared core)",
 )
 
 # ---- 6 ----

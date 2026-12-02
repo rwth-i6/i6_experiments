@@ -72,20 +72,58 @@ got = eval_steps(max_steps=4, eval_every=0)
 check(got == [], f"eval_every 0: no eval at all, step 0 included (got {got})")
 
 print("[2] launchers never call eval_fn themselves")
-for rel in ("moshi_family/personaplex/finetune_launcher.py", "moshi_family/moshi_finetune_launcher.py"):
-    tree = ast.parse((SETUP / "recipe/speech_llm/full_duplex" / rel).read_text())
-    direct = [
+
+
+def hands_eval_fn_over(tree) -> bool:
+    """``eval_fn=`` reaches ``run_training``: in the launcher's own call, or (a launcher on the shared finetune core)
+    through the adapter's ``eval_fn`` method, which the core hands over as ``eval_fn=adapter.eval_fn()``."""
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "run_training"]
+    if calls:
+        return any(kw.arg == "eval_fn" for c in calls for kw in c.keywords)
+    on_core = any(isinstance(n, ast.Call) and getattr(n.func, "id", None) == "run_finetune" for n in ast.walk(tree))
+    method = any(
+        isinstance(f, ast.FunctionDef) and f.name == "eval_fn"
+        for c in ast.walk(tree)
+        if isinstance(c, ast.ClassDef)
+        for f in c.body
+    )
+    return on_core and method and core_hands_adapter_eval_fn
+
+
+core_tree = ast.parse((SETUP / "recipe/speech_llm/full_duplex/moshi_family/finetune_core.py").read_text())
+core_hands_adapter_eval_fn = any(
+    kw.arg == "eval_fn" and ast.unparse(kw.value) == "adapter.eval_fn()"
+    for n in ast.walk(core_tree)
+    if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "run_training"
+    for kw in n.keywords
+)
+check(core_hands_adapter_eval_fn, "finetune_core: run_training(eval_fn=adapter.eval_fn())")
+
+
+def direct_eval_calls(tree) -> list:
+    """Lines calling the eval callback itself: ``eval_fn(...)`` or a stored one (``self._eval_fn(...)``)."""
+    names = {"eval_fn", "_eval_fn"}
+    return [
         n.lineno
         for n in ast.walk(tree)
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "eval_fn"
+        if isinstance(n, ast.Call)
+        and (getattr(n.func, "id", None) in names or (isinstance(n.func, ast.Attribute) and n.func.attr in names))
     ]
-    passed = any(
-        kw.arg == "eval_fn"
-        for n in ast.walk(tree)
-        if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "run_training"
-        for kw in n.keywords
+
+
+for rel in ("moshi_family/personaplex/finetune_launcher.py", "moshi_family/moshi_finetune_launcher.py"):
+    src = (SETUP / "recipe/speech_llm/full_duplex" / rel).read_text()
+    tree = ast.parse(src)
+    direct = direct_eval_calls(tree)
+    check(
+        not direct and hands_eval_fn_over(tree),
+        f"{rel}: eval_fn only handed to run_training (direct calls at lines {direct})",
     )
-    check(not direct and passed, f"{rel}: eval_fn only handed to run_training (direct calls at lines {direct})")
+    # CAN FAIL: the adapter calling its stored callback before handing it over (a second step-0 eval)
+    anchor = "    def eval_fn(self):\n"
+    assert src.count(anchor) == 1, f"{rel}: mutation anchor gone: {anchor!r}"
+    mutant = src.replace(anchor, anchor + "        self._eval_fn(0)\n", 1)
+    check(bool(direct_eval_calls(ast.parse(mutant))), f"{rel}: CAN FAIL: self._eval_fn(0) in the adapter is flagged")
 
 ppx = (SETUP / "recipe/speech_llm/full_duplex/moshi_family/personaplex/finetune_launcher.py").read_text()
 check(

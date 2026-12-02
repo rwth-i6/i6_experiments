@@ -19,6 +19,7 @@ import ast
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 LIB = SETUP / "recipe" / "speech_llm" / "full_duplex"
@@ -141,19 +142,31 @@ def check_ddp_shards_within_side():
 # idealised version of it" -- so assert the wiring, not just the split.
 
 
-def eval_fn_gate(launcher: Path) -> ast.AST:
-    """The condition guarding `eval_fn=` in the launcher's `run_training(...)` call."""
-    tree = ast.parse(launcher.read_text())
+def eval_fn_expr(tree: ast.AST) -> ast.AST:
+    """What the launcher hands ``run_training`` as ``eval_fn``: the ``eval_fn=`` argument of its ``run_training(...)``
+    call, or, on the shared finetune core (which passes ``eval_fn=adapter.eval_fn()``), what the adapter's
+    ``eval_fn`` method returns."""
     for node in ast.walk(tree):
-        if not (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "run_training"):
-            continue
-        for kw in node.keywords:
-            if kw.arg == "eval_fn":
-                assert isinstance(kw.value, ast.IfExp), (
-                    "eval_fn is no longer a conditional -- re-read this check's premise before deleting it."
-                )
-                return kw.value.test
-    raise AssertionError(f"no run_training(eval_fn=...) call found in {launcher}")
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "run_training":
+            for kw in node.keywords:
+                if kw.arg == "eval_fn":
+                    return kw.value
+    for cls in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)):
+        for fn in cls.body:
+            if isinstance(fn, ast.FunctionDef) and fn.name == "eval_fn":
+                rets = [n for n in ast.walk(fn) if isinstance(n, ast.Return)]
+                assert len(rets) == 1, f"{cls.name}.eval_fn: one return expected"
+                return rets[0].value
+    raise AssertionError("no run_training(eval_fn=...) call and no adapter eval_fn method")
+
+
+def eval_fn_gate(launcher: Path) -> ast.AST:
+    """The condition guarding the eval_fn the launcher hands ``run_training`` (:func:`eval_fn_expr`)."""
+    expr = eval_fn_expr(ast.parse(launcher.read_text()))
+    assert isinstance(expr, ast.IfExp), (
+        "eval_fn is no longer a conditional -- re-read this check's premise before deleting it."
+    )
+    return expr.test
 
 
 def gate_names(test: ast.AST) -> set:
@@ -182,9 +195,9 @@ def check_eval_actually_runs():
 
 
 def _eval_source_and_gate(src: str):
-    """``_build_eval_source`` and the ``eval_fn=`` gate of a (possibly mutated) launcher source, on the REAL
+    """``_build_eval_source`` and ``MoshiAdapter.eval_fn`` of a (possibly mutated) launcher source, on the REAL
     ``read_knobs`` of a ``holdout_every`` + ``eval_fixed_batches`` config, the loaders replaced by a stub stream ->
-    (fixed batches built, eval_fn passed to run_training)."""
+    (fixed batches built, the callback reaches run_training)."""
     import moshi_family.moshi_train_data as mtd
 
     g: dict = {"__name__": "moshi_family.moshi_finetune_launcher"}
@@ -197,21 +210,11 @@ def _eval_source_and_gate(src: str):
         eval_iter, fixed = g["_build_eval_source"](knobs, None, [("/fake/corpus", 1.0, None)], log=lambda m: None)
     finally:
         mtd.build_mixed_data_loader = real
-    # the whole eval_fn= argument, evaluated: is the callback what run_training receives?
-    arg = eval_fn_arg_src(src)
+    # what the real adapter hands the core (run_training(eval_fn=adapter.eval_fn())), on the sources just built
     sentinel = object()
-    got = eval(compile(ast.Expression(arg), "<eval_fn=>", "eval"),
-               {"eval_iter": eval_iter, "fixed_batches": fixed, "eval_fn": sentinel})  # fmt: skip
+    state = SimpleNamespace(_eval_fn=sentinel, eval_iter=eval_iter, fixed_batches=fixed)
+    got = g["MoshiAdapter"].eval_fn(state)
     return fixed, got is sentinel
-
-
-def eval_fn_arg_src(src: str) -> ast.AST:
-    for node in ast.walk(ast.parse(src)):
-        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "run_training":
-            for kw in node.keywords:
-                if kw.arg == "eval_fn":
-                    return kw.value
-    raise AssertionError("no run_training(eval_fn=...) call")
 
 
 def check_fixed_batches_evaluate():
@@ -233,11 +236,15 @@ def check_fixed_batches_evaluate():
     bad_gate = src.replace("(eval_iter is not None or fixed_batches is not None)", "eval_iter is not None", 1)
     assert bad_gate != src and _eval_source_and_gate(bad_gate) == ([0, 1, 2], False), "self-test: old gate not caught"
     swapped = src.replace(
-        "eval_fn=eval_fn if (eval_iter is not None or fixed_batches is not None) else None",
-        "eval_fn=None if (eval_iter is not None or fixed_batches is not None) else eval_fn",
+        "eval_fn if (eval_iter is not None or fixed_batches is not None) else None",
+        "None if (eval_iter is not None or fixed_batches is not None) else eval_fn",
         1,
     )
     assert swapped != src and _eval_source_and_gate(swapped) == ([0, 1, 2], False), "self-test: swapped branches"
+    dropped = src.replace(
+        "eval_fn, eval_iter, fixed_batches = self._eval_fn,", "eval_fn, eval_iter, fixed_batches = None,", 1
+    )
+    assert dropped != src and _eval_source_and_gate(dropped) == ([0, 1, 2], False), "self-test: callback dropped"
     print("[ok] eval_fixed_batches builds its batches and run_training gets the eval_fn (both old bugs caught)")
 
 

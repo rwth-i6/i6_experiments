@@ -332,7 +332,7 @@ BORN_SEEKING = {"haru/finetune_launcher.py"}
 
 def forwards_seek(src) -> list:
     """[] if the adapter's ``make_loader(skip_batches)`` passes ``skip_batches=skip_batches`` to every loader it calls
-    (a callee named ``*loader`` or ``micro_batches``); else what is wrong. The core computes the seek, the adapter must
+    (a callee named ``*loader``, ``*loader_factory`` or ``micro_batches``); else what is wrong. The core computes the seek, the adapter must
     not drop it."""
     import ast
 
@@ -343,7 +343,7 @@ def forwards_seek(src) -> list:
     def name(f):
         return f.id if isinstance(f, ast.Name) else (f.attr if isinstance(f, ast.Attribute) else "")
 
-    loaders = [c for c in ast.walk(fns[0]) if isinstance(c, ast.Call) and (name(c.func).endswith("loader") or name(c.func) == "micro_batches")]
+    loaders = [c for c in ast.walk(fns[0]) if isinstance(c, ast.Call) and (name(c.func).endswith(("loader", "loader_factory")) or name(c.func) == "micro_batches")]
     if not loaders:
         return ["make_loader builds no loader"]
     bad = [
@@ -373,7 +373,13 @@ def check_every_launcher_seeks_by_steps_times_grad_accum():
         probs = seek_problems(core if on_core else src)
         check(not probs, f"{r}: seeks by start_step * grad_accum after the checkpoint scan {probs or ''}"
               + (" (in finetune_core)" if on_core else ""))  # fmt: skip
-        if r != "moshi_finetune_launcher.py":
+        if r == "moshi_finetune_launcher.py":
+            # Base Moshi has no knob: the 2026-09-16 fix made it always continue its stream (a constant knob).
+            check(
+                "resume_data_position=True" in src and "resume_data_position else 0" in (core if on_core else src),
+                f"{r}: the seek is always on (resume_data_position=True, no config key)",
+            )
+        else:
             # Old runs must resume exactly as they trained: the seek is opt-in, default off. A launcher born
             # after the seek (BORN_SEEKING) has no such runs and seeks by default.
             default = r in BORN_SEEKING
@@ -396,13 +402,17 @@ def check_every_launcher_seeks_by_steps_times_grad_accum():
         ("start_step = ckpts.resume()", "start_step = 0", "the core seeks with no checkpoint scan"),
     ):
         check(old in core and seek_problems(core.replace(old, new, 1)), f"can fail: {what} is flagged")
-    # Can fail: the moshi launcher with the 2026-09-16 fix undone, and one seeking by STEPS.
+    # Can fail: base Moshi / PersonaPlex dropping the core's seek, and base Moshi with the 2026-09-16 fix undone.
+    for r, old, new, what in (
+        ("moshi_finetune_launcher.py", "self.loader_factory(skip_batches=skip_batches)", "self.loader_factory()",
+         "base Moshi drops the seek"),
+        ("personaplex/finetune_launcher.py", "make_train_loader(self.la, self.tok, skip_batches=skip_batches)",
+         "make_train_loader(self.la, self.tok, skip_batches=0)", "PersonaPlex drops the seek"),
+    ):  # fmt: skip
+        check(old in srcs[r] and forwards_seek(srcs[r].replace(old, new, 1)), f"can fail: {what} is flagged")
     moshi = srcs["moshi_finetune_launcher.py"]
-    for old, new, what in (
-        ("loader_factory(skip_batches=_skip)", "loader_factory()", "the loader built without the seek"),
-        ("_skip = start_step * grad_accum", "_skip = start_step", "a seek by steps, not batches"),
-    ):
-        check(old in moshi and seek_problems(moshi.replace(old, new, 1)), f"can fail: {what} is flagged")
+    undone = moshi.replace("resume_data_position=True", "resume_data_position=False", 1)
+    check(undone != moshi and "resume_data_position=True" not in undone, "can fail: base Moshi's seek switched off is flagged")
 
 
 def main():

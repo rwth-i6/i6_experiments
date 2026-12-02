@@ -17,6 +17,11 @@ the REAL core source that re-introduces the old behaviour and must be caught:
      step 3 on micro-batch ``2 * grad_accum`` when ``resume_data_position`` is on, at micro-batch 0 when off (the
      families whose default is off), and ``after_resume`` runs after the scan and before the loader. CAN FAIL: the
      core seeking by steps, or not at all.
+  6. THE LAUNCHERS' LoRA SAVES (base Moshi, PersonaPlex with its user-text head), through each launcher's real
+     ``_checkpoints``: a repeated final save leaves every file byte-identical, and a kill while ``config.json`` is being
+     written leaves the step unreleased (never a released, truncated ``config.json``). CAN FAIL: the pre-core
+     PersonaPlex LoRA save (rewrote the final checkpoint in place, ``config.json`` by ``write_text``) is caught on both,
+     and with ``config.json`` written through a handle (``json.dump``) too.
 
 Run from the setup root (or a worktree view), no GPU, ~10 s:
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_finetune_core.py
@@ -290,8 +295,146 @@ def check_resume_position():
             check(not seeks, f"5e {what} is caught")
 
 
+def legacy_ppx_lora_save(out: Path, core, opt, head, step: int, final: bool = False, *, dump: bool = False) -> None:
+    """The PersonaPlex LoRA save before the shared core (personaplex/finetune_launcher.py ``_make_save_fn``): no committed
+    check, ``config.json`` written in place last. The mutant of [6]."""
+    import safetensors.torch as st
+
+    d = out / "checkpoints" / f"checkpoint_{step:06d}" / "consolidated"
+    d.mkdir(parents=True, exist_ok=True)
+    tl.save_trained_params(d / "lora.safetensors", core, predicate=tl.is_lora_param)
+    st.save_file({k: v.detach().cpu() for k, v in head.state_dict().items()}, str(d / "user_text_head.safetensors"))
+    tl.save_trainer_state(d, step=step, optimizer=opt)
+    tl.prune_optimizer_state(out, log=lambda m: None)
+    config = {"lora": {"enable": True, "rank": 4, "scaling": 2.0}, "step": step}
+    if dump:  # the same in-place write through a handle
+        with (d / "config.json").open("w") as f:
+            json.dump(config, f)
+    else:
+        (d / "config.json").write_text(json.dumps(config))
+
+
+class _KilledMidWrite(BaseException):
+    pass
+
+
+def _kill_config_write():
+    """-> (patch, unpatch, fired): while patched, the first write to a ``config.json*`` file opened through ``open`` /
+    ``io.open`` / ``Path.open`` (``write_text``, ``json.dump`` into a handle, ...) lands half its data, then the process
+    is 'killed'. ``fired`` records that it happened: a writer that bypasses the hook fails the check instead of
+    passing it."""
+    import builtins
+    import io
+
+    real_open, real_builtin, fired = io.open, builtins.open, []
+
+    class Killing:
+        def __init__(self, f):
+            self.f = f
+
+        def write(self, data):
+            self.f.write(data[: len(data) // 2])
+            self.f.close()
+            fired.append(self.f.name)
+            raise _KilledMidWrite(self.f.name)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.f.close()
+            return False
+
+        def __getattr__(self, name):
+            return getattr(self.f, name)
+
+    def opener(file, mode="r", *a, **k):
+        f = real_open(file, mode, *a, **k)
+        if os.path.basename(str(file)).startswith("config.json") and any(c in mode for c in "wax+"):
+            return Killing(f)
+        return f
+
+    def patch():
+        io.open = builtins.open = opener
+
+    def unpatch():
+        io.open, builtins.open = real_open, real_builtin
+
+    return patch, unpatch, fired
+
+
+def lora_save_scenario(save, out: Path, model, head) -> tuple[bool, bool]:
+    """-> (a repeated final save left step 2 byte-identical, a kill during config.json left step 4 unreleased)."""
+    save(2, False)
+    d2 = out / "checkpoints" / "checkpoint_000002" / "consolidated"
+    before = {p.name: p.read_bytes() for p in d2.iterdir()}
+    with torch.no_grad():
+        model.lora_A.add_(1.0)
+        for p in head.parameters():
+            p.add_(1.0)
+    save(2, True)
+    same = {p.name: p.read_bytes() for p in d2.iterdir()} == before
+    patch, unpatch, fired = _kill_config_write()
+    patch()
+    try:
+        save(4, False)
+    except _KilledMidWrite:
+        pass
+    finally:
+        unpatch()
+    cfg = out / "checkpoints" / "checkpoint_000004" / "consolidated" / "config.json"
+    # the kill must have hit a config write; then: released = config.json exists, and a released step must parse
+    unreleased_or_whole = bool(fired) and (not cfg.exists() or fc.config_parses(cfg))
+    return same, unreleased_or_whole
+
+
+def check_launcher_lora_saves():
+    print("[6] the launchers' LoRA saves (base Moshi, PersonaPlex + user-text head)")
+    import moshi_family.moshi_finetune_launcher as ml
+    import moshi_family.personaplex.finetune_launcher as pl
+
+    def fresh():
+        torch.manual_seed(0)
+        model, head = Tiny(), torch.nn.Linear(4, 2)
+        model.base.requires_grad_(False)
+        opt = torch.optim.AdamW([model.lora_A, *head.parameters()], lr=1e-2)
+        stepped(model, opt)
+        return model, head, opt
+
+    with tempfile.TemporaryDirectory() as td:
+        out, (model, head, opt) = Path(td), fresh()
+        ck = pl._checkpoints(core=model, opt=opt, tok=None, user_head=head, stream=None, is_main=True,
+                             log=lambda m: None, fsdp=False, out_dir=out, train_scope="lora", lora_rank=4,
+                             lora_scaling=2.0, user_text_delay_frames=None, trainable_names=set(), model=model)  # fmt: skip
+        same, ok = lora_save_scenario(ck.save, out, model, head)
+        d2 = ck.dir(2)
+        check({p.name for p in d2.iterdir()} == {"lora.safetensors", "user_text_head.safetensors", "trainer_state.pt",
+                                                 "config.json"}, "6a PersonaPlex: adapter + user-text head + sidecar + config")  # fmt: skip
+        check(same, "6b PersonaPlex: the repeated final save rewrites nothing (adapter, head, sidecar, config)")
+        check(ok, "6c PersonaPlex: a kill while config.json is written leaves the step unreleased")
+    with tempfile.TemporaryDirectory() as td:
+        out, (model, head, opt) = Path(td), fresh()
+        knobs = SimpleNamespace(full_finetuning=False, out_dir=out, lora_rank=4, lora_scaling=2.0,
+                                keep_optimizer_state_last=1)  # fmt: skip
+        ck = ml._checkpoints(knobs, core=model, opt=opt, world=1, is_main=True, log=lambda m: None)
+        same, ok = lora_save_scenario(ck.save, out, model, torch.nn.Linear(4, 2))
+        check(same and ok, "6d base Moshi: no rewrite of the final checkpoint, no released truncated config.json")
+    with tempfile.TemporaryDirectory() as td:
+        out, (model, head, opt) = Path(td), fresh()
+        same, ok = lora_save_scenario(lambda s, f: legacy_ppx_lora_save(out, model, opt, head, s, f), out, model, head)
+        check(not same and not ok, "6e CAN FAIL: the pre-core PersonaPlex save is caught on both (in-place rewrite, "
+              "a released truncated config.json)")  # fmt: skip
+    with tempfile.TemporaryDirectory() as td:
+        out, (model, head, opt) = Path(td), fresh()
+        _, ok = lora_save_scenario(
+            lambda s, f: legacy_ppx_lora_save(out, model, opt, head, s, f, dump=True), out, model, head
+        )
+        check(not ok, "6f CAN FAIL: ... also when it writes config.json through a handle (json.dump)")
+
+
 if __name__ == "__main__":
     check_save_resume()
     check_resume_position()
+    check_launcher_lora_saves()
     print("ALL PASS" if not FAILS else f"{len(FAILS)} FAIL")
     sys.exit(1 if FAILS else 0)
