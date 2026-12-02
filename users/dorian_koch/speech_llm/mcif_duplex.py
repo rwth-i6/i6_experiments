@@ -31,6 +31,10 @@ from typing import ClassVar
 
 from sisyphus import Job, Task, tk
 
+# At module level, not in ``transcribe_replies``: tts looks ``speech_llm`` up when it is imported, which works from the
+# setup root (the worker unpickling the job) but not from the job's work dir, where the task runs (2026-12-02).
+from .tts import parakeet_worker_path
+
 #: MCIF short-track target languages; en = ASR + SQA, de/it/zh = S2TT + SQA (``mcif.evaluation.main``)
 MCIF_LANGS = ("en", "de", "it", "zh")
 #: the reply ASR per target language: the SFT pipeline's per-language checker (``chatterbox_v2_core``'s defaults)
@@ -106,7 +110,6 @@ def transcribe_replies(clips, items: list[dict], parakeet_python: str, annotate_
     """``{clip: {backend: transcript}}`` of the replies ``clips`` (a ``clip_store`` mapping) each item needs
     (``ASR_BY_LANG`` of its language); the body of ``McifDuplexTranscribe``."""
     from .asr_worker_client import ASR_BATCH, WorkerProc, annotate_valid, call_sliced, parakeet_valid
-    from .tts import parakeet_worker_path
 
     need = {}  # backend -> {clip: language}
     for it in items:

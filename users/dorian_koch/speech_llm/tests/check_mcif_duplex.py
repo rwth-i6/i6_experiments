@@ -303,8 +303,35 @@ def c9():
         print(f"SKIP [9] executable check: mcif_eval_venv not built yet ({venv._sis_path()})", flush=True)
 
 
+#: a Sisyphus task's view: the recipe finder only (no ``recipe`` on ``sys.path``), mcif_duplex imported from the setup
+#: root (the worker unpickling the job), the task run inside its job's work dir (argv[1])
+_TASK_CWD_PROBE = """
+import os, sys
+sys.path.insert(0, "recipe/sisyphus")
+from sisyphus.loader import RecipeFinder
+sys.meta_path.append(RecipeFinder)
+from i6_experiments.users.dorian_koch.speech_llm import mcif_duplex
+os.chdir(sys.argv[1])
+from i6_experiments.users.dorian_koch.speech_llm.tts import parakeet_worker_path
+print(parakeet_worker_path())
+"""
+
+
+def c10():
+    """McifDuplexTranscribe finds the Parakeet worker from inside its work dir (moshi_family_suite transcribe died on
+    "speech_llm was not importable when tts was imported", 2026-12-02)."""
+    with tempfile.TemporaryDirectory() as d:
+        # -E: an inherited PYTHONPATH (the documented recipe/speech_llm/full_duplex:recipe) is made absolute at
+        # startup and would find speech_llm from any cwd, hiding the failure this probe exists to catch
+        r = subprocess.run([sys.executable, "-E", "-c", _TASK_CWD_PROBE, d], cwd=RECIPE.parent, capture_output=True,
+                           text=True, timeout=120, check=False)
+    out = r.stdout.strip().splitlines()
+    check(r.returncode == 0 and out and os.path.exists(out[-1]),
+          f"[10] the Parakeet worker is found from a job's work dir: {(r.stderr.strip().splitlines() or out or ['?'])[-1]}")
+
+
 if __name__ == "__main__":
-    checks = (c1, c2, c3, c4, c5, c6, c7, c8, c9)
+    checks = (c1, c2, c3, c4, c5, c6, c7, c8, c9, c10)
     only = sys.argv[1:]  # e.g. ``c9``: run just these checks
     unknown = set(only) - {c.__name__ for c in checks}
     if unknown:
