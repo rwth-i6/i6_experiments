@@ -245,7 +245,41 @@ try:
 finally:
     _sp.run = _real_run
     ns["_start_cache"].clear()
+
+
+# A DOWN partition whose probe fails instead of answering (2026-12-02: c25g down for maintenance, `--test-only` timed
+# out): sinfo says "down", so it is "never starts", not "unknown"; read as unknown, the fallback rules put a job on it.
+def _fake_run_timeout(sinfo_c25g):
+    def run(cmd, **kw):
+        if cmd[0] == "sinfo":
+            out = sinfo_c25g if cmd[cmd.index("-p") + 1] == "c25g" else "up\n"
+            return _sp.CompletedProcess(cmd, 0, stdout=out, stderr="")
+        if cmd[cmd.index("-p") + 1] == "c25g":
+            raise _sp.TimeoutExpired(cmd, 10)
+        return _sp.CompletedProcess(cmd, 0, stdout="", stderr="sbatch: Job 1 to start at 2026-11-15T02:58:00 using 8 x")
+
+    return run
+
+
+try:
+    ns["_estimated_start"] = _real_probe
+    for sinfo_c25g, want in (("down\n", float("inf")), ("up\n", None), ("", None)):
+        _sp.run = _fake_run_timeout(sinfo_c25g)
+        ns["_start_cache"].clear()
+        assert _real_probe("c25g", _r8) == want, (sinfo_c25g, _real_probe("c25g", _r8), want)
+    _sp.run = _fake_run_timeout("down\n")
+    ns["_start_cache"].clear()
+    _got = {select_gpu_partition(time_h=4, spread_key=f"job{i}", rqmt=dict(_r8, time=4)) for i in range(50)}
+    assert _got == {"c23g"}, f"a down partition whose probe timed out still got jobs: {_got}"
+finally:
+    _sp.run = _real_run
+    ns["_start_cache"].clear()
+print(
+    f"[ok] {'down partition, failed probe skipped':38s} -> sinfo down = never starts; sinfo up / unreadable = unknown"
+)
+
 _fake({"c23g": float("inf"), "c25g": float("inf")})  # nothing can run anywhere: the old rules, no crash
+
 _seen = {select_gpu_partition(time_h=8, spread_key=f"job{i}", rqmt=_r8) for i in range(200)}
 assert _seen == {"c23g", "c25g"}, _seen
 print(f"[ok] {'unavailable partition is skipped':38s} -> 'node configuration is not available' = never starts")
