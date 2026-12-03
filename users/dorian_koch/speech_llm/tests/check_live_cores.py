@@ -19,7 +19,8 @@ the real ``LiveServer.handle_chat`` (fake cores, aiohttp test client, CPU) and t
      before it hears (Haru) gives that frame together with the first reply, in track order; a session with an
      initial delay (Moshi) gives nothing until it emits; a session without pieces gets its text from
      ``adapter.piece`` (no text for PAD); ``info`` / ``done`` reach the server's record fields; every conversation
-     is a new session. CAN FAIL: a core that drops the frames of ``start``.
+     is a new session, and the previous one is closed before the next starts (its caches freed, 2026-12-03). CAN
+     FAIL: a core that drops the frames of ``start``; a core that never closes the old session.
 
 moshi_family venv, CPU, seconds::
 
@@ -59,6 +60,11 @@ class FakeSession:
     def __init__(self, adapter):
         self.a, self.k, self.steps = adapter, 0, 0
         self.info = {"family": "fake", "opened": adapter.opened}
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+        self.a.events.append(("close", self.info["opened"]))
 
     def _frames(self, n):
         from moshi_family.duplex import Frames
@@ -71,6 +77,7 @@ class FakeSession:
         return Frames(audio=audio, text_ids=ids, pieces=pieces)
 
     def start(self, voice=None, role=None, clips=None):
+        self.a.events.append(("start", self.info["opened"]))
         return self._frames(self.a.lead)
 
     def step(self, user_pcm):
@@ -89,6 +96,7 @@ class FakeAdapter:
 
         self.spec = types.SimpleNamespace(frame_samples=8, frame_s=8 / 24000, sample_rate=24000)
         self.lead, self.delay, self.pieces, self.max_steps, self.opened = lead, delay, pieces, max_steps, 0
+        self.events: list = []
 
     def open(self, batch=1):
         assert batch == 1
@@ -129,6 +137,21 @@ def check_session_core():
         (core.frame_size, core.default_voice, core.pt_voices, core.jre_voices) == (8, "d", False, None),
         "6d frame size from the adapter's spec; the page's voice defaults from the family",
     )
+
+    check(
+        core.adapter.events == [("start", 1), ("close", 1), ("start", 2)],
+        f"6f the previous conversation's session is closed before the next one starts ({core.adapter.events})",
+    )
+
+    class NeverCloses(cores.SessionCore):  # the core before 2026-12-03
+        def begin_sync(self, voice, text_prompt):
+            self.session = None
+            super().begin_sync(voice, text_prompt)
+
+    nc = NeverCloses(FakeAdapter())
+    for _ in range(2):
+        nc.begin_sync(None, None)
+    check(("close", 1) not in nc.adapter.events, "6g CAN FAIL: a core that drops the old session never closes it")
 
     class DropsStart(cores.SessionCore):
         def begin_sync(self, voice, text_prompt):

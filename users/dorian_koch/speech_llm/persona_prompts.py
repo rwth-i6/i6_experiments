@@ -1063,6 +1063,8 @@ class PersonaProfileGen(Job):
         d = {**parsed_args, "spec_digest": profile_spec_digest(parsed_args["spec"])}
         if d.get("episodes") is None:
             d.pop("episodes", None)
+        elif d["episodes"]:  # as __init__ keeps them: the same episodes in another order are the same job
+            d["episodes"] = sorted(set(d["episodes"]))
         return super(PersonaProfileGen, cls).hash(d)
 
     def tasks(self):

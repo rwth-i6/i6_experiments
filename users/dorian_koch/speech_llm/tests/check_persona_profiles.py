@@ -3,6 +3,8 @@
   1. The spec forbids window content (topics, claims, stories, events, names, specific facts) and asks for a
      SPEAKER profile (role, style, broad background); the instruction text is part of the job hash (an edited
      spec is a new job -- shown can fail: Sisyphus' plain ``Job.hash`` without the override does not move).
+     ``episodes`` hash as ``__init__`` keeps them (sorted, unique; 2026-12-03): every caller's sorted list keeps its
+     hash, another order or a duplicate is the same job (can fail: the raw list hashed apart).
   2. ``speaker_excerpts``: each window's assistant words go to (episode, assistant_label), its other channel's words
      to (episode, user_label); windows in dialogue order (row ``#2`` before ``#10``); over ``max_words`` an evenly
      spaced subset that fits, first and last window kept.
@@ -104,6 +106,26 @@ assert Job.hash.__func__(pp.PersonaProfileGen, args) == plain_edit, (
 assert pp.PersonaProfileGen.hash(args) == pp.PersonaProfileGen.hash(dict(args)) and h0
 print(
     "[1] spec forbids window content, asks for role/style/broad background; its text is hashed (plain Job.hash is not)"
+)
+
+
+def legacy_hash(a):
+    """The hash before 2026-12-03: ``episodes`` hashed as passed."""
+    d = {**a, "spec_digest": pp.profile_spec_digest(a["spec"])}
+    if d.get("episodes") is None:
+        d.pop("episodes", None)
+    return Job.hash.__func__(pp.PersonaProfileGen, d)
+
+
+eps = ["rss_02", "rss_10", "rss_33"]
+h_sorted = pp.PersonaProfileGen.hash({**args, "episodes": list(eps)})
+assert h_sorted == legacy_hash({**args, "episodes": list(eps)}), "a sorted list (every caller) must keep its hash"
+assert pp.PersonaProfileGen.hash({**args, "episodes": None}) == legacy_hash(args) == pp.PersonaProfileGen.hash(args)
+for other in (eps[::-1], [eps[1], eps[0], eps[2], eps[0]]):
+    assert pp.PersonaProfileGen.hash({**args, "episodes": other}) == h_sorted, f"{other}: the same job"
+    assert legacy_hash({**args, "episodes": other}) != h_sorted, "(can fail) the raw list hashed apart"
+print(
+    "[1b] episodes hashed sorted and unique: a sorted list keeps its hash, another order / duplicates are the same job"
 )
 
 # ---- 2 ----
