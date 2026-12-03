@@ -438,6 +438,9 @@ class SpeechInference(BackendInferenceMixin, Job):
         # text_logits.py). Excluded at the defaults so no existing job re-hashes.
         "max_clips": None,
         "dump_text_logits": False,
+        # served backends: an abnormal websocket close retries the clip (StreamOptions.strict_close); excluded at the
+        # old behaviour so no existing job re-hashes (2026-12-03). New served-backend runs pass True.
+        "strict_close": False,
     }
 
     #: The only driver that implements ``--text_logits_out``.
@@ -480,6 +483,7 @@ class SpeechInference(BackendInferenceMixin, Job):
         storage: str = "wav",
         max_clips: int | None = None,
         dump_text_logits: bool = False,
+        strict_close: bool = False,
         # --- fdb mode ---
         fdb_task: str | None = None,
         asr_venv_python: tk.AbstractPath | None = None,
@@ -563,6 +567,9 @@ class SpeechInference(BackendInferenceMixin, Job):
         assert max_clips is None or (mode == "knowledge" and max_clips > 0), (mode, max_clips)
         self.max_clips = max_clips
         self.dump_text_logits = dump_text_logits
+        self.strict_close = strict_close
+        # the cloud realtime clients take no strict_close (they would fail every clip on the unknown kwarg)
+        assert not (strict_close and cloud_api), "strict_close is for the served backends, not cloud_api ones"
         if dump_text_logits or max_clips is not None:
             assert mode == "knowledge" and offline_module == self.TEXT_LOGITS_MODULE, (
                 f"max_clips / dump_text_logits are implemented only by {self.TEXT_LOGITS_MODULE} in knowledge mode"
@@ -773,7 +780,15 @@ class SpeechInference(BackendInferenceMixin, Job):
         if self.shard is not None and self.num_shards is not None:
             wav_files = wav_files[self.shard :: self.num_shards]
         items = [(wav, out_dir / wav.name) for wav in wav_files]
-        self._stream(items, opts=StreamOptions(lead_in_s=self.lead_in_s, capture_s=self.capture_s, progress_every=50))
+        self._stream(
+            items,
+            opts=StreamOptions(
+                lead_in_s=self.lead_in_s,
+                capture_s=self.capture_s,
+                progress_every=50,
+                strict_close=getattr(self, "strict_close", False),  # a job pickled before the knob: False
+            ),
+        )
         self._pack_clips(out_dir, final_dir)
 
     def _probe_driver_args(self) -> tuple:
@@ -899,7 +914,13 @@ class SpeechInference(BackendInferenceMixin, Job):
         else:
             self._stream(
                 items,
-                opts=StreamOptions(resume=True, copy_sidecars=True, length_check=True, retry_sleep_s=1.0),
+                opts=StreamOptions(
+                    resume=True,
+                    copy_sidecars=True,
+                    length_check=True,
+                    retry_sleep_s=1.0,
+                    strict_close=getattr(self, "strict_close", False),
+                ),
             )
 
         # Score the generated audio with the benchmark's NeMo ASR (asr.py writes output.json

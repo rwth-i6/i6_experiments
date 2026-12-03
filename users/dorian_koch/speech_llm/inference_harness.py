@@ -99,6 +99,11 @@ class StreamOptions:
     progress_every: int = 50
     # share of clips that may fail every retry; above it the job raises instead of shrinking n
     max_failed_frac: float = 0.005
+    # The served file clients (MoshiFileClient, UnmuteFileClient) end a capture quietly on ANY websocket close, an
+    # abnormal one (ConnectionClosedError: server crash, network drop) included, keeping a cut reply. True: an abnormal
+    # close raises, so the clip is retried. False (the old behaviour) for every job before 2026-12-03 (code review);
+    # passed to the client only when True, so clients without the kwarg (cloud_realtime) are unaffected.
+    strict_close: bool = False
 
 
 def stream_inference(
@@ -130,6 +135,8 @@ def stream_inference(
             # done to a resumed run.
             partial = out.with_name(out.stem + ".partial" + out.suffix)
             for attempt in range(opts.retries):
+                if opts.strict_close:  # a rejected attempt's cut reply must never be renamed by a later one
+                    partial.unlink(missing_ok=True)
                 try:
                     file_client(
                         url,
@@ -137,6 +144,7 @@ def stream_inference(
                         partial,
                         lead_in_s=opts.lead_in_s,
                         capture_s=opts.capture_s,
+                        **({"strict_close": True} if opts.strict_close else {}),
                     ).run()
                     os.replace(partial, out)
                     break
@@ -315,8 +323,17 @@ def run_with_optional_retrieval(job, drive) -> None:
     # GPU split: vLLM retrieval server on the first visible GPU, the offline driver (the
     # speech model + its reference encoder) on the last one. VERIFY(moshirag): tune for the
     # actual GPU memory once the model is staged (gemma-4-31B may want >1 GPU of its own).
-    visible = os.environ.get("CUDA_VISIBLE_DEVICES", "0,1").split(",")
-    driver_dev = visible[-1] if len(visible) > 1 else visible[0]
+    from .common import visible_gpus
+
+    # SLURM always sets CUDA_VISIBLE_DEVICES; unset (a bare test host): every card nvidia-smi lists
+    visible = visible_gpus()
+    if len(visible) < 2:
+        # one card would hold vLLM (0.9 of its memory) AND the driver: an OOM or a crawl, after the model load
+        raise RuntimeError(
+            f"{type(job).__name__}: a retrieval_llm / co-launched judge needs >= 2 visible GPUs (vLLM on the first, the "
+            f"driver on the last), got CUDA_VISIBLE_DEVICES={os.environ.get('CUDA_VISIBLE_DEVICES')!r}: request gpu >= 2"
+        )
+    driver_dev = visible[-1]
     saved = os.environ.get("CUDA_VISIBLE_DEVICES")
     os.environ["CUDA_VISIBLE_DEVICES"] = visible[0]
     try:

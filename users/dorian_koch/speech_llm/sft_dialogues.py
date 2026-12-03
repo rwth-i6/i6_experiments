@@ -2775,6 +2775,13 @@ class SftDesignVoices(Job):
     def tasks(self):
         yield Task("run", rqmt={"gpu": 1, "cpu": 4, "mem": 32, "time": 3})
 
+    def completed_fraction(self):
+        """The ``gen`` phase: clips written / clips in ``jobs.json`` (the ``check`` phase is short)."""
+        from .common import manifest_progress_fraction
+
+        w = self.out_work.get_path()
+        return manifest_progress_fraction(f"{w}/jobs.json", f"{w}/wav/*.wav", skip_suffix=".part.wav")
+
     def run(self):
         import shutil
         import subprocess
@@ -2843,6 +2850,13 @@ class RlDesignVoices(Job):
 
     def tasks(self):
         yield Task("run", rqmt={"gpu": 1, "cpu": 4, "mem": 32, "time": 3})
+
+    def completed_fraction(self):
+        """The ``gen`` phase: clips written / clips in ``jobs.json`` (the ``check`` phase is short)."""
+        from .common import manifest_progress_fraction
+
+        w = self.out_work.get_path()
+        return manifest_progress_fraction(f"{w}/jobs.json", f"{w}/wav/*.wav", skip_suffix=".part.wav")
 
     def run(self):
         import shutil

@@ -205,6 +205,220 @@ def check_offline_driver_fanout_fails_fast(tmp):
     print("PASS  the offline-driver fan-out stops the other drivers on the first failure")
 
 
+STUBBORN = textwrap.dedent(
+    """
+    import os, signal, subprocess, sys, time
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)  # a worker that ignores SIGTERM (e.g. stuck in a CUDA call)
+    if "--fail" in sys.argv:
+        time.sleep(5)  # the other worker has started its child by now
+        sys.exit(3)
+    child = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(120)"])
+    with open(sys.argv[sys.argv.index("--pidfile") + 1], "w") as f:
+        f.write(str(child.pid))
+    time.sleep(120)
+    """
+)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().split(")")[-1].split()[0] != "Z"  # a zombie is dead
+    except OSError:
+        return False
+
+
+def check_stubborn_worker_and_its_children_are_killed(tmp):
+    """A worker that ignores SIGTERM must not hang the poll loop, and the processes it started must die with it
+    (code review 2026-12-03: plain ``terminate()`` on the worker only; the pre-fix runner waits the full 120 s here
+    and leaves the child running). The same on an exception in the loop (KeyboardInterrupt on the test node)."""
+    script = Path(tmp, "worker_stubborn.py")
+    script.write_text(STUBBORN)
+    cwd = Path(tmp, "jobs")
+    cwd.mkdir()
+    here = os.getcwd()
+    env = dict(os.environ)
+    pidfile = Path(tmp, "child.pid")
+    workers = [
+        ([sys.executable, str(script), "--fail"], {**env, "CUDA_VISIBLE_DEVICES": "0"}),
+        ([sys.executable, str(script), "--pidfile", str(pidfile)], {**env, "CUDA_VISIBLE_DEVICES": "1"}),
+    ]
+    t0 = time.monotonic()
+    try:
+        os.chdir(cwd)
+        try:
+            common.run_cmds_per_gpu(workers, log_label="stubborn", worker_cwd=False, poll_s=0.5)
+        except RuntimeError as e:
+            assert "worker 0/2" in str(e), e
+        else:
+            raise SystemExit("FAIL: a failing worker did not fail the job")
+        elapsed = time.monotonic() - t0
+        assert elapsed < 30, f"a worker ignoring SIGTERM hung the fan-out for {elapsed:.0f}s"
+        child = int(pidfile.read_text())
+        deadline = time.monotonic() + 5
+        while _alive(child) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert not _alive(child), f"the stopped worker's child {child} is still running"
+
+        # an exception inside the poll loop stops every worker's process group
+        pidfile.unlink()
+        workers[0] = ([sys.executable, str(script), "--pidfile", str(Path(tmp, "child0.pid"))], workers[0][1])
+        real_sleep, calls = common.time.sleep, []
+
+        def interrupt(s):
+            calls.append(s)
+            if len(calls) == 12:  # once, 6 s in: both workers have written their child pid by now
+                raise KeyboardInterrupt
+            real_sleep(s)  # time.sleep is the module's: the stop's own waits must keep working
+
+        common.time.sleep = interrupt
+        try:
+            common.run_cmds_per_gpu(workers, log_label="interrupted", worker_cwd=False, poll_s=0.5)
+        except KeyboardInterrupt:
+            pass
+        else:
+            raise SystemExit("FAIL: the KeyboardInterrupt did not propagate")
+        finally:
+            common.time.sleep = real_sleep
+        kids = [int(Path(tmp, p).read_text()) for p in ("child0.pid", "child.pid")]
+        deadline = time.monotonic() + 5
+        while any(map(_alive, kids)) and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert not any(map(_alive, kids)), f"workers' children survived an interrupted fan-out: {kids}"
+    finally:
+        os.chdir(here)
+    print("PASS  a worker ignoring SIGTERM is SIGKILLed with its children; an interrupt stops every worker group")
+
+
+POLITE = textwrap.dedent(
+    """
+    import os, signal, subprocess, sys, time
+    if "--fail" in sys.argv:
+        time.sleep(5)
+        sys.exit(3)
+    # this worker dies of SIGTERM, its child ignores it
+    child = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(120)"])
+    with open(sys.argv[sys.argv.index("--pidfile") + 1], "w") as f:
+        f.write(str(child.pid))
+    time.sleep(120)
+    """
+)
+
+
+def _wait_dead(pids, s=5.0):
+    deadline = time.monotonic() + s
+    while any(map(_alive, pids)) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    return not any(map(_alive, pids))
+
+
+def check_fanout_cleanup_edges(tmp):
+    """Codex review round 1 (2026-12-03): (a) a worker that exits on SIGTERM leaves no child that ignores it; (b) a
+    worker that fails to LAUNCH stops the ones already started; (c) SIGTERM to the fan-out parent (shell ``timeout``,
+    scancel) stops the workers, which lead their own sessions, and the parent still dies of the signal."""
+    import json
+    import signal
+    import subprocess
+
+    script = Path(tmp, "worker_polite.py")
+    script.write_text(POLITE)
+    env = dict(os.environ)
+    here = os.getcwd()
+    cwd = Path(tmp, "jobe")
+    cwd.mkdir()
+    try:
+        os.chdir(cwd)
+        pid_a = Path(tmp, "a.pid")
+        workers = [
+            ([sys.executable, str(script), "--fail"], env),
+            ([sys.executable, str(script), "--pidfile", str(pid_a)], env),
+        ]
+        try:
+            common.run_cmds_per_gpu(workers, log_label="polite", worker_cwd=False, poll_s=0.5)
+        except RuntimeError:
+            pass
+        else:
+            raise SystemExit("FAIL: a failing worker did not fail the job")
+        child = int(pid_a.read_text())
+        assert _wait_dead([child]), f"(a) the child {child} of a worker that exited on SIGTERM survived"
+
+        pid_b = Path(tmp, "b.pid")
+        workers = [([sys.executable, str(script), "--pidfile", str(pid_b)], env), (["/nonexistent/python"], env)]
+        try:
+            common.run_cmds_per_gpu(workers, log_label="launch", worker_cwd=False, poll_s=0.5)
+        except FileNotFoundError:
+            pass
+        else:
+            raise SystemExit("FAIL: a worker that cannot launch did not fail the fan-out")
+        time.sleep(3)  # a surviving worker 0 would have written its child's pid by now
+        assert not pid_b.exists() or _wait_dead([int(pid_b.read_text())]), "(b) worker 0 survived a launch failure"
+    finally:
+        os.chdir(here)
+
+    pid_c = [Path(tmp, f"c{k}.pid") for k in range(2)]
+    parent = Path(tmp, "parent.py")
+    parent.write_text(
+        "import os, sys\n"
+        f"sys.path[:0] = [{str(SETUP / 'recipe')!r}, {str(SETUP / 'recipe' / 'sisyphus')!r}]\n"
+        "from i6_experiments.users.dorian_koch.speech_llm import common\n"
+        f"w = [([sys.executable, {str(script)!r}, '--pidfile', p], dict(os.environ)) for p in {json.dumps([str(p) for p in pid_c])}]\n"
+        "common.run_cmds_per_gpu(w, log_label='term', worker_cwd=False, poll_s=0.5)\n"
+    )
+    p = subprocess.Popen([sys.executable, str(parent)], cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    deadline = time.monotonic() + 30
+    while not all(q.exists() for q in pid_c) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    kids = [int(q.read_text()) for q in pid_c]
+    p.send_signal(signal.SIGTERM)
+    rc = p.wait(timeout=40)
+    assert rc == -signal.SIGTERM, f"(c) the parent did not die of the SIGTERM (rc {rc})"
+    assert _wait_dead(kids), f"(c) workers' children survived a SIGTERM to the fan-out parent: {kids}"
+    print("PASS  fan-out cleanup: SIGTERM-exiting worker's child, a launch failure, SIGTERM to the parent")
+
+
+def check_retrieval_needs_two_gpus():
+    """``run_with_optional_retrieval``: vLLM on the first visible GPU, the driver on the last; with one visible GPU it
+    raises before any server starts (code review 2026-12-03: both shared GPU 0, vLLM at 0.9 of its memory)."""
+    import contextlib
+    import types
+
+    from i6_experiments.users.dorian_koch.speech_llm import inference_harness
+
+    seen = []
+
+    @contextlib.contextmanager
+    def fake_server(model, max_model_len=None):
+        seen.append(("server", os.environ.get("CUDA_VISIBLE_DEVICES")))
+        yield "http://fake/v1"
+
+    real = common.vllm_server
+    common.vllm_server = fake_server  # run_with_optional_retrieval imports it from common at call time
+    job = types.SimpleNamespace(retrieval_llm="some/llm")
+    s = _with_env(CUDA_VISIBLE_DEVICES="3,5")
+    try:
+        inference_harness.run_with_optional_retrieval(
+            job, lambda a, e: seen.append(("drive", e["CUDA_VISIBLE_DEVICES"]))
+        )
+        assert seen == [("server", "3"), ("drive", "5")], seen
+        assert os.environ["CUDA_VISIBLE_DEVICES"] == "3,5", "the job's CUDA_VISIBLE_DEVICES was not restored"
+        seen.clear()
+        os.environ["CUDA_VISIBLE_DEVICES"] = "3"
+        try:
+            inference_harness.run_with_optional_retrieval(job, lambda a, e: seen.append(("drive", e)))
+        except RuntimeError as e:
+            assert ">= 2 visible GPUs" in str(e), e
+        else:
+            raise SystemExit(f"FAIL: retrieval on one visible GPU ran: {seen}")
+        assert seen == [], f"a server or driver started before the 1-GPU refusal: {seen}"
+        no_retr = []
+        inference_harness.run_with_optional_retrieval(types.SimpleNamespace(), lambda a, e: no_retr.append((a, e)))
+        assert no_retr == [((), None)], no_retr
+    finally:
+        common.vllm_server = real
+        _restore(s)
+    print("PASS  retrieval: vLLM on the first GPU, driver on the last; one visible GPU raises before any start")
+
+
 def check_contiguous_slice_matches_datasets():
     from datasets import Dataset
 
@@ -422,6 +636,9 @@ if __name__ == "__main__":
         check_single_gpu_path_is_the_old_call(tmp)
         check_failure_stops_the_others(tmp)
         check_offline_driver_fanout_fails_fast(tmp)
+        check_stubborn_worker_and_its_children_are_killed(tmp)
+        check_retrieval_needs_two_gpus()
+        check_fanout_cleanup_edges(tmp)
         check_contiguous_slice_matches_datasets()
         check_nested_shard_partitions_the_outer_shard()
         check_jsonl_merge_restores_clip_order(tmp)

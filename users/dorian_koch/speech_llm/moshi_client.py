@@ -165,10 +165,15 @@ class MoshiFileClient:
         lead_in_s: float = 0.0,
         capture_s: float | None = None,
         silence_timeout_s: float = 2.0,
+        strict_close: bool = False,
     ):
         import sphn
 
         self._url = str(ws_url)
+        # The capture ends quietly on a clean close or a silence timeout; with ``strict_close`` an ABNORMAL close
+        # (ConnectionClosedError) propagates so the harness retries the clip. False keeps the old behaviour (any close
+        # ends the capture and the cut reply is kept); StreamOptions.strict_close.
+        self._strict_close = strict_close
         self._inp = Path(inp)
         self._out = Path(out)
 
@@ -329,8 +334,9 @@ class MoshiFileClient:
 
         import soundfile as sf
 
-        from websockets.exceptions import ConnectionClosed
+        from websockets.exceptions import ConnectionClosed, ConnectionClosedOK
 
+        quiet_close = ConnectionClosedOK if self._strict_close else ConnectionClosed
         self._reply_len = 0
         cap = self._capture_max
         silence_needed = round(self._silence_timeout * SAMPLE_RATE)
@@ -378,7 +384,7 @@ class MoshiFileClient:
                         pcm = pcm[take:]
                     if ended or (speech_started and trailing_silence >= silence_needed):
                         break
-            except (asyncio.TimeoutError, ConnectionClosed):
+            except (asyncio.TimeoutError, quiet_close):
                 pass
             finally:
                 self._reply_done = True

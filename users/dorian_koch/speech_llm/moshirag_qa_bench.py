@@ -472,6 +472,12 @@ class MRQAScore(Job):
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
 
+    def completed_fraction(self):
+        """``map_concurrent``'s progress.json in the work dir: replies judged / replies."""
+        from .common import job_progress_fraction
+
+        return job_progress_fraction(self, ("progress.json",))
+
     def run(self):
         """Judge every response per text source (monologue, ASR, reference) with moshi-rag's upstream rules
         (``mrqa_upstream``) on a local vLLM judge; writes per-row results and the summary. Transport errors are
@@ -495,6 +501,8 @@ class MRQAScore(Job):
                 "reference": r["reference_text"],
             }
 
+        if os.path.exists("progress.json"):  # an earlier attempt's marker would read as this attempt's progress
+            os.remove("progress.json")
         with vllm_server(self.judge_llm, max_model_len=4096, gpu_memory_utilization=0.85) as url:
             client = OpenAI(api_key="EMPTY", base_url=url, timeout=600)
             client.models.list()

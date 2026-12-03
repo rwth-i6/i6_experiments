@@ -1048,9 +1048,36 @@ def derived_scores(scores: dict) -> dict:
     return {**scores, "adherence": adh, "overall": (adh + scores["coherence"] + scores["responsiveness"]) / 3.0}
 
 
-def nested_bootstrap(by_prompt: dict, n_boot: int = 10000, seed: int = 0) -> tuple[float, float] | None:
+#: Statistics versions of the spj2 summaries and tables (``stats_version`` of ``SelfPlayJudgeV2`` /
+#: ``SelfPlayJudgeV2Table``; recorded in the output only when != 1, hashed only when != 1):
+#:   1 -- every drawn prompt contributes K = max(replicate count) draws, so the bootstrap CIs (and the paired delta)
+#:        weight prompts equally while ``mean`` weights replicates. Identical to 2 whenever every prompt has the same
+#:        number of replicates (all 123 finished judges as of 2026-12-03).
+#:   2 -- (2026-12-03, code review) a drawn prompt contributes its own replicate count: CIs and the paired delta
+#:        estimate the replicate-weighted ``mean``. Equal counts take the v1 code path (bit-identical). New judges and
+#:        tables pass ``stats_version=SPJ2_STATS_VERSION``; the default stays 1 so existing jobs keep their hash.
+SPJ2_STATS_VERSION = 2
+
+
+def _draw_means(mat, cnt, ip, K, rng, replicate_weighted: bool):
+    """Means of one bootstrap block: ``ip`` drawn prompts, K replicate draws each (v1), or only each drawn prompt's
+    own count of them (``replicate_weighted``, v2). The same random numbers in both cases."""
+    import numpy as np
+
+    ik = (rng.random((ip.shape[0], ip.shape[1], K)) * cnt[ip][:, :, None]).astype(int)
+    vals = mat[ip[:, :, None], ik]
+    if not replicate_weighted:
+        return vals.mean(axis=(1, 2))
+    keep = np.arange(K)[None, None, :] < cnt[ip][:, :, None]
+    return np.where(keep, vals, 0.0).sum(axis=(1, 2)) / keep.sum(axis=(1, 2))
+
+
+def nested_bootstrap(
+    by_prompt: dict, n_boot: int = 10000, seed: int = 0, stats_version: int = 1
+) -> tuple[float, float] | None:
     """95% interval of the grand mean under a two-stage bootstrap: resample PROMPTS with replacement, then each
-    drawn prompt's replicates with replacement (``by_prompt``: ``{prompt: [scores]}``, >= 1 each)."""
+    drawn prompt's replicates with replacement (``by_prompt``: ``{prompt: [scores]}``, >= 1 each).
+    ``stats_version``: see ``SPJ2_STATS_VERSION``."""
     import numpy as np
 
     keys = sorted(by_prompt)
@@ -1065,19 +1092,19 @@ def nested_bootstrap(by_prompt: dict, n_boot: int = 10000, seed: int = 0) -> tup
         mat[i, : len(v)] = v
         cnt[i] = len(v)
     P = len(keys)
+    weighted = stats_version >= 2 and len(set(cnt.tolist())) > 1  # equal counts: v1 == v2, keep v1's exact path
     means = np.empty(n_boot)
     for b0 in range(0, n_boot, 1000):
         nb = min(1000, n_boot - b0)
         ip = rng.integers(0, P, size=(nb, P))
-        ik = (rng.random((nb, P, K)) * cnt[ip][:, :, None]).astype(int)
-        vals = mat[ip[:, :, None], ik]
-        means[b0 : b0 + nb] = vals.mean(axis=(1, 2))
+        means[b0 : b0 + nb] = _draw_means(mat, cnt, ip, K, rng, weighted)
     return float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))
 
 
-def paired_nested_bootstrap(a: dict, b: dict, n_boot: int = 10000, seed: int = 0):
+def paired_nested_bootstrap(a: dict, b: dict, n_boot: int = 10000, seed: int = 0, stats_version: int = 1):
     """Mean(a) - mean(b) over the prompts both have, with its 95% two-stage bootstrap interval (the same prompts
-    drawn for both; replicates drawn independently per model)."""
+    drawn for both; replicates drawn independently per model). ``stats_version`` 1: means of prompt means; 2: of
+    replicates (see ``SPJ2_STATS_VERSION``)."""
     import numpy as np
 
     keys = sorted(set(a) & set(b))
@@ -1096,18 +1123,23 @@ def paired_nested_bootstrap(a: dict, b: dict, n_boot: int = 10000, seed: int = 0
         return mat, cnt, K
 
     (ma, ca, ka), (mb, cb, kb) = pack(a), pack(b)
-    point = float(np.mean([np.mean(a[k]) for k in keys]) - np.mean([np.mean(b[k]) for k in keys]))
+    # equal counts on each side: v1 == v2, keep v1's exact path
+    wa = stats_version >= 2 and len(set(ca.tolist())) > 1
+    wb = stats_version >= 2 and len(set(cb.tolist())) > 1
+    if wa or wb:
+        point = float(np.mean([x for k in keys for x in a[k]]) - np.mean([x for k in keys for x in b[k]]))
+    else:
+        point = float(np.mean([np.mean(a[k]) for k in keys]) - np.mean([np.mean(b[k]) for k in keys]))
     deltas = np.empty(n_boot)
     for b0 in range(0, n_boot, 1000):
         nb = min(1000, n_boot - b0)
         ip = rng.integers(0, P, size=(nb, P))
-        ia = (rng.random((nb, P, ka)) * ca[ip][:, :, None]).astype(int)
-        ib = (rng.random((nb, P, kb)) * cb[ip][:, :, None]).astype(int)
-        deltas[b0 : b0 + nb] = ma[ip[:, :, None], ia].mean(axis=(1, 2)) - mb[ip[:, :, None], ib].mean(axis=(1, 2))
+        da = _draw_means(ma, ca, ip, ka, rng, wa)
+        deltas[b0 : b0 + nb] = da - _draw_means(mb, cb, ip, kb, rng, wb)
     return point, (float(np.percentile(deltas, 2.5)), float(np.percentile(deltas, 97.5)))
 
 
-def score_stats(by_prompt: dict) -> dict:
+def score_stats(by_prompt: dict, stats_version: int = 1) -> dict:
     """Mean, nested-bootstrap CI, the between-prompt SD (of prompt means), the SEED SD (root mean within-prompt
     variance over the K generations) and the share of the variance that is between prompts."""
     import numpy as np
@@ -1126,7 +1158,7 @@ def score_stats(by_prompt: dict) -> dict:
         "n": len(allv),
         "n_prompts": len(keys),
         "mean": float(np.mean(allv)),
-        "ci95": nested_bootstrap({k: by_prompt[k] for k in keys}),
+        "ci95": nested_bootstrap({k: by_prompt[k] for k in keys}, stats_version=stats_version),
         "prompt_sd": float(np.sqrt(between)) if len(pm) > 1 else None,
         "seed_sd": float(np.sqrt(w)) if within else None,
         "prompt_var_share": float(var_prompt / (var_prompt + w)) if within and (var_prompt + w) > 0 else None,
@@ -1162,12 +1194,15 @@ class SelfPlayJudgeV2(Job):
         llm_name: str = "openai/gpt-oss-120b",
         temperature: float = 0.3,
         judge_version: int = SPJ2_JUDGE_VERSION,
+        stats_version: int = 1,
     ):
         assert rubric in SPJ2_RUBRICS, rubric
         assert runs
         assert judge_version in (1, 2), judge_version
+        assert stats_version in (1, 2), stats_version
         self.runs = {str(k): v for k, v in sorted(runs.items())}
         self.judge_version = int(judge_version)
+        self.stats_version = int(stats_version)
         self.rubric = rubric
         self.rubric_digest = judge_rubric_digest(rubric)  # in the hash via hash() below
         self.llm_name = llm_name
@@ -1176,7 +1211,8 @@ class SelfPlayJudgeV2(Job):
         self.out_summary = self.output_path("summary.json")
         self.rqmt = {"gpu": 1, "cpu": 4, "mem": 32, "time": 1, "gpu_mem_gb": vllm_gpu_mem_gb(llm_name, 80)}
 
-    __sis_hash_exclude__: ClassVar[dict] = {"judge_version": 1}  # v1 jobs keep their pre-2026-10-12 hash
+    # v1 jobs keep their pre-2026-10-12 hash; stats v1 jobs their pre-2026-12-03 one
+    __sis_hash_exclude__: ClassVar[dict] = {"judge_version": 1, "stats_version": 1}
 
     @classmethod
     def hash(cls, parsed_args):
@@ -1233,6 +1269,8 @@ class SelfPlayJudgeV2(Job):
         return items
 
     def run(self):
+        """Judge every conversation once on a local vLLM (seeded per prompts + transcript, 5 tries); > 2% failed calls
+        raise. Writes the rows and the summary (``stats_version`` recorded only when != 1)."""
         from openai import OpenAI
 
         items = self.items()
@@ -1287,7 +1325,8 @@ class SelfPlayJudgeV2(Job):
         with open(self.out_rows.get_path(), "w") as f:
             for it, o in zip(items, outs):
                 f.write(json.dumps({**it, **o}) + "\n")
-        summary = summarize_rows([{**it, **o} for it, o in zip(items, outs)])
+        stats_version = getattr(self, "stats_version", 1)  # a job pickled before the knob
+        summary = summarize_rows([{**it, **o} for it, o in zip(items, outs)], stats_version=stats_version)
         summary.update(
             {
                 "rubric": self.rubric,
@@ -1296,6 +1335,8 @@ class SelfPlayJudgeV2(Job):
                 "judge_version": self.judge_version,
             }
         )
+        if stats_version != 1:
+            summary["stats_version"] = stats_version
         json.dump(summary, open(self.out_summary.get_path(), "w"), indent=2)
         for label, s in summary["labels"].items():
             print(f"[spj2-judge] {label}: " + fmt_label(s), flush=True)
@@ -1311,7 +1352,9 @@ def by_prompt_scores(rows: list[dict], metric: str) -> dict:
     return out
 
 
-def summarize_rows(rows: list[dict]) -> dict:
+def summarize_rows(rows: list[dict], stats_version: int = 1) -> dict:
+    """Per label: conversation / failed counts, mute share, ``score_stats`` per metric (CIs by ``stats_version``,
+    see ``SPJ2_STATS_VERSION``), score histograms and per-category means. Failed rows count in ``n_conv`` only."""
     import numpy as np
 
     summary = {"labels": {}}
@@ -1321,7 +1364,7 @@ def summarize_rows(rows: list[dict]) -> dict:
         s = {"n_conv": len(lr), "failed": len(lr) - len(ok), "metrics": {}, "by_category": {}, "hist": {}}
         s["mute_conv_frac"] = float(np.mean([r["n_a"] == 0 or r["n_b"] == 0 for r in lr])) if lr else None
         for m in SPJ2_METRICS + SPJ2_DERIVED:
-            s["metrics"][m] = score_stats(by_prompt_scores(lr, m))
+            s["metrics"][m] = score_stats(by_prompt_scores(lr, m), stats_version=stats_version)
         for m in SPJ2_METRICS:
             v = [r["judged"][m]["score"] for r in ok]
             s["hist"][m] = {str(k): v.count(k) for k in (1, 2, 3, 4, 5)}
@@ -1348,8 +1391,12 @@ class SelfPlayJudgeV2Table(Job):
     rows of that label are used). Per model and metric: mean, nested-bootstrap CI, seed SD; and the PAIRED delta vs
     ``reference`` over the scenarios both have (nested bootstrap). Outputs ``table.json`` and ``table.md``."""
 
-    def __init__(self, *, judges: dict, reference: str | None = None, order: list | None = None):
+    def __init__(
+        self, *, judges: dict, reference: str | None = None, order: list | None = None, stats_version: int = 1
+    ):
         assert reference is None or reference in judges, reference
+        assert stats_version in (1, 2), stats_version
+        self.stats_version = int(stats_version)
         self.judges = {str(k): v for k, v in judges.items()}
         self.reference = reference
         self.order = list(order) if order else sorted(self.judges)
@@ -1366,10 +1413,14 @@ class SelfPlayJudgeV2Table(Job):
             canon=lambda a: {
                 "judges": values_canon(a["judges"]),
                 "reference": None if a["reference"] is None else hash_bytes(a["judges"][a["reference"]]),
+                # only when != 1: a v1 table's canon is exactly the pre-knob one
+                **({"stats_version": a["stats_version"]} if a.get("stats_version", 1) != 1 else {}),
             },
             base_hash=lambda a: super(SelfPlayJudgeV2Table, cls).hash(a),
             labels=lambda a: (sorted(a["judges"]), a["reference"], a["order"]),
         )
+
+    __sis_hash_exclude__: ClassVar[dict] = {"stats_version": 1}  # stats v1 tables keep their pre-2026-12-03 hash
 
     def tasks(self):
         yield Task("run", mini_task=True)
@@ -1392,16 +1443,21 @@ class SelfPlayJudgeV2Table(Job):
                 print(f"[spj2] {label}: rows labelled {found[0]!r} in {path}, taken under {label!r}", flush=True)
                 relabelled[label] = found[0]
                 rows[label] = [{**r, "label": label} for r in all_rows]
+        stats_version = getattr(self, "stats_version", 1)  # a job pickled before the knob
         table = {"reference": self.reference, "models": {}, "relabelled": relabelled}
+        if stats_version != 1:
+            table["stats_version"] = stats_version
         metrics = ("overall", *tuple(m for m in SPJ2_DERIVED + SPJ2_METRICS if m != "overall"))
         for label in self.order:
-            s = summarize_rows(rows[label])["labels"][label]
+            s = summarize_rows(rows[label], stats_version=stats_version)["labels"][label]
             entry = {"n_conv": s["n_conv"], "failed": s["failed"], "mute_conv_frac": s["mute_conv_frac"], "metrics": {}}
             for m in metrics:
                 e = dict(s["metrics"][m])
                 if self.reference and label != self.reference:
                     d, ci = paired_nested_bootstrap(
-                        by_prompt_scores(rows[label], m), by_prompt_scores(rows[self.reference], m)
+                        by_prompt_scores(rows[label], m),
+                        by_prompt_scores(rows[self.reference], m),
+                        stats_version=stats_version,
                     )
                     e.update({"delta_vs_ref": d, "delta_ci95": ci})
                 entry["metrics"][m] = e

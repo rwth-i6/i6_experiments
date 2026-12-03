@@ -297,10 +297,13 @@ class UnmuteFileClient:
         capture_s: float | None = None,
         silence_timeout_s: float = 2.0,
         voice: str | None = None,
+        strict_close: bool = False,
     ):
         import sphn
 
         self._url = str(ws_url)
+        # As MoshiFileClient: True lets an abnormal close (ConnectionClosedError) propagate, so the clip is retried
+        self._strict_close = strict_close
         self._inp = Path(inp)
         self._out = Path(out)
         self._voice = voice
@@ -375,7 +378,8 @@ class UnmuteFileClient:
                 )
             )
             self._sent_samples += len(frame)
-            # Pace the stream roughly real-time so the server's VAD behaves naturally.
+            # Paced at half a frame's duration per frame, i.e. ~2x real time (plus send overhead), not real time: the
+            # server's VAD sees the input faster than a live caller would speak it (since 2026-06-16).
             await asyncio.sleep(FRAME_SAMPLES / SAMPLE_RATE * 0.5)
 
         # Let the receiver decide when the turn is over (silence timeout / cap).
@@ -389,8 +393,9 @@ class UnmuteFileClient:
 
         import soundfile as sf
 
-        from websockets.exceptions import ConnectionClosed
+        from websockets.exceptions import ConnectionClosed, ConnectionClosedOK
 
+        quiet_close = ConnectionClosedOK if self._strict_close else ConnectionClosed
         reply_len = 0
         cap = self._capture_max
         silence_needed = round(self._silence_timeout * SAMPLE_RATE)
@@ -448,7 +453,7 @@ class UnmuteFileClient:
                         pcm = pcm[take:]
                     if ended or (speech_started and trailing_silence >= silence_needed):
                         break
-            except (asyncio.TimeoutError, ConnectionClosed):
+            except (asyncio.TimeoutError, quiet_close):
                 pass
             finally:
                 self._reply_done = True

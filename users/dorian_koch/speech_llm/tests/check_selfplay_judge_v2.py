@@ -122,6 +122,20 @@ b.SPJ2_RUBRICS["spj2_judge_v1"] = old.replace("at most 30 words", "at most 20 wo
 k2 = b.SelfPlayJudgeV2(runs=fake_runs)
 b.SPJ2_RUBRICS["spj2_judge_v1"] = old
 check(k1._sis_id() != k2._sis_id(), "an edited rubric moves the judge hash")
+check(
+    b.SelfPlayJudgeV2.hash(k1._sis_kwargs)
+    == b.SelfPlayJudgeV2.hash({k: v for k, v in k1._sis_kwargs.items() if k != "stats_version"}),
+    "stats_version=1: the pre-knob hash",
+)
+check(b.SelfPlayJudgeV2(runs=fake_runs, stats_version=2)._sis_id() != k1._sis_id(), "stats_version=2 is a new job")
+_tj = {"ref": as_path("/tmp/spj2_fake_ref.jsonl"), "new": as_path("/tmp/spj2_fake_new.jsonl")}
+_t1 = b.SelfPlayJudgeV2Table(judges=_tj, reference="ref")
+check(
+    b.SelfPlayJudgeV2Table.hash(_t1._sis_kwargs)
+    == b.SelfPlayJudgeV2Table.hash({k: v for k, v in _t1._sis_kwargs.items() if k != "stats_version"}),
+    "table stats_version=1: the pre-knob hash",
+)
+check(b.SelfPlayJudgeV2Table(judges=_tj, reference="ref", stats_version=2)._sis_id() != _t1._sis_id(), "table v2 new")
 import i6_experiments.users.dorian_koch.speech_llm.selfplay_judge as sj  # noqa: E402
 
 c1 = sj.SelfPlayCoherenceJudge(runs=fake_runs, real_data=as_path("/tmp/spj2_fake_real"))
@@ -232,6 +246,69 @@ d, dci = b.paired_nested_bootstrap(shift, mk)
 check(abs(d - 1.0) < 1e-9 and dci[0] > 0, f"paired +1 shift: {d:.3f} {dci}")
 d0, dci0 = b.paired_nested_bootstrap(mk, mk)
 check(d0 == 0.0 and dci0[0] <= 0 <= dci0[1], f"paired identical: {d0} {dci0}")
+
+
+# stats_version (code review 2026-12-03): v1 (the default, every existing job) draws K = max(count) replicates per drawn
+# prompt (prompt-weighted CI), v2 each prompt's own count (the replicate-weighted ``mean``'s CI).
+def _v1_nested(by_prompt, n_boot=10000, seed=0):  # the pre-2026-12-03 nested_bootstrap, frozen
+    keys = sorted(by_prompt)
+    r = np.random.default_rng(seed)
+    K = max(len(by_prompt[k]) for k in keys)
+    mat, cnt = np.full((len(keys), K), np.nan), np.zeros(len(keys), int)
+    for i, k in enumerate(keys):
+        mat[i, : len(by_prompt[k])], cnt[i] = by_prompt[k], len(by_prompt[k])
+    means = np.empty(n_boot)
+    for b0 in range(0, n_boot, 1000):
+        nb = min(1000, n_boot - b0)
+        ip = r.integers(0, len(keys), size=(nb, len(keys)))
+        ik = (r.random((nb, len(keys), K)) * cnt[ip][:, :, None]).astype(int)
+        means[b0 : b0 + nb] = mat[ip[:, :, None], ik].mean(axis=(1, 2))
+    return float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))
+
+
+def _v1_paired(a, bb, n_boot=10000, seed=0):  # the pre-2026-12-03 paired_nested_bootstrap, frozen
+    keys = sorted(set(a) & set(bb))
+    r = np.random.default_rng(seed)
+    P = len(keys)
+
+    def pack(d):
+        K = max(len(d[k]) for k in keys)
+        mat, cnt = np.full((P, K), np.nan), np.zeros(P, int)
+        for i, k in enumerate(keys):
+            mat[i, : len(d[k])], cnt[i] = d[k], len(d[k])
+        return mat, cnt, K
+
+    (ma, ca, ka), (mb, cb, kb) = pack(a), pack(bb)
+    point = float(np.mean([np.mean(a[k]) for k in keys]) - np.mean([np.mean(bb[k]) for k in keys]))
+    deltas = np.empty(n_boot)
+    for b0 in range(0, n_boot, 1000):
+        nb = min(1000, n_boot - b0)
+        ip = r.integers(0, P, size=(nb, P))
+        ia = (r.random((nb, P, ka)) * ca[ip][:, :, None]).astype(int)
+        ib = (r.random((nb, P, kb)) * cb[ip][:, :, None]).astype(int)
+        deltas[b0 : b0 + nb] = ma[ip[:, :, None], ia].mean(axis=(1, 2)) - mb[ip[:, :, None], ib].mean(axis=(1, 2))
+    return point, (float(np.percentile(deltas, 2.5)), float(np.percentile(deltas, 97.5)))
+
+
+# 20 prompts with one replicate scoring 1, 20 with four scoring 5 (+ noise): replicate-weighted mean ~4.2, prompt-weighted 3
+uneq = {f"p{i}": [1.0 + rng.normal(0, 0.1)] if i < 20 else list(5.0 + rng.normal(0, 0.1, 4)) for i in range(40)}
+rw_mean = float(np.mean([x for v in uneq.values() for x in v]))
+check(b.nested_bootstrap(uneq) == _v1_nested(uneq), "stats v1 (default) nested CI bit-identical to the pre-fix code")
+check(b.paired_nested_bootstrap(uneq, mk) == _v1_paired(uneq, mk), "stats v1 (default) paired delta bit-identical too")
+check(b.score_stats(uneq)["ci95"] == _v1_nested(uneq), "score_stats default = v1")
+v1, v2 = b.nested_bootstrap(uneq), b.nested_bootstrap(uneq, stats_version=2)
+check(not v1[0] <= rw_mean <= v1[1], f"(the bias) v1 CI {v1} misses the replicate-weighted mean {rw_mean:.2f}")
+check(v2[0] <= rw_mean <= v2[1] and not v2[0] <= 3.0 <= v2[1], f"v2 CI {v2} covers the mean {rw_mean:.2f}, not 3.0")
+d2, dci2 = b.paired_nested_bootstrap(uneq, mk, stats_version=2)
+exp_d2 = rw_mean - float(np.mean([x for k in uneq for x in mk[k]]))
+check(
+    abs(d2 - exp_d2) < 1e-9 and dci2[0] <= d2 <= dci2[1], f"v2 paired delta {d2:.3f} == replicate-weighted {exp_d2:.3f}"
+)
+check(
+    b.nested_bootstrap(mk, stats_version=2) == b.nested_bootstrap(mk)
+    and b.paired_nested_bootstrap(shift, mk, stats_version=2) == b.paired_nested_bootstrap(shift, mk),
+    "equal replicate counts: v2 == v1 exactly",
+)
 
 # ------------------------------------------------------------------ 7
 print("[7] judge run (stub vLLM)", flush=True)

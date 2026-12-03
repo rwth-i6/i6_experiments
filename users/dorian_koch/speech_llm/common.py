@@ -7,6 +7,7 @@ import threading
 import time
 import socket
 import random
+import getpass
 from contextlib import ExitStack, contextmanager
 
 from .worker_io import write_progress  # the worker-side marker writer lives next to the workers (no sisyphus import)
@@ -54,20 +55,21 @@ def pick_free_port(base: int) -> int:
     return port
 
 
-def _terminate_process_group(proc, log_prefix: str) -> None:
-    """SIGTERM (then SIGKILL) the server's whole process group."""
+def _terminate_process_group(proc, log_prefix: str, kind: str = "server") -> None:
+    """SIGTERM (then SIGKILL after 10 s) the whole process group of ``proc``, which must lead its own group
+    (``start_new_session`` / ``setsid``): else this signals the caller's group too."""
     if not (proc and proc.poll() is None):
         return
-    print(f"Stopping {log_prefix} server...")
+    print(f"Stopping {log_prefix} {kind}...")
     try:
         if hasattr(os, "killpg"):
             os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
         else:
             proc.terminate()
         proc.wait(timeout=10)
-        print(f"{log_prefix} server stopped gracefully")
+        print(f"{log_prefix} {kind} stopped gracefully")
     except (subprocess.TimeoutExpired, ProcessLookupError, OSError):
-        print(f"Force killing {log_prefix} server...")
+        print(f"Force killing {log_prefix} {kind}...")
         if hasattr(os, "killpg"):
             try:
                 os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
@@ -296,6 +298,13 @@ def vllm_server(
     # dirty card, and LLMPreprocess (12288) has none to give.
     port = pick_free_port(18998)
     print(f"Selected port {port} for vLLM server")
+    # gpt-oss's harmony tokenizer (tiktoken-rs) caches its vocab in /tmp/tiktoken-rs-cache, one dir for every user of
+    # a node: a dir another user created there refuses ours (test node 2026-11-30, HTTP 500 on every request). So a
+    # per-user dir, downloaded once per node; a caller's own TIKTOKEN_RS_CACHE_DIR (HumDialJudge: per job) wins.
+    server_env = {
+        "TIKTOKEN_RS_CACHE_DIR": os.environ.get("TIKTOKEN_RS_CACHE_DIR")
+        or f"/tmp/tiktoken-rs-cache-{getpass.getuser()}"
+    }
     # Tensor-parallel over every GPU the job was handed. On a 1-GPU allocation this is
     # exactly the old command; on a 4-GPU one the weights are split 4 ways, which is both faster
     # and what makes the big judges fit a 80 GB card WITHOUT the max_model_len workaround (kept as
@@ -364,6 +373,7 @@ def vllm_server(
             port=port,
             ready_substrings=("Uvicorn running on", "Application startup complete"),
             log_prefix="vLLM",
+            env=server_env,
             # A cold Lustre load of a big checkpoint (gemma-4-31B: 58 GiB) can take ~11-12 min for
             # weights alone before CUDA-graph capture -- the 900s default tips over on a c25g node whose
             # page cache is cold, though warm c23g nodes booted fine. Give cold loads generous headroom;
@@ -740,45 +750,128 @@ def run_cmds_per_gpu(workers, *, log_label: str, worker_cwd: bool = True, poll_s
     Worker ``k`` logs to ``gpu<k>/worker.log`` (tail echoed, prefixed, to the job log) and, with ``worker_cwd``, also
     runs in ``gpu<k>/`` so cwd-relative scratch cannot collide. The first worker to fail terminates the others and
     this raises: a partial output must never be merged, and the others' hours of work would be wasted anyway.
+    Each worker leads its own process group, so the stop (SIGTERM, SIGKILL after 10 s) reaches the processes it
+    started too, and a worker that ignores SIGTERM cannot hang this loop (code review 2026-12-03); an exception here
+    (e.g. KeyboardInterrupt on the test node) stops every worker the same way.
     """
     n = len(workers)
     procs = []
-    for k, (cmd, env) in enumerate(workers):
-        log_dir = os.path.join(os.getcwd(), f"gpu{k}")
-        os.makedirs(log_dir, exist_ok=True)
-        cmd = [str(c) for c in cmd]
-        print(
-            f"[fan-out] worker {k}/{n} (CUDA_VISIBLE_DEVICES={env.get('CUDA_VISIBLE_DEVICES')}): {' '.join(cmd)}",
-            flush=True,
-        )
-        log = open(os.path.join(log_dir, "worker.log"), "w")
-        cwd = log_dir if worker_cwd else None
-        proc = subprocess.Popen(cmd, env=env, cwd=cwd, stdout=log, stderr=subprocess.STDOUT)
-        procs.append((k, proc, log))
-
-    failed = None
+    old_term = _sigterm_raises()
     try:
-        # Poll rather than wait() in order: a worker that dies early must stop the others.
-        pending = {k for k, _p, _l in procs}
-        while pending:
-            for k, proc, _log in procs:
-                if k not in pending:
-                    continue
-                rc = proc.poll()
-                if rc is None:
-                    continue
-                pending.discard(k)
-                if rc != 0 and failed is None:
-                    failed = (k, rc)
-                    for j, other, _l in procs:
-                        if j in pending and other.poll() is None:
-                            other.terminate()
-            if pending:
-                time.sleep(poll_s)
+        for k, (cmd, env) in enumerate(workers):
+            procs.append((k, _launch_worker(k, n, cmd, env, worker_cwd)))
+        failed = _poll_workers(procs, n, log_label, poll_s)
+    except BaseException as e:
+        for j, proc in procs:
+            if isinstance(e, _FanoutTerminated):  # SIGKILL at once: a `timeout -k` may SIGKILL this parent soon
+                _kill_group(proc)
+            _stop_worker(proc, f"{log_label} {j}/{n}")
+        if isinstance(e, _FanoutTerminated):  # die of the SIGTERM as before, now that the workers are stopped
+            _restore_sigterm(old_term)
+            os.kill(os.getpid(), signal.SIGTERM)
+        raise
     finally:
-        for _k, _proc, log in procs:
-            log.close()
-    for k, _proc, _log in procs:
+        _restore_sigterm(old_term)
+        for _k, proc in procs:
+            proc._fanout_log.close()
+    if failed is not None:  # whatever of any worker's group outlived its leader (a child ignoring SIGTERM)
+        for j, proc in procs:
+            _stop_worker(proc, f"{log_label} {j}/{n}")
+    _print_worker_tails([k for k, _p in procs])
+    if failed is not None:
+        k, rc = failed
+        raise RuntimeError(
+            f"{log_label}: worker {k}/{n} exited with {rc}; the other workers were terminated and "
+            f"nothing was merged. Full log: {os.path.join(os.getcwd(), f'gpu{k}', 'worker.log')}"
+        )
+
+
+class _FanoutTerminated(BaseException):
+    """SIGTERM reached the fan-out parent (shell ``timeout``, scancel): the workers lead their own sessions and would
+    not get it, so ``run_cmds_per_gpu`` stops them first and then dies of the signal."""
+
+
+def _sigterm_raises():
+    """Make SIGTERM raise ``_FanoutTerminated`` in this (main) thread; the old handler, or None off the main thread."""
+    import threading
+
+    if threading.current_thread() is not threading.main_thread():
+        return None
+
+    def _raise(signum, frame):
+        raise _FanoutTerminated()
+
+    return (signal.signal(signal.SIGTERM, _raise),)
+
+
+def _restore_sigterm(old) -> None:
+    if old is not None:
+        signal.signal(signal.SIGTERM, old[0])
+
+
+def _launch_worker(k: int, n: int, cmd, env, worker_cwd: bool):
+    """Start worker ``k`` as the leader of its own session, logging to ``gpu<k>/worker.log``."""
+    log_dir = os.path.join(os.getcwd(), f"gpu{k}")
+    os.makedirs(log_dir, exist_ok=True)
+    cmd = [str(c) for c in cmd]
+    print(
+        f"[fan-out] worker {k}/{n} (CUDA_VISIBLE_DEVICES={env.get('CUDA_VISIBLE_DEVICES')}): {' '.join(cmd)}",
+        flush=True,
+    )
+    log = open(os.path.join(log_dir, "worker.log"), "w")
+    try:
+        proc = subprocess.Popen(
+            cmd, env=env, cwd=log_dir if worker_cwd else None, stdout=log, stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )  # fmt: skip
+    except BaseException:
+        log.close()
+        raise
+    proc._fanout_log = log
+    return proc
+
+
+def _poll_workers(procs, n: int, log_label: str, poll_s: float):
+    """Wait for every worker; the first non-zero exit stops the others. Polls rather than wait() in order: a worker
+    that dies early must stop the others. Returns ``(k, rc)`` of the first failure, or None."""
+    failed = None
+    pending = {k for k, _p in procs}
+    while pending:
+        for k, proc in procs:
+            if k not in pending:
+                continue
+            rc = proc.poll()
+            if rc is None:
+                continue
+            pending.discard(k)
+            if rc != 0 and failed is None:
+                failed = (k, rc)
+                for j, other in procs:
+                    if j in pending:
+                        _stop_worker(other, f"{log_label} {j}/{n}")
+        if pending:
+            time.sleep(poll_s)
+    return failed
+
+
+def _stop_worker(proc, label: str) -> None:
+    """Stop a worker's whole process group (SIGTERM, SIGKILL after 10 s), then SIGKILL whatever of the group outlived
+    its leader. The group id is the leader's pid (``start_new_session``)."""
+    _terminate_process_group(proc, label, kind="worker")
+    _kill_group(proc)
+
+
+def _kill_group(proc) -> None:
+    """SIGKILL the process group ``proc`` leads (``start_new_session``: group id = its pid), if any member is left."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:  # ProcessLookupError: the group is gone
+        pass
+
+
+def _print_worker_tails(ks) -> None:
+    """Echo the last 40 lines of each ``gpu<k>/worker.log`` into the job log, prefixed ``[gpu<k>]``."""
+    for k in ks:
         path = os.path.join(os.getcwd(), f"gpu{k}", "worker.log")
         try:
             with open(path) as f:
@@ -788,12 +881,6 @@ def run_cmds_per_gpu(workers, *, log_label: str, worker_cwd: bool = True, poll_s
         print(f"[fan-out] ---- worker {k} log tail ({path}) ----", flush=True)
         for line in tail:
             print(f"[gpu{k}] {line.rstrip()}", flush=True)
-    if failed is not None:
-        k, rc = failed
-        raise RuntimeError(
-            f"{log_label}: worker {k}/{n} exited with {rc}; the other workers were terminated and "
-            f"nothing was merged. Full log: {os.path.join(os.getcwd(), f'gpu{k}', 'worker.log')}"
-        )
 
 
 def contiguous_slice(total: int, k: int, n: int) -> tuple[int, int]:
@@ -953,6 +1040,27 @@ def job_progress_fraction(
         total = max(total, t) if shared_total else total + t
     if total <= 0:
         return None
+    return max(0.0, min(1.0, done / total))
+
+
+def manifest_progress_fraction(manifest: str, done_glob: str, skip_suffix: str | None = None) -> "float | None":
+    """Manager-side: the progress of a worker that turns each entry of the JSON list ``manifest`` into one file, as
+    (files matching ``done_glob``, except those ending in ``skip_suffix``: a file in flight) / (entries). For workers that write no {done, total} marker but resume by file
+    (``sft_voice_design.py gen``, ``sft_parler_voices.py``). None while the manifest is missing or empty.
+    :return: fraction in [0, 1], or None
+    """
+    import glob
+    import json
+    import os
+
+    try:
+        with open(manifest) as f:
+            total = len(json.load(f))
+    except (OSError, ValueError, TypeError):
+        return None
+    if total <= 0:
+        return None
+    done = sum(1 for p in glob.glob(done_glob) if os.path.isfile(p) and not (skip_suffix and p.endswith(skip_suffix)))
     return max(0.0, min(1.0, done / total))
 
 

@@ -53,4 +53,53 @@ venvs_src = open("recipe/speech_llm/full_duplex/sis_recipe/doriank/venvs.py").re
 assert not re.search(r"[\"']vllm_venv_v\d", venvs_src), "venvs.py spells the vLLM image name: use VLLM_VENV_HASH"
 assert common._VLLM_VENV_JOB.endswith("CreateVenv." + common.VLLM_VENV_HASH), common._VLLM_VENV_JOB
 print("[ok] vllm_venv and vllm_python share VLLM_VENV_HASH")
+
+# The vLLM process gets a per-user tiktoken-rs cache (gpt-oss: a /tmp/tiktoken-rs-cache another user created refuses
+# ours, HTTP 500 on every request); a caller's own TIKTOKEN_RS_CACHE_DIR (HumDialJudge: per job) wins, and the caller's
+# environment is left alone. The real vllm_server, with a fake server binary that records its environment.
+import getpass  # noqa: E402
+import json  # noqa: E402
+
+FAKE = """
+import json, os, socket, sys, time
+port = int(sys.argv[sys.argv.index("--port") + 1])
+json.dump({"TIKTOKEN_RS_CACHE_DIR": os.environ.get("TIKTOKEN_RS_CACHE_DIR")}, open(os.environ["FAKE_VLLM_OUT"], "w"))
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("localhost", port))
+s.listen()
+print("Uvicorn running on fake", flush=True)
+time.sleep(300)
+"""
+fake_dir = tempfile.mkdtemp(dir="/tmp")
+with open(os.path.join(fake_dir, "server.py"), "w") as f:
+    f.write(FAKE)
+fake_py = os.path.join(fake_dir, "python")
+with open(fake_py, "w") as f:
+    f.write(f'#!/bin/sh\nexec {sys.executable} {fake_dir}/server.py "$@"\n')
+os.chmod(fake_py, 0o755)
+saved = {
+    k: os.environ.get(k) for k in ("VLLM_PYTHON", "TIKTOKEN_RS_CACHE_DIR", "CUDA_VISIBLE_DEVICES", "FAKE_VLLM_OUT")
+}
+os.environ.update(VLLM_PYTHON=fake_py, CUDA_VISIBLE_DEVICES="0", FAKE_VLLM_OUT=os.path.join(fake_dir, "env.json"))
+
+
+def served_cache_dir(preset):
+    os.environ.pop("TIKTOKEN_RS_CACHE_DIR", None)
+    if preset:
+        os.environ["TIKTOKEN_RS_CACHE_DIR"] = preset
+    with common.vllm_server("openai/gpt-oss-120b"):
+        pass
+    assert os.environ.get("TIKTOKEN_RS_CACHE_DIR") == preset, "vllm_server changed the caller's environment"
+    return json.load(open(os.environ["FAKE_VLLM_OUT"]))["TIKTOKEN_RS_CACHE_DIR"]
+
+
+try:
+    got = served_cache_dir(None)
+    assert got == f"/tmp/tiktoken-rs-cache-{getpass.getuser()}", f"vLLM got TIKTOKEN_RS_CACHE_DIR={got!r}"
+    assert served_cache_dir("/x/job/tiktoken_rs_cache") == "/x/job/tiktoken_rs_cache", "the caller's dir was overridden"
+finally:
+    for k, v in saved.items():
+        os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+print(f"[ok] vLLM gets a per-user tiktoken-rs cache ({got}); a caller's own dir wins")
 print("\nALL CHECKS PASSED")
