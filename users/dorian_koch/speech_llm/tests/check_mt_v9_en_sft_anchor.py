@@ -15,7 +15,9 @@ the ablation does not follow (or the other way round) trips here.
      and the English SFT part (v9's loss settings, prompt / voice keys, micro-batch and stored augmentation; no swap;
      no row filters, row weights or flagged-word mask; its own seed), the parts' windows and weights summing to v9's;
      the SFT part's data is the ``SftDialogueCodes`` output over the nine English cells of the corpus haru_isft_v1
-     trains on, English system prompts, ``RL_MT_V9_EN_SFT_PER_CELL`` per cell; the tasks keep the Open Yap corpus.
+     trains on, English system prompts, ``RL_MT_V9_EN_SFT_PER_CELL`` per cell; the tasks' conversation prefix is
+     v9's (the two-sided Fisher slice, never the Open Yap corpus: its licence bars it from a policy's own channel).
+     CAN FAIL: ``--mutant prefix_openyap`` (the ablation's prefix reads the Open Yap anchor corpus).
 
 Run from the setup root (or a worktree view; loads the graph, ~2 min):
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_mt_v9_en_sft_anchor.py
@@ -149,8 +151,12 @@ ck(conv.prompt_lang == "en" and conv.per_cell == m.RL_MT_V9_EN_SFT_PER_CELL, "En
    f"{conv.per_cell}")  # fmt: skip
 v9_prefix = [t.rollout.prefix for t in v9.tasks_ if getattr(t.rollout, "prefix", None) is not None]
 ab_prefix = [t.rollout.prefix for t in ab.tasks_ if getattr(t.rollout, "prefix", None) is not None]
-ck(v9_prefix == ab_prefix and all(p.data == oy0.data for p in ab_prefix) and ab_prefix,
-   "the tasks' conversation prefix still reads v9's Open Yap corpus")  # fmt: skip
+if "--mutant" in sys.argv and sys.argv[sys.argv.index("--mutant") + 1] == "prefix_openyap":
+    ab_prefix = [p.replace(data=oy0.data) for p in ab_prefix]
+creators = {type(getattr(p.data, "creator", None)).__name__ for p in ab_prefix}
+ck(v9_prefix == ab_prefix and ab_prefix and creators == {"FisherTwoSidedSlice"}
+   and all(p.data != oy0.data for p in ab_prefix),
+   "the tasks' conversation prefix is v9's: the two-sided Fisher slice, not Open Yap", f"{sorted(creators)}")  # fmt: skip
 
 if fails:
     raise SystemExit(f"FAILED: {fails}")

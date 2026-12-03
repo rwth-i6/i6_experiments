@@ -375,7 +375,8 @@ rejected(
 LL = lora_mod.LoRALinear
 rejected(
     "fused LoRA add without the scaling",
-    [(LL, "forward", mutated(LL, "forward", "alpha=self.scaling", "alpha=1.0"))],
+    # the fused add lives in ``_forward`` (``forward`` wraps it with the self-play row gate)
+    [(LL, "_forward", mutated(LL, "_forward", "alpha=self.scaling", "alpha=1.0"))],
     fused_lora_add=True,
 )
 rejected(

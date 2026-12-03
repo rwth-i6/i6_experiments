@@ -53,7 +53,7 @@ from types import SimpleNamespace
 import numpy as np
 from _launcher_readers import function_named
 
-SETUP = "/home/tt201262/setups/2026-01-speech-llm"
+SETUP = os.path.abspath(__file__).rsplit("/recipe/", 1)[0]  # the setup or worktree view running this file
 os.chdir(SETUP)
 PART = sys.argv[1] if len(sys.argv) > 1 else "job"
 assert PART in ("job", "graph"), PART

@@ -30,10 +30,11 @@ import sys
 import numpy as np
 import torch
 
-SETUP = "/home/tt201262/setups/2026-01-speech-llm"
+SETUP = os.path.abspath(__file__).rsplit("/recipe/", 1)[0]  # the setup or worktree view running this file
 sys.path.insert(0, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"))
 
 import moshi_family.personaplex.train_data as td  # noqa: E402
+import moshi_family.train_data_common as tdc  # noqa: E402
 from moshi_family.train_data_common import (  # noqa: E402
     AUDIO_OFFSET,
     TEXT_ROW,
@@ -172,13 +173,14 @@ ck(not e, "[2] plain loader: every entry names its slot's row / swap / user stre
 # 3. can fail
 shifted = meta_mix[1:] + meta_mix[:1]
 ck(bool(slot_errors(with_mix, shifted, knowledge_schedule=True)), "[3] entries shifted by one slot are caught")
-orig = td.draw_stored_user_stream
-td.draw_stored_user_stream = lambda *a, **kw: np.array(orig(*a, **kw), copy=True)
+# the row read is train_data_common.read_stored_dialogue, which looks the draw up in its own module at call time
+orig = tdc.draw_stored_user_stream
+tdc.draw_stored_user_stream = lambda *a, **kw: np.array(orig(*a, **kw), copy=True)
 try:
     meta_mut: list = []
     batches_mut = take(plain(meta_mut), 4)
 finally:
-    td.draw_stored_user_stream = orig
+    tdc.draw_stored_user_stream = orig
 ck(
     bool(slot_errors(batches_mut, meta_mut, knowledge_schedule=False)),
     "[3] a user_aug that misreads clean draws (copying draw_stored_user_stream) is caught",

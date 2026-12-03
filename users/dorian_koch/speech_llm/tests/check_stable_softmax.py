@@ -15,7 +15,8 @@ target's ``q - p`` from two rounded softmaxes is noise when student ~ teacher.
      (values and gradients) to the expressions their call sites used before.
   5. The real ``duplex_ce_loss`` (text + audio rows): on = off to 1e-6 in value; with one text target at margin 20 the
      target-logit gradient is ~ -e^-20 on and exactly 0 off (CAN FAIL), and the gradient sums to ~0 per row.
-  6. Wiring (source): every ``moshi_family/**/*launcher.py`` calls ``stable_softmax.configure(cfg)`` and the native V2
+  6. Wiring (source): every ``moshi_family/**/*launcher.py`` calls ``stable_softmax.configure(cfg)`` itself or loads its
+     config through ``finetune_core.load_config`` (which calls it), and the native V2
      runtime (``rl/v2/launcher_v2.py``) applies ``Model.stable_softmax``; the loss modules
      (``train_data_common``, ``audex/train_data``) call no ``F.cross_entropy`` / ``F.log_softmax`` directly; the three RL
      log-prob paths call ``stable_softmax.target_logprobs``. CAN FAIL: a mutated source is flagged.
@@ -208,11 +209,30 @@ MF = Path(SETUP) / "recipe" / "speech_llm" / "full_duplex" / "moshi_family"
 RAW = re.compile(r"\bF\.(cross_entropy|log_softmax)\(|torch\.log_softmax\(")
 
 
+CORE_IMPORT = re.compile(r"from moshi_family\.finetune_core import [^\n]*\bload_config\b")
+
+
+def loads_via_core(launcher_src: str) -> bool:
+    """The launcher imports ``finetune_core.load_config`` and reads its config with it."""
+    return bool(CORE_IMPORT.search(launcher_src)) and "cfg = load_config()" in launcher_src
+
+
+def core_configures(core_src: str) -> bool:
+    """``finetune_core.load_config`` calls ``stable_softmax.configure(cfg)``."""
+    import ast
+
+    fn = [n for n in ast.parse(core_src).body if isinstance(n, ast.FunctionDef) and n.name == "load_config"]
+    return bool(fn) and "stable_softmax.configure(cfg)" in ast.unparse(fn[0])
+
+
 def wiring(src: dict) -> list[str]:
+    core_ok = core_configures(src["finetune_core.py"])
     bad = [
         f"{n}: no stable_softmax.configure(cfg)"
         for n, s in src.items()
-        if n.endswith("launcher.py") and "stable_softmax.configure(cfg)" not in s
+        if n.endswith("launcher.py")
+        and "stable_softmax.configure(cfg)" not in s
+        and not (core_ok and loads_via_core(s))
     ]
     if "stable_softmax.ENABLED = bool(model_spec.stable_softmax)" not in src["rl/v2/launcher_v2.py"]:
         bad.append("rl/v2/launcher_v2.py: Model.stable_softmax not applied")  # the native V2 runtime reads config.json
@@ -232,6 +252,7 @@ for n in (
     "moshi_duplex.py",
     "rl/ppx_rollout.py",
     "rl/v2/launcher_v2.py",
+    "finetune_core.py",
 ):
     SRC[n] = (MF / n).read_text()
 launchers = sorted(n for n in SRC if n.endswith("launcher.py"))
@@ -247,6 +268,19 @@ mut["train_data_common.py"] = SRC["train_data_common.py"].replace(
 mut["rl/launcher.py"] = SRC["rl/launcher.py"].replace("stable_softmax.configure(cfg)", "pass")
 mut["rl/v2/launcher_v2.py"] = SRC["rl/v2/launcher_v2.py"].replace("stable_softmax.ENABLED = bool(", "_ = bool(")
 check(len(wiring(mut)) == 3, "CAN FAIL: a raw CE, a launcher without configure and the native runtime are flagged")
+core_launchers = [n for n in launchers if "stable_softmax.configure(cfg)" not in SRC[n]]
+mut = dict(SRC)
+mut["finetune_core.py"] = SRC["finetune_core.py"].replace("stable_softmax.configure(cfg)", "pass")
+check(
+    len(core_launchers) >= 5 and len(wiring(mut)) == len(core_launchers),
+    f"CAN FAIL: finetune_core.load_config without configure flags its {len(core_launchers)} launchers",
+)
+mut = dict(SRC)
+mut["haru/finetune_launcher.py"] = SRC["haru/finetune_launcher.py"].replace(
+    "cfg = load_config()", "cfg = load_launcher_config(sys.argv[1])", 1
+)
+check(wiring(mut) == ["haru/finetune_launcher.py: no stable_softmax.configure(cfg)"],
+      "CAN FAIL: a launcher reading its config past finetune_core.load_config is flagged")  # fmt: skip
 
 print("\nFAILURES: " + ("; ".join(FAILURES) if FAILURES else "none"))
 sys.exit(1 if FAILURES else 0)

@@ -22,9 +22,12 @@ Two things are checked, and both matter:
      catches somebody "tidying up" ``_FISHER_HASH_ROOT`` to follow ``_fisher_root`` after the corpus
      moves -- the single most natural way to undo the fix.
 
+  3. (section 4) Every Fisher path in ``training_corpora.py`` and ``track_rl_v2.py`` goes through the pinned
+     ``training_corpora.fisher_path``. CAN FAIL: ``--mutant unpinned_helper | hash_root_moved | raw_path_call_site``.
+
 Run from the setup root, no GPU needed:
     CUDA_HOME=/usr .venv/bin/python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_path_hash_pinning.py
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_path_hash_pinning.py [--mutant M]
 """
 
 import ast
@@ -90,54 +93,83 @@ print("[ok] decoupling works    a moved-but-pinned path keeps its hash; a moved 
 
 # --- 4. the recipe really uses the pins ----------------------------------------------------------
 # Checking the property without checking the call sites would pass happily on an unpinned recipe.
-src = (RECIPE / "speech_llm/full_duplex/sis_recipe/doriank/training_corpora.py").read_text()
-if "_FISHER_HASH_ROOT" not in src or "hash_overwrite" not in src:
-    failures.append("training_corpora.py no longer pins the Fisher paths")
-# The recipe's own hash keys == the frozen ones: _FISHER_HASH_ROOT's literal joined with each _fisher_path("<rel>") call
-# (a relocation that edits _FISHER_HASH_ROOT along with _fisher_root fails here; the literals above would still pass).
-_tree = ast.parse(src)
-_roots = [
-    n.value.value
-    for n in ast.walk(_tree)
-    if isinstance(n, ast.Assign)
-    and any(isinstance(t, ast.Name) and t.id == "_FISHER_HASH_ROOT" for t in n.targets)
-    and isinstance(n.value, ast.Constant)
-]
-_rels = [
-    n.args[0].value
-    for n in ast.walk(_tree)
-    if isinstance(n, ast.Call)
-    and isinstance(n.func, ast.Name)
-    and n.func.id == "_fisher_path"
-    and n.args
-    and isinstance(n.args[0], ast.Constant)
-]
-_keys = {f"{r}/{rel}" for r in _roots for rel in _rels}
-_want = {p for p in PINNED if "/corpora/fisher/" in p}
-if len(_roots) != 1 or _keys != _want:
-    failures.append(f"training_corpora.py's Fisher hash keys {sorted(_keys)} != the frozen {sorted(_want)}")
-if src.count("_fisher_path(") < 5:  # the def + 4 call sites
-    failures.append(
-        f"expected 4+ _fisher_path() call sites in training_corpora.py, found {src.count('_fisher_path(') - 1} "
-        f"-- a Fisher path added without pinning?"
-    )
-# A tk.Path built from _fisher_root WITHOUT hash_overwrite= is unpinned (AST, so the helper's own pinned call, which
-# ruff put on one line in b4ca9a00, does not read as a hit).
-_unpinned = [
-    n.lineno
-    for n in ast.walk(ast.parse(src))
-    if isinstance(n, ast.Call)
-    and isinstance(n.func, ast.Attribute)
-    and n.func.attr == "Path"
-    and n.args
-    and "_fisher_root" in ast.unparse(n.args[0])
-    and not any(k.arg == "hash_overwrite" for k in n.keywords)
-]
-if _unpinned:
-    failures.append(
-        f"training_corpora.py builds a Fisher tk.Path directly from _fisher_root (line {_unpinned}) -- unpinned"
-    )
-print("[ok] call sites pinned   training_corpora.py routes all 4 Fisher paths through _fisher_path()")
+# The pinned helper is training_corpora.fisher_path (module level since the two-sided Fisher corpus, which
+# track_rl_v2.py builds from the same four paths); every Fisher path in either file goes through it.
+DOR = RECIPE / "speech_llm/full_duplex/sis_recipe/doriank"
+FISHER_FILES = ("training_corpora.py", "track_rl_v2.py")
+MUTANTS = {
+    # the helper's pin dropped: a relocation re-hashes every Fisher job
+    "unpinned_helper": ("training_corpora.py", ', hash_overwrite=f"{_FISHER_HASH_ROOT}/{rel}"', ""),
+    # the frozen root "tidied" to follow the data
+    "hash_root_moved": (
+        "training_corpora.py",
+        '_FISHER_HASH_ROOT = "/hpcwork/tt201262/corpora/fisher"',
+        '_FISHER_HASH_ROOT = "/hpcwork/tt201262/data/fisher"',
+    ),
+    # a new call site that bypasses the helper
+    "raw_path_call_site": ("track_rl_v2.py", 'fisher_path("LDC2004S13")', 'tk.Path(f"{_FISHER_ROOT}/LDC2004S13")'),
+}
+
+
+def _calls(tree, names):
+    return [
+        n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in names
+    ]
+
+
+def check_call_sites(srcs: dict) -> list:
+    """``srcs``: file name -> source. The failures of the call-site checks (empty = pinned)."""
+    out = []
+    trees = {k: ast.parse(v) for k, v in srcs.items()}
+    tc = trees["training_corpora.py"]
+    roots = [
+        n.value.value
+        for n in ast.walk(tc)
+        if isinstance(n, ast.Assign)
+        and any(isinstance(t, ast.Name) and t.id == "_FISHER_HASH_ROOT" for t in n.targets)
+        and isinstance(n.value, ast.Constant)
+    ]
+    helper = [n for n in tc.body if isinstance(n, ast.FunctionDef) and n.name == "fisher_path"]
+    pinned_helper = bool(helper) and any(
+        isinstance(c.func, ast.Attribute) and c.func.attr == "Path"
+        and any(k.arg == "hash_overwrite" and "_FISHER_HASH_ROOT" in ast.unparse(k.value) for k in c.keywords)
+        for c in ast.walk(helper[0]) if isinstance(c, ast.Call)
+    )  # fmt: skip
+    if len(roots) != 1 or not pinned_helper:
+        out.append("training_corpora.fisher_path no longer pins to _FISHER_HASH_ROOT")
+    # The recipe's own hash keys == the frozen ones: the root literal joined with each call's relative path
+    # (a relocation that edits _FISHER_HASH_ROOT along with _FISHER_ROOT fails here; the literals above still pass).
+    want = {p for p in PINNED if "/corpora/fisher/" in p}
+    for name, tree in trees.items():
+        calls = _calls(tree, {"fisher_path", "_fisher_path"})
+        rels = [c.args[0].value for c in calls if c.args and isinstance(c.args[0], ast.Constant)]
+        keys = {f"{r}/{rel}" for r in roots for rel in rels}
+        if len(calls) < 4 or len(rels) != len(calls) or keys != want:
+            out.append(f"{name}: Fisher call sites {sorted(keys)} ({len(calls)} calls) != the frozen {sorted(want)}")
+        # a tk.Path built from the corpus location without hash_overwrite= is unpinned
+        unpinned = [
+            n.lineno
+            for n in ast.walk(tree)
+            if isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Attribute)
+            and n.func.attr == "Path"
+            and n.args
+            and any(s in ast.unparse(n.args[0]) for s in ("_FISHER_ROOT", "_fisher_root", "/corpora/fisher"))
+            and not any(k.arg == "hash_overwrite" for k in n.keywords)
+        ]
+        if unpinned:
+            out.append(f"{name} builds a Fisher tk.Path without hash_overwrite (line {unpinned}) -- unpinned")
+    return out
+
+
+SRCS = {f: (DOR / f).read_text() for f in FISHER_FILES}
+_mut = sys.argv[sys.argv.index("--mutant") + 1] if "--mutant" in sys.argv else None
+if _mut:
+    f, old, new = MUTANTS[_mut]
+    assert SRCS[f].count(old) == 1, f"mutant anchor not found in {f}: {old!r}"
+    SRCS[f] = SRCS[f].replace(old, new)
+failures += check_call_sites(SRCS)
+print("[ok] call sites pinned   training_corpora.py and track_rl_v2.py route all 4 Fisher paths through fisher_path()")
 
 if failures:
     print("\nFAILED:", file=sys.stderr)

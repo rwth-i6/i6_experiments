@@ -8,6 +8,8 @@ for each guard how it runs:
   (a file without a ``__main__`` block under pytest instead); ``venv:<name>`` = the ``CreateVenv.<name>`` job venv (a
   packed one mounts itself), same ``PYTHONPATH``.
 * ``pythonpath``: (``setup``) put ``recipe/speech_llm/full_duplex:recipe`` on ``PYTHONPATH`` as the other envs do.
+* ``sisyphus``: (any non-login env) also put ``recipe/sisyphus`` on ``PYTHONPATH``, for a guard that imports recipe
+  modules (``from sisyphus import tk``) without inserting the path itself.
 * ``args``: extra argv (e.g. ``["--graph"]``); ``graph``: loads the recipe config (at most ``MAX_GRAPH_PARALLEL`` at
   once); ``gpu``: needs a GPU (skipped unless ``--gpu``); ``timeout`` (s).
 
@@ -42,8 +44,8 @@ ROOTS = (
     "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_*.py",
     "recipe/speech_llm/full_duplex/rl_spec/tests/check_*.py",
     "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_*.py",
-    "recipe/speech_llm/full_duplex/moshi_family/haru/tests/check_*.py",
-    "recipe/speech_llm/full_duplex/moshi_family/duplex/tests/check_*.py",
+    # every architecture's own tests (haru, duplex, bayling, lychee, minicpm_o, rl's main() checks, ...)
+    "recipe/speech_llm/full_duplex/moshi_family/*/tests/check_*.py",
     "recipe/speech_llm/full_duplex/interaction_bench/tests/test_*.py",
     "recipe/speech_llm/full_duplex/humdial/tests/test_*.py",
 )
@@ -89,6 +91,10 @@ def command(path: str, spec: dict, root: str):
     if kind == "login":
         return ["python3", path, *args], env
     setup_py = os.path.join(root, ".venv/bin/python")
+    if spec.get("sisyphus"):
+        env["PYTHONPATH"] = os.path.join(root, "recipe/sisyphus") + (
+            ":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
+        )
     pythonpath = fd + ":" + os.path.join(root, "recipe") + (":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     if kind == "setup":
         if spec.get("pythonpath"):  # a setup-venv guard that imports moshi_family / full_duplex modules

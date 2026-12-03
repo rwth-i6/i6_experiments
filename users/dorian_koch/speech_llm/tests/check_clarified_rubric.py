@@ -11,7 +11,7 @@ Run: .venv/bin/python check_clarified_rubric.py (setup env).
 import os
 import sys
 
-SETUP = "/home/tt201262/setups/2026-01-speech-llm"
+SETUP = os.path.abspath(__file__).rsplit("/recipe/", 1)[0]  # the setup or worktree view running this file
 sys.path[:0] = [f"{SETUP}/recipe", f"{SETUP}/recipe/sisyphus", f"{SETUP}/recipe/speech_llm/full_duplex"]
 os.chdir(SETUP)
 

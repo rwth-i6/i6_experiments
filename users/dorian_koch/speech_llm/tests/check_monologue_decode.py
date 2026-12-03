@@ -11,8 +11,10 @@ moves.) Audex's adapter over its HF vocab keeps (0, 3) on purpose (``text_specia
     survive; [2] base Moshi: the REAL ``moshi_engine.run_pairs`` (stub model emitting chosen text ids) returns and writes
     (``<i>.txt``) exactly that decode; [3] Audex: the real ``_AudexTextTokenizer`` through the same ``run_pairs`` keeps
     its historical (0, 3) decode; [4] RL self-play: ``monologue_words`` joins to the same text; [5] AST: the self-play
-    eval's ``text_a``/``text_b`` and the live server use the shared decoder / id set, and no ``(0, 3)`` filter is left
-    in our code (vendored upstream files excepted); [6] CAN FAIL: the old (0, 3) filter in [2] and [4] is caught.
+    benchmark worker's ``text_a``/``text_b`` are its family's ``decode_text`` (``duplex/selfplay_bench.py``) and
+    PersonaPlex's family decodes with the shared decoder (``personaplex/selfplay.py``), the live server uses the shared
+    id set, and no ``(0, 3)`` filter is left in our code (vendored upstream files excepted); [6] CAN FAIL: the old (0, 3)
+    filter in [2] and [4] is caught, and a PersonaPlex family ``decode_text`` past the shared decoder fails [5].
 
 moshi_family venv, CPU, seconds:
     ./hpc-venv.py moshi_family_venv --sh 'cd <setup> && HF_HUB_OFFLINE=1 python \\
@@ -101,16 +103,34 @@ def run_engine(tok, ids, out_wav):
     return res.monologues[0]
 
 
-def ast_checks():
-    sp_tree = ast.parse((PKG / "personaplex" / "selfplay.py").read_text())
+def selfplay_eval_decode(bench_src: str, family_src: str) -> tuple[bool, str]:
+    """The benchmark worker writes ``text_a`` / ``text_b`` with its family's ``decode_text``, and PersonaPlex's family
+    returns ``decode_monologue(...)`` there (``duplex/selfplay_bench.py``, ``personaplex/selfplay.py``)."""
     vals = {}
-    for d in ast.walk(sp_tree):
+    for d in ast.walk(ast.parse(bench_src)):
         if isinstance(d, ast.Dict):
             for k, v in zip(d.keys, d.values):
                 if isinstance(k, ast.Constant) and k.value in ("text_a", "text_b"):
                     vals[k.value] = ast.unparse(v)
-    check(vals.get("text_a", "").startswith("decode_monologue(") and vals.get("text_b", "").startswith("decode_monologue("),
-          f"[5] self-play eval text_a / text_b = decode_monologue(...): {vals}")  # fmt: skip
+    rets = [
+        ast.unparse(r.value)
+        for f in ast.walk(ast.parse(family_src))
+        if isinstance(f, ast.FunctionDef) and f.name == "decode_text"
+        for r in ast.walk(f)
+        if isinstance(r, ast.Return) and r.value is not None
+    ]
+    ok = (all(vals.get(k, "").startswith("family.decode_text(") for k in ("text_a", "text_b"))
+          and bool(rets) and all(r.startswith("decode_monologue(") for r in rets))  # fmt: skip
+    return ok, f"{vals}; PersonaPlex family decode_text returns {rets}"
+
+
+BENCH_SRC = (PKG / "duplex" / "selfplay_bench.py").read_text()
+FAMILY_SRC = (PKG / "personaplex" / "selfplay.py").read_text()
+
+
+def ast_checks():
+    ok, detail = selfplay_eval_decode(BENCH_SRC, FAMILY_SRC)
+    check(ok, f"[5] self-play eval text_a / text_b = family.decode_text = decode_monologue(...): {detail}")
     from moshi_family.moshi_duplex import MoshiDuplex
     from moshi_family.personaplex.duplex import PersonaPlexDuplex
 
@@ -193,6 +213,10 @@ def main():
     finally:
         ppx_selfplay.TEXT_SPECIAL_IDS = real_ids
     check(bad_w != mono, f"monologue_words with the legacy skip set differs: {bad_w!r}")
+    old = "return decode_monologue(self.tok, ids)"
+    assert FAMILY_SRC.count(old) == 1, "mutant anchor not found in personaplex/selfplay.py"
+    ok, detail = selfplay_eval_decode(BENCH_SRC, FAMILY_SRC.replace(old, "return self.tok.decode(list(ids))"))
+    check(not ok, f"a PersonaPlex family decode_text past the shared decoder fails [5]: {detail}")
 
     if FAILURES:
         print(f"\ncheck_monologue_decode: {len(FAILURES)} FAILED")

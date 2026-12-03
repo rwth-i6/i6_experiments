@@ -10,13 +10,15 @@ So: generate from the released checkpoint and read its raw text stream.
 Reuses the production load + generate path (MoshiModel + InferenceState.run), so what this
 observes is what the benchmark jobs observe.
 """
+import os
 import sys
 import collections
 import numpy as np
 import torch
 
-sys.path.insert(0, "/home/tt201262/setups/2026-01-speech-llm/recipe/speech_llm/full_duplex")
-sys.path.insert(0, "/home/tt201262/setups/2026-01-speech-llm/recipe")
+SETUP = os.path.abspath(__file__).rsplit("/recipe/", 1)[0]  # the setup or worktree view running this file
+sys.path.insert(0, f"{SETUP}/recipe/speech_llm/full_duplex")
+sys.path.insert(0, f"{SETUP}/recipe")
 
 from moshi_family.moshi_engine import MoshiModel
 
