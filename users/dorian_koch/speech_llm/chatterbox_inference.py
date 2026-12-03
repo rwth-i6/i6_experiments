@@ -263,17 +263,16 @@ def _write_dialogue(out_dir, diag_id, sr, speaker_dir, audios_per_speaker, utter
         print(f"Saved {speaker}'s audio to {output_dir}/{speaker}.wav")
 
     # save utterances without audio as metadata.json; include resolved voice path
-    metadata = []
-    for u in utterances:
-        metadata.append(
-            {
-                "speaker": u["speaker"],
-                "text": u["text"],
-                "start_time": u["start"] / sr,
-                "end_time": u["end"] / sr,
-                "voice": os.path.relpath(speaker_to_path[u["speaker"]], speaker_dir),
-            }
-        )
+    metadata = [
+        {
+            "speaker": u["speaker"],
+            "text": u["text"],
+            "start_time": u["start"] / sr,
+            "end_time": u["end"] / sr,
+            "voice": os.path.relpath(speaker_to_path[u["speaker"]], speaker_dir),
+        }
+        for u in utterances
+    ]
     with open(f"{output_dir}/metadata.json", "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=4)
 
@@ -359,18 +358,108 @@ def process_dialogues_batched(model, examples, device, speaker_dir, out_dir, con
         _write_dialogue(out_dir, i, model.sr, speaker_dir, rendered, utterances, p["speaker_to_path"], pt)
 
 
-# chatterbox inference gets its own venv, so we let the job execute this file directly
-@torch.inference_mode()
-def main():
-    global SPEAKER_ALIAS
+def _select_hf_rows(args):
+    """(dataset, id_base): ``--in_hf`` cut to its shard and per-GPU sub-shard; ``id_base`` = the first row's global id."""
+    print(f"Loading dialogues from Hugging Face dataset at {args.in_hf}...")
+    dataset = load_from_disk(args.in_hf)
+    print("Dataset loaded successfully!")
+    if args.in_hf_shard is not None and args.in_hf_num_shards is not None:
+        dataset = dataset.shard(num_shards=args.in_hf_num_shards, index=args.in_hf_shard)
+        print(f"Using shard {args.in_hf_shard} of {args.in_hf_num_shards}")
+    id_base = 0
+    if args.sub_shard is not None and args.sub_num_shards is not None:
+        # Per-GPU fan-out inside the Sisyphus shard: a CONTIGUOUS slice (the same cut as
+        # datasets' shard(contiguous=True)), so the global dialogue number -- which names the
+        # output dir, seeds the TTS and becomes the row id -- is what a single worker would
+        # have used, and the job's part-concatenation reproduces its row order exactly.
+        div, mod = divmod(len(dataset), args.sub_num_shards)
+        id_base = args.sub_shard * div + min(args.sub_shard, mod)
+        end = id_base + div + (1 if args.sub_shard < mod else 0)
+        dataset = dataset.select(range(id_base, end))
+        print(f"Using sub-shard {args.sub_shard} of {args.sub_num_shards}: rows [{id_base}, {end})")
+        assert len(dataset) > 0, (
+            f"sub-shard {args.sub_shard}/{args.sub_num_shards} is empty -- fewer dialogues than GPUs; "
+            f"the job must cap its fan-out at the row count"
+        )
+    return dataset, id_base
 
-    try:
-        import torchcodec
-    except:
-        print("torchcodec could not be imported. If on slurm cluster, run ml load FFmpeg")
-    import torchcodec  # noqa: F401  fail-early check that FFmpeg + torchcodec load
-    # fail early. If this fails, its likely that the user doesn't have ffmpeg installed, or its broken somehow. use InstallFFmpeg job here
 
+def _unwrap_dialogue(dialogue):
+    """A dict-wrapped dialogue becomes its first list value; anything else is returned as is."""
+    if isinstance(dialogue, dict):
+        for _v in dialogue.values():
+            if isinstance(_v, list):
+                dialogue = _v
+                break
+    return dialogue
+
+
+def _read_json(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _export_hf(args, id_base, last_diag_id, keep_cols):
+    """Collect the written dialogues ``id_base..last_diag_id`` into an HF dataset at ``--out_hf``."""
+    print(f"Saving output in Hugging Face dataset format to {args.out_hf}...")
+
+    def gen():
+        """Yield one HF row per written dialogue; a missing ``metadata.json`` or speaker WAV raises."""
+        for i in range(id_base, last_diag_id + 1):
+            dialogue_dir = os.path.join(args.out_dir, f"dialogue_{i}")
+            metadata_path = os.path.join(dialogue_dir, "metadata.json")
+            if not os.path.exists(metadata_path):
+                raise FileNotFoundError(f"metadata.json not found for dialogue {i}")
+            with open(metadata_path, "r", encoding="utf-8") as f:
+                metadata = json.load(f)
+            speaker_audio = {}
+            for item in metadata:
+                speaker = item["speaker"]
+                if speaker in speaker_audio:
+                    continue
+                audio_path = os.path.join(dialogue_dir, f"{speaker}.wav")
+                if not os.path.exists(audio_path):
+                    raise FileNotFoundError(f"Audio file for speaker {speaker} not found in dialogue {i}")
+                speaker_audio[speaker] = _audio_value(audio_path)
+            row = {
+                "id": f"{args.id_prefix}dialogue_{i}",
+                "speaker_audio": {
+                    "speaker": list(speaker_audio.keys()),
+                    "audio": list(speaker_audio.values()),
+                },
+                "turns": {
+                    "speaker": [turn["speaker"] for turn in metadata],
+                    "start_time": [turn["start_time"] for turn in metadata],
+                    "end_time": [turn["end_time"] for turn in metadata],
+                    "text": [turn["text"] for turn in metadata],
+                },
+            }
+            if keep_cols:
+                pj = os.path.join(dialogue_dir, "passthrough.json")
+                pt = _read_json(pj) if os.path.exists(pj) else {}
+                for c in keep_cols:
+                    v = pt.get(c)
+                    row[c] = None if v is None else str(v)
+            yield row
+
+    export_features = dialogue_features
+    if keep_cols:
+        export_features = Features({**dialogue_features, **{c: Value("string") for c in keep_cols}})
+    # a job-local generator cache, deleted after the save: without cache_dir the whole corpus stays behind in the
+    # shared $HF_HOME/datasets/generator
+    import shutil
+    import tempfile
+
+    gen_cache = tempfile.mkdtemp(prefix="hf_gen_cache_", dir=os.getcwd())
+    dataset = Dataset.from_generator(gen, features=export_features, cache_dir=gen_cache)
+    dataset.save_to_disk(args.out_hf)
+    del dataset
+    shutil.rmtree(gen_cache, ignore_errors=True)
+    print(f"Dataset saved successfully to {args.out_hf}!")
+
+
+def _arg_parser() -> argparse.ArgumentParser:
+    """main()'s arguments except ``--legacy_per_utterance`` (main adds that one itself)."""
     parser = argparse.ArgumentParser(description="Run Chatterbox TTS Inference")
     parser.add_argument(
         "--in_jsonl",
@@ -435,12 +524,6 @@ def main():
         default=None,
         help="Input columns to pass through to the output unchanged (e.g. RAG reference_text).",
     )
-    parser.add_argument(
-        "--legacy_per_utterance",
-        action="store_true",
-        help="Upstream model.generate one utterance at a time (~25x slower), with the Perth watermark. Only for "
-        "reproducing an old corpus's exact path; the default batched path is chatterbox_fast.",
-    )
     parser.add_argument("--chunk", type=int, default=192, help="Dialogues per batched synthesis call (default path).")
     parser.add_argument(
         "--language",
@@ -453,6 +536,28 @@ def main():
         type=str,
         default="",
         help="Prepended to every output id (ChatterboxInference.sharded(ids_at_source=True) passes shard_{s}_).",
+    )
+    return parser
+
+
+# chatterbox inference gets its own venv, so we let the job execute this file directly
+@torch.inference_mode()
+def main():
+    global SPEAKER_ALIAS
+
+    try:
+        import torchcodec
+    except Exception:
+        print("torchcodec could not be imported. If on slurm cluster, run ml load FFmpeg")
+    import torchcodec  # noqa: F401  fail-early check that FFmpeg + torchcodec load
+    # fail early. If this fails, its likely that the user doesn't have ffmpeg installed, or its broken somehow. use InstallFFmpeg job here
+
+    parser = _arg_parser()
+    parser.add_argument(
+        "--legacy_per_utterance",
+        action="store_true",
+        help="Upstream model.generate one utterance at a time (~25x slower), with the Perth watermark. Only for "
+        "reproducing an old corpus's exact path; the default batched path is chatterbox_fast.",
     )
     args = parser.parse_args()
 
@@ -498,37 +603,12 @@ def main():
         assert args.limit is None, (
             "Limiting number of dialogues is not supported when reading from Hugging Face dataset"
         )
-        print(f"Loading dialogues from Hugging Face dataset at {args.in_hf}...")
-        dataset = load_from_disk(args.in_hf)
-        print("Dataset loaded successfully!")
-        if args.in_hf_shard is not None and args.in_hf_num_shards is not None:
-            dataset = dataset.shard(num_shards=args.in_hf_num_shards, index=args.in_hf_shard)
-            print(f"Using shard {args.in_hf_shard} of {args.in_hf_num_shards}")
-        id_base = 0
-        if args.sub_shard is not None and args.sub_num_shards is not None:
-            # Per-GPU fan-out inside the Sisyphus shard: a CONTIGUOUS slice (the same cut as
-            # datasets' shard(contiguous=True)), so the global dialogue number -- which names the
-            # output dir, seeds the TTS and becomes the row id -- is what a single worker would
-            # have used, and the job's part-concatenation reproduces its row order exactly.
-            div, mod = divmod(len(dataset), args.sub_num_shards)
-            id_base = args.sub_shard * div + min(args.sub_shard, mod)
-            end = id_base + div + (1 if args.sub_shard < mod else 0)
-            dataset = dataset.select(range(id_base, end))
-            print(f"Using sub-shard {args.sub_shard} of {args.sub_num_shards}: rows [{id_base}, {end})")
-            assert len(dataset) > 0, (
-                f"sub-shard {args.sub_shard}/{args.sub_num_shards} is empty -- fewer dialogues than GPUs; "
-                f"the job must cap its fan-out at the row count"
-            )
+        dataset, id_base = _select_hf_rows(args)
         total_dialogues = len(dataset)
         _write_progress(0, total_dialogues)
         for i, example in enumerate(dataset, start=id_base):
             print(f"Processing dialogue {i}...")
-            dialogue = json.loads(example["dialogue"])
-            if isinstance(dialogue, dict):
-                for _v in dialogue.values():
-                    if isinstance(_v, list):
-                        dialogue = _v
-                        break
+            dialogue = _unwrap_dialogue(json.loads(example["dialogue"]))
             passthrough = {c: example[c] for c in keep_cols if c in example}
             last_diag_id = i
             if args.legacy_per_utterance:
@@ -578,60 +658,7 @@ def main():
     print("All dialogues processed successfully!")
 
     if args.out_hf is not None:
-        print(f"Saving output in Hugging Face dataset format to {args.out_hf}...")
-
-        def gen():
-            for i in range(id_base, last_diag_id + 1):
-                dialogue_dir = os.path.join(args.out_dir, f"dialogue_{i}")
-                metadata_path = os.path.join(dialogue_dir, "metadata.json")
-                if not os.path.exists(metadata_path):
-                    raise FileNotFoundError(f"metadata.json not found for dialogue {i}")
-                with open(metadata_path, "r", encoding="utf-8") as f:
-                    metadata = json.load(f)
-                speaker_audio = {}
-                for item in metadata:
-                    speaker = item["speaker"]
-                    if speaker in speaker_audio:
-                        continue
-                    audio_path = os.path.join(dialogue_dir, f"{speaker}.wav")
-                    if not os.path.exists(audio_path):
-                        raise FileNotFoundError(f"Audio file for speaker {speaker} not found in dialogue {i}")
-                    speaker_audio[speaker] = _audio_value(audio_path)
-                row = {
-                    "id": f"{args.id_prefix}dialogue_{i}",
-                    "speaker_audio": {
-                        "speaker": list(speaker_audio.keys()),
-                        "audio": list(speaker_audio.values()),
-                    },
-                    "turns": {
-                        "speaker": [turn["speaker"] for turn in metadata],
-                        "start_time": [turn["start_time"] for turn in metadata],
-                        "end_time": [turn["end_time"] for turn in metadata],
-                        "text": [turn["text"] for turn in metadata],
-                    },
-                }
-                if keep_cols:
-                    pj = os.path.join(dialogue_dir, "passthrough.json")
-                    pt = json.load(open(pj, encoding="utf-8")) if os.path.exists(pj) else {}
-                    for c in keep_cols:
-                        v = pt.get(c)
-                        row[c] = None if v is None else str(v)
-                yield row
-
-        export_features = dialogue_features
-        if keep_cols:
-            export_features = Features({**dialogue_features, **{c: Value("string") for c in keep_cols}})
-        # a job-local generator cache, deleted after the save: without cache_dir the whole corpus stays behind in the
-        # shared $HF_HOME/datasets/generator
-        import shutil
-        import tempfile
-
-        gen_cache = tempfile.mkdtemp(prefix="hf_gen_cache_", dir=os.getcwd())
-        dataset = Dataset.from_generator(gen, features=export_features, cache_dir=gen_cache)
-        dataset.save_to_disk(args.out_hf)
-        del dataset
-        shutil.rmtree(gen_cache, ignore_errors=True)
-        print(f"Dataset saved successfully to {args.out_hf}!")
+        _export_hf(args, id_base, last_diag_id, keep_cols)
 
 
 if __name__ == "__main__":

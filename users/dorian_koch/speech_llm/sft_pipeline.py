@@ -254,7 +254,8 @@ class SftVoiceTexts(Job):
     def run(self):
         from .common import vllm_server
 
-        personas = [json.loads(x) for x in open(self.personas.get(), encoding="utf-8")]
+        with open(self.personas.get(), encoding="utf-8") as f:
+            personas = [json.loads(x) for x in f]
         with vllm_server(self.model, max_model_len=8192, extra_args=self.vllm_args) as url:
             rows, stats = write_voice_texts(personas, self.langs, self.n, self.seed, url, self.model,
                                             self.temperature)  # fmt: skip
@@ -523,11 +524,12 @@ def load_request_rows(paths: list[str]) -> list[dict]:
     (rows without one: WildChat); a text an earlier row already has is dropped."""
     out, seen = [], set()
     for p in paths:
-        for x in open(p, encoding="utf-8"):
-            r = json.loads(x)
-            if r["text"] not in seen:
-                seen.add(r["text"])
-                out.append({**r, "source": r.get("source", "wildchat")})
+        with open(p, encoding="utf-8") as f:
+            for x in f:
+                r = json.loads(x)
+                if r["text"] not in seen:
+                    seen.add(r["text"])
+                    out.append({**r, "source": r.get("source", "wildchat")})
     return out
 
 
@@ -608,8 +610,9 @@ class SftCastVoices(Job):
     def run(self):
         from datasets import Dataset, load_from_disk
 
-        rows = cast_voices(list(load_from_disk(self.written.get())), json.load(open(self.pool.get())),
-                           self.parler_share)  # fmt: skip
+        with open(self.pool.get()) as f:
+            pool = json.load(f)
+        rows = cast_voices(list(load_from_disk(self.written.get())), pool, self.parler_share)
         if not rows:
             raise RuntimeError("SftCastVoices: the writer kept no dialogue in this shard")
         Dataset.from_list(rows).save_to_disk(self.out_hf.get())
@@ -752,10 +755,12 @@ class SftShardStats(Job):
     def run(self):
         from datasets import load_from_disk
 
-        seed_ids = [json.loads(x)["id"] for x in open(self.seeds.get(), encoding="utf-8")]
+        with open(self.seeds.get(), encoding="utf-8") as f:
+            seed_ids = [json.loads(x)["id"] for x in f]
         cast = list(load_from_disk(self.cast.get()).select_columns(["id", "scenario", "lang"]))
-        st, problems = shard_stats(self.cell, seed_ids, json.load(open(self.write_stats.get())), cast,
-                                   _tts_rows(self.tts.get()), self.max_err)  # fmt: skip
+        with open(self.write_stats.get()) as f:
+            write_stats = json.load(f)
+        st, problems = shard_stats(self.cell, seed_ids, write_stats, cast, _tts_rows(self.tts.get()), self.max_err)
         st["problems"] = problems
         with open(self.out_stats.get(), "w", encoding="utf-8") as f:
             json.dump(st, f, ensure_ascii=False, indent=1)
@@ -771,6 +776,75 @@ class SftShardStats(Job):
 def _q(xs, p):
     xs = sorted(xs)
     return xs[min(len(xs) - 1, int(p * len(xs)))] if xs else None
+
+
+def _cell_row(lg: str, c: dict) -> dict:
+    """One cell's report numbers from its summed shard stats ``c`` (``d``: its dialogues)."""
+    d = c["d"]
+    segs = sum(x["segments"] for x in d) or 1
+    tot_s = sum(sum(x["lang_s"].values()) for x in d) or 1e-9
+    single = [x for x in d if x["policy"] in ("same", "cross")]
+    own = sum(x["lang_s"].get(lg, 0.0) for x in single) / (sum(sum(x["lang_s"].values()) for x in single) or 1e-9)
+    errs = [x["err_mean"] for x in d if x["err_mean"] is not None]
+    openings = [x["opening"] for x in d]
+    r = {
+        "shards": c["shards"], "seeds": c["seeds"], "kept": c["kept"],
+        "kept_rate": round(c["kept"] / max(1, c["seeds"]), 3), "hours": round(sum(x["dur"] for x in d) / 3600, 3),
+        "dur_mean_s": round(sum(x["dur"] for x in d) / max(1, len(d)), 1),
+        "turns_mean": round(sum(x["turns"] for x in d) / max(1, len(d)), 2),
+        "interrupted_per_dialogue": round(sum(x["interrupted"] for x in d) / max(1, len(d)), 2),
+        "cer_mean": round(sum(errs) / len(errs), 4) if errs else None,
+        "cer_p90_dialogue_max": _q([x["err_max"] for x in d if x["err_max"] is not None], 0.9),
+        "over": round(sum(x["over"] for x in d) / segs, 4), "redone": round(sum(x["redone"] for x in d) / segs, 4),
+        "script_bad": round(sum(x["script_bad"] for x in d) / segs, 4),
+        "silent_turns": sum(x["silent_turns"] for x in d), "empty_turns": sum(x["empty_turns"] for x in d),
+        "own_lang_share": round(own, 3) if single else None,
+        "timbre_share": round(sum(x["timbre_s"] for x in d) / tot_s, 3),
+        "lang_share": {k: round(sum(x["lang_s"].get(k, 0.0) for x in d) / tot_s, 3) for k in sd.LANGS},
+        "dup_opening": round(1 - len(set(openings)) / max(1, len(openings)), 3),
+    }  # fmt: skip
+    return r
+
+
+def _check_cell(flag, key: str, sc: str, d: list, r: dict, b: dict) -> None:
+    """``flag`` every bound in ``b`` that cell ``key`` (its report row ``r``, dialogues ``d``) breaks."""
+    if r["kept_rate"] < b["kept_rate_min"]:
+        flag(key, "kept_rate", r["kept_rate"], b["kept_rate_min"])
+    if r["cer_mean"] is not None and r["cer_mean"] > b["cer_mean_max"]:
+        flag(key, "cer_mean", r["cer_mean"], b["cer_mean_max"])
+    for k in ("over", "redone", "script_bad"):
+        if r[k] > b[f"{k}_max"]:
+            flag(key, k, r[k], b[f"{k}_max"])
+    for k in ("dur_mean_s", "turns_mean"):
+        if d and not b[k][0] <= r[k] <= b[k][1]:
+            flag(key, k, r[k], b[k])
+    if r["silent_turns"] > b["silent_turns_max"]:
+        flag(key, "silent_turns", r["silent_turns"], b["silent_turns_max"])
+    if sc != "tutor" and r["own_lang_share"] is not None and r["own_lang_share"] < b["own_lang_min"]:
+        flag(key, "own_lang_share", r["own_lang_share"], b["own_lang_min"])
+    if sc != "tutor" and r["timbre_share"] > b["timbre_max"]:
+        flag(key, "timbre_share", r["timbre_share"], b["timbre_max"])
+    if sc == "tutor" and d and r["timbre_share"] == 0:
+        flag(key, "timbre_share", 0, "> 0 in tutoring (the target language is spoken)")
+    if r["dup_opening"] > b["dup_opening_max"]:
+        flag(key, "dup_opening", r["dup_opening"], b["dup_opening_max"])
+
+
+def _voice_usage(flag, every: list, pool: dict, b: dict) -> dict:
+    """Per voice pool: its size, voices used and uses; ``flag`` a pool whose most-used voice exceeds the reuse bound."""
+    uses: dict = {}
+    for x in every:
+        for v in x["voices"].values():
+            uses[v] = uses.get(v, 0) + 1
+    voices = {}
+    for key, srcs in sorted(pool.items()):
+        names = [f"{key}/{s}" for v in srcs.values() for s in v]
+        u = [uses.get(n, 0) for n in names]
+        mean = sum(u) / max(1, len(u))
+        voices[key] = {"pool": len(names), "used": sum(x > 0 for x in u), "uses": sum(u), "max_uses": max(u, default=0)}
+        if mean >= 2 and max(u) > b["voice_reuse_max"] * mean:
+            flag(key, "voice_reuse", round(max(u) / mean, 2), b["voice_reuse_max"])
+    return voices
 
 
 def corpus_report(name: str, shards: list[dict], mix: list[dict], scenario_weights: dict, lang_weights: dict,
@@ -796,49 +870,9 @@ def corpus_report(name: str, shards: list[dict], mix: list[dict], scenario_weigh
     out_cells = {}
     for (sc, lg), c in sorted(cells.items()):
         key, d = f"{sc}/{lg}", c["d"]
-        segs = sum(x["segments"] for x in d) or 1
-        tot_s = sum(sum(x["lang_s"].values()) for x in d) or 1e-9
-        single = [x for x in d if x["policy"] in ("same", "cross")]
-        own = sum(x["lang_s"].get(lg, 0.0) for x in single) / (sum(sum(x["lang_s"].values()) for x in single) or 1e-9)
-        errs = [x["err_mean"] for x in d if x["err_mean"] is not None]
-        openings = [x["opening"] for x in d]
-        r = {
-            "shards": c["shards"], "seeds": c["seeds"], "kept": c["kept"],
-            "kept_rate": round(c["kept"] / max(1, c["seeds"]), 3), "hours": round(sum(x["dur"] for x in d) / 3600, 3),
-            "dur_mean_s": round(sum(x["dur"] for x in d) / max(1, len(d)), 1),
-            "turns_mean": round(sum(x["turns"] for x in d) / max(1, len(d)), 2),
-            "interrupted_per_dialogue": round(sum(x["interrupted"] for x in d) / max(1, len(d)), 2),
-            "cer_mean": round(sum(errs) / len(errs), 4) if errs else None,
-            "cer_p90_dialogue_max": _q([x["err_max"] for x in d if x["err_max"] is not None], 0.9),
-            "over": round(sum(x["over"] for x in d) / segs, 4), "redone": round(sum(x["redone"] for x in d) / segs, 4),
-            "script_bad": round(sum(x["script_bad"] for x in d) / segs, 4),
-            "silent_turns": sum(x["silent_turns"] for x in d), "empty_turns": sum(x["empty_turns"] for x in d),
-            "own_lang_share": round(own, 3) if single else None,
-            "timbre_share": round(sum(x["timbre_s"] for x in d) / tot_s, 3),
-            "lang_share": {k: round(sum(x["lang_s"].get(k, 0.0) for x in d) / tot_s, 3) for k in sd.LANGS},
-            "dup_opening": round(1 - len(set(openings)) / max(1, len(openings)), 3),
-        }  # fmt: skip
+        r = _cell_row(lg, c)
         out_cells[key] = r
-        if r["kept_rate"] < b["kept_rate_min"]:
-            flag(key, "kept_rate", r["kept_rate"], b["kept_rate_min"])
-        if r["cer_mean"] is not None and r["cer_mean"] > b["cer_mean_max"]:
-            flag(key, "cer_mean", r["cer_mean"], b["cer_mean_max"])
-        for k in ("over", "redone", "script_bad"):
-            if r[k] > b[f"{k}_max"]:
-                flag(key, k, r[k], b[f"{k}_max"])
-        for k in ("dur_mean_s", "turns_mean"):
-            if d and not b[k][0] <= r[k] <= b[k][1]:
-                flag(key, k, r[k], b[k])
-        if r["silent_turns"] > b["silent_turns_max"]:
-            flag(key, "silent_turns", r["silent_turns"], b["silent_turns_max"])
-        if sc != "tutor" and r["own_lang_share"] is not None and r["own_lang_share"] < b["own_lang_min"]:
-            flag(key, "own_lang_share", r["own_lang_share"], b["own_lang_min"])
-        if sc != "tutor" and r["timbre_share"] > b["timbre_max"]:
-            flag(key, "timbre_share", r["timbre_share"], b["timbre_max"])
-        if sc == "tutor" and d and r["timbre_share"] == 0:
-            flag(key, "timbre_share", 0, "> 0 in tutoring (the target language is spoken)")
-        if r["dup_opening"] > b["dup_opening_max"]:
-            flag(key, "dup_opening", r["dup_opening"], b["dup_opening_max"])
+        _check_cell(flag, key, sc, d, r, b)
 
     every = [x for c in cells.values() for x in c["d"]]
     by_hash: dict = {}
@@ -848,18 +882,7 @@ def corpus_report(name: str, shards: list[dict], mix: list[dict], scenario_weigh
     if dups:
         problems.append(f"{len(dups)} dialogue texts occur more than once: {dups[:5]}")
 
-    uses: dict = {}
-    for x in every:
-        for v in x["voices"].values():
-            uses[v] = uses.get(v, 0) + 1
-    voices = {}
-    for key, srcs in sorted(pool.items()):
-        names = [f"{key}/{s}" for v in srcs.values() for s in v]
-        u = [uses.get(n, 0) for n in names]
-        mean = sum(u) / max(1, len(u))
-        voices[key] = {"pool": len(names), "used": sum(x > 0 for x in u), "uses": sum(u), "max_uses": max(u, default=0)}
-        if mean >= 2 and max(u) > b["voice_reuse_max"] * mean:
-            flag(key, "voice_reuse", round(max(u) / mean, 2), b["voice_reuse_max"])
+    voices = _voice_usage(flag, every, pool, b)
     en_users = [x["voices"].get("user", "") for x in every if x["voices"].get("user", "").startswith("en/user/")]
     k_parler = sum(os.path.basename(v).startswith("parler_") for v in en_users)
     parler = {"en_user_dialogues": len(en_users), "parler": k_parler, "share": round(k_parler / max(1, len(en_users)), 3),
@@ -867,9 +890,11 @@ def corpus_report(name: str, shards: list[dict], mix: list[dict], scenario_weigh
     sd_ = math.sqrt(max(1e-9, len(en_users) * parler_share * (1 - parler_share)))
     if en_users and abs(k_parler - parler_share * len(en_users)) > b["parler_sd"] * sd_:
         flag("en/user", "parler_share", parler["share"], f"{parler_share} +- {b['parler_sd']} SD")
-    for x in every:
-        if not x["voices"].get("user", "").startswith("en/") and "parler_" in x["voices"].get("user", ""):
-            problems.append(f"{x['sft_id']}: a Parler voice outside English")
+    problems.extend(
+        f"{x['sft_id']}: a Parler voice outside English"
+        for x in every
+        if not x["voices"].get("user", "").startswith("en/") and "parler_" in x["voices"].get("user", "")
+    )
 
     want = mix_weights([(m["scenario"], m["lang"]) for m in mix], scenario_weights, lang_weights)
     got = {(m["scenario"], m["lang"]): m["weight"] for m in mix}
@@ -918,9 +943,14 @@ class SftDataReport(Job):
         yield Task("run", mini_task=True)
 
     def run(self):
-        shards = [json.load(open(s["stats"].get(), encoding="utf-8")) for s in self.shards]
+        shards = []
+        for s in self.shards:
+            with open(s["stats"].get(), encoding="utf-8") as f:
+                shards.append(json.load(f))
+        with open(self.pool.get()) as f:
+            pool = json.load(f)
         rep, problems = corpus_report(self.name, shards, self.mix, self.scenario_weights, self.lang_weights,
-                                      json.load(open(self.pool.get())), self.parler_share, self.bounds)  # fmt: skip
+                                      pool, self.parler_share, self.bounds)  # fmt: skip
         rep["written"] = time.strftime("%Y-%m-%d %H:%M:%S")
         with open(self.out_summary.get(), "w", encoding="utf-8") as f:
             json.dump(rep, f, ensure_ascii=False, indent=1)
@@ -1045,7 +1075,7 @@ def build_sft_corpus(*, name: str, rows: dict, env: dict, cell_seeds: int, shard
                                   max_err=max_err)  # fmt: skip
             shard_jobs[(sc, lg, k)] = {"seeds": seeds[(sc, lg, k)], "write": write, "cast": casts[i], "tts": speech,
                                        "part": i, "stats": stats}  # fmt: skip
-    for (sc, lg, k), j in sorted(shard_jobs.items()):
+    for (sc, lg, _k), j in sorted(shard_jobs.items()):
         out.shards.setdefault((sc, lg), []).append(j)
     for c, js in out.shards.items():
         out.cells[c] = HfMergeShards(shard_paths=[j["tts"].out_hfs[j["part"]] for j in js]).out_hf

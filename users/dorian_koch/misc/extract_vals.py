@@ -7,6 +7,9 @@ import json
 import argparse
 import os.path
 
+import re
+
+import matplotlib.pyplot as plt
 import numpy as np
 import sys
 sys.path.append("./recipe")
@@ -68,7 +71,7 @@ def get_epoch_data(filename, epoch):
         try:
             epoch = int(epoch)
         except ValueError:
-            raise ValueError('epoch must be "last" or int')
+            raise ValueError('epoch must be "last" or int') from None
         epoch = min(epoch, last_epoch)
     progr = data[epoch]
     progr["epoch"] = epoch
@@ -76,8 +79,6 @@ def get_epoch_data(filename, epoch):
 
 
 def find_intermediary(file):
-    global important_metrics
-
     if not os.path.exists(file):
         # print("  |", "not found")
         return
@@ -106,7 +107,6 @@ def find_intermediary(file):
 
 
 def find_intermediary_wer(directory, fout=None):
-    global important_metrics
     if not os.path.exists(directory):
         print(
             "  |",
@@ -115,9 +115,8 @@ def find_intermediary_wer(directory, fout=None):
         )
         return
     # list directory
-    last_epoch = None
-    for last_epoch in sorted(os.listdir(directory)):
-        pass
+    entries = sorted(os.listdir(directory))
+    last_epoch = entries[-1] if entries else None
     print("  |", "still training?, data from recent epoch:", last_epoch, file=fout)
     filename = directory + last_epoch
     with open(filename, "r") as f:
@@ -139,7 +138,6 @@ def find_intermediary_wer(directory, fout=None):
 
 
 def print_rescored_wer(filename):
-    global important_metrics
     # list directory
     if not os.path.exists(filename):
         print("  |", "no rescores exist...")
@@ -214,7 +212,7 @@ args = parser.parse_args()
 print("+++++++++++++++")
 print("Baseline from ctc model:")
 baselines = dict()
-for metric, key in important_metrics:
+for metric, _key in important_metrics:
     filename = f"output/2024-denoising-lm/hyps_from_model_spm10k_tts/eval/librispeech/{metric}/dropout00p_specaugmentOFF/hyps0_score_wer_against_ref"
     if not os.path.exists(filename):
         baselines[metric] = 0
@@ -241,43 +239,40 @@ def trains_generator():
 all_metrics = {}
 #fout = sys.stdout
 # devnull
-fout = open(os.devnull, 'w')
+with open(os.devnull, 'w') as fout:
+    for (dataset_name, _trafo, filename) in trains_generator():
+        if args.filter is not None and args.filter not in filename:
+            continue
+        print(" #", filename)
+        summarize_file = filename + "/train-summarize"
+        summarize_output = summarize_file + "/output/summary.json"
+        # check if symlink is working
+        if not os.path.exists(summarize_file) or not os.path.exists(
+            summarize_output
+        ):
+            # job is not yet done, find intermediary results
+            find_intermediary_wer(
+                "output"
+                + filename[5:]
+                + "/recog_results_per_epoch/", fout=fout
+            )
+            # find_intermediary(
+            #    d + trafo + "/" + filename + "/train/work/learning_rates"
+            # )
+            continue
+        summary_metrics = print_summarize(summarize_output, fout=fout)
 
-for (dataset_name, trafo, filename) in trains_generator():
-    if args.filter is not None and args.filter not in filename:
-        continue
-    print(" #", filename)
-    summarize_file = filename + "/train-summarize"
-    summarize_output = summarize_file + "/output/summary.json"
-    # check if symlink is working
-    if not os.path.exists(summarize_file) or not os.path.exists(
-        summarize_output
-    ):
-        # job is not yet done, find intermediary results
-        find_intermediary_wer(
-            "output"
-            + filename[5:]
-            + "/recog_results_per_epoch/", fout=fout
-        )
-        # find_intermediary(
-        #    d + trafo + "/" + filename + "/train/work/learning_rates"
-        # )
-        continue
-    summary_metrics = print_summarize(summarize_output, fout=fout)
+        cur_ds_mets = all_metrics.get(dataset_name, {})
+        cur_ds_mets[filename] = summary_metrics
+        all_metrics[dataset_name] = cur_ds_mets
 
-    cur_ds_mets = all_metrics.get(dataset_name, {})
-    cur_ds_mets[filename] = summary_metrics
-    all_metrics[dataset_name] = cur_ds_mets
+        if args.rescore:
+            print_rescored_wer(
+                "output"
+                + filename[5:]
+                + "/rescored-beam64-lmScale1.20-priorScaleRel0.00"
+            )
 
-    if args.rescore:
-        print_rescored_wer(
-            "output"
-            + filename[5:]
-            + "/rescored-beam64-lmScale1.20-priorScaleRel0.00"
-        )
-
-import re
-import matplotlib.pyplot as plt
 pattern = r"(trafo_ff_dropout00p|trafo_ffg_dropout10p)/doriank-ratio(\d+)p_dropout(\d+)p_specaugment(ON|OFF)_repeat(\d+)_numhyps(\d+)-lr((\d+e-?\d+))"
 
 #print(all_metrics)
@@ -379,7 +374,7 @@ for dataset_name, metrics in all_metrics.items():
                     i += 1
                 print(fname)
                 plt.savefig(fname + ".png")
-            except Exception as e:
+            except Exception:
                 traceback.print_exc()
         # suggest new trials
         print("Suggested trials:")

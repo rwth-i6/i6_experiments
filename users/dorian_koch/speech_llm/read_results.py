@@ -106,6 +106,120 @@ def _mcif(p: dict) -> str:
     return f"MCIF {p.get('mcif')} text/speech: " + " ".join(cells)
 
 
+def _mrqa(p: dict) -> str:
+    cells = []
+    for sub in ("llama_questions", "web_questions", "trivia_qa", "halueval"):
+        m = (p.get(sub) or {}).get("monologue") or (p.get(sub) or {}).get("asr") or {}
+        if m:
+            cells.append(
+                f"{sub.split('_')[0]} {_num(m.get('acc_upstream'), '{:.3f}')}/{_num(m.get('acc_strict'), '{:.3f}')}"
+            )
+    return "MRQA up/strict " + " ".join(cells)
+
+
+def _mib(p: dict) -> str:
+    h = p["headline"]
+    cells = [
+        f"{k} {h[k]['npass']}/{h[k]['n']}"
+        for k in ("spoken_task", "timing", "whisper_volume", "grounded")
+        if isinstance(h.get(k), dict)
+    ]
+    line = "MIB " + " ".join(cells) + f" coh {h.get('coherence', '?')}"
+    agree = ((p.get("released") or {}).get("agreement") or {}).get("per_task") or {}
+    if agree:  # a release check: verdict agreement with upstream's Gemini
+        a, n = sum(v["agree"] for v in agree.values()), sum(v["n"] for v in agree.values())
+        line += f"; agree w/ upstream {a}/{n}"
+    return line
+
+
+def _label_lines(p: dict) -> list[str]:
+    """spj2 / coherence: one line per label."""
+    out = []
+    for lab, v in p["labels"].items():
+        if not isinstance(v, dict):
+            continue
+        if isinstance(v.get("metrics"), dict):  # spj2
+            m = v["metrics"]
+            keys = [k for k in ("overall", "adherence", "coherence", "responsiveness") if k in m]
+            out.append(f"{lab}: " + " ".join(f"{k} {_num(m[k], '{:.2f}')}" for k in keys) + f" n={v.get('n_conv', '?')}")
+        elif "mean" in v:  # coherence
+            ci = v.get("ci95") or ["?", "?"]
+            out.append(
+                f"{lab}: {_num(v['mean'], '{:.2f}')} [{_num(ci[0], '{:.2f}')}, {_num(ci[1], '{:.2f}')}] n={v.get('n', '?')}"
+            )
+    return out
+
+
+def _stream_lines(p: dict) -> list[str]:
+    """Training / RL runs: per metrics stream its last step and the last value of each digested metric."""
+    out = []
+    streams = {"": p} if "rows" in p else {k: v for k, v in p.items() if isinstance(v, dict) and "rows" in v}
+    for name, st in streams.items():
+        last = " ".join(f"{k} {_num(v.get('last'))}" for k, v in st.items() if isinstance(v, dict) and "last" in v)
+        label = name.replace("metrics.", "").replace(".jsonl", "") or "metrics"
+        out.append(f"{label}: step {st.get('last_step', '?')} {last}".rstrip())
+    return out
+
+
+def _part_lines(lab0: str, p: dict) -> list[str]:
+    """The lines of one payload of a kind other than knowledge / MFDB (empty if no reader knows it)."""
+    if "mean" in p and "judge" in p:  # MRQA
+        return [_mrqa(p)]
+    if isinstance(p.get("headline"), dict) and "spoken_task" in p["headline"]:  # InteractionBench (MIB)
+        return [_mib(p)]
+    if p.get("humdial") in ("transcribe", "score"):  # HumDialTranscribe / HumDialScore
+        return [_humdial(p)]
+    if p.get("mcif") and isinstance(p.get("metrics"), dict):  # McifDuplexSummary
+        return [_mcif(p)]
+    if "sft_report" in p and isinstance(p.get("totals"), dict):  # SftDataReport
+        t = p["totals"]
+        return [
+            f"SFT {p['sft_report']}: kept {t.get('kept')}/{t.get('seeds')}, {t.get('hours')} h, "
+            f"CER {_num(t.get('cer_mean'), '{:.3f}')}, over {_num(t.get('over'), '{:.3f}')}; flags {p.get('n_flags')}"
+        ]
+    if isinstance(p.get("result"), dict) and "evaluator" in p:  # one VoiceBench subset
+        r = p["result"]
+        v = r.get("acc", r.get("final"))
+        return [f"{lab0} {_num(v, '{:.1f}' if 'acc' in r else '{:.3f}')} n={p.get('n', '?')}"]
+    if isinstance(p.get("summary"), dict) and "success_rate" in p["summary"]:  # one MTR cell
+        m = p["summary"]
+        return [
+            f"{m.get('scenario', m.get('dimension'))} success {_num(m['success_rate'], '{:.3f}')} lat {_num(m.get('avg_latency'), '{:.2f}')}"
+        ]
+    if isinstance(p.get("labels"), dict):
+        return _label_lines(p)
+    if isinstance(p.get("rows"), list) and p["rows"] and isinstance(p["rows"][0], dict) and "run" in p["rows"][0]:
+        return [
+            f"{r.get('run')}@{r.get('step')} {r.get('set', '')} loss {_num((r.get('metrics') or {}).get('loss'), '{:.4f}')}"
+            for r in p["rows"]
+        ]
+    if ("rows" in p and ("last_step" in p or p.get("rows") == 0)) or any(
+        isinstance(v, dict) and "rows" in v for v in p.values()
+    ):
+        return _stream_lines(p)
+    return []
+
+
+def _mfdb(tasks: dict) -> str:
+    """One line for MFDB tasks' eval.json payloads, keyed by task."""
+    by = tasks
+    cells = []
+    tt, bc = by.get("candor_turn_taking"), by.get("icc_backchannel")
+    if tt:
+        cells.append(f"turn TOR {_num(tt.get('average_take_turn'), '{:.2f}')} lat {_num(tt.get('median_latency'), '{:.2f}')}s")
+    if bc:
+        cells.append(f"bc JSD {_num(bc.get('JSD'), '{:.3f}')} TOR {_num(bc.get('TOR'), '{:.2f}')}")
+    for t, short in (("candor_pause_handling", "c-pause"), ("synthetic_pause_handling", "s-pause")):
+        if by.get(t):
+            cells.append(f"{short} TOR {_num(by[t].get('average_take_turn'), '{:.2f}')}")
+    if by.get("synthetic_user_interruption"):
+        cells.append(f"interrupt {_num(by['synthetic_user_interruption'].get('average_rating'), '{:.2f}')}")
+    if not cells:  # one task's eval.json on its own (a per-task sink)
+        p = next(iter(tasks.values()))
+        cells.append(" ".join(f"{k} {_num(v, '{:.3f}')}" for k, v in p.items() if not isinstance(v, (list, str))))
+    return "MFDB " + " | ".join(cells)
+
+
 def render(rec: dict) -> tuple[str, bool]:
     """``(one-line text, recognised)`` for a record of any kind."""
     parts = _parts(rec)
@@ -119,97 +233,10 @@ def render(rec: dict) -> tuple[str, bool]:
             out.append(f"acc {100 * o['accuracy']:.1f}% q {_num(o.get('avg_quality'), '{:.2f}')} n={o.get('n', '?')}")
         elif {"average_take_turn", "JSD", "average_rating"} & set(p):
             tasks[lab0] = p  # an MFDB task's eval.json, labelled by its task
-        elif "mean" in p and "judge" in p:  # MRQA
-            cells = []
-            for sub in ("llama_questions", "web_questions", "trivia_qa", "halueval"):
-                m = (p.get(sub) or {}).get("monologue") or (p.get(sub) or {}).get("asr") or {}
-                if m:
-                    cells.append(
-                        f"{sub.split('_')[0]} {_num(m.get('acc_upstream'), '{:.3f}')}/{_num(m.get('acc_strict'), '{:.3f}')}"
-                    )
-            out.append("MRQA up/strict " + " ".join(cells))
-        elif isinstance(p.get("headline"), dict) and "spoken_task" in p["headline"]:  # InteractionBench (MIB)
-            h = p["headline"]
-            cells = [
-                f"{k} {h[k]['npass']}/{h[k]['n']}"
-                for k in ("spoken_task", "timing", "whisper_volume", "grounded")
-                if isinstance(h.get(k), dict)
-            ]
-            line = "MIB " + " ".join(cells) + f" coh {h.get('coherence', '?')}"
-            agree = ((p.get("released") or {}).get("agreement") or {}).get("per_task") or {}
-            if agree:  # a release check: verdict agreement with upstream's Gemini
-                a, n = sum(v["agree"] for v in agree.values()), sum(v["n"] for v in agree.values())
-                line += f"; agree w/ upstream {a}/{n}"
-            out.append(line)
-        elif p.get("humdial") in ("transcribe", "score"):  # HumDialTranscribe / HumDialScore
-            out.append(_humdial(p))
-        elif p.get("mcif") and isinstance(p.get("metrics"), dict):  # McifDuplexSummary
-            out.append(_mcif(p))
-        elif "sft_report" in p and isinstance(p.get("totals"), dict):  # SftDataReport
-            t = p["totals"]
-            out.append(
-                f"SFT {p['sft_report']}: kept {t.get('kept')}/{t.get('seeds')}, {t.get('hours')} h, "
-                f"CER {_num(t.get('cer_mean'), '{:.3f}')}, over {_num(t.get('over'), '{:.3f}')}; flags {p.get('n_flags')}"
-            )
-        elif isinstance(p.get("result"), dict) and "evaluator" in p:  # one VoiceBench subset
-            r = p["result"]
-            v = r.get("acc", r.get("final"))
-            out.append(f"{lab0} {_num(v, '{:.1f}' if 'acc' in r else '{:.3f}')} n={p.get('n', '?')}")
-        elif isinstance(p.get("summary"), dict) and "success_rate" in p["summary"]:  # one MTR cell
-            m = p["summary"]
-            out.append(
-                f"{m.get('scenario', m.get('dimension'))} success {_num(m['success_rate'], '{:.3f}')} lat {_num(m.get('avg_latency'), '{:.2f}')}"
-            )
-        elif isinstance(p.get("labels"), dict):
-            for lab, v in p["labels"].items():
-                if not isinstance(v, dict):
-                    continue
-                if isinstance(v.get("metrics"), dict):  # spj2
-                    m = v["metrics"]
-                    keys = [k for k in ("overall", "adherence", "coherence", "responsiveness") if k in m]
-                    out.append(
-                        f"{lab}: "
-                        + " ".join(f"{k} {_num(m[k], '{:.2f}')}" for k in keys)
-                        + f" n={v.get('n_conv', '?')}"
-                    )
-                elif "mean" in v:  # coherence
-                    ci = v.get("ci95") or ["?", "?"]
-                    out.append(
-                        f"{lab}: {_num(v['mean'], '{:.2f}')} [{_num(ci[0], '{:.2f}')}, {_num(ci[1], '{:.2f}')}] n={v.get('n', '?')}"
-                    )
-        elif isinstance(p.get("rows"), list) and p["rows"] and isinstance(p["rows"][0], dict) and "run" in p["rows"][0]:
-            for r in p["rows"]:
-                loss = (r.get("metrics") or {}).get("loss")
-                out.append(f"{r.get('run')}@{r.get('step')} {r.get('set', '')} loss {_num(loss, '{:.4f}')}")
-        elif ("rows" in p and ("last_step" in p or p.get("rows") == 0)) or any(
-            isinstance(v, dict) and "rows" in v for v in p.values()
-        ):
-            streams = {"": p} if "rows" in p else {k: v for k, v in p.items() if isinstance(v, dict) and "rows" in v}
-            for name, st in streams.items():
-                last = " ".join(
-                    f"{k} {_num(v.get('last'))}" for k, v in st.items() if isinstance(v, dict) and "last" in v
-                )
-                label = name.replace("metrics.", "").replace(".jsonl", "") or "metrics"
-                out.append(f"{label}: step {st.get('last_step', '?')} {last}".rstrip())
+        else:
+            out.extend(_part_lines(lab0, p))
     if tasks:
-        by = tasks
-        cells = []
-        tt, bc = by.get("candor_turn_taking"), by.get("icc_backchannel")
-        if tt:
-            cells.append(
-                f"turn TOR {_num(tt.get('average_take_turn'), '{:.2f}')} lat {_num(tt.get('median_latency'), '{:.2f}')}s"
-            )
-        if bc:
-            cells.append(f"bc JSD {_num(bc.get('JSD'), '{:.3f}')} TOR {_num(bc.get('TOR'), '{:.2f}')}")
-        for t, short in (("candor_pause_handling", "c-pause"), ("synthetic_pause_handling", "s-pause")):
-            if by.get(t):
-                cells.append(f"{short} TOR {_num(by[t].get('average_take_turn'), '{:.2f}')}")
-        if by.get("synthetic_user_interruption"):
-            cells.append(f"interrupt {_num(by['synthetic_user_interruption'].get('average_rating'), '{:.2f}')}")
-        if not cells:  # one task's eval.json on its own (a per-task sink)
-            p = next(iter(tasks.values()))
-            cells.append(" ".join(f"{k} {_num(v, '{:.3f}')}" for k, v in p.items() if not isinstance(v, (list, str))))
-        out.append("MFDB " + " | ".join(cells))
+        out.append(_mfdb(tasks))
     if not out and parts and all(isinstance(p, str) for _, p in parts):
         out.append("artifacts: " + ", ".join(str(k) for k in (rec.get("summary") or {})))
     if out:
@@ -222,7 +249,8 @@ def renamed_runs() -> dict[str, str]:
     """``label_free_hash.RENAMED_RUNS`` ({new name: old name}), read from the source so this script needs no package."""
     import ast
 
-    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "label_free_hash.py")).read()
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "label_free_hash.py")) as f:
+        src = f.read()
     for node in ast.parse(src).body:
         if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", None) == "RENAMED_RUNS":
             return ast.literal_eval(node.value)

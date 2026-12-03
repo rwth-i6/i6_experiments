@@ -411,6 +411,47 @@ def _joint_labels(words_a: list[dict], words_b: list[dict], turns: list[dict]) -
 PROMPT_GEN_CONCURRENCY = 192
 
 
+def _gen_persona_side(client, row, side, *, spec, view, text_col, llm_name, guided, temp) -> dict:
+    """One (window, side) persona-prompt call of ``PersonaPromptGen``: up to 5 seeded attempts, an attempt rejected on
+    an API / parse error or a verbatim n-gram overlap with the transcript; ``texts`` None (and ``error``) if all fail."""
+    transcript = row[text_col[side]]
+    msg = spec["instruction"].format(view_description=_VIEW_DESCRIPTIONS[view], transcript=transcript)
+    # The assistant side keeps the single-side seed (id only), so it reproduces the review.
+    key = row["id"] if side == "assistant" else f"{row['id']}|{side}"
+    seed = int(hashlib.md5(key.encode()).hexdigest(), 16) % (2**31)
+    out, err = None, ""
+    for attempt in range(5):
+        try:
+            # enforced from 2026-10-12 (run()-side: finished builds were unconstrained, vLLM ignored
+            # the guided_json they sent)
+            kw = json_schema_format(_PROMPT_JSON_SCHEMA, "persona_prompt") if guided else {}
+            resp = client.chat.completions.create(
+                model=llm_name,
+                messages=[{"role": "user", "content": msg}],
+                seed=(seed + attempt) % (2**31),
+                temperature=temp,
+                max_tokens=4096,  # GPT-OSS spends tokens on reasoning before the answer
+                **kw,
+            )
+            raw = (resp.choices[0].message.content or "").strip()
+            if raw.startswith("```"):
+                raw = raw.strip("`").split("\n", 1)[-1]
+            parsed = json.loads(raw[raw.find("{") : raw.rfind("}") + 1])
+            cand = {k: " ".join(str(parsed[k]).split()) for k in spec["llm_levels"]}
+        except Exception as e:  # API error, empty or unparsable reply: retry
+            err = f"{type(e).__name__}: {e}"[:200]
+            continue
+        overlaps = {k: max_shared_ngram(v, transcript) for k, v in cand.items()}
+        if max(overlaps.values()) >= MAX_SHARED_NGRAM:
+            err = f"verbatim overlap {overlaps}"
+            continue
+        out = (cand, overlaps)
+        break
+    if out is None:
+        return {"texts": None, "overlaps": None, "error": err}
+    return {"texts": json.dumps(out[0]), "overlaps": json.dumps(out[1]), "error": ""}
+
+
 class PersonaPromptGen(Job):
     """Persona prompts for training windows at several detail levels, by an LLM served with vLLM.
 
@@ -501,6 +542,8 @@ class PersonaPromptGen(Job):
         return job_progress_fraction(self, names=("progress_0.json",))
 
     def run(self):
+        """Generate every window's prompts for each of ``sides`` with the vLLM server; writes them and
+        ``summary.json``. More than 1 % failed calls raise."""
         import numpy as np
         from datasets import Dataset, load_from_disk
         from openai import OpenAI
@@ -527,49 +570,20 @@ class PersonaPromptGen(Job):
         )
 
         with vllm_server(llm_name) as url:
-
-            def gen_side(client, row, side):
-                transcript = row[text_col[side]]
-                msg = spec["instruction"].format(view_description=_VIEW_DESCRIPTIONS[view], transcript=transcript)
-                # The assistant side keeps the single-side seed (id only), so it reproduces the review.
-                key = row["id"] if side == "assistant" else f"{row['id']}|{side}"
-                seed = int(hashlib.md5(key.encode()).hexdigest(), 16) % (2**31)
-                out, err = None, ""
-                for attempt in range(5):
-                    try:
-                        # enforced from 2026-10-12 (run()-side: finished builds were unconstrained, vLLM ignored
-                        # the guided_json they sent)
-                        kw = json_schema_format(_PROMPT_JSON_SCHEMA, "persona_prompt") if guided else {}
-                        resp = client.chat.completions.create(
-                            model=llm_name,
-                            messages=[{"role": "user", "content": msg}],
-                            seed=(seed + attempt) % (2**31),
-                            temperature=temp,
-                            max_tokens=4096,  # GPT-OSS spends tokens on reasoning before the answer
-                            **kw,
-                        )
-                        raw = (resp.choices[0].message.content or "").strip()
-                        if raw.startswith("```"):
-                            raw = raw.strip("`").split("\n", 1)[-1]
-                        parsed = json.loads(raw[raw.find("{") : raw.rfind("}") + 1])
-                        cand = {k: " ".join(str(parsed[k]).split()) for k in spec["llm_levels"]}
-                    except Exception as e:  # API error, empty or unparsable reply: retry
-                        err = f"{type(e).__name__}: {e}"[:200]
-                        continue
-                    overlaps = {k: max_shared_ngram(v, transcript) for k, v in cand.items()}
-                    if max(overlaps.values()) >= MAX_SHARED_NGRAM:
-                        err = f"verbatim overlap {overlaps}"
-                        continue
-                    out = (cand, overlaps)
-                    break
-                if out is None:
-                    return {"texts": None, "overlaps": None, "error": err}
-                return {"texts": json.dumps(out[0]), "overlaps": json.dumps(out[1]), "error": ""}
-
             client = OpenAI(api_key=os.getenv("OPENAI_API_KEY", "nothing"), base_url=url)
             calls = [(row, s) for row in ds for s in sides]
             outs = map_concurrent(
-                lambda rs: gen_side(client, rs[0], rs[1]),
+                lambda rs: _gen_persona_side(
+                    client,
+                    rs[0],
+                    rs[1],
+                    spec=spec,
+                    view=view,
+                    text_col=text_col,
+                    llm_name=llm_name,
+                    guided=guided,
+                    temp=temp,
+                ),
                 calls,
                 concurrency=PROMPT_GEN_CONCURRENCY,
                 progress_path=os.path.join(work_dir, "progress_0.json"),
@@ -619,7 +633,8 @@ class PersonaPromptGen(Job):
                 s: {k: float(np.median(v)) if v else None for k, v in lens[s].items()} for s in sides
             },
         }
-        json.dump(summary, open(self.out_summary.get_path(), "w"), indent=2)
+        with open(self.out_summary.get_path(), "w") as f:
+            json.dump(summary, f, indent=2)
         print(f"[prompts] {summary}", flush=True)
 
 
@@ -665,6 +680,44 @@ class VoicePromptCodes(Job):
 # ---------------------------------------------------------------------------------------------
 # 1d. attach prompts + voices to the training rows
 # ---------------------------------------------------------------------------------------------
+def _attach_other_cols(n, voices, other_prompts, read_levels, other_min_words, reject_same_voice, rid, c) -> dict:
+    """The other side's columns of one row for ``AttachPersonaPrompts``, or empty ones with other_ok=False (and the reason
+    counted in ``n``)."""
+    import numpy as np
+
+    empty = {
+        "context_other": [],
+        "voice_codes_other": np.zeros(0, dtype=np.int16),
+        "voice_n_frames_other": 0,
+        "voice_label_other": c["user_label"],
+        "alignments_other": [],
+        "other_ok": False,
+    }
+    if c["n_user_words"] < other_min_words:
+        n["other_short"] += 1
+        return empty
+    if reject_same_voice and c["user_label"] == c["assistant_label"]:
+        n["other_samevoice"] += 1
+        return empty
+    texts = [PERSONA_MINIMAL if lv == "minimal" else other_prompts.get(rid, {}).get(lv) for lv in read_levels]
+    if any(t is None for t in texts):
+        n["other_noprompt"] += 1
+        return empty
+    ov = voices.get((c["episode_id"], c["user_label"]))
+    if ov is None:
+        n["other_novoice"] += 1
+        return empty
+    n["other_ok"] += 1
+    return {
+        "context_other": texts,
+        "voice_codes_other": ov[0],
+        "voice_n_frames_other": ov[1],
+        "voice_label_other": c["user_label"],
+        "alignments_other": c["user_alignments"],
+        "other_ok": True,
+    }
+
+
 class AttachPersonaPrompts(Job):
     """Training rows + ``context`` (persona text) + ``voice_codes``: what the PersonaPlex loader reads.
 
@@ -749,11 +802,12 @@ class AttachPersonaPrompts(Job):
     def tasks(self):
         yield Task("run", rqmt={"cpu": 4, "mem": 24, "time": 2})
 
-    def run(self):
+    def _load_inputs(self, other_side: bool):
+        """(context rows by id, voice (codes, n_frames) by (episode, label), prompts by id and level for this side's
+        prompt set, and for the other side's)."""
         import numpy as np
-        from datasets import Dataset, Sequence, Value, load_from_disk
+        from datasets import load_from_disk
 
-        other_side = getattr(self, "with_other_side", False)
         ctx_cols = ["id", "episode_id", "assistant_label"]
         if other_side:
             ctx_cols += ["user_alignments", "user_label", "n_user_words"]
@@ -768,6 +822,15 @@ class AttachPersonaPrompts(Job):
                     prompts.setdefault(r["id"], {})[r["level"]] = r["text"]
                 elif other_side and r["prompt_set"] == self.other_prompt_set:
                     other_prompts.setdefault(r["id"], {})[r["level"]] = r["text"]
+        return ctx, voices, prompts, other_prompts
+
+    def run(self):
+        import functools
+
+        from datasets import Dataset, Sequence, Value, load_from_disk
+
+        other_side = getattr(self, "with_other_side", False)
+        ctx, voices, prompts, other_prompts = self._load_inputs(other_side)
         train = load_from_disk(self.train_data.get_path())
         print(
             f"[attach] {len(train)} rows, {len(voices)} voice clips, {len(prompts)} prompted ids, "
@@ -800,39 +863,15 @@ class AttachPersonaPrompts(Job):
             feats["other_ok"] = Value("bool")
             n.update({"other_ok": 0, "other_short": 0, "other_noprompt": 0, "other_novoice": 0, "other_samevoice": 0})
 
-        def other_cols(rid, c):
-            """The other side's columns, or empty ones with other_ok=False (and the reason counted)."""
-            empty = {
-                "context_other": [],
-                "voice_codes_other": np.zeros(0, dtype=np.int16),
-                "voice_n_frames_other": 0,
-                "voice_label_other": c["user_label"],
-                "alignments_other": [],
-                "other_ok": False,
-            }
-            if c["n_user_words"] < self.other_min_words:
-                n["other_short"] += 1
-                return empty
-            if getattr(self, "reject_same_voice", False) and c["user_label"] == c["assistant_label"]:
-                n["other_samevoice"] += 1
-                return empty
-            texts = [PERSONA_MINIMAL if lv == "minimal" else other_prompts.get(rid, {}).get(lv) for lv in read_levels]
-            if any(t is None for t in texts):
-                n["other_noprompt"] += 1
-                return empty
-            ov = voices.get((c["episode_id"], c["user_label"]))
-            if ov is None:
-                n["other_novoice"] += 1
-                return empty
-            n["other_ok"] += 1
-            return {
-                "context_other": texts,
-                "voice_codes_other": ov[0],
-                "voice_n_frames_other": ov[1],
-                "voice_label_other": c["user_label"],
-                "alignments_other": c["user_alignments"],
-                "other_ok": True,
-            }
+        other_cols = functools.partial(
+            _attach_other_cols,
+            n,
+            voices,
+            other_prompts,
+            read_levels,
+            self.other_min_words if other_side else None,
+            getattr(self, "reject_same_voice", False),
+        )
 
         def rows():
             for r in train:
@@ -1031,6 +1070,8 @@ class PersonaProfileGen(Job):
         return job_progress_fraction(self, names=("progress_0.json",))
 
     def run(self):
+        """One profile per (episode, speaker) with the vLLM server; writes them and ``summary.json``. A requested
+        episode missing from the context, or more than 1 % failed keys, raises."""
         import numpy as np
         from datasets import Dataset, load_from_disk
         from openai import OpenAI
@@ -1125,7 +1166,8 @@ class PersonaProfileGen(Job):
             "profile_words_p90": float(np.percentile(lens, 90)) if lens else None,
             "examples": [r["text"] for r in rows[:5]],
         }
-        json.dump(summary, open(self.out_summary.get_path(), "w"), indent=2)
+        with open(self.out_summary.get_path(), "w") as f:
+            json.dump(summary, f, indent=2)
         print(f"[profiles] {summary}", flush=True)
 
 
@@ -1255,9 +1297,8 @@ class AttachPersonaProfiles(Job):
                 raise RuntimeError(f"{n[k]}/{n['in']} rows hit {k} (> {self.max_drop_frac:.0%}): {n}")
         out.save_to_disk(self.out_dir.get_path())
         _drop_gen_cache()
-        json.dump(
-            {**n, "levels": levels, "prompt_set": self.prompt_set}, open(self.out_summary.get_path(), "w"), indent=2
-        )
+        with open(self.out_summary.get_path(), "w") as f:
+            json.dump({**n, "levels": levels, "prompt_set": self.prompt_set}, f, indent=2)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1885,7 +1926,8 @@ class PersonaContentPromptGen(Job):
             "transcript_words_median": float(np.median(tlens)) if tlens else None,
             "examples": [r["text"] for r in rows[:: max(1, len(rows) // 8)][:8]],
         }
-        json.dump(summary, open(self.out_summary.get_path(), "w"), indent=2)
+        with open(self.out_summary.get_path(), "w") as f:
+            json.dump(summary, f, indent=2)
         print(f"[content] {summary}", flush=True)
 
 
@@ -1948,6 +1990,8 @@ class AttachContentPrompts(Job):
         yield Task("run", rqmt={"cpu": 4, "mem": 24, "time": 2})
 
     def run(self):
+        """``data`` with its prompt lists replaced per (row id, side); writes it and ``summary.json``. A required id
+        missing (or without its prompt) and drops above ``max_drop_frac`` raise."""
         from datasets import Dataset, load_from_disk
 
         prompts = {}
@@ -2003,9 +2047,8 @@ class AttachContentPrompts(Job):
                     raise RuntimeError(f"{n[k]}/{n['in']} rows hit {k} (> {self.max_drop_frac:.0%}): {n}")
         out.save_to_disk(self.out_dir.get_path())
         _drop_gen_cache()
-        json.dump(
-            {**n, "levels": levels, "prompt_set": self.prompt_set}, open(self.out_summary.get_path(), "w"), indent=2
-        )
+        with open(self.out_summary.get_path(), "w") as f:
+            json.dump({**n, "levels": levels, "prompt_set": self.prompt_set}, f, indent=2)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -2112,6 +2155,8 @@ class EpisodeSplit(Job):
         yield Task("run", rqmt={"cpu": 4, "mem": 48, "time": 3})
 
     def run(self):
+        """Write the training rows of the episode split (rows overlapping ``exclude_windows`` dropped), the episode
+        lists and ``summary.json``; an excluded window without a context row raises."""
         from datasets import load_from_disk
 
         ds = load_from_disk(self.data.get_path())
@@ -2158,17 +2203,19 @@ class EpisodeSplit(Job):
             "overlap_dropped": side([i for i, r in enumerate(ids) if r in overlap]),
             "exclude_windows": n_exclude,
         }
-        json.dump(
-            {
-                "train": sorted(train_eps),
-                "heldout": sorted(heldout_eps),
-                "forced_heldout": sorted(forced),
-                "overlap_dropped_ids": sorted(overlap),
-            },
-            open(self.out_episodes.get_path(), "w"),
-            indent=1,
-        )
-        json.dump(summary, open(self.out_summary.get_path(), "w"), indent=2)
+        with open(self.out_episodes.get_path(), "w") as f:
+            json.dump(
+                {
+                    "train": sorted(train_eps),
+                    "heldout": sorted(heldout_eps),
+                    "forced_heldout": sorted(forced),
+                    "overlap_dropped_ids": sorted(overlap),
+                },
+                f,
+                indent=1,
+            )
+        with open(self.out_summary.get_path(), "w") as f:
+            json.dump(summary, f, indent=2)
         print(f"[split] {summary}", flush=True)
 
 
@@ -2328,7 +2375,8 @@ class EpisodeEdgeRows(Job):
             self.edge_frac,
         )
         np.save(self.out_rows.get_path(), np.asarray(keep, dtype=np.int64))
-        json.dump(summary, open(self.out_summary.get_path(), "w"), indent=2)
+        with open(self.out_summary.get_path(), "w") as f:
+            json.dump(summary, f, indent=2)
         print(f"[edge] {json.dumps({k: summary[k] for k in ('kept', 'dropped_head', 'dropped_tail')})}", flush=True)
 
 

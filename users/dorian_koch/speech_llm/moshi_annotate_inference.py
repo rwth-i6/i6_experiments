@@ -41,7 +41,6 @@ import torch
 from moshi_finetune.annotate import (
     init_logging,
     Params,
-    logger,
     torch as _torch,
     whisper,
     old_get_vad_segments,
@@ -49,10 +48,8 @@ from moshi_finetune.annotate import (
 )
 
 # whisper_timestamped patch lives in annotate; re-import so it's wired up
-import whisper_timestamped
+import whisper_timestamped  # noqa: F401 -- side-effect import
 import importlib
-
-transcribe_mod = importlib.import_module("whisper_timestamped.transcribe")
 
 from datasets import load_from_disk, Dataset, Features, List, Value, Audio
 
@@ -64,6 +61,8 @@ except ImportError:  # run as a script under the job venv: the sibling file
     from worker_io import write_progress as _write_progress
 from concurrent.futures import ProcessPoolExecutor
 import functools
+
+transcribe_mod = importlib.import_module("whisper_timestamped.transcribe")
 
 _log = logging.getLogger(__name__)
 
@@ -222,6 +221,72 @@ def annotate_array(
 # ---------------------------------------------------------------------------
 
 
+def _select_shards(dataset: Dataset, shard_idx, num_shards, sub_shard, sub_num_shards) -> Dataset:
+    """The Sisyphus shard of ``dataset``, then the per-GPU sub-shard of it (each when both its args are set)."""
+    if shard_idx is not None and num_shards is not None:
+        dataset = dataset.shard(num_shards=num_shards, index=shard_idx)
+    if sub_shard is not None and sub_num_shards is not None:
+        # Per-GPU fan-out inside the Sisyphus shard: a CONTIGUOUS slice, so concatenating the
+        # parts in order reproduces the single-worker row order (the same cut as
+        # datasets' shard(contiguous=True)).
+        div, mod = divmod(len(dataset), sub_num_shards)
+        start = sub_shard * div + min(sub_shard, mod)
+        end = start + div + (1 if sub_shard < mod else 0)
+        dataset = dataset.select(range(start, end))
+        _log.info("sub-shard %d/%d: rows [%d, %d)", sub_shard, sub_num_shards, start, end)
+        assert len(dataset) > 0, f"sub-shard {sub_shard}/{sub_num_shards} is empty -- fewer rows than GPUs"
+    return dataset
+
+
+def _load_whisper_logged(whisper_model: str):
+    """Load Whisper under the CUDA watchdog, logging the node and its nvidia-smi first."""
+    node = os.uname().nodename
+    _log.info("Loading Whisper model %s on node %s …", whisper_model, node)
+
+    # Snapshot GPU state so any hang records the node's GPU condition. The 30s
+    # subprocess timeout is a real OS-level kill, so this cannot hang us itself.
+    try:
+        smi = subprocess.run(["nvidia-smi"], capture_output=True, text=True, timeout=30, check=False)
+        _log.info("nvidia-smi at load:\n%s", smi.stdout)
+    except Exception as e:
+        _log.warning("nvidia-smi failed: %r", e)
+
+    # Watchdog covers cuda.is_available() AND load_model — both can stall in the
+    # driver on a bad node.
+    cancel = _watchdog(LOAD_TIMEOUT_S, f"CUDA init + whisper.load_model({whisper_model}) on {node}")
+    try:
+        device = _torch.device("cuda" if _torch.cuda.is_available() else "cpu")
+        w_model = whisper.load_model(whisper_model, device=device)
+    finally:
+        cancel()
+    _log.info("Whisper model loaded on %s.", device)
+    return w_model
+
+
+def _row_speaker_audio(row: dict):
+    """(user_audio, assistant_audio, sample_rate) of a Chatterbox row, each None when absent; other speakers ignored."""
+    # Extract speaker tracks from the HF Audio-feature structure.
+    # ChatterboxInference stores speaker_audio as a dict of lists.
+    d = row.get("speaker_audio", {})
+    speaker_tracks = [dict(zip(d.keys(), vals)) for vals in zip(*d.values())] if d else []
+
+    user_audio = None
+    assistant_audio = None
+    sample_rate = None
+
+    for track in speaker_tracks:
+        speaker_name = track.get("speaker", "")
+        audio_array = np.squeeze(np.array(track["audio"]["array"], dtype=np.float32))
+        sr = track["audio"]["sampling_rate"]
+        if speaker_name == "user":
+            user_audio = audio_array
+            sample_rate = sr
+        elif speaker_name == "assistant":
+            assistant_audio = audio_array
+            sample_rate = sr
+    return user_audio, assistant_audio, sample_rate
+
+
 def annotate_hf_to_hf(
     in_hf_path: str,
     out_dir: str,
@@ -250,40 +315,8 @@ def annotate_hf_to_hf(
     """
     os.makedirs(out_dir, exist_ok=True)
 
-    dataset: Dataset = load_from_disk(in_hf_path)
-    if shard_idx is not None and num_shards is not None:
-        dataset = dataset.shard(num_shards=num_shards, index=shard_idx)
-    if sub_shard is not None and sub_num_shards is not None:
-        # Per-GPU fan-out inside the Sisyphus shard: a CONTIGUOUS slice, so concatenating the
-        # parts in order reproduces the single-worker row order (the same cut as
-        # datasets' shard(contiguous=True)).
-        div, mod = divmod(len(dataset), sub_num_shards)
-        start = sub_shard * div + min(sub_shard, mod)
-        end = start + div + (1 if sub_shard < mod else 0)
-        dataset = dataset.select(range(start, end))
-        _log.info("sub-shard %d/%d: rows [%d, %d)", sub_shard, sub_num_shards, start, end)
-        assert len(dataset) > 0, f"sub-shard {sub_shard}/{sub_num_shards} is empty -- fewer rows than GPUs"
-
-    node = os.uname().nodename
-    _log.info("Loading Whisper model %s on node %s …", whisper_model, node)
-
-    # Snapshot GPU state so any hang records the node's GPU condition. The 30s
-    # subprocess timeout is a real OS-level kill, so this cannot hang us itself.
-    try:
-        smi = subprocess.run(["nvidia-smi"], capture_output=True, text=True, timeout=30, check=False)
-        _log.info("nvidia-smi at load:\n%s", smi.stdout)
-    except Exception as e:
-        _log.warning("nvidia-smi failed: %r", e)
-
-    # Watchdog covers cuda.is_available() AND load_model — both can stall in the
-    # driver on a bad node.
-    cancel = _watchdog(LOAD_TIMEOUT_S, f"CUDA init + whisper.load_model({whisper_model}) on {node}")
-    try:
-        device = _torch.device("cuda" if _torch.cuda.is_available() else "cpu")
-        w_model = whisper.load_model(whisper_model, device=device)
-    finally:
-        cancel()
-    _log.info("Whisper model loaded on %s.", device)
+    dataset = _select_shards(load_from_disk(in_hf_path), shard_idx, num_shards, sub_shard, sub_num_shards)
+    w_model = _load_whisper_logged(whisper_model)
 
     params = Params(
         egs=Path("/dev/null"),  # unused
@@ -318,29 +351,10 @@ def annotate_hf_to_hf(
         _FAILED_SENTINEL.update({"alignments_other": [], "other_ok": False})
 
     def process_row(row: dict) -> dict:
+        """Annotate one row's assistant channel (and the user's with ``annotate_user``); a failed row returns
+        ``_FAILED_SENTINEL``, a CUDA error re-raises."""
         _tick()
-        # Extract speaker tracks from the HF Audio-feature structure.
-        # ChatterboxInference stores speaker_audio as a dict of lists.
-        d = row.get("speaker_audio", {})
-        if d:
-            speaker_tracks = [dict(zip(d.keys(), vals)) for vals in zip(*d.values())]
-        else:
-            speaker_tracks = []
-
-        user_audio = None
-        assistant_audio = None
-        sample_rate = None
-
-        for track in speaker_tracks:
-            speaker_name = track.get("speaker", "")
-            audio_array = np.squeeze(np.array(track["audio"]["array"], dtype=np.float32))
-            sr = track["audio"]["sampling_rate"]
-            if speaker_name == "user":
-                user_audio = audio_array
-                sample_rate = sr
-            elif speaker_name == "assistant":
-                assistant_audio = audio_array
-                sample_rate = sr
+        user_audio, assistant_audio, sample_rate = _row_speaker_audio(row)
 
         if user_audio is None or assistant_audio is None:
             _log.warning("Row missing user or assistant audio; skipping.")
@@ -600,16 +614,6 @@ def extract_hf_to_files_multproc(output_dir: str, dataset: Dataset, num_proc: in
 
 
 def extract_hf_to_files(output_dir: str, dataset: Dataset):
-    from moshi_finetune.annotate import (
-        init_logging,
-        Params,
-        logger,
-        torch,
-        whisper,
-        load_audio_paths,
-        process_one,
-    )
-
     num_files_written = 0
     for row in dataset:
         row_id = row["id"]
@@ -734,7 +738,7 @@ def main():
         if args.in_hf_shard is not None and args.in_hf_num_shards is not None:
             dataset = dataset.shard(num_shards=args.in_hf_num_shards, index=args.in_hf_shard)
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        w_model = whisper.load_model("medium", device=device)
+        whisper.load_model("medium", device=device)  # loaded and unused: the legacy path as it always was
         data_path = hf_to_moshi_format(args.out_dir, dataset)
         print(f"Legacy annotation done. data.jsonl: {data_path}")
 

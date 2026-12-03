@@ -1,6 +1,6 @@
 import copy
 
-from sisyphus import *
+from sisyphus import Job, Path, Task
 
 from i6_core.util import MultiOutputPath
 
@@ -13,10 +13,9 @@ import numpy as np
 from typing import Optional, Any, Dict, Tuple, List, Union
 
 import i6_experiments.users.schmitt.tools as tools_mod
+from i6_experiments.users.schmitt import hdf
 
 tools_dir = os.path.dirname(tools_mod.__file__)
-
-from i6_experiments.users.schmitt import hdf
 
 
 class PlotAttentionWeightsJobV2(Job):
@@ -172,10 +171,7 @@ class PlotAttentionWeightsJobV2(Job):
             # fig_width = num_frames / width_factor
             # fig_height = num_labels / height_factor
 
-        if any([size < 2.0 for size in (fig_width, fig_height)]):
-            factor = 2
-        else:
-            factor = 1
+        factor = 2 if any([size < 2.0 for size in (fig_width, fig_height)]) else 1
 
         figsize = (fig_width * factor, fig_height * factor)
 
@@ -276,7 +272,7 @@ class PlotAttentionWeightsJobV2(Job):
         for ytick in yticks:
             ax.axhline(y=ytick - 0.5, xmin=0, xmax=1, color="k", linewidth=0.5)
 
-        if (draw_vertical_lines or True) and ref_alignment is not None:  # always draw
+        if ref_alignment is not None:  # always draw, whatever draw_vertical_lines says
             for xtick in vertical_lines:
                 if len(ref_alignment) == len(targets):
                     # this is like a square grid
@@ -345,6 +341,178 @@ class PlotAttentionWeightsJobV2(Job):
         cog = np.sum(att_weights * np.arange(att_weights.shape[1])[None, :], axis=1)[:, None]  # [S,1]
         ax.plot(cog, range(cog.shape[0]), "o", color="red", alpha=0.4)
 
+    def _load_vocabs(self) -> Tuple[Dict[int, str], Dict[int, str]]:
+        """(target_vocab, ref_vocab), both idx -> label; the target blank idx (if set) reads "<b>"."""
+        # load vocabulary as dictionary
+        with open(self.json_vocab_path.get_path(), "r", encoding="utf-8") as f:
+            json_data = f.read()
+            target_vocab = ast.literal_eval(json_data)  # label -> idx
+            # switch keys and values and replace EOS token by "$$\\texttt{EOS}$$" (as in my thesis)
+            target_vocab = {v: k for k, v in target_vocab.items()}  # idx -> label
+            # if we have a target blank idx, we replace the EOS symbol in the vocab with "<b>"
+            if self.target_blank_idx is not None:
+                target_vocab[self.target_blank_idx] = "<b>"
+
+        # load reference alignment vocabulary as dictionary
+        if self.ref_alignment_json_vocab_path != self.json_vocab_path:
+            with open(self.ref_alignment_json_vocab_path.get_path(), "r") as f:
+                json_data = f.read()
+                ref_vocab = ast.literal_eval(json_data)
+                ref_vocab = {v: k for k, v in ref_vocab.items()}
+        else:
+            ref_vocab = target_vocab
+        return target_vocab, ref_vocab
+
+    def _upsample(self, att_weights_list, ref_alignment, seg_lens, seg_starts, center_positions, upsampling_factor):
+        """Upsample each entry of ``att_weights_list`` in place to the reference alignment's length.
+
+        Returns the (possibly re-shaped) ``ref_alignment, seg_lens, seg_starts, center_positions``; like the
+        loop this came from, each is rescaled once per attention-weight entry.
+        """
+        for i in range(len(att_weights_list)):
+            # upsample attention weights by factor of six to get to 10ms frames
+
+            att_weights_ = att_weights_list[i]
+
+            if ref_alignment is not None:
+                # if ref alignment is given and has the same length as the att weights, we need to upsample it as well
+                # otherwise, we assume the ref alignment comes from a HMM and already has the correct length (10ms frames)
+                ref_align_att_weight_ratio = ref_alignment.shape[0] // att_weights_.shape[1]
+                if ref_align_att_weight_ratio == 1:
+                    ref_alignment = ref_alignment[:, None]
+                    blanks = np.full(
+                        [*list(ref_alignment.shape), upsampling_factor - 1],
+                        dtype=np.int32,
+                        fill_value=self.ref_alignment_blank_idx,
+                    )
+                    ref_alignment = np.dstack((ref_alignment, blanks)).reshape(-1)
+
+            # repeat each attention weight by upsample_factor times
+            att_weights_ = np.repeat(att_weights_, upsampling_factor, axis=1)
+            if att_weights_.shape[1] < ref_alignment.shape[0]:
+                assert ref_alignment.shape[0] - att_weights_.shape[1] < upsampling_factor
+                att_weights_ = np.concatenate(
+                    [
+                        att_weights_,
+                        np.zeros((att_weights_.shape[0], ref_alignment.shape[0] - att_weights_.shape[1]))
+                        + np.min(att_weights_),
+                    ],
+                    axis=1,
+                )
+            # cut off the last frames if necessary
+            att_weights_ = att_weights_[:, : ref_alignment.shape[0]]
+
+            # apply upsampling to segment starts, segment lengths and center positions
+            if seg_lens is not None:
+                seg_lens = seg_lens * upsampling_factor
+            if seg_starts is not None:
+                seg_starts = seg_starts * upsampling_factor
+            if center_positions is not None:
+                center_positions = center_positions * upsampling_factor
+
+            att_weights_list[i] = att_weights_
+        return ref_alignment, seg_lens, seg_starts, center_positions
+
+    def _draw_axis(
+        self,
+        fig,
+        ax,
+        i,
+        num_axes,
+        att_weights,
+        vmin,
+        vmax,
+        ticks_kwargs,
+        seg_starts,
+        seg_lens,
+        center_positions,
+        upsampling_factor,
+    ):
+        """Draw one subplot (weights, ticks, segment/centre markers, its own colorbar if unbounded); returns the image."""
+        mat = ax.matshow(
+            att_weights,
+            cmap=plt.cm.get_cmap("Greys") if self.plot_w_color_gradient else plt.cm.get_cmap("Blues"),
+            aspect="auto",
+            vmin=vmin,
+            vmax=vmax,
+        )
+
+        if self.titles is not None:
+            assert len(self.titles) == num_axes
+            ax.set_title(self.titles[i], fontsize=PlotAttentionWeightsJobV2.font_size_large * self.scale, pad=20)
+
+        if self.plot_w_color_gradient:
+            gradient = np.linspace(0, 1, att_weights.shape[1])
+            gradient = np.repeat(gradient[None, :], att_weights.shape[0], axis=0)
+            ax.imshow(gradient, aspect="auto", cmap="hsv", alpha=0.5, interpolation=None)
+
+        use_segment_center_as_label_position = self.ref_alignment_hdf is not None and (
+            "GmmAlignmentToWordBoundaries" in self.ref_alignment_hdf.get_path()
+        )
+        if self.ref_alignment_is_positional_alignment is not None:
+            use_segment_center_as_label_position = not self.ref_alignment_is_positional_alignment
+
+        # set y ticks and labels
+        self.set_ticks(
+            ax=ax,
+            **ticks_kwargs,
+            ref_alignment_blank_idx=self.ref_alignment_blank_idx,
+            target_blank_idx=self.target_blank_idx,
+            # a bit ugly but this is currently the only situation where we have a segmental ref alignment
+            use_segment_center_as_label_position=use_segment_center_as_label_position,
+            upsample_factor=upsampling_factor,
+            use_time_axis=i == num_axes - 1,
+            use_ref_axis=i == 0 and ticks_kwargs["ref_alignment"] is not None,
+            time_len=att_weights.shape[1],
+            scale=self.scale,
+        )
+        if seg_starts is not None:
+            self._draw_segment_boundaries(ax, seg_starts, seg_lens, att_weights)
+        if center_positions is not None:
+            self._draw_center_positions(ax, center_positions, upsample_factor=upsampling_factor)
+
+        ax.invert_yaxis()
+
+        # use individual colorbars if vmin and vmax are not set
+        if self.vmin is None or self.vmax is None:
+            cax = fig.add_axes([ax.get_position().x1 + 0.01, ax.get_position().y0, 0.02, ax.get_position().height])
+            cbar = plt.colorbar(mat, cax=cax)
+            cbar.ax.tick_params(labelsize=16)
+        return mat
+
+    def _plot_basename(self, seq_tag: str) -> str:
+        """Path (without extension) of the main plot for ``seq_tag``; concatenated dev-other tags are shortened."""
+        dirname = self.out_plot_dir.get_path()
+        if seq_tag.startswith("dev-other"):
+            concat_num = len(seq_tag.split(";"))
+            if concat_num > 1:
+                return os.path.join(dirname, f"plot.{seq_tag.split(';')[0].replace('/', '_')}.+{concat_num - 1}")
+        return os.path.join(dirname, "plot.%s" % seq_tag.replace("/", "_"))
+
+    def _save_overlays(self, axes, seq_tag, ctc_alignment, att_weights):
+        """Save the CTC-alignment and centre-of-gravity variants of the current figure, when configured."""
+        # plot ctc alignment if available
+        if ctc_alignment is not None:
+            for ax in axes:
+                self.plot_ctc_alignment(
+                    ax,
+                    ctc_alignment,
+                    num_labels=att_weights.shape[0],
+                    ctc_blank_idx=self.ref_alignment_blank_idx,  # works for us but better to add separate attribute for ctc
+                )
+            filename = os.path.join(self.out_plot_w_ctc_dir.get_path(), "plot.%s" % seq_tag.replace("/", "_"))
+            plt.savefig(filename + ".png")
+            plt.savefig(filename + ".pdf")
+
+        # plot center of gravity
+        if self.plot_w_cog:
+            for ax in axes:
+                ax.lines[-1].remove()  # remove ctc alignment plot
+                self.plot_center_of_gravity(ax, att_weights)
+            filename = os.path.join(self.out_plot_w_cog_dir.get_path(), "plot.%s" % seq_tag.replace("/", "_"))
+            plt.savefig(filename + ".png")
+            plt.savefig(filename + ".pdf")
+
     def run(self):
         """Plot each sequence's attention weights (stacked with ``other_att_weights``) as png + pdf.
 
@@ -371,24 +539,7 @@ class PlotAttentionWeightsJobV2(Job):
         else:
             other_att_weight_dicts = []
 
-        # load vocabulary as dictionary
-        with open(self.json_vocab_path.get_path(), "r", encoding="utf-8") as f:
-            json_data = f.read()
-            target_vocab = ast.literal_eval(json_data)  # label -> idx
-            # switch keys and values and replace EOS token by "$$\\texttt{EOS}$$" (as in my thesis)
-            target_vocab = {v: k for k, v in target_vocab.items()}  # idx -> label
-            # if we have a target blank idx, we replace the EOS symbol in the vocab with "<b>"
-            if self.target_blank_idx is not None:
-                target_vocab[self.target_blank_idx] = "<b>"
-
-        # load reference alignment vocabulary as dictionary
-        if self.ref_alignment_json_vocab_path != self.json_vocab_path:
-            with open(self.ref_alignment_json_vocab_path.get_path(), "r") as f:
-                json_data = f.read()
-                ref_vocab = ast.literal_eval(json_data)
-                ref_vocab = {v: k for k, v in ref_vocab.items()}
-        else:
-            ref_vocab = target_vocab
+        target_vocab, ref_vocab = self._load_vocabs()
 
         # for each seq tag, plot the corresponding att weights
         for seq_tag in att_weights_dict:
@@ -410,62 +561,9 @@ class PlotAttentionWeightsJobV2(Job):
                 other_att_weights = other_att_weight_dict[seq_tag]
                 att_weights_list.append(other_att_weights)
 
-            for i in range(len(att_weights_list)):
-                # upsample attention weights by factor of six to get to 10ms frames
-
-                att_weights_ = att_weights_list[i]
-
-                if ref_alignment is not None:
-                    # if ref alignment is given and has the same length as the att weights, we need to upsample it as well
-                    # otherwise, we assume the ref alignment comes from a HMM and already has the correct length (10ms frames)
-                    ref_align_att_weight_ratio = ref_alignment.shape[0] // att_weights_.shape[1]
-                    if ref_align_att_weight_ratio == 1:
-                        ref_alignment = ref_alignment[:, None]
-                        blanks = np.full(
-                            [*list(ref_alignment.shape), upsampling_factor - 1],
-                            dtype=np.int32,
-                            fill_value=self.ref_alignment_blank_idx,
-                        )
-                        ref_alignment = np.dstack((ref_alignment, blanks)).reshape(-1)
-
-                # repeat each attention weight by upsample_factor times
-                att_weights_ = np.repeat(att_weights_, upsampling_factor, axis=1)
-                if att_weights_.shape[1] < ref_alignment.shape[0]:
-                    assert ref_alignment.shape[0] - att_weights_.shape[1] < upsampling_factor
-                    att_weights_ = np.concatenate(
-                        [
-                            att_weights_,
-                            np.zeros((att_weights_.shape[0], ref_alignment.shape[0] - att_weights_.shape[1]))
-                            + np.min(att_weights_),
-                        ],
-                        axis=1,
-                    )
-                # cut off the last frames if necessary
-                att_weights_ = att_weights_[:, : ref_alignment.shape[0]]
-
-                # apply upsampling to segment starts, segment lengths and center positions
-                if seg_lens is not None:
-                    seg_lens = seg_lens * upsampling_factor
-                if seg_starts is not None:
-                    seg_starts = seg_starts * upsampling_factor
-                if center_positions is not None:
-                    center_positions = center_positions * upsampling_factor
-
-                # if ref_alignment is None:
-                #   upsampling_factor = 1
-                # else:
-                #   upsampling_factor = ref_alignment.shape[0] // att_weights_.shape[1]
-                # if upsampling_factor != 1:
-                #   upsampling_factor = 6  # hard code for now
-                #   # repeat each frame by upsample_factor times
-                #   att_weights_ = np.repeat(att_weights_, upsampling_factor, axis=1)
-                #   if att_weights_.shape[1] < ref_alignment.shape[0]:
-                #     assert ref_alignment.shape[0] - att_weights_.shape[1] < upsampling_factor
-                #     att_weights_ = np.concatenate([att_weights_, np.zeros((att_weights_.shape[0], ref_alignment.shape[0] - att_weights_.shape[1])) + np.min(att_weights_)], axis=1)
-                #   # cut off the last frames if necessary
-                #   att_weights_ = att_weights_[:, :ref_alignment.shape[0]]
-
-                att_weights_list[i] = att_weights_
+            ref_alignment, seg_lens, seg_starts, center_positions = self._upsample(
+                att_weights_list, ref_alignment, seg_lens, seg_starts, center_positions, upsampling_factor
+            )
 
             fig, axes = self._get_fig_ax(
                 att_weights_list,
@@ -483,64 +581,25 @@ class PlotAttentionWeightsJobV2(Job):
             if isinstance(vmax, dict):
                 vmax = vmax[seq_tag]
 
+            ticks_kwargs = dict(
+                ref_alignment=ref_alignment, targets=targets, target_vocab=target_vocab, ref_vocab=ref_vocab
+            )
             for i, ax in enumerate(axes):
                 att_weights = att_weights_list[i]
-                mat = ax.matshow(
+                mat = self._draw_axis(
+                    fig,
+                    ax,
+                    i,
+                    len(axes),
                     att_weights,
-                    cmap=plt.cm.get_cmap("Greys") if self.plot_w_color_gradient else plt.cm.get_cmap("Blues"),
-                    aspect="auto",
-                    vmin=vmin,
-                    vmax=vmax,
+                    vmin,
+                    vmax,
+                    ticks_kwargs,
+                    seg_starts,
+                    seg_lens,
+                    center_positions,
+                    upsampling_factor,
                 )
-
-                if self.titles is not None:
-                    assert len(self.titles) == len(axes)
-                    ax.set_title(
-                        self.titles[i], fontsize=PlotAttentionWeightsJobV2.font_size_large * self.scale, pad=20
-                    )
-
-                if self.plot_w_color_gradient:
-                    gradient = np.linspace(0, 1, att_weights.shape[1])
-                    gradient = np.repeat(gradient[None, :], att_weights.shape[0], axis=0)
-                    ax.imshow(gradient, aspect="auto", cmap="hsv", alpha=0.5, interpolation=None)
-
-                use_segment_center_as_label_position = self.ref_alignment_hdf is not None and (
-                    "GmmAlignmentToWordBoundaries" in self.ref_alignment_hdf.get_path()
-                )
-                if self.ref_alignment_is_positional_alignment is not None:
-                    use_segment_center_as_label_position = not self.ref_alignment_is_positional_alignment
-
-                # set y ticks and labels
-                self.set_ticks(
-                    ax=ax,
-                    ref_alignment=ref_alignment,
-                    targets=targets,
-                    target_vocab=target_vocab,
-                    ref_vocab=ref_vocab,
-                    ref_alignment_blank_idx=self.ref_alignment_blank_idx,
-                    target_blank_idx=self.target_blank_idx,
-                    # a bit ugly but this is currently the only situation where we have a segmental ref alignment
-                    use_segment_center_as_label_position=use_segment_center_as_label_position,
-                    upsample_factor=upsampling_factor,
-                    use_time_axis=i == len(axes) - 1,
-                    use_ref_axis=i == 0 and ref_alignment is not None,
-                    time_len=att_weights.shape[1],
-                    scale=self.scale,
-                )
-                if seg_starts is not None:
-                    self._draw_segment_boundaries(ax, seg_starts, seg_lens, att_weights)
-                if center_positions is not None:
-                    self._draw_center_positions(ax, center_positions, upsample_factor=upsampling_factor)
-
-                ax.invert_yaxis()
-
-                # use individual colorbars if vmin and vmax are not set
-                if self.vmin is None or self.vmax is None:
-                    cax = fig.add_axes(
-                        [ax.get_position().x1 + 0.01, ax.get_position().y0, 0.02, ax.get_position().height]
-                    )
-                    cbar = plt.colorbar(mat, cax=cax)
-                    cbar.ax.tick_params(labelsize=16)
 
             # use single colorbar if vmin and vmax are set
             if self.vmin is not None and self.vmax is not None:
@@ -557,54 +616,12 @@ class PlotAttentionWeightsJobV2(Job):
                 rotation="vertical",
                 fontsize=PlotAttentionWeightsJobV2.font_size_large * self.scale,
             )
-            # left, width = .25, .5
-            # bottom, height = .25, .5
-            # top = bottom + height
-            # fig.text(
-            #   left, 0.5 * (bottom + top),
-            #   'Output Labels ($\\rightarrow$)',
-            #   horizontalalignment='right',
-            #   verticalalignment='center',
-            #   rotation='vertical',
-            #   transform=plt.gca().transAxes,
-            # )
 
-            dirname = self.out_plot_dir.get_path()
-            if seq_tag.startswith("dev-other"):
-                concat_num = len(seq_tag.split(";"))
-                if concat_num > 1:
-                    filename = os.path.join(
-                        dirname, f"plot.{seq_tag.split(';')[0].replace('/', '_')}.+{concat_num - 1}"
-                    )
-                else:
-                    filename = os.path.join(dirname, "plot.%s" % seq_tag.replace("/", "_"))
-            else:
-                filename = os.path.join(dirname, "plot.%s" % seq_tag.replace("/", "_"))
-
+            filename = self._plot_basename(seq_tag)
             plt.savefig(filename + ".png", bbox_inches="tight")
             plt.savefig(filename + ".pdf", bbox_inches="tight")
 
-            # plot ctc alignment if available
-            if ctc_alignment is not None:
-                for i, ax in enumerate(axes):
-                    self.plot_ctc_alignment(
-                        ax,
-                        ctc_alignment,
-                        num_labels=att_weights.shape[0],
-                        ctc_blank_idx=self.ref_alignment_blank_idx,  # works for us but better to add separate attribute for ctc
-                    )
-                filename = os.path.join(self.out_plot_w_ctc_dir.get_path(), "plot.%s" % seq_tag.replace("/", "_"))
-                plt.savefig(filename + ".png")
-                plt.savefig(filename + ".pdf")
-
-            # plot center of gravity
-            if self.plot_w_cog:
-                for i, ax in enumerate(axes):
-                    ax.lines[-1].remove()  # remove ctc alignment plot
-                    self.plot_center_of_gravity(ax, att_weights)
-                filename = os.path.join(self.out_plot_w_cog_dir.get_path(), "plot.%s" % seq_tag.replace("/", "_"))
-                plt.savefig(filename + ".png")
-                plt.savefig(filename + ".pdf")
+            self._save_overlays(axes, seq_tag, ctc_alignment, att_weights)
 
             plt.close()
 
