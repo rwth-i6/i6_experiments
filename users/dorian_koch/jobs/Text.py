@@ -102,13 +102,15 @@ class CategorizeWordsByFreq(Job):
             categorized[percentile_cat_name].append(word)
             word_to_cat[word] = percentile_cat_name
 
-            if cur_perc_index < len(self.percentiles) - 1:
-                if cur_freq / total_freq >= self.percentiles[cur_perc_index][1] / 100.0:
-                    cur_perc_index += 1
-                    print(
-                        f"Threshold of {percentile_cat_name} at\t{cur_freq} ({cur_freq / total_freq * 100:.2f}) frequency overstepped (last frequency: {freq} for word '{word}')"
-                    )
-                    print(f"{len(categorized[percentile_cat_name])} words in category {percentile_cat_name}")
+            if (
+                cur_perc_index < len(self.percentiles) - 1
+                and cur_freq / total_freq >= self.percentiles[cur_perc_index][1] / 100.0
+            ):
+                cur_perc_index += 1
+                print(
+                    f"Threshold of {percentile_cat_name} at\t{cur_freq} ({cur_freq / total_freq * 100:.2f}) frequency overstepped (last frequency: {freq} for word '{word}')"
+                )
+                print(f"{len(categorized[percentile_cat_name])} words in category {percentile_cat_name}")
 
         print(
             f"{len(categorized[self.percentiles[cur_perc_index][0]])} words in category {self.percentiles[cur_perc_index][0]}"
@@ -254,6 +256,99 @@ class CategorizeWordsByPOS(Job):
         print(f"Category counts: {category_counts}")
 
 
+def _pra_word_counts(pra_path: str) -> Tuple[collections.Counter, collections.Counter]:
+    """Lowercased REF word counts and error-word (upper-case REF) counts from an ``sclite.pra``, per-utterance
+    checked against its ``Scores:`` line."""
+    word_counter = collections.Counter()
+    error_counter = collections.Counter()  # this is just for debugging and checking
+    cur_seq_id = None
+    numbers = []
+    total_ref = []
+    with open(pra_path, errors="ignore") as f:
+        for line in fix_sclite_pra(f):
+            if line.startswith("id:"):
+                # id: (dev-clean/422-122949-0034/422-122949-0034-000)
+                cur_seq_id = line.split()[1][1:-1]
+                assert len(cur_seq_id) > 0
+            elif line.startswith("Scores:"):
+                assert cur_seq_id is not None
+                # Scores: (#C #S #D #I) 79 2 2 0
+                parts = line.split()
+                assert len(parts) == 9, line
+                assert len(numbers) == 0, f"{cur_seq_id}, {line}"
+                numbers = [int(p) for p in parts[-4:]]
+
+            elif line.startswith("REF:") or line.startswith(">> REF:"):
+                assert cur_seq_id is not None
+                words = line[line.index(":") + 1 :].strip().split()
+                # print(f"Processing REF line for sequence {cur_seq_id}: {words}")
+                # remove empty words
+                words = [w.strip() for w in words if len(w.strip()) > 0]
+                total_ref += words
+            elif line.strip() == "":
+                if len(total_ref) > 0 and len(total_ref) >= numbers[0] + numbers[1] + numbers[2] + numbers[3]:
+                    words = [w for w in total_ref if not all([c == "*" for c in w])]  # filter out *** for insertions
+                    word_counter.update([w.lower() for w in words])  # normalize to lowercase
+                    error_words = [w for w in words if all(c.isupper() or c == "'" for c in w)]
+                    error_counter.update([w.lower() for w in error_words])  # normalize to lowercase
+
+                    assert len(words) == numbers[0] + numbers[1] + numbers[2], (
+                        f"Expected {numbers[0]} words, {numbers[1]} substitutions and {numbers[2]} deletions, but found {len(words)} words in REF line for sequence {cur_seq_id}"
+                    )
+
+                    assert len(error_words) == numbers[1] + numbers[2], (
+                        f"Expected {numbers[1]} substitutions and {numbers[2]} deletions, but found {len(error_words)} error words in REF line for sequence {cur_seq_id}"
+                    )
+                    total_ref = []
+                    numbers = []
+                else:
+                    print(
+                        f"Empty line, but total_ref = {len(total_ref)} and numbers = {numbers} for sequence {cur_seq_id}, skipping for now"
+                    )
+
+    return word_counter, error_counter
+
+
+def _read_dtl_stats(dtl_path: str, stats: Dict[str, Any]):
+    """Fill ``stats``' insertions / deletions / substitutions / falsely_recognized word counts from an
+    ``sclite.dtl``."""
+    match_pattern = re.compile(r"^\s*(\d+):\s*(\d+)\s*->\s*(.+)$")
+
+    with open(dtl_path, errors="ignore") as f:
+        part = None
+        for line in f:
+            if len(line.strip()) == 0:
+                continue
+
+            if part is None:
+                if line.startswith("INSERTIONS"):
+                    part = "insertions"
+                    continue
+            elif part == "insertions":
+                if line.startswith("DELETIONS"):
+                    part = "deletions"
+                    continue
+            elif part == "deletions":
+                if line.startswith("SUBSTITUTIONS"):
+                    part = "substitutions"
+                    continue
+            elif part == "substitutions":
+                if line.startswith("FALSELY RECOGNIZED"):
+                    part = "falsely_recognized"
+                    continue
+            elif part == "falsely_recognized":
+                pass
+
+            if part is not None and (extract_word := match_pattern.match(line)):
+                _id, count, word = extract_word.groups()
+
+                count = int(count)
+                word = word.strip()
+                word = word.lower()
+                assert word not in stats[part], f"Word '{word}' already exists in {part} stats"
+                stats[part][word] = count
+
+
 class ExtractWordStatsFromSclite(Job):
     def __init__(self, report_dir: tk.Path):
         self.report_dir = report_dir
@@ -277,60 +372,11 @@ class ExtractWordStatsFromSclite(Job):
         # get word frequency from sclite.pra files
 
         print("Reading sclite.pra")
-        word_counter = collections.Counter()
-        error_counter = collections.Counter()  # this is just for debugging and checking
-        cur_seq_id = None
-        numbers = []
-        total_ref = []
-        with open(f"{self.report_dir}/sclite.pra", errors="ignore") as f:
-            for line in fix_sclite_pra(f):
-                if line.startswith("id:"):
-                    # id: (dev-clean/422-122949-0034/422-122949-0034-000)
-                    cur_seq_id = line.split()[1][1:-1]
-                    assert len(cur_seq_id) > 0
-                elif line.startswith("Scores:"):
-                    assert cur_seq_id is not None
-                    # Scores: (#C #S #D #I) 79 2 2 0
-                    parts = line.split()
-                    assert len(parts) == 9, line
-                    assert len(numbers) == 0, f"{cur_seq_id}, {line}"
-                    numbers = [int(p) for p in parts[-4:]]
-
-                elif line.startswith("REF:") or line.startswith(">> REF:"):
-                    assert cur_seq_id is not None
-                    words = line[line.index(":") + 1 :].strip().split()
-                    # print(f"Processing REF line for sequence {cur_seq_id}: {words}")
-                    # remove empty words
-                    words = [w.strip() for w in words if len(w.strip()) > 0]
-                    total_ref += words
-                elif line.strip() == "":
-                    if len(total_ref) > 0 and len(total_ref) >= numbers[0] + numbers[1] + numbers[2] + numbers[3]:
-                        words = [
-                            w for w in total_ref if not all([c == "*" for c in w])
-                        ]  # filter out *** for insertions
-                        word_counter.update([w.lower() for w in words])  # normalize to lowercase
-                        error_words = [w for w in words if all(c.isupper() or c == "'" for c in w)]
-                        error_counter.update([w.lower() for w in error_words])  # normalize to lowercase
-
-                        assert len(words) == numbers[0] + numbers[1] + numbers[2], (
-                            f"Expected {numbers[0]} words, {numbers[1]} substitutions and {numbers[2]} deletions, but found {len(words)} words in REF line for sequence {cur_seq_id}"
-                        )
-
-                        assert len(error_words) == numbers[1] + numbers[2], (
-                            f"Expected {numbers[1]} substitutions and {numbers[2]} deletions, but found {len(error_words)} error words in REF line for sequence {cur_seq_id}"
-                        )
-                        total_ref = []
-                        numbers = []
-                    else:
-                        print(
-                            f"Empty line, but total_ref = {len(total_ref)} and numbers = {numbers} for sequence {cur_seq_id}, skipping for now"
-                        )
+        word_counter, error_counter = _pra_word_counts(f"{self.report_dir}/sclite.pra")
 
         print("Counted all the words")
         print(f"Total words counted: {len(word_counter)}")
         print(f"Sum: {sum(word_counter.values())}")
-
-        match_pattern = re.compile(r"^\s*(\d+):\s*(\d+)\s*->\s*(.+)$")
 
         stats = {
             "insertions": {},
@@ -341,39 +387,7 @@ class ExtractWordStatsFromSclite(Job):
         }
 
         # get substitutions and deletions from sclite.dtl
-        with open(f"{self.report_dir}/sclite.dtl", errors="ignore") as f:
-            part = None
-            for line in f:
-                if len(line.strip()) == 0:
-                    continue
-
-                if part is None:
-                    if line.startswith("INSERTIONS"):
-                        part = "insertions"
-                        continue
-                elif part == "insertions":
-                    if line.startswith("DELETIONS"):
-                        part = "deletions"
-                        continue
-                elif part == "deletions":
-                    if line.startswith("SUBSTITUTIONS"):
-                        part = "substitutions"
-                        continue
-                elif part == "substitutions":
-                    if line.startswith("FALSELY RECOGNIZED"):
-                        part = "falsely_recognized"
-                        continue
-                elif part == "falsely_recognized":
-                    pass
-
-                if part is not None and (extract_word := match_pattern.match(line)):
-                    id_, count, word = extract_word.groups()
-
-                    count = int(count)
-                    word = word.strip()
-                    word = word.lower()
-                    assert word not in stats[part], f"Word '{word}' already exists in {part} stats"
-                    stats[part][word] = count
+        _read_dtl_stats(f"{self.report_dir}/sclite.dtl", stats)
 
         with uopen(self.out_word_stats, "wt") as out:
             out.write(repr(stats))

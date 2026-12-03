@@ -218,9 +218,7 @@ class PodcastWorkIndex(Job):
             feed_title = (chan.findtext("title") or url).strip() if chan is not None else url
             cats = []
             if chan is not None:
-                for c in chan.findall("itunes:category", ns):
-                    if c.get("text"):
-                        cats.append(c.get("text"))
+                cats.extend(c.get("text") for c in chan.findall("itunes:category", ns) if c.get("text"))
             n_feed = 0
             for ep in chan.findall("item") if chan is not None else []:
                 enc = ep.find("enclosure")
@@ -1693,6 +1691,47 @@ def user_aug_by_role(meta_json: str | None, assistant_ch: str, user_ch: str) -> 
     return json.dumps({"clean_prob": meta["clean_prob"], "assistant": meta[assistant_ch], "user": meta[user_ch]})
 
 
+def _shard_parts(d) -> list[str]:
+    """The written ``parts/*`` dirs of shard dir ``d`` (``.tmp`` leftovers skipped), sorted."""
+    root = d.get_path()
+    return sorted(
+        os.path.join(root, "parts", n) for n in os.listdir(os.path.join(root, "parts")) if not n.endswith(".tmp")
+    )
+
+
+def _plain_train_row(r: dict, ch: str, other: str, words: list) -> dict:
+    """One unwindowed training row: dialogue row ``r`` with channel ``ch`` as the assistant (its ``words`` as the
+    alignments) and ``other`` as the user."""
+    import numpy as np
+
+    row = {}
+    row["id"] = f"{r['item_id']}@{ch}"
+    row["duration"] = float(r["duration_sec"])
+    row["n_codebooks"] = int(r["n_codebooks"])
+    row["n_frames"] = int(r["n_frames"])
+    row["frame_rate"] = float(r["frame_rate"])
+    # Flat `k * n_frames + f`, copied as-is -- both sides use the same layout,
+    # so this is a rename, never a reshape.
+    row["codes_assistant"] = np.asarray(r[f"codes_{ch}"], dtype=np.int16)
+    row["codes_user"] = np.asarray(r[f"codes_{other}"], dtype=np.int16)
+    row["codes_assistant_aug"] = np.asarray(r.get(f"codes_{ch}_aug") or [], dtype=np.int16)
+    row["codes_user_aug"] = np.asarray(r.get(f"codes_{other}_aug") or [], dtype=np.int16)
+    row["n_user_aug"] = int(r.get("n_user_aug") or 0)
+    row["user_aug_json"] = user_aug_by_role(r.get("user_aug_json"), ch, other)
+    row["alignments"] = [
+        {
+            "text": w["text"],
+            "start": float(w["start"]),
+            "end": float(w["end"]),
+            # Rebound to the role vocabulary the loader uses. The diarized
+            # label is kept in the dialogue row, not here.
+            "speaker": "assistant",
+        }
+        for w in words
+    ]
+    return row
+
+
 class PodcastCodesTrainData(Job):
     """Dialogue code rows -> the canonical codes-training schema the loader reads.
 
@@ -1760,8 +1799,55 @@ class PodcastCodesTrainData(Job):
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
 
+    def _host_by_episode(self) -> dict:
+        """``{episode id: channel}`` of the recurring host (``find_host`` over every episode row's speakers); raises
+        when there is no recurring speaker."""
+        from datasets import load_from_disk
+
+        host_by_episode = {}
+        eps, keys = [], []
+        for d in self.episode_shard_dirs:
+            for p in _shard_parts(d):
+                for r in load_from_disk(p):
+                    info = _episode_speakers(r)
+                    if info is not None:
+                        eps.append(info)
+                        keys.append(str(r["item_id"]))
+        centroid, n_sup = find_host(eps)
+        if centroid is None:
+            raise RuntimeError(
+                f"assistant_channel='host' but no recurring speaker was found across "
+                f"{len(eps)} episodes. Refusing to silently fall back to a positional rule: "
+                "that would give a corpus whose assistant is a different person per episode, "
+                "which is the opposite of what this mode is for."
+            )
+        for k, ep in zip(keys, eps):
+            ch = host_channel(ep, centroid)
+            if ch:
+                host_by_episode[k] = ch
+        print(
+            f"[train_data] host identified in {len(host_by_episode)}/{len(eps)} episodes "
+            f"(supported by {n_sup} episodes at cos >= {HOST_MATCH_COSINE})",
+            flush=True,
+        )
+        return host_by_episode
+
+    def _assistant_channels(self, r: dict, host_by_episode: dict) -> list[str] | None:
+        """The channel(s) of dialogue row ``r`` that train as the assistant; None = a "host" row without a host."""
+        if self.assistant_channel == "random":
+            import hashlib
+
+            # Seeded per row, so the corpus is reproducible and a re-run is identical.
+            d8 = hashlib.sha256(f"{self.selection_seed}:{r['item_id']}".encode()).digest()
+            return ["a" if d8[0] % 2 == 0 else "b"]
+        if self.assistant_channel == "host":
+            ch_sel = host_by_episode.get(str(r["episode_id"]))
+            return None if ch_sel is None else [ch_sel]
+        return ["a", "b"] if self.assistant_channel == "both" else [self.assistant_channel]
+
     def run(self):
-        import hashlib as _hashlib
+        """Stream every shard's dialogue rows into the training-row dataset (one row per kept dialogue side, or per
+        selected window with ``window_select``)."""
         import json as _json
 
         import numpy as _np
@@ -1800,44 +1886,9 @@ class PodcastCodesTrainData(Job):
             }
         )
 
-        def _parts(d):
-            root = d.get_path()
-            return sorted(
-                os.path.join(root, "parts", n)
-                for n in os.listdir(os.path.join(root, "parts"))
-                if not n.endswith(".tmp")
-            )
-
         # ---- identity, if asked for ---------------------------------------------------------
-        host_by_episode = {}
-        if self.assistant_channel == "host":
-            eps, keys = [], []
-            for d in self.episode_shard_dirs:
-                for p in _parts(d):
-                    for r in load_from_disk(p):
-                        info = _episode_speakers(r)
-                        if info is not None:
-                            eps.append(info)
-                            keys.append(str(r["item_id"]))
-            centroid, n_sup = find_host(eps)
-            if centroid is None:
-                raise RuntimeError(
-                    f"assistant_channel='host' but no recurring speaker was found across "
-                    f"{len(eps)} episodes. Refusing to silently fall back to a positional rule: "
-                    "that would give a corpus whose assistant is a different person per episode, "
-                    "which is the opposite of what this mode is for."
-                )
-            for k, ep in zip(keys, eps):
-                ch = host_channel(ep, centroid)
-                if ch:
-                    host_by_episode[k] = ch
-            print(
-                f"[train_data] host identified in {len(host_by_episode)}/{len(eps)} episodes "
-                f"(supported by {n_sup} episodes at cos >= {HOST_MATCH_COSINE})",
-                flush=True,
-            )
+        host_by_episode = self._host_by_episode() if self.assistant_channel == "host" else {}
 
-        want = ["a", "b"] if self.assistant_channel == "both" else [self.assistant_channel]
         n = {"in": 0, "out": 0, "nowords": 0, "short": 0, "nohost": 0, "nowindow": 0}
         ws = self.window_select
 
@@ -1845,21 +1896,16 @@ class PodcastCodesTrainData(Job):
         # whole corpus in Python memory (8.4 GB RSS for 4 of 45 shards, so ~95 GB at the full
         # fan-out against a 16 GB rqmt). The Arrow writer flushes as it goes; same rows, same order.
         def _rows():
+            """Every training row, shard by shard; counts what it keeps and drops in ``n``."""
             for d in self.shard_dirs:
-                for p in _parts(d):
+                for p in _shard_parts(d):
                     ds = load_from_disk(p)
                     for r in ds:
                         n["in"] += 1
-                        if self.assistant_channel == "random":
-                            # Seeded per row, so the corpus is reproducible and a re-run is identical.
-                            d8 = _hashlib.sha256(f"{self.selection_seed}:{r['item_id']}".encode()).digest()
-                            want[:] = ["a" if d8[0] % 2 == 0 else "b"]
-                        elif self.assistant_channel == "host":
-                            ch_sel = host_by_episode.get(str(r["episode_id"]))
-                            if ch_sel is None:
-                                n["nohost"] += 1
-                                continue
-                            want[:] = [ch_sel]
+                        want = self._assistant_channels(r, host_by_episode)
+                        if want is None:
+                            n["nohost"] += 1
+                            continue
                         for ch in want:
                             wjson = r.get(f"words_{ch}")
                             if not wjson:
@@ -1876,31 +1922,7 @@ class PodcastCodesTrainData(Job):
                             if ws is not None:
                                 yield from _windowed(r, ch, other, words)
                                 continue
-                            row = {}
-                            row["id"] = f"{r['item_id']}@{ch}"
-                            row["duration"] = float(r["duration_sec"])
-                            row["n_codebooks"] = int(r["n_codebooks"])
-                            row["n_frames"] = int(r["n_frames"])
-                            row["frame_rate"] = float(r["frame_rate"])
-                            # Flat `k * n_frames + f`, copied as-is -- both sides use the same layout,
-                            # so this is a rename, never a reshape.
-                            row["codes_assistant"] = _np.asarray(r[f"codes_{ch}"], dtype=_np.int16)
-                            row["codes_user"] = _np.asarray(r[f"codes_{other}"], dtype=_np.int16)
-                            row["codes_assistant_aug"] = _np.asarray(r.get(f"codes_{ch}_aug") or [], dtype=_np.int16)
-                            row["codes_user_aug"] = _np.asarray(r.get(f"codes_{other}_aug") or [], dtype=_np.int16)
-                            row["n_user_aug"] = int(r.get("n_user_aug") or 0)
-                            row["user_aug_json"] = user_aug_by_role(r.get("user_aug_json"), ch, other)
-                            row["alignments"] = [
-                                {
-                                    "text": w["text"],
-                                    "start": float(w["start"]),
-                                    "end": float(w["end"]),
-                                    # Rebound to the role vocabulary the loader uses. The diarized
-                                    # label is kept in the dialogue row, not here.
-                                    "speaker": "assistant",
-                                }
-                                for w in words
-                            ]
+                            row = _plain_train_row(r, ch, other, words)
                             n["out"] += 1
                             yield row
 
