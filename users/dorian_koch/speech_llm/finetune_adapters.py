@@ -1029,9 +1029,11 @@ def _render_haru_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: i
     written only when set, so arms without it keep their hash), ``resume_failed_rows`` (``row_item_stream``'s
     ``failed_rows_log``; absent = off), ``ddp_no_sync`` (one gradient all-reduce per step: ``TrainConfig.ddp_no_sync``;
     absent = off), ``user_web`` (the user track through ``rl.web_channel``, a spec dict rendered as JSON; instead of
-    ``aug_*``), ``stop_at_step`` (stop there, the LR schedule still over ``max_steps``; absent = run to
-    ``max_steps``), the user-text channel (``user_text_channel`` + ``user_text_{delay_frames,loss_weight,
-    pad_weight,eop,in_init_scale,lr}``: ``moshi_family.user_text_channel``; absent = off) and the run-side
+    ``aug_*``), ``item_workers`` (the CPU half of the reads in a process pool: an int or ``"auto"``; needs a per-item
+    ``item_rng``), ``stop_at_step`` (stop there, the LR schedule still over ``max_steps``; absent = run to
+    ``max_steps``), the user-text channel (``user_text_channel`` +
+    ``user_text_{delay_frames,loss_weight,pad_weight,eop,in_init_scale,out_init_scale,detach_steps,lr}``:
+    ``moshi_family.user_text_channel``; absent = off) and the run-side
     ``gradient_checkpointing`` / ``log_every``. Every optional knob is written only when set, so arms without it keep
     their hash."""
     hp = getattr(job, "hparams", None) or {}  # not a copy: unread_hparams tracks the reads on the job's dict
@@ -1043,9 +1045,10 @@ def _render_haru_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: i
                          "eval_every", "heldout_every", "heldout_max", "heldout_seed", "aug_gain_prob", "aug_noise_prob",
                          "aug_echo_reverb_prob", "aug_telephone_prob", "aug_codec_prob", "aug_clip_peak",
                          "aug_noise_dir", "gradient_checkpointing", "log_every", "item_rng",
-                         "resume_failed_rows", "ddp_no_sync", "stop_at_step", "user_text_channel", "user_text_delay_frames",
-                         "user_text_loss_weight", "user_text_pad_weight", "user_text_eop", "user_text_in_init_scale",
-                         "user_text_lr", "user_web"}  # fmt: skip
+                         "resume_failed_rows", "ddp_no_sync", "stop_at_step", "user_text_channel",
+                         "user_text_delay_frames", "user_text_loss_weight", "user_text_pad_weight", "user_text_eop", "user_text_in_init_scale",
+                         "user_text_lr", "user_web", "user_text_out_init_scale", "user_text_detach_steps",
+                         "item_workers"}  # fmt: skip
     unknown = sorted(set(hp) - known)
     assert not unknown, f"Haru lib: unknown hparams {unknown}"
     assert (hp.get("aug_noise_prob") or 0) == 0 or hp.get("aug_noise_dir") is not None, "aug_noise_prob needs aug_noise_dir"
@@ -1055,6 +1058,8 @@ def _render_haru_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: i
     assert hp.get("user_web") is None or not any((hp.get(f"aug_{a}_prob") or 0) > 0 for a in
                                                   ("gain", "noise", "echo_reverb", "telephone", "codec")), (
         "Haru lib: user_web replaces the aug_* user augmentation")  # fmt: skip
+    assert not hp.get("item_workers") or hp.get("item_rng") in ("per_item", "per_item_rank"), (
+        "Haru lib: item_workers needs a per-item item_rng")
     stray = sorted(k for k in hp if k.startswith("user_text_") and k != "user_text_channel")
     assert hp.get("user_text_channel") or not stray, f"Haru lib: {stray} without user_text_channel"
     # > 0 only: the launcher stops at min(stop_at_step, max_steps), and guards render with a stand-in max_steps

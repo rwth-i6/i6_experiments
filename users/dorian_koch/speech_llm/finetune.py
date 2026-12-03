@@ -492,10 +492,11 @@ class SpeechFinetune(CheckpointOutputs, Job):
         self.hf_cache_dir = hf_cache_dir
         _gpu = int(self.compute.get("gpu", self.hparams.get("gpu", 1)))
         _time_h = int(self.compute.get("rqmt_time_h", self.hparams.get("rqmt_time_h", 23)))
+        # cpu / mem per GPU: `compute` too (not hashed); 6 / 24 unless a run asks for more (a loader worker pool)
         self.rqmt = {
             "gpu": _gpu,
-            "cpu": 6 * _gpu,
-            "mem": 24 * _gpu,
+            "cpu": int(self.compute.get("cpu_per_gpu", 6)) * _gpu,
+            "mem": int(self.compute.get("mem_per_gpu", 24)) * _gpu,
             "time": _time_h,
         }
 
