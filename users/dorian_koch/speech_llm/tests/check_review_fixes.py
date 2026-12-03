@@ -21,6 +21,9 @@
   5. CHATTERBOX CACHE. ``_export_hf`` removes its generator cache when the save fails. Mutant ``chatterbox_leak``.
   8. EXTRACT VALS. ``find_intermediary_wer`` on an empty recog dir reports it (before: TypeError). Mutant
      ``extract_empty``.
+  m. MIXING EMPTY CHILD. ``MixingDataset2`` with an empty child of known length is at that child's end at once
+     (before: ZeroDivisionError): ``wait`` and ``wrap_around`` drop it and mix the rest, ``early_exit`` ends the
+     epoch, all children empty is an empty epoch. Mutants ``mixing_empty_not_at_end``, ``mixing_empty_wraps``.
 
 Setup venv, CPU, ~1 min (setup root or a worktree view)::
 
@@ -459,12 +462,79 @@ def check_extract_vals(mutant):
     check(err is None and "empty" in out.getvalue(), f"8 extract_vals: an empty recog dir is reported ({err!r})")
 
 
+# ---------------------------------------------------------------------------------------------------- m. mixing
+def mixing_epoch(md, empty_end: str, a_end: str = "early_exit", n_a: int = 3):
+    """The seq tags of one epoch of a real ``MixingDataset2`` over an empty child ``e`` (first: it is chosen first)
+    and a child ``a`` with ``n_a`` seqs, or the error it raised."""
+    from returnn.datasets.basic import Dataset
+    from returnn.datasets.generating import StaticDataset
+
+    class Static(StaticDataset):
+        """Also empty (StaticDataset refuses no rows, and RETURNN's ``get_seq_order_for_epoch`` asserts some)."""
+
+        def init_seq_order(self, epoch=None, seq_list=None, seq_order=None):
+            if self.data:
+                return super().init_seq_order(epoch=epoch, seq_list=seq_list, seq_order=seq_order)
+            Dataset.init_seq_order(self, epoch=epoch, seq_list=seq_list, seq_order=seq_order)
+            self._seq_order, self._num_seqs = [], 0
+            return True
+
+    def child(n):  # an instance: a dict config goes through RETURNN's file cache, which needs dm-tree
+        rows = [{"data": np.zeros((2, 4), "float32")} for _ in range(max(n, 1))]
+        d = Static(data=rows, output_dim={"data": (4, 2)})
+        d.data = rows[:n]
+        d.initialize()
+        return d
+
+    ds = md.MixingDataset2(datasets={"e": child(0), "a": child(n_a)}, mixing_ratios={"e": 1.0, "a": 1.0},
+                           how_to_handle_end_of_data={"e": empty_end, "a": a_end})  # fmt: skip
+    ds.init_seq_order(epoch=1)
+    tags = []
+    try:
+        i = 0
+        while ds.is_less_than_num_seqs(i) and i < 20:
+            ds.load_seqs(i, i + 1)
+            tags.append(ds.get_tag(i))
+            i += 1
+    except Exception as e:
+        return repr(e)
+    return tags
+
+
+def check_mixing(mutant):
+    import importlib.util
+
+    # the module on its own: the package's __init__ imports returnn.frontend, which needs dm-tree (not in this venv)
+    name = "i6_experiments.users.dorian_koch.datasets.MixingDataset"
+    spec = importlib.util.spec_from_file_location(
+        name, "recipe/i6_experiments/users/dorian_koch/datasets/MixingDataset.py"
+    )
+    md = importlib.util.module_from_spec(spec)
+    sys.modules[name] = md
+    spec.loader.exec_module(md)
+    cls = md.MixingDataset2
+    if mutant == "mixing_empty_not_at_end":
+        mutate(cls, "_run_seq_idx", "is_idx_at_end = n == 0 or (cur_idx > 0 and cur_idx % n == 0)",
+               "is_idx_at_end = cur_idx > 0 and cur_idx % n == 0")  # fmt: skip
+    if mutant == "mixing_empty_wraps":
+        mutate(cls, "_run_seq_idx", "or self.child_ds_lens[dataset_index] == 0", "or False")
+    want = ["seq-0", "seq-1", "seq-2"]
+    for end in ("wait", "wrap_around"):
+        got = mixing_epoch(md, end)
+        check(got == want, f"m mixing: an empty {end} child is dropped, the other child mixes alone ({got})")
+    got = mixing_epoch(md, "early_exit")
+    check(got == [], f"m mixing: an empty early_exit child ends the epoch at once ({got})")
+    got = mixing_epoch(md, "wrap_around", a_end="wrap_around", n_a=0)
+    check(got == [], f"m mixing: all children empty is an empty epoch ({got})")
+
+
 MUTANTS = {
     "persona_equal": check_persona, "moshirag_shared": check_moshirag, "concat_by_row": check_concat,
     "lora_keep_config": check_lora, "cog_last": check_attention, "copy_empty_crash": check_selfplay_copy,
     "chatterbox_stale": check_chatterbox,
     "chatterbox_empty_crash": check_chatterbox,
     "lora_remove_first": check_lora, "chatterbox_leak": check_chatterbox, "extract_empty": check_extract_vals,
+    "mixing_empty_not_at_end": check_mixing, "mixing_empty_wraps": check_mixing,
 }  # fmt: skip
 
 
@@ -473,7 +543,7 @@ def main() -> int:
     ap.add_argument("--mutant", choices=sorted(MUTANTS))
     mutant = ap.parse_args().mutant
     for fn in (check_persona, check_moshirag, check_concat, check_lora, check_attention, check_selfplay_copy,
-               check_chatterbox, check_extract_vals):  # fmt: skip
+               check_chatterbox, check_extract_vals, check_mixing):  # fmt: skip
         try:
             fn(mutant)
         except Exception as e:  # a crash in one case is that case's failure

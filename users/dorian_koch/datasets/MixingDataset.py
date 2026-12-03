@@ -680,7 +680,8 @@ class MixingDataset2(CachedDataset2):
             is_idx_at_end = False
             cur_idx = self.chooser_childindices[dataset_index]
             if self.child_ds_lens[dataset_index] is not None:
-                is_idx_at_end = cur_idx > 0 and cur_idx % self.child_ds_lens[dataset_index] == 0
+                n = self.child_ds_lens[dataset_index]
+                is_idx_at_end = n == 0 or (cur_idx > 0 and cur_idx % n == 0)  # an empty child is at its end at once
             else:  # we don't know where our child ds ends
                 is_idx_at_end = not chosen_dataset.is_less_than_num_seqs(cur_idx)
                 if is_idx_at_end:
@@ -717,8 +718,11 @@ class MixingDataset2(CachedDataset2):
                         self.is_chooser_done = True
                         self._last_decision = None
                         break
-                    if self.how_to_handle_end_of_data[dataset_index] == "wait":
-                        # this dataset will never be used again
+                    if (
+                        self.how_to_handle_end_of_data[dataset_index] == "wait"
+                        or self.child_ds_lens[dataset_index] == 0
+                    ):
+                        # this dataset will never be used again (an empty one has nothing to wrap around to)
                         self.bias[dataset_index] = Decimal("-inf")
                         continue
                 else:

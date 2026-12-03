@@ -2,9 +2,9 @@
 
 THE SHAPE. Three jobs, and the first one is what makes this general:
 
-    PodcastWorkIndex   (mini_task, login node)  a source -> N balanced shard files of WORK ITEMS
-    PodcastMimiIngest  (GPU, one per shard)     download + encode, concurrently, in one pass
-    MergePodcastCodes  (mini_task)              shard parts -> one arrow dataset
+    PodcastWorkIndex      (mini_task, login node)  a source -> N balanced shard files of WORK ITEMS
+    PodcastEpisodeIngest  (GPU, one per shard)     download + separate + encode, in one pass
+    PodcastCodesIndex     (mini_task)              shard parts -> one index (the codes stay in place)
 
 Everything corpus-specific is confined to the index job, which lowers any source to the same work
 item::
@@ -21,7 +21,7 @@ reads them, as ``seamless_jobs.py`` does -- cannot be used at the scale this exi
 English is 282,634 h: ~16 TB as source mp3, ~49 TB as 24 kHz FLAC, against ~8 TB free on
 ``/hpcwork/p0023999`` (42 T of 50 T, 96% of its inode quota). The same audio as Mimi codes is
 **1.44 MB/h => ~407 GB**. The intermediate waveform is the part that does not fit, so it is never
-written; see the worker's docstring for the concurrency and the memory bound.
+written; see ``podcast_episode_main`` for the concurrency and the memory bound.
 
 SHARDING, and why it is not a stride. Two properties are load-bearing:
 
@@ -88,7 +88,7 @@ CHANNEL_MODES = (
 # already dual-channel (Open Yap, DuplexChat reconstructions) -- nothing is separated there.
 REJECTED_CHANNEL_MODES = ("diarize_mask",)
 
-#: Episodes burned on smoke tests. `podcast_codes()` excludes these from every real corpus by
+#: Episodes burned on smoke tests. `podcast_episode_codes()` excludes these from every real corpus by
 #: default, so test audio can never end up inside training data -- a guarantee in code rather than a
 #: note somebody has to remember. Add to this list whenever an episode is used for a test.
 SMOKE_AUDIO_URLS = [
@@ -393,154 +393,6 @@ class PodcastWorkIndex(Job):
         print("[index] " + json.dumps(info), flush=True)
 
 
-class PodcastMimiIngest(Job):
-    """Download + Mimi-encode one shard, concurrently, without ever storing the waveform."""
-
-    __sis_hash_exclude__: ClassVar[dict] = {"rqmt": None, "keep_audio": False, "max_items": 0}
-
-    def __init__(
-        self,
-        *,
-        venv_python_path,
-        index_dir: tk.Path,
-        shard_idx: int,
-        hf_repo: str = "kyutai/moshiko-pytorch-bf16",
-        channel_mode: str = "diarize_mask",
-        span_mode: str = "whole",
-        diarization_model: str = "pyannote/speaker-diarization-community-1",
-        download_workers: int = 8,
-        chunk_sec: float = 30.0,
-        drift_tolerance_sec: float = 5.0,
-        max_failure_frac: float = 0.25,
-        keep_audio: bool = False,
-        max_items: int = 0,
-        code_version: int = 1,
-        env_ffmpeg_path: tk.Path | None = None,
-        rqmt: dict | None = None,
-    ):
-        assert channel_mode in CHANNEL_MODES, f"channel_mode must be one of {CHANNEL_MODES}"
-        assert span_mode in ("whole", "union", "per_span"), span_mode
-        self.span_mode = span_mode
-        self.venv_python_path = venv_python_path
-        self.index_dir = index_dir
-        self.shard_idx = int(shard_idx)
-        self.hf_repo = hf_repo
-        self.channel_mode = channel_mode
-        self.diarization_model = diarization_model
-        self.download_workers = int(download_workers)
-        self.chunk_sec = float(chunk_sec)
-        self.drift_tolerance_sec = float(drift_tolerance_sec)
-        self.max_failure_frac = float(max_failure_frac)
-        self.keep_audio = bool(keep_audio)
-        self.max_items = int(max_items)
-        self.code_version = int(code_version)
-        self.env_ffmpeg_path = env_ffmpeg_path
-        self.out_dir = self.output_path("codes", directory=True)
-        # `time` is generous on purpose: a shard is network bound and a slow CDN cannot be retried
-        # around. `run` is resumable, so a wall-clock kill costs only the episodes in flight.
-        self.rqmt = rqmt or {"gpu": 1, "cpu": 8, "mem": 48, "time": 8}
-
-    @classmethod
-    def hash(cls, parsed_args):
-        # env_ffmpeg_path is WHERE our ffmpeg happens to live, not WHAT this job computes. If it
-        # reached the hash, supplying it would re-run every already-ingested shard -- the same
-        # reasoning (and the same guard) as knowledge_benchmark's env_ffmpeg_path.
-        d = dict(parsed_args)
-        d.pop("env_ffmpeg_path", None)
-        # download_workers is how fast, not what: every shard so far hashed the default 8, so pin it there
-        d["download_workers"] = 8
-        return super().hash(d)
-
-    def tasks(self):
-        # resume=: a shard is hours of work and rebuilds `done` from its own flushed parts, so
-        # Sisyphus reschedules an interrupted shard on its own. Such a task must NOT
-        # be cleared with `hpc-rerun --include-interrupted`.
-        yield Task("run", resume="run", rqmt=self.rqmt)
-
-    def completed_fraction(self):
-        return job_progress_fraction(self)
-
-    def info(self):
-        try:
-            with open(os.path.join(self.out_dir.get(), "progress.json")) as f:
-                p = json.load(f)
-            return f"{p.get('ok', 0)} ok / {p.get('failed', 0)} failed, {p.get('audio_hours', 0)} audio-h"
-        except Exception:  # noqa: BLE001
-            return None
-
-    def run(self):
-        lib_parent = moshi_family_lib_parent()
-        script = os.path.join(lib_parent, "moshi_family", "podcast_ingest_main.py")
-        shard = os.path.join(self.index_dir.get(), f"shard_{self.shard_idx:05d}.jsonl")
-        if not os.path.exists(shard):
-            raise FileNotFoundError(
-                f"{shard} does not exist. shard_idx {self.shard_idx} is outside the num_shards the "
-                "index was built with -- the two are set independently and must agree."
-            )
-
-        # BOTH paths: lib_parent for `moshi_family`, the recipe root for `moshi` itself.
-        env: dict[str, str] = {"PYTHONPATH": _moshi_pythonpath()}
-        ffmpeg_dir = ""
-        env_hook = None
-        if self.env_ffmpeg_path is not None:
-            # Via env_hook, NOT extra_env: `add_to_env` PREPENDS to PATH/LD_LIBRARY_PATH, and
-            # `run_worker_script` applies extra_env with `dict.update`. Mixing ffmpeg into a fresh
-            # dict therefore produced `PATH=<ffmpeg>/bin:` and REPLACED the inherited PATH, which
-            # breaks any squashfs-packed venv (its bin/python is a shell launcher needing
-            # basename/dirname) with exit 127 before Python starts. env_hook runs on the full env.
-            _ff = self.env_ffmpeg_path
-
-            def env_hook(e, _ff=_ff):  # noqa: F811
-                InstallFFmpeg.add_to_env(_ff, e)
-
-            ffmpeg_dir = self.env_ffmpeg_path.get()
-        else:
-            raise ValueError(
-                "env_ffmpeg_path is required: decoding mp3/m4a and resampling to 24 kHz goes "
-                "through OUR ffmpeg, never a system one. Pass env_ffmpeg_path=InstallFFmpeg()"
-                ".out_path (hash-free)."
-            )
-
-        args = [
-            "--shard_jsonl",
-            shard,
-            "--out_dir",
-            self.out_dir.get(),
-            "--hf_repo",
-            self.hf_repo,
-            "--channel_mode",
-            self.channel_mode,
-            "--span_mode",
-            self.span_mode,
-            "--diarization_model",
-            self.diarization_model,
-            "--ffmpeg_dir",
-            ffmpeg_dir,
-            "--download_workers",
-            self.download_workers,
-            "--chunk_sec",
-            self.chunk_sec,
-            "--drift_tolerance_sec",
-            self.drift_tolerance_sec,
-            "--max_failure_frac",
-            self.max_failure_frac,
-        ]
-        if self.keep_audio:
-            args.append("--keep_audio")
-        if self.max_items:
-            args += ["--max_items", self.max_items]
-
-        run_worker_script(
-            self.venv_python_path.get(),
-            script,
-            args,
-            log_label=f"Podcast mimi ingest shard {self.shard_idx}",
-            with_hf_home=True,
-            extra_env=env,
-            env_hook=env_hook,
-        )
-
-
 class PodcastCodesIndex(Job):
     """Index the shard parts in place -- metadata only, **no copy of the codes**.
 
@@ -818,54 +670,6 @@ def shards_for_hours(
             "a subset -- silently using fewer, longer shards would blow the walltime."
         )
     return n
-
-
-def podcast_codes(
-    *,
-    venv_python_path,
-    tag: str,
-    source: str,
-    num_shards: int,
-    rss_urls: list[str] | None = None,
-    manifest: tk.Path | None = None,
-    channel_mode: str = "diarize_mask",
-    max_episodes: int = 0,
-    register: bool = True,
-    require_all_shards: bool = True,
-    exclude_audio_urls: list[str] | None = None,
-    **ingest_kwargs,
-):
-    """Wire work-index -> N sharded ingests -> codes index.
-
-    Returns ``(codes_index_dir, work_index_dir, shard_dirs)``.
-
-    ``exclude_audio_urls`` defaults to :data:`SMOKE_AUDIO_URLS` so that anything used for a smoke
-    test can never reappear inside a real corpus. Pass ``[]`` to disable deliberately.
-    """
-    index = PodcastWorkIndex(
-        source=source,
-        num_shards=num_shards,
-        rss_urls=rss_urls,
-        manifest=manifest,
-        max_episodes=max_episodes,
-        exclude_audio_urls=(SMOKE_AUDIO_URLS if exclude_audio_urls is None else exclude_audio_urls),
-    )
-    shard_dirs = []
-    for k in range(num_shards):
-        job = PodcastMimiIngest(
-            venv_python_path=venv_python_path,
-            index_dir=index.out_dir,
-            shard_idx=k,
-            channel_mode=channel_mode,
-            env_ffmpeg_path=InstallFFmpeg().out_path,
-            **ingest_kwargs,
-        )
-        shard_dirs.append(job.out_dir)
-    codes_index = PodcastCodesIndex(in_dirs=shard_dirs, require_all_shards=require_all_shards)
-    if register:
-        tk.register_output(f"podcast_codes/{tag}/work_index", index.out_dir)
-        tk.register_output(f"podcast_codes/{tag}/codes_index", codes_index.out_dir)
-    return codes_index.out_dir, index.out_dir, shard_dirs
 
 
 # ---------------------------------------------------------------------------------------------

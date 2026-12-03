@@ -1040,6 +1040,21 @@ def _unencodable(obj) -> bool:
     return False
 
 
+def _utf8_safe(obj, errors: str = "backslashreplace"):
+    """``obj`` with every lone surrogate handled by the codec ``errors`` (unchanged when already encodable), so what
+    keeps the writer's output encodes to UTF-8: the stats' examples and traces write it as its ``\\udXXX`` escape
+    text (visible); the retry request drops it (``"ignore"``: escape text there could be copied into a kept row)."""
+    if not _unencodable(obj):
+        return obj
+    if isinstance(obj, str):
+        return obj.encode("utf-8", errors).decode("utf-8")
+    if isinstance(obj, dict):
+        return {_utf8_safe(k, errors): _utf8_safe(v, errors) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_utf8_safe(v, errors) for v in obj]
+    return obj
+
+
 def validate(obj: dict, seed: dict) -> str | None:
     """Why the writer's ``obj`` is unusable for ``seed`` (None = fine). The checks run in a fixed order: the first that
     fails names the reason."""
@@ -2130,7 +2145,7 @@ def _review_once(client, model: str, max_tokens: int, rv: dict, seed: dict, obj:
     rv["unchanged" if same else "changed"] += 1
     if not same and len(rv["examples"]) < 40:
         rv["examples"].append(
-            {"id": seed["id"], "claims": claims, "problems": problems, "before": obj, "after": new}
+            _utf8_safe({"id": seed["id"], "claims": claims, "problems": problems, "before": obj, "after": new})
         )
     return new, not problems and not any(c.get("source") == "none" for c in claims)
 
@@ -2138,13 +2153,13 @@ def _review_once(client, model: str, max_tokens: int, rv: dict, seed: dict, obj:
 def _note_rejection(stats: dict, seed: dict, k: int, why: str, obj, rc: str, thinking: bool) -> None:
     """Count a rejected attempt in ``stats`` (reasons, per scenario, up to 3 examples per scenario, thinking traces)."""
     if thinking and len(stats["traces"]) < 40:  # the reasoning of rejected attempts, to see where it trips
-        stats["traces"].append({"id": seed["id"], "try": k + 1, "why": why, "reasoning": rc})
+        stats["traces"].append({"id": seed["id"], "try": k + 1, "why": why, "reasoning": _utf8_safe(rc)})
     stats["reasons"][why] = stats["reasons"].get(why, 0) + 1
     by = stats["reasons_by_scenario"].setdefault(seed["scenario"], {})
     by[why] = by.get(why, 0) + 1
     ex = stats["examples"].setdefault(why, [])
     if sum(e["id"].startswith(seed["scenario"] + "_") for e in ex) < 3 and obj is not None:  # 3 per scenario
-        ex.append({"id": seed["id"], "obj": obj})
+        ex.append({"id": seed["id"], "obj": _utf8_safe(obj)})
 
 
 def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float, max_tries: int,
@@ -2205,17 +2220,18 @@ def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float,
                 obj, why = None, f"error: {type(e).__name__}"
             if why is None:
                 if thinking and len(stats["traces"]) < 40:
-                    stats["traces"].append({"id": seed["id"], "try": k + 1, "why": None, "reasoning": rc})
+                    stats["traces"].append({"id": seed["id"], "try": k + 1, "why": None, "reasoning": _utf8_safe(rc)})
                 if review:
                     obj = review_loop(seed, obj)
                     if obj is None:
                         return None, "review: never clean"
                 return obj, k + 1
             if obj is not None and k + 1 < max_tries:  # the next try sees what was wrong (one round of feedback)
+                safe = _utf8_safe(obj, "ignore")  # a lone surrogate would make every later request fail to encode
                 msgs = [
                     *writer_messages(seed),
-                    {"role": "assistant", "content": json.dumps(obj, ensure_ascii=False)},
-                    {"role": "user", "content": f"This was rejected by the checks: {why}{_retry_hint(why, obj)}. "
+                    {"role": "assistant", "content": json.dumps(safe, ensure_ascii=False)},
+                    {"role": "user", "content": f"This was rejected by the checks: {why}{_retry_hint(why, safe)}. "
                                                 f"Write the whole conversation again, fixing that and keeping every "
                                                 f"other rule."},
                 ]  # fmt: skip

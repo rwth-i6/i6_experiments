@@ -491,6 +491,84 @@ def check_unencodable() -> list[str]:
     return bad
 
 
+def check_rejection_stats_encodable() -> list[str]:
+    """The stats of a run whose writer answered with a lone surrogate (in the dialogue and in its reasoning) still
+    ``json.dump`` to UTF-8 the way ``SftWriteDialogues`` writes them: the rejected attempt is kept as an example and a
+    trace with the surrogate as its escape text (before: the stats write raised UnicodeEncodeError after the whole
+    shard ran); the retry request encodes (a real client sends UTF-8), and so do review examples whose reviewer
+    listed a problem with a lone surrogate. Drives ``write_dialogues`` with a stand-in server."""
+    import tempfile
+    import types
+
+    import openai
+
+    rows = {"personas": [{"id": "p", "text": "A nurse who likes cycling."}],
+            "tagged": [{"id": f"w{k}", "lang": "en", "text": f"How do I fix bike number {k}?", "gist": f"bike {k}",
+                        "weights": {x: 0.8 for x in sd.SCENARIOS}, "flags": {f: False for f in ("needs_document",
+                        "needs_business_facts", "unsafe", "not_speakable")}} for k in range(4)]}  # fmt: skip
+    seed = {**sd.make_seeds("chitchat", "en", 1, 1, rows)[0], "identity": "none", "turns": 2, "opens": "user",
+            "interruptions": [], "policy": "same", "prompt_lang": "en"}  # fmt: skip
+    lone = json.loads('"\\ude6f"')
+    obj = _safety_dlg("Hi, can you help me?", "Sure, what do you need?")
+    obj["user_facts"] = ["likes " + lone]
+    # the review case: check_review_loop's dialogue and seed, which pass the checks
+    good = {"system_prompt": "You are a friendly voice assistant.", "user_facts": ["fix my bike", "ten speed"],
+            "turns": [{"speaker": "user", "lang": "en", "text": "Can you help me fix my bike? It's a ten speed."},
+                      {"speaker": "assistant", "lang": "en", "text": "Sure, check the chain first."}]}  # fmt: skip
+    review = {"claims": [], "problems": ["odd " + lone], **good, "turns": [good["turns"][0], {
+        **good["turns"][1], "text": "Sure, check the chain and the gears first."}]}  # fmt: skip
+    help_seed = {"id": "help_en_0", "scenario": "help", "lang": "en", "prompt_lang": "en", "policy": "same",
+                 "level": "short", "turns": 2, "brief": "Help with a bike.", "cast": _cast(), "interruptions": []}  # fmt: skip
+    sent, answers = [], []
+
+    class _Client:
+        def __init__(self, *a, **k):
+            self.chat = types.SimpleNamespace(completions=types.SimpleNamespace(create=self.create))
+
+        def create(self, *, messages, **k):
+            json.dumps(messages, ensure_ascii=False).encode("utf-8")  # what a real client sends: raises on a surrogate
+            sent.append(messages)
+            msg = types.SimpleNamespace(content=json.dumps(answers.pop(0)), reasoning_content="think " + lone)
+            return types.SimpleNamespace(choices=[types.SimpleNamespace(message=msg)])
+
+    def run(queued, seed=seed, **kw):
+        answers[:] = queued
+        sent.clear()
+        real = openai.OpenAI
+        openai.OpenAI = _Client
+        try:
+            return sd.write_dialogues([seed], "http://stand-in", "m", 0.8, workers=1, thinking=True, **kw)[1]
+        finally:
+            openai.OpenAI = real
+
+    def writes(stats):
+        try:
+            with tempfile.TemporaryDirectory() as td, open(f"{td}/stats.json", "w", encoding="utf-8") as f:
+                json.dump(stats, f, ensure_ascii=False, indent=1)
+            return True
+        except UnicodeEncodeError:
+            return False
+
+    bad = []
+    stats = run([obj, obj], max_tries=2)
+    if stats["reasons"].get("unencodable text (lone surrogate)") != 2 or len(sent) != 2:
+        return [f"the stand-in run did not reach the server twice with the surrogate check: {stats['reasons']}"]
+    if not writes(stats):
+        bad.append("the stats of a run with a lone surrogate do not write")
+    retry = sent[1][-2]["content"]
+    if "likes" not in retry or "ude6f" in retry:
+        bad.append(f"the retry request does not drop the surrogate: {retry[:200]!r}")
+    ex = stats["examples"]["unencodable text (lone surrogate)"]
+    if not ex or ex[0]["obj"]["user_facts"] != ["likes \\ude6f"] or stats["traces"][0]["reasoning"] != "think \\ude6f":
+        bad.append(f"the rejected attempt is not kept with the surrogate as escape text: {ex} {stats['traces']}")
+    stats = run([good, review], seed=help_seed, max_tries=1, review=1)
+    if stats["review"]["changed"] != 1:
+        return [*bad, f"the stand-in review did not change the dialogue: {stats['review']}"]
+    if not writes(stats):
+        bad.append("the stats of a review whose problems hold a lone surrogate do not write")
+    return bad
+
+
 def check_prompt_framing() -> list[str]:
     """A system prompt introduced as one ("Here are the instructions for the assistant.") is rejected in every
     language (trial 2: 24 of 702); prompts that merely mention instructions or settings pass."""
@@ -769,6 +847,9 @@ MUTANTS = {
     "no name shape": (check_name_shape, dict(draw_name_shape=lambda lang, rng: None)),
     "name shape not in the brief": (check_name_shape, dict(_shape_text=lambda sh: "")),
     "lone surrogate allowed": (check_unencodable, dict(_unencodable=lambda obj: False)),
+    "surrogate kept in the stats": (check_rejection_stats_encodable, dict(_utf8_safe=lambda obj, errors="": obj)),
+    "surrogate escape in the retry": (check_rejection_stats_encodable, dict(
+        _utf8_safe=lambda obj, errors="", f=sd._utf8_safe: f(obj))),
     "prompt framing allowed": (check_prompt_framing, dict(_SP_FRAMING=__import__("re").compile(r"(?!x)x"))),
     "Chinese fact units per text": (check_tutor_target_zh, dict(_fact_units=lambda x: (
         [c for c in sd._norm_fact(x) if c != " "] if sd._CJK.search(sd._norm_fact(x)) else sd._norm_fact(x).split()))),
@@ -783,7 +864,7 @@ MUTANTS = {
 
 if __name__ == "__main__":
     fails = (check_identity() + check_tutor() + check_repair() + check_structure_repair() + check_round6()
-             + check_review_loop() + check_anchors() + check_language_and_identity() + check_name_shape() + check_tutor_target_zh() + check_prompt_framing() + check_unencodable() + check_safety() + check_retry_feedback() + check_versions())
+             + check_review_loop() + check_anchors() + check_language_and_identity() + check_name_shape() + check_tutor_target_zh() + check_prompt_framing() + check_unencodable() + check_rejection_stats_encodable() + check_safety() + check_retry_feedback() + check_versions())
     for f in fails:
         print("FAIL", f)
     for name, (fn, over) in MUTANTS.items():
