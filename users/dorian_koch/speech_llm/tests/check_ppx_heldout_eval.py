@@ -167,7 +167,8 @@ ex_abs = [
     if r["id"] in ex_set
 ]
 brute = {i for i, (e, a, b) in abs_span.items() if any(e == f and a < y and x < b for f, x, y in ex_abs)}
-summ = json.load(open(os.path.join(tmp, "summary.json")))
+with open(os.path.join(tmp, "summary.json")) as f:
+    summ = json.load(f)
 check(not {pp.episode_of(r) for r in kept_ids} & {ep10[0], ep10[1]}, "no kept row from a forced held-out episode")
 check(
     bool(brute) and not set(kept_ids) & brute, f"no kept row overlaps an evaluation window ({len(brute)} rows overlap)"

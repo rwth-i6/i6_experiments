@@ -17,6 +17,7 @@ Shown able to fail: before 2c neither helper exists (and the rows are not built 
 import ast
 import io
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
@@ -33,7 +34,7 @@ def _reexec():
     from i6_experiments.users.dorian_koch.speech_llm.tts import InstallFFmpeg
 
     vp = "work/i6_experiments/users/dorian_koch/jobs/venv/CreateVenv.moshi_venv_v2/output/venv_python_path"
-    py = open(vp).read().strip().strip("'\"")
+    py = Path(vp).read_text().strip().strip("'\"")
     env = dict(os.environ, CHECK_AUDIO_FLAC_INNER="1", HF_DATASETS_OFFLINE="1")
     InstallFFmpeg.add_to_env(tk.Path(os.path.realpath("output/ffmpeg")), env)
     add_cuda_npp_to_env(os.path.realpath("output/venv/cuda_npp") + "/bin/python", env)
@@ -42,7 +43,7 @@ def _reexec():
 
 
 def _from_source(path, names, ns):
-    tree = ast.parse(open(path).read())
+    tree = ast.parse(Path(path).read_text())
     body = [
         n
         for n in tree.body
@@ -88,7 +89,7 @@ def main():
     ns = {"Audio": Audio, "wav_to_flac": clip_codec.wav_to_flac, "os": os, "np": np}
     ann = os.path.join(D, "moshi_annotate_inference.py")
     _from_source(ann, ["_audio_cell"], ns)
-    src = open(ann).read()
+    src = Path(ann).read_text()
     assert src.count('"audio_assistant": _audio_cell(') == 1 and src.count('"audio_user": _audio_cell(') == 1, (
         "MoshiAnnotate rows are not built through _audio_cell"
     )
@@ -98,7 +99,7 @@ def main():
         ["_audio_value", "dialogue_features"],
         {**ns, "Features": Features, "Value": Value, "Sequence": Sequence, "List": List},
     )
-    assert open(tts).read().count("speaker_audio[speaker] = _audio_value(audio_path)") == 1, (
+    assert Path(tts).read_text().count("speaker_audio[speaker] = _audio_value(audio_path)") == 1, (
         "Chatterbox rows are not built through _audio_value"
     )
 

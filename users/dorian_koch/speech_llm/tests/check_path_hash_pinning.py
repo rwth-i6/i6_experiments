@@ -66,12 +66,11 @@ def digest(path):
 
 
 # --- 1. pinning is still a no-op for a path that has NOT moved -----------------------------------
-for p in PINNED:
-    if tk.Path(p)._sis_hash() != tk.Path(p, hash_overwrite=p)._sis_hash():
-        failures.append(
-            f"hash_overwrite is no longer identity-preserving for {p!r} -- every pin in "
-            f"the recipe just became a different hash"
-        )
+failures.extend(
+    f"hash_overwrite is no longer identity-preserving for {p!r} -- every pin in the recipe just became a different hash"
+    for p in PINNED
+    if tk.Path(p)._sis_hash() != tk.Path(p, hash_overwrite=p)._sis_hash()
+)
 print(f"[ok] identity holds      hash_overwrite=p == bare Path(p) for all {len(PINNED)} pinned paths")
 
 # --- 2. the frozen literals still produce the hashes the job dirs were built with -----------------

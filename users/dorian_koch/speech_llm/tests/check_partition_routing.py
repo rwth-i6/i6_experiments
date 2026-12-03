@@ -10,7 +10,8 @@ jobs actually produce. Guards three things that fail silently in production:
 import logging as _logging
 import textwrap
 
-src = open("settings.py").read()
+with open("settings.py") as f:
+    src = f.read()
 start = src.index("    #: What each GPU partition on THIS cluster actually offers")
 end = src.index("    def engine():")
 ns = {}

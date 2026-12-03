@@ -321,7 +321,8 @@ def train(other_reference=False):
     tr._grpo_update = spy
     with kg.quiet(), torch.enable_grad():
         tr.run()
-    recs = [json.loads(line) for line in open(os.path.join(out, "metrics.train.jsonl"))]
+    with open(os.path.join(out, "metrics.train.jsonl")) as f_met:
+        recs = [json.loads(line) for line in f_met]
     return recs, updates, gen
 
 

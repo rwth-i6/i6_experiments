@@ -140,7 +140,7 @@ def _check_readers(tmp, name, path, want):
     for i, x in want.items():
         pcm = src.segment(i).user_pcm
         assert np.array_equal(pcm, np.concatenate([lead, x])), f"{name}: knowledge_segments clip {i}"
-    tree = ast.parse(open(os.path.join(D, "worker_io.py")).read())
+    tree = ast.parse(Path(os.path.join(D, "worker_io.py")).read_text())
     cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "LazyArrowClips")
     ns = {"np": np, "decode_row": clip_codec.decode_row}
     exec(compile(ast.Module(body=[cls], type_ignores=[]), "worker_io.py", "exec"), ns)

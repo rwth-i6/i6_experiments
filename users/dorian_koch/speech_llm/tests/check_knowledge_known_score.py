@@ -78,7 +78,8 @@ def tts_paths() -> list[str]:
     for info in glob.glob(
         "work/i6_experiments/users/dorian_koch/speech_llm/persona_knowledge/KnowledgeConcatMeta.*/info"
     ):
-        text = open(info).read()
+        with open(info) as fh:
+            text = fh.read()
         job = CODES.split("/output/")[0].rsplit("/", 1)[1]  # KnowledgeDialogueCodes.<hash> (mount paths differ)
         if f"{job}/output" not in text.split("PARAMETER: codes:", 1)[-1].split("\n", 1)[0]:
             continue
@@ -250,8 +251,10 @@ argv = [
 for s in TTS:
     argv += ["--tts", s]
 KKS.main(argv)
-rows = [json.loads(line) for line in open(os.path.join(out, "dialogues.jsonl"))]
-summ = json.load(open(os.path.join(out, "summary.json")))
+with open(os.path.join(out, "dialogues.jsonl")) as fh:
+    rows = [json.loads(line) for line in fh]
+with open(os.path.join(out, "summary.json")) as fh:
+    summ = json.load(fh)
 ok_rows = [r for r in rows if r["status"] == "ok"]
 levels = {c for _o, c in ORIG.values()}
 exact = all(round(-r["score"], 6) in levels for r in ok_rows)

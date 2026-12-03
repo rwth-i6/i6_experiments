@@ -99,7 +99,8 @@ rng = np.random.default_rng(7)
 clips = [(rng.standard_normal(int(SR * s)) * 3000).astype(np.int16) for s in (0.7, 1.3, 2.1, 0.4, 3.0)]
 with pa.ipc.new_file(os.path.join(noise_dir, "part0.arrow"), pa.schema([("audio", pa.list_(pa.int16()))])) as w:
     w.write_table(pa.table({"audio": pa.array([c.tolist() for c in clips], type=pa.list_(pa.int16()))}))
-json.dump({"sample_rate": SR, "n_clips": len(clips)}, open(os.path.join(noise_dir, "meta.json"), "w"))
+with open(os.path.join(noise_dir, "meta.json"), "w") as fh:
+    json.dump({"sample_rate": SR, "n_clips": len(clips)}, fh)
 t = np.arange(int(6.0 * SR)) / SR
 env_a = (np.sin(2 * np.pi * 0.5 * t) > 0).astype(np.float32)
 a_w = (0.05 * rng.standard_normal(t.shape[0]) * env_a).astype(np.float32)
@@ -160,14 +161,16 @@ ck(not np.array_equal(s_mut["a"], new_seen[0][1]), "CAN FAIL: the user channel d
 # ------------------------------------------------------------------------------------------------------------------
 print("[2] voice pool")
 pt = read_arrow_table(POOL)
-psum = json.load(open(POOL + ".summary.json"))
+with open(POOL + ".summary.json") as fh:
+    psum = json.load(fh)
 ids = pt.column("voice_id").to_pylist()
 ck(len(ids) == 1000 and len(set(ids)) == 1000, "1,000 distinct voices", f"{len(set(ids))}")
 job_dir = os.path.dirname(os.path.dirname(os.path.realpath(POOL)))
 import ast  # noqa: E402
 
 # the job's exclude_episodes parameter, as Sisyphus recorded it (a finished job's work/ dir is packed away)
-_line = next(ln for ln in open(os.path.join(job_dir, "info")) if ln.startswith("PARAMETER: exclude_episodes: "))
+with open(os.path.join(job_dir, "info")) as fh:
+    _line = next(ln for ln in fh if ln.startswith("PARAMETER: exclude_episodes: "))
 excl = set(ast.literal_eval(_line.split(": ", 2)[2]))
 ck(len(excl) >= 50, "the evaluation episodes were excluded", f"{len(excl)} episodes")
 held_eps = set(read_arrow_table(HELDOUT).column("episode_id").to_pylist())
@@ -218,7 +221,8 @@ print("[3] pilot conversion")
 import soundfile as sf  # noqa: E402
 
 vc = read_arrow_table(PILOT)
-vsum = json.load(open(PILOT + ".summary.json"))
+with open(PILOT + ".summary.json") as fh:
+    vsum = json.load(fh)
 ann = read_arrow_table(os.path.realpath(os.path.join(V6, PILOT_SLICE, "moshi_annotate")))
 tts = read_arrow_table(os.path.realpath(os.path.join(V6, PILOT_SLICE, "chatterbox_inference")))
 n_vc = vc.num_rows
@@ -388,7 +392,8 @@ enc0 = encode_pair(mimi, a0, info0["aug"][0][1], device="cpu", chunk_sec=0.0, mo
 ca0, cu0, _f, _a = decode_codes_row(kt, 0)
 var0 = np.asarray(kt.column("codes_user_aug")[0].as_py(), dtype=np.int16).reshape(3, cu0.shape[0], cu0.shape[1])
 ck(np.array_equal(var0[1], enc0[1]), "variant 1 of row 0 == offline encode of its augmented user waveform")
-summ = json.load(open(os.path.join(tmp, "k", "summary.json")))
+with open(os.path.join(tmp, "k", "summary.json")) as fh:
+    summ = json.load(fh)
 print(f"    worker summary: voices {summ.get('voices')}, augment effects {summ.get('user_augment', {}).get('effects')}")
 
 # ------------------------------------------------------------------------------------------------------------------
@@ -626,14 +631,16 @@ ck(
 
 # ------------------------------------------------------------------------------------------------------------------
 print("[7] renderer + launcher")
-src_f = open(
+with open(
     os.path.join(SETUP, "recipe", "i6_experiments", "users", "dorian_koch", "speech_llm", "finetune_adapters.py")
-).read()
+) as fh:
+    src_f = fh.read()
 ck(
     'if hp.get("knowledge_user_augment"):' in src_f and "knowledge_user_augment: true" in src_f,
     "renderer emits the key only when set",
 )
-src_l = open(os.path.join(LIB, "moshi_family", "personaplex", "finetune_launcher.py")).read()
+with open(os.path.join(LIB, "moshi_family", "personaplex", "finetune_launcher.py")) as fh:
+    src_l = fh.read()
 ck(
     'knowledge_user_augment = bool(cfg.get("knowledge_user_augment", False))' in src_l
     and "knowledge_user_augment=knowledge_user_augment" in src_l,

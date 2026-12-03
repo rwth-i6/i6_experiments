@@ -199,9 +199,11 @@ def job_part():
 
     ctx_real = os.path.realpath("output/persona_v4/window_context_both")
     info = os.path.join(os.path.dirname(os.path.dirname(ctx_real)), "info")
+    with open(info) as f_info:
+        info_lines = list(f_info)
     slices = sorted(
         ln.split("INPUT: ", 1)[1].strip()
-        for ln in open(info)
+        for ln in info_lines
         if ln.startswith("INPUT: ") and "/PodcastDialogueSlice." in ln
     )
     summ, keep = pp.edge_rows_summary(
@@ -221,7 +223,7 @@ def job_part():
     os.makedirs(OUT, exist_ok=True)
     np.save(os.path.join(OUT, "keep.npy"), np.asarray(keep, dtype=np.int64))
     np.save(os.path.join(OUT, "dropped.npy"), np.asarray(dropped, dtype=np.int64))
-    json.dump(summ, open(os.path.join(OUT, "summary.json"), "w"), indent=1)
+    Path(os.path.join(OUT, "summary.json")).write_text(json.dumps(summ, indent=1))
 
     # ---- 4 ----
     lora = ft.PERSONAPLEX_LIB_LORA_ADAPTER

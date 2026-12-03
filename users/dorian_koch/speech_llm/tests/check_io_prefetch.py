@@ -138,9 +138,11 @@ def main():
         frac = iop.resident_fraction(path)
         assert frac < 0.05, f"check 2 cannot fail: a prefetch that reads nothing left {frac:.0%} resident"
         bad = os.path.join(d, "flipped.safetensors")
-        raw = bytearray(open(path, "rb").read())
+        with open(path, "rb") as f_raw:
+            raw = bytearray(f_raw.read())
         raw[-100] ^= 1  # inside the last tensor's data
-        open(bad, "wb").write(bytes(raw))
+        with open(bad, "wb") as f_bad:
+            f_bad.write(bytes(raw))
         assert not same(load_file(bad), ref), "check 1 cannot fail: a flipped byte compared equal"
         print(
             f"[ok] 4 a prefetch with its reads disabled leaves {frac:.0%} resident (check 2 fails); a flipped byte "

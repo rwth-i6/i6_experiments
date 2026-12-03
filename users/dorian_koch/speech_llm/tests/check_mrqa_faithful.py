@@ -65,9 +65,11 @@ def segments(ev: Path):
         ):
             out.append((f"utils.{node.targets[0].id}", ast.get_source_segment(s, node)))
     s, t = tree("score.py")
-    for node in t.body:
-        if isinstance(node, ast.FunctionDef) and node.name == "extract_answer_variants":
-            out.append(("score.extract_answer_variants", ast.get_source_segment(s, node)))
+    out.extend(
+        ("score.extract_answer_variants", ast.get_source_segment(s, node))
+        for node in t.body
+        if isinstance(node, ast.FunctionDef) and node.name == "extract_answer_variants"
+    )
     parsers = {
         ("judge/base.py", "KeywordLLMJudge"): "parse_keyword",
         ("judge/simple_qa.py", "SimpleQALLMJudge"): "parse_simple_qa",
@@ -110,30 +112,36 @@ def check(port_text: str, ev: Path, up) -> list[str]:
             errs.append(f"{const} != upstream {cls}.PROMPT_TEMPLATE")
     # judge routing and the judge's sampling temperature (evaluate.py / open_audio_bench.py / llm/client.py)
     ev_src = (ev / "evaluate.py").read_text()
-    for subset in ("halueval", "trivia_qa", "llama_questions", "web_questions"):
-        if f'"{subset}": (' not in ev_src:
-            errs.append(f"evaluate.py no longer routes {subset}")
+    errs.extend(
+        f"evaluate.py no longer routes {subset}"
+        for subset in ("halueval", "trivia_qa", "llama_questions", "web_questions")
+        if f'"{subset}": (' not in ev_src
+    )
     if "self.llm.temperature = 0.0" not in (ev / "judge/open_audio_bench.py").read_text():
         errs.append("OpenAudioBench judges no longer sample at 0.0")
     client = (ev.parent / "llm/client.py").read_text()
     if 'text_response = text_response.split("\\n")[0]' not in client or "self.temperature = 1.0" not in client:
         errs.append("llm/client.py first-line truncation / default temperature changed")
     base = (ev / "judge/base.py").read_text()
-    for needle in (
-        "if not answer_text or not question_text:",
-        "valid_answers=str(gt_answers) if gt_answers else",
-        "self.max_retries = 3",
-    ):
-        if needle not in base:
-            errs.append(f"judge/base.py changed: {needle!r}")
+    errs.extend(
+        f"judge/base.py changed: {needle!r}"
+        for needle in (
+            "if not answer_text or not question_text:",
+            "valid_answers=str(gt_answers) if gt_answers else",
+            "self.max_retries = 3",
+        )
+        if needle not in base
+    )
     job = (ev.parent / "inference_utils/inference_job.py").read_text()
-    for needle in (
-        'if piece == "<pad>":',
-        "if consecutive > self.max_tail_silence:",
-        'if i < self.trace.get("question_end_step", -1):',
-    ):
-        if needle not in job:
-            errs.append(f"inference_job._check_tail_silence changed: {needle!r}")
+    errs.extend(
+        f"inference_job._check_tail_silence changed: {needle!r}"
+        for needle in (
+            'if piece == "<pad>":',
+            "if consecutive > self.max_tail_silence:",
+            'if i < self.trace.get("question_end_step", -1):',
+        )
+        if needle not in job
+    )
     return errs
 
 

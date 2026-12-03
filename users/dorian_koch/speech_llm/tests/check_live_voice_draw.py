@@ -139,7 +139,10 @@ async def chat(td, vi, voice):
             if server.sessions:
                 break
             await asyncio.sleep(0.1)
-    lines = [json.loads(x) for x in open(man)] if os.path.exists(man) else []
+    lines = []
+    if os.path.exists(man):
+        with open(man) as fh:
+            lines = [json.loads(x) for x in fh]
     return core, server, preview, lines
 
 
@@ -191,7 +194,8 @@ def main() -> int:
 
         dists = glob.glob(DIST)
         if dists:
-            src = open(glob.glob(dists[0] + "/assets/index-*.js")[0]).read()
+            with open(glob.glob(dists[0] + "/assets/index-*.js")[0]) as fh:
+                src = fh.read()
             _, reps = ls._ui_extras(None, None, want, "hi", {want: "Drawn · x"})
             check(
                 all(src.count(old) == n for old, _, n in reps) and any(want in new for _, new, _ in reps),

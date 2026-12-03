@@ -44,6 +44,7 @@ import sys
 import tempfile
 import textwrap
 import types
+from pathlib import Path
 from _launcher_readers import CFG_READERS, function_named
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
@@ -85,7 +86,7 @@ def ck(cond, label, extra=""):
 
 # ---------------------------------------------------------------------------------------------------------------
 print("[1] config defaults == the launcher's; the minimal prompt == persona_prompts'")
-tree = ast.parse(open(LAUNCHER).read())
+tree = ast.parse(Path(LAUNCHER).read_text())
 # The config is read in main() and, since the shared train loader, in train_loader_args / make_train_loader.
 cfg_fns = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name in CFG_READERS]
 assert {f.name for f in cfg_fns} >= {"main"}, "launcher has no main()"
@@ -109,7 +110,7 @@ for key, d in HL.LAUNCHER_DEFAULTS.items():
         f"default of {key!r}",
         f"launcher {launcher_defaults.get(key)!r} / heldout {d!r}",
     )
-pp = ast.parse(open(os.path.join(I6, "persona_prompts.py")).read())
+pp = ast.parse(Path(os.path.join(I6, "persona_prompts.py")).read_text())
 pm = next(
     ast.literal_eval(n.value)
     for n in pp.body
@@ -181,7 +182,7 @@ with torch.no_grad():
 
 # The launcher's loss_step, verbatim: its source cut out of the launcher and executed with main()'s variables.
 ls_node = function_named(tree, "loss_step")
-LOSS_STEP_SRC = textwrap.dedent(ast.get_source_segment(open(LAUNCHER).read(), ls_node))
+LOSS_STEP_SRC = textwrap.dedent(ast.get_source_segment(Path(LAUNCHER).read_text(), ls_node))
 from moshi_family.personaplex.finetune_launcher import _ForwardTrain  # noqa: E402
 
 
@@ -257,7 +258,7 @@ def compare(job_rows, train_rows, items) -> tuple[int, float]:
 
 results = {}
 for cfg_name, cfg_path in CONFIGS.items():
-    cfg = yaml.safe_load(open(cfg_path))
+    cfg = yaml.safe_load(Path(cfg_path).read_text())
     settings = HL.loss_settings(cfg)
     ck(
         settings["text_epad_weight"] == 1.0 and settings["loss_norm"] == "weight",
@@ -285,7 +286,7 @@ for cfg_name, cfg_path in CONFIGS.items():
 
 # ---------------------------------------------------------------------------------------------------------------
 def mutant(old: str, new: str, label: str):
-    src = open(HL_SRC).read()
+    src = Path(HL_SRC).read_text()
     assert old in src, f"mutation anchor gone for {label!r}: {old!r}"
     mod = types.ModuleType("heldout_loss_mutant")
     exec(compile(src.replace(old, new, 1), HL_SRC, "exec"), mod.__dict__)
@@ -300,7 +301,7 @@ def spy_training(mod) -> bool:
     seen = []
     hooks = [m.register_forward_pre_hook(lambda m_, _a: seen.append(m_.training)) for m in core.modules()]
     try:
-        cfg = yaml.safe_load(open(CONFIGS["p5"]))
+        cfg = yaml.safe_load(Path(CONFIGS["p5"]).read_text())
         s = mod.loss_settings(cfg)
         tok = mod.make_tokenizer(s, "cpu")
         core.train()  # the caller's state must not matter
@@ -323,7 +324,7 @@ ck(
 )
 
 print("[4] CAN FAIL: another EPAD weight / loss_norm breaks the parity")
-cfg = yaml.safe_load(open(CONFIGS["p5"]))
+cfg = yaml.safe_load(Path(CONFIGS["p5"]).read_text())
 for old, new, label in (
     (
         '    if s["text_epad_weight"] is not None:\n',
@@ -399,8 +400,8 @@ def _hits(i):
     return [[[float(a), float(b)]] for _w, (a, b), _sp in (words[2], words[5])]
 
 
-json.dump({"num_rows": n_rows, "rows": {str(i): {"assistant": _hits(i)} for i in range(n_rows)}}, open(sp8, "w"))
-cfg8 = yaml.safe_load(open(CONFIGS["p5"]))
+Path(sp8).write_text(json.dumps({"num_rows": n_rows, "rows": {str(i): {"assistant": _hits(i)} for i in range(n_rows)}}))
+cfg8 = yaml.safe_load(Path(CONFIGS["p5"]).read_text())
 s8 = HL.loss_settings(cfg8)
 tok8 = HL.make_tokenizer({**s8, "hf_repo_id": "nvidia/personaplex-7b-v1"}, "cpu")
 core.eval()
@@ -449,7 +450,7 @@ ck(worst_m > 1e-4, "CAN FAIL: a step that drops the word weights is caught", f"m
 # ---------------------------------------------------------------------------------------------------------------
 print("[6] a checkpoint path is available only once consolidated/config.json is written")
 # The job module imports the whole i6 recipe tree (returnn, ...), which this venv lacks: run the function's own source.
-_ph_src = open(os.path.join(I6, "persona_heldout.py")).read()
+_ph_src = Path(os.path.join(I6, "persona_heldout.py")).read_text()
 _fn = next(n for n in ast.parse(_ph_src).body if isinstance(n, ast.FunctionDef) and n.name == "_consolidated_complete")
 _ns = {"os": os}
 exec(ast.get_source_segment(_ph_src, _fn), _ns)
@@ -468,9 +469,9 @@ d = os.path.join(tmp, "checkpoint_000010", "consolidated")
 os.makedirs(d)
 w = os.path.join(d, "model.safetensors")
 ck(not _consolidated_complete(_P(w)), "nothing written -> not available")
-open(w, "wb").close()
+Path(w).write_bytes(b"")
 ck(not _consolidated_complete(_P(w)), "weights without config.json -> not available")
-open(os.path.join(d, "config.json"), "w").write("{}")
+Path(os.path.join(d, "config.json")).write_text("{}")
 ck(_consolidated_complete(_P(w)), "weights + config.json -> available")
 
 print()

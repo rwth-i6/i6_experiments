@@ -24,6 +24,7 @@ Login node, no GPU, ~5 s:
 """
 
 import os
+from pathlib import Path
 import sys
 import tempfile
 
@@ -342,7 +343,9 @@ def main():
     # the circuit breaker in section [5]; this check is the other half.)
     import ast as _ast
 
-    prod_src = open(os.path.join(SETUP, "recipe/i6_experiments/users/dorian_koch/speech_llm/podcast_ingest.py")).read()
+    prod_src = Path(
+        os.path.join(SETUP, "recipe/i6_experiments/users/dorian_koch/speech_llm/podcast_ingest.py")
+    ).read_text()
     tree = _ast.parse(prod_src)
     cls = next(
         (n for n in _ast.walk(tree) if isinstance(n, _ast.ClassDef) and n.name == "PodcastCodesTrainData"),
@@ -350,7 +353,9 @@ def main():
     )
     assert cls is not None, "PodcastCodesTrainData is gone -- the codes corpus has no producer"
     emitted = {n.value for n in _ast.walk(cls) if isinstance(n, _ast.Constant) and isinstance(n.value, str)}
-    loader_src = open(os.path.join(SETUP, "recipe/speech_llm/full_duplex/moshi_family/train_data_common.py")).read()
+    loader_src = Path(
+        os.path.join(SETUP, "recipe/speech_llm/full_duplex/moshi_family/train_data_common.py")
+    ).read_text()
     dec = loader_src.split("def decode_codes_row")[1].split("\ndef ")[0]
     required = {"codes_assistant", "codes_user", "n_codebooks", "n_frames", "frame_rate", "alignments"}
     missing_in_loader = {c for c in required if f'"{c}"' not in dec}

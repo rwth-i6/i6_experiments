@@ -70,7 +70,8 @@ for name, d in (("arrow", arrow_dir), ("wav", wav_dir)):
     ck([r["transcription"] for r in rows] == ["len 16000", "len 8000", "len 24000"], f"{name}: per-clip text")
 
 print("[2] CAN FAIL: set(clips) on the lazy arrow store")
-src = open(SRC).read()
+with open(SRC) as f:
+    src = f.read()
 old = "    keys = set(clips.keys())"
 assert old in src, "mutation anchor gone"
 mut = types.ModuleType("pk_mutant")

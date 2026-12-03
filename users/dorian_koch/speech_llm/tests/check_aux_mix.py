@@ -27,6 +27,7 @@ moshi_family venv, CPU, ~3 min (setup root):
 """
 
 import os
+from pathlib import Path
 import sys
 import tempfile
 
@@ -143,12 +144,16 @@ for name, kw in (
         check(f"[4] refuses {name}", True)
 
 # ---- 5: render ----------------------------------------------------------------------------------------------------
-src_ft = open(os.path.join(SETUP, "recipe/i6_experiments/users/dorian_koch/speech_llm/finetune_adapters.py")).read()
+src_ft = Path(
+    os.path.join(SETUP, "recipe/i6_experiments/users/dorian_koch/speech_llm/finetune_adapters.py")
+).read_text()
 check(
     "[5] finetune renders aux_data / aux_share / aux_train_rows",
     all(f"{k}: " in src_ft for k in ("aux_data", "aux_share", "aux_train_rows")),
 )
-src_l = open(os.path.join(SETUP, "recipe/speech_llm/full_duplex/moshi_family/personaplex/finetune_launcher.py")).read()
+src_l = Path(
+    os.path.join(SETUP, "recipe/speech_llm/full_duplex/moshi_family/personaplex/finetune_launcher.py")
+).read_text()
 check("[5] launcher reads them", all(f'cfg.get("{k}")' in src_l for k in ("aux_data", "aux_share", "aux_train_rows")))
 print("ALL PASS" if not FAILS else f"FAILED: {FAILS}")
 sys.exit(1 if FAILS else 0)

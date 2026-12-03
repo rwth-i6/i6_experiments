@@ -245,9 +245,11 @@ def unpruned_launchers(moshi_family_dir: Path) -> list:
             continue
         # The PersonaPlex heads layout keeps ONE flat sidecar, rewritten in place: nothing to prune there.
         calls = [i for i in calls if 'out_dir / "consolidated", step=step' not in src[i : i + 80]]
-        for i in calls:
-            if "prune_optimizer_state(" not in src[i : i + 400]:
-                bad.append(f"{f.relative_to(moshi_family_dir)}:{src.count(chr(10), 0, i) + 1}")
+        bad.extend(
+            f"{f.relative_to(moshi_family_dir)}:{src.count(chr(10), 0, i) + 1}"
+            for i in calls
+            if "prune_optimizer_state(" not in src[i : i + 400]
+        )
     return bad
 
 

@@ -119,15 +119,16 @@ def child(mode: str, mutant: str | None, out: str) -> None:
     rows = sorted(f"{type(j).__name__}\t{j._sis_id().rsplit('.', 1)[-1]}" for j in jobs)
     n_free = collections.Counter(type(j).__name__ for j in jobs if lfh.job_is_label_free(j))
     renamed_targets = sorted(t.name for t in tk.sis_graph.targets if PREFIX in t.name)
-    json.dump(
-        {
-            "rows": rows,
-            "label_free": n_free,
-            "renamed_targets": renamed_targets,
-            "collisions": [list(map(str, c)) for c in lfh.label_collisions()],
-        },
-        open(out, "w"),
-    )
+    with open(out, "w") as fh:
+        json.dump(
+            {
+                "rows": rows,
+                "label_free": n_free,
+                "renamed_targets": renamed_targets,
+                "collisions": [list(map(str, c)) for c in lfh.label_collisions()],
+            },
+            fh,
+        )
 
 
 def unit() -> None:
@@ -271,7 +272,8 @@ def main() -> int:
     if FAILURES and not all(os.path.exists(o) for o in outs.values()):
         print(f"\nFAILED: {len(FAILURES)}")
         return 1
-    base, ren = (json.load(open(outs[m])) for m in ("base", "rename"))
+    with open(outs["base"]) as fb, open(outs["rename"]) as fr:
+        base, ren = json.load(fb), json.load(fr)
     check(
         len(ren["renamed_targets"]) > 0,
         f"the rename took effect ({len(ren['renamed_targets'])} outputs carry {PREFIX})",

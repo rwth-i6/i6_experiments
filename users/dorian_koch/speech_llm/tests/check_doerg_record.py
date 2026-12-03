@@ -160,7 +160,8 @@ def main() -> int:
                 raw, _ = sf.read(e["recording_raw_input"])
                 check(st.ndim == 2 and st.shape[1] == 2 and sr == SR, "1f stereo at 24 kHz")
                 check(abs(raw.size / SR - 3.0) < 0.2, f"1g raw input ~ the 3.0 s sent ({raw.size / SR:.2f} s)")
-                doc = json.load(open(e["recording_json"]))
+                with open(e["recording_json"]) as f_rec:
+                    doc = json.load(f_rec)
                 pf = doc.get("per_frame", {})
                 n = doc["session"]["frames"]
                 check(

@@ -13,6 +13,7 @@ Run from the setup root: ``CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments
 
 import importlib.util
 import os
+from pathlib import Path
 import sys
 import tempfile
 
@@ -38,7 +39,7 @@ for line in sys.stdin:
     sys.stdout.flush()
 """
 srv = os.path.join(tmp, "fake_server.py")
-open(srv, "w").write(SERVER)
+Path(srv).write_text(SERVER)
 
 
 def client(mode, timeout_s=10.0):

@@ -26,6 +26,7 @@ import ast
 import glob
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 import tempfile
@@ -186,8 +187,11 @@ def run_slicer(tag, *extra):
     )
     rows = [r for p in sorted(glob.glob(os.path.join(out, "parts", "part_*"))) for r in load_from_disk(p)]
     rej = os.path.join(out, "rejected.jsonl")
-    rejected = [json.loads(line) for line in open(rej)] if os.path.exists(rej) else []
-    return rows, rejected, json.load(open(os.path.join(out, "summary.json")))
+    rejected = []
+    if os.path.exists(rej):
+        with open(rej) as f:
+            rejected = [json.loads(line) for line in f]
+    return rows, rejected, json.loads(Path(os.path.join(out, "summary.json")).read_text())
 
 
 rows_off, rej_off, sum_off = run_slicer("off")
@@ -209,7 +213,7 @@ print(
 )
 
 # ---- 4. wiring ------------------------------------------------------------------------------------
-jobsrc = open("recipe/i6_experiments/users/dorian_koch/speech_llm/podcast_ingest.py").read()
+jobsrc = Path("recipe/i6_experiments/users/dorian_koch/speech_llm/podcast_ingest.py").read_text()
 cls = next(n for n in ast.walk(ast.parse(jobsrc)) if isinstance(n, ast.ClassDef) and n.name == "PodcastDialogueSlice")
 init = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "__init__")
 kw = {a.arg: d for a, d in zip(init.args.kwonlyargs, init.args.kw_defaults)}

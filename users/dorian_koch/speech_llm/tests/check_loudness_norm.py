@@ -233,7 +233,8 @@ row = {
     "provenance_json": json.dumps(prov),
 }
 man = os.path.join(tmp, "man.jsonl")
-open(man, "w").write(json.dumps(row) + "\n")
+with open(man, "w") as fh:
+    fh.write(json.dumps(row) + "\n")
 aug = {"variants": 1, "seed": 0, "augment": {"gain_prob": 1.0}}
 sys.argv = [
     "podcast_mimi_encode.py",

@@ -305,20 +305,22 @@ def main():
                 isinstance(c, ast.Call)
                 and getattr(c.func, "attr", getattr(c.func, "id", "")) == "DistributedDataParallel"
             ):
-                for k in c.keywords:
-                    # anything but a literal False: a config-driven value defaulted to True for old-epoch arms
-                    if k.arg == "static_graph" and not (isinstance(k.value, ast.Constant) and k.value.value is False):
-                        found.append(f"{name}:{c.lineno}: DistributedDataParallel(static_graph={ast.unparse(k.value)})")
+                # anything but a literal False: a config-driven value defaulted to True for old-epoch arms
+                found.extend(
+                    f"{name}:{c.lineno}: DistributedDataParallel(static_graph={ast.unparse(k.value)})"
+                    for k in c.keywords
+                    if k.arg == "static_graph" and not (isinstance(k.value, ast.Constant) and k.value.value is False)
+                )
         # Any .forward*() METHOD call inside loss_step (forward_train included): the bug-3 shape.
         for fn in ast.walk(tree):
             if isinstance(fn, ast.FunctionDef) and fn.name == "loss_step":
-                for c in ast.walk(fn):
-                    if (
-                        isinstance(c, ast.Call)
-                        and isinstance(c.func, ast.Attribute)
-                        and c.func.attr.startswith("forward")
-                    ):
-                        found.append(f"{name}:{c.lineno}: loss_step calls .{c.func.attr}()")
+                found.extend(
+                    f"{name}:{c.lineno}: loss_step calls .{c.func.attr}()"
+                    for c in ast.walk(fn)
+                    if isinstance(c, ast.Call)
+                    and isinstance(c.func, ast.Attribute)
+                    and c.func.attr.startswith("forward")
+                )
         return found
 
     offenders = [o for p in launchers for o in offenders_in(str(p.relative_to(FULL_DUPLEX)), p.read_text())]

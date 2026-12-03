@@ -292,7 +292,8 @@ def main() -> int:
     bank = [{"id": "jre00", "name": "A"}, {"id": "jre01", "name": "B"}]
     dists = glob.glob(DIST)
     if dists:
-        src = open(glob.glob(dists[0] + "/assets/index-*.js")[0]).read()
+        with open(glob.glob(dists[0] + "/assets/index-*.js")[0]) as fh:
+            src = fh.read()
         for pt in (False, True):
             _, reps = ls._ui_extras(bank, None, "jre:jre00", None, None, pt)
             found = all(src.count(old) == n for old, _, n in reps)

@@ -97,8 +97,8 @@ def check_written():
     with tempfile.TemporaryDirectory() as d:
         j, m = os.path.join(d, "c.json"), os.path.join(d, "c.md")
         write_card(job, j, m)
-        payload = json.load(open(j))
-        md = open(m).read()
+        payload = json.loads(Path(j).read_text())
+        md = Path(m).read_text()
     check(payload["job"] == job._sis_id() and payload["notes"] == ["a", "b"], "card JSON carries the job id + fields")
     check("**change**" in md and "- b" in md, "card Markdown renders headings + list items")
     check(hasattr(job, "out_card") and not hasattr(sft(), "out_card"), "out_card only on carded jobs")

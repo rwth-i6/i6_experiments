@@ -46,7 +46,8 @@ job = HeadTranscriptQuestions(**kw, hypotheses_sha256=file_sha256(hyps))
 job.out_questions = tk.Path(os.path.join(tmp, "out_questions.jsonl"))
 job.out_stats = tk.Path(os.path.join(tmp, "out_stats.json"))
 job.run()
-assert json.loads(open(job.out_questions.get_path()).readline())["question"] == "who wrote it"
+with open(job.out_questions.get_path()) as f_q:
+    assert json.loads(f_q.readline())["question"] == "who wrote it"
 bad = HeadTranscriptQuestions(**kw, hypotheses_sha256="0" * 64)
 bad.out_questions, bad.out_stats = job.out_questions, job.out_stats
 try:

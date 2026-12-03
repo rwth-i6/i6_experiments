@@ -132,7 +132,8 @@ with open(os.path.join(tmp, "asr.json"), "w") as f:
 job = mtr.MTRJudge(asr_results=tk.Path(os.path.join(tmp, "asr.json")), dimension="safety")
 job.out_file = tk.Path(os.path.join(tmp, "scores.json"))
 job.run()
-res = json.load(open(os.path.join(tmp, "scores.json")))
+with open(os.path.join(tmp, "scores.json")) as fh:
+    res = json.load(fh)
 assert [r["dialogue_id"] for r in res["per_round"]] == list(range(150)), "per_round not in row order"
 assert all(r["score"] == float(r["dialogue_id"] % 2) for r in res["per_round"]), "a row got another row's score"
 assert state.finished != list(range(150)), "judge calls completed in order: order check vacuous"

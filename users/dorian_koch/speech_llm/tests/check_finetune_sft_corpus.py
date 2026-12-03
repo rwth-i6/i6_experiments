@@ -129,7 +129,8 @@ def main():
     job = haru_job(root, train_data, 300)
     try:
         finetune.write_finetune_config(job, finetune.HARU_LIB_ADAPTER)
-        cfg = open(job.out_config.get()).read()
+        with open(job.out_config.get()) as f_cfg:
+            cfg = f_cfg.read()
         check("max_steps: 300" in cfg and a in cfg, "2. write_finetune_config on the SFT corpus at max_s 300")
     except Exception as e:  # noqa: BLE001
         check(False, f"2. write_finetune_config on the SFT corpus at max_s 300 raised {type(e).__name__}: {e}")

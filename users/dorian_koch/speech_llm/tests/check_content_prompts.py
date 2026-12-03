@@ -35,6 +35,7 @@ Recipe venv, login node, ~10 s:
 import contextlib
 import json
 import os
+from pathlib import Path
 import sys
 import tempfile
 import types
@@ -435,7 +436,7 @@ for r in fh3:
 assert set(got) == set(zip(fh["id"], fh["side"])) and all(set(v) == set(job3.levels) for v in got.values())
 caps = {lv: cap for lv, (_k, cap) in pp.content_levels(s3).items()}
 assert all(r["n_words"] <= caps[r["level"]] for r in fh3) and all(r["text"].startswith(OP + " ") for r in fh3)
-summ3 = json.load(open(os.path.join(tmp, "fh3_summary.json")))
+summ3 = json.loads(Path(os.path.join(tmp, "fh3_summary.json")).read_text())
 assert set(summ3["levels"]) == set(job3.levels)
 # a detailed reply over ITS cap (61 > 60) retries the whole call; the other levels are never written alone
 calls["v3_over"] = {fh_seen[0][:40]}

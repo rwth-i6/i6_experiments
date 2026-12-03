@@ -51,7 +51,8 @@ for root in ROOTS:
     for path in sorted(glob.glob(os.path.join(root, "**", "*.py"), recursive=True)):
         if "/tests/" in path:
             continue
-        bad += offenders(open(path).read(), path)
+        with open(path) as f:
+            bad += offenders(f.read(), path)
 old = 'def run(self):\n    ds = Dataset.from_generator(rows, features=f, cache_dir=os.path.abspath("hf_gen_cache"))\n'
 assert offenders(old, "old"), "the pre-fix PodcastCodesTrainData call is not flagged"
 print("  ok   can fail: a cache_dir nobody deletes is flagged")

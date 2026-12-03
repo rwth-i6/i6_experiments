@@ -632,9 +632,11 @@ def check_moshirag():
     for mod in m_err.lm_gen.lm_model.modules():
         st = getattr(mod, "_streaming_state", None)
         for k, v in vars(st).items() if st is not None else ():
-            for x in v if isinstance(v, (list, tuple)) else (v,):
-                if isinstance(x, torch.Tensor) and (x.requires_grad or x.grad_fn is not None):
-                    graphed.append(f"{type(mod).__name__}.{k}")
+            graphed.extend(
+                f"{type(mod).__name__}.{k}"
+                for x in (v if isinstance(v, (list, tuple)) else (v,))
+                if isinstance(x, torch.Tensor) and (x.requires_grad or x.grad_fn is not None)
+            )
     check(not graphed, f"no streaming-state tensor carries a graph after a run ({sorted(set(graphed))[:4]})")
     check(min(leftover) > 0, "a clip ends with unconsumed reference rows pending (the state a reset must clear)")
     check(first_ok, "clip 1 on the reused instance == clip 1 alone")

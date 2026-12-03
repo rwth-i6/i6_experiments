@@ -152,7 +152,7 @@ def check_epoch_arithmetic_is_per_corpus():
         CorpusManifest.run(job)
         import json
 
-        m = json.load(open(out_j))
+        m = json.loads(Path(out_j).read_text())
         drawn = 2 * 60 * 10 / 3600  # 0.333 h
         assert abs(m["run"]["total_audio_drawn_h"] - drawn) < 1e-9, m["run"]
         eps = m["run"]["epochs_per_corpus"]
@@ -191,7 +191,7 @@ def check_no_slack_rows_are_counted():
         )
         import json
 
-        c = json.load(open(out_j))["corpora"][0]
+        c = json.loads(Path(out_j).read_text())["corpora"][0]
         assert c["rows_with_no_slack"] == 2, c
     print("[ok] rows whose length equals the window (a fixed crop) are counted, not hidden")
 

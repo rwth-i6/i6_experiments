@@ -194,12 +194,12 @@ def analyse(src: str, core_src: str | None = None) -> tuple[dict, list[str], dic
             ddp_names |= {k for k in map(_target_key, n.targets) if k is not None}
     loss_steps = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "loss_step"]
     ls_calls = [c for fn in loss_steps for c in ast.walk(fn) if isinstance(c, ast.Call)]
-    for c in ls_calls:
-        if isinstance(c.func, ast.Attribute) and c.func.attr.startswith("forward"):
-            problems.append(
-                f"line {c.lineno}: loss_step calls .{c.func.attr}() -- that bypasses DDP's reducer (no grad "
-                f"sync) and FSDP's all-gather; call the (wrapped) module instead"
-            )
+    problems.extend(
+        f"line {c.lineno}: loss_step calls .{c.func.attr}() -- that bypasses DDP's reducer (no grad "
+        f"sync) and FSDP's all-gather; call the (wrapped) module instead"
+        for c in ls_calls
+        if isinstance(c.func, ast.Attribute) and c.func.attr.startswith("forward")
+    )
     calls_wrapper = any(_target_key(c.func) in ddp_names for c in ls_calls)
     impl["ddp"] = bool(ddp_names) and calls_wrapper
     reads_world = any(isinstance(n, ast.Constant) and n.value == "WORLD_SIZE" for n in ast.walk(tree))
@@ -223,12 +223,12 @@ def analyse(src: str, core_src: str | None = None) -> tuple[dict, list[str], dic
 
     # sharded (FSDP2) full finetune: an explicit master dtype, and collective callbacks
     shard_calls = [c for c in calls if _name(c.func) == "shard_for_full_ft"]
-    for c in shard_calls:
-        if "master_dtype" not in _kw(c):
-            problems.append(
-                f"line {c.lineno}: shard_for_full_ft(...) without an explicit master_dtype= -- say whether the "
-                f"sharded params are fp32 masters (bf16 AdamW updates round away at lr ~1e-6)"
-            )
+    problems.extend(
+        f"line {c.lineno}: shard_for_full_ft(...) without an explicit master_dtype= -- say whether the "
+        f"sharded params are fp32 masters (bf16 AdamW updates round away at lr ~1e-6)"
+        for c in shard_calls
+        if "master_dtype" not in _kw(c)
+    )
     tcfg = [c for c in calls if _name(c.func) == "TrainConfig"]
     if shard_calls and not any(
         "sharded_callbacks" in _kw(c)
@@ -247,9 +247,11 @@ def analyse(src: str, core_src: str | None = None) -> tuple[dict, list[str], dic
         if _name(c.func).endswith("_loss"):
             by_fn.setdefault(_name(c.func), []).append(c)
     for fn, cs in by_fn.items():
-        for c in cs:
-            if any(k.arg is None for k in c.keywords):
-                problems.append(f"line {c.lineno}: {fn}(**...) -- spell the loss keywords out so they can be compared")
+        problems.extend(
+            f"line {c.lineno}: {fn}(**...) -- spell the loss keywords out so they can be compared"
+            for c in cs
+            if any(k.arg is None for k in c.keywords)
+        )
         sets = {c.lineno: set(_kw(c)) for c in cs}
         union = set().union(*sets.values())
         for ln, s in sets.items():

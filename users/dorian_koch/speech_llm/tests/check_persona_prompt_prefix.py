@@ -288,14 +288,26 @@ old_ids = list(spm.encode(wrap_with_system_tags(fancy)))  # the pre-fix encode
 assert byte_pieces(old_ids), "guard is vacuous: the raw encode produced no byte-fallback pieces"
 # Every other caller must go through the helper: no raw `encode(wrap_with_system_tags(` left.
 pkg = os.path.dirname(components.__file__)
+
+
+def _read(f):
+    with open(f) as fh:
+        return fh.read()
+
+
+def _lines(f):
+    with open(f) as fh:
+        return list(fh)
+
+
 raw = [
     f"{os.path.basename(f)}:{i + 1}"
     for f in sorted(glob.glob(os.path.join(pkg, "*.py")))
-    for i, line in enumerate(open(f))
+    for i, line in enumerate(_lines(f))
     if re.search(r"encode\(\s*wrap_with_system_tags\((?!normalize_prompt_text\()", line)
 ]
 assert not raw, f"system prompt encoded without normalisation at {raw}"
-users = [os.path.basename(f) for f in glob.glob(os.path.join(pkg, "*.py")) if "encode_system_prompt(" in open(f).read()]
+users = [os.path.basename(f) for f in glob.glob(os.path.join(pkg, "*.py")) if "encode_system_prompt(" in _read(f)]
 assert {"selfplay.py", "offline.py", "train_data.py", "components.py"} <= set(users), users
 print(
     f"[5] persona text: {len(components.PROMPT_ASCII_MAP)} characters mapped to ASCII; training == engine == ASCII ids "

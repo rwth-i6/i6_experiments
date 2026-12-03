@@ -18,6 +18,7 @@ import ast
 import contextlib
 import json
 import os
+from pathlib import Path
 import re
 import sys
 import tempfile
@@ -171,7 +172,7 @@ def survives_cut_write(ensure) -> bool:
             f.write(json.dumps(jobs)[:123])
         ensure(p, jobs)
         try:
-            ok = json.load(open(p)) == jobs
+            ok = json.loads(Path(p).read_text()) == jobs
         except ValueError:
             return False
         return ok and ensure(p, jobs) is False and not [x for x in os.listdir(d) if x != "jobs.json"]
@@ -199,7 +200,7 @@ print(
     + "resume_json: a complete manifest resumes without rebuilding; a cut one is rebuilt"
 )
 ensure_ok = ensure_ok and resume_ok
-bad = {path: m for path, pats in SITES.items() if (m := missing(open(path).read(), pats))}
+bad = {path: m for path, pats in SITES.items() if (m := missing(Path(path).read_text(), pats))}
 if not ensure_ok:
     bad["ensure_json"] = ["truncated file reused"]
 old = 'sf.write(\n    str(out / "audio" / f"{file_id}.flac"),\n'

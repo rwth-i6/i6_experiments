@@ -370,11 +370,16 @@ def _try_branches_cover(src, needed):
     return all(needed <= _bound(b) for t in tries for b in [t.body, *[h.body for h in t.handlers]])
 
 
+def _read(p):
+    with open(p) as fh:
+        return fh.read()
+
+
 def _i6_namespace(judge_src=None, bench_src=None):
     """The i6 originals, cut out by AST (``selfplay_bench`` / ``selfplay_judge`` import sisyphus). The shared transcript
     builder / parser come ONLY from what the real files' ``dialogue_text`` imports bind (``_dialogue_bindings``)."""
-    judge = _dialogue_bindings(judge_src or open(os.path.join(I6, "selfplay_judge.py")).read(), "selfplay_judge.py")
-    bench = _dialogue_bindings(bench_src or open(os.path.join(I6, "selfplay_bench.py")).read(), "selfplay_bench.py")
+    judge = _dialogue_bindings(judge_src or _read(os.path.join(I6, "selfplay_judge.py")), "selfplay_judge.py")
+    bench = _dialogue_bindings(bench_src or _read(os.path.join(I6, "selfplay_bench.py")), "selfplay_bench.py")
     ns = {"json": json, "hashlib": __import__("hashlib"), **bench}
     ns["EMPTY_TRANSCRIPT"] = judge["EMPTY_TRANSCRIPT"]  # KeyError = selfplay_judge no longer provides it
     ns["two_sided_transcript"] = judge["two_sided_transcript"]
@@ -382,7 +387,7 @@ def _i6_namespace(judge_src=None, bench_src=None):
         ("selfplay_bench.py", ("SPJ2_METRICS", "SPJ2_REASON_CHARS", "SPJ2_RUBRICS", "_ITEM_SCHEMA", "SPJ2_JSON_SCHEMA",
                                "render_judge_message", "parse_judge_reply")),
     ):  # fmt: skip
-        src = open(os.path.join(I6, fname)).read()
+        src = _read(os.path.join(I6, fname))
         tree = ast.parse(src)
         for node in tree.body:
             tgt = node.name if isinstance(node, ast.FunctionDef) else (
@@ -411,9 +416,9 @@ class StubJudge(SelfPlayJudgeReward):
 
 def check_dialogue_imports():
     """The benchmark modules' and the reward's real imports provide the shared names (and a dropped name fails)."""
-    judge_src = open(os.path.join(I6, "selfplay_judge.py")).read()
-    bench_src = open(os.path.join(I6, "selfplay_bench.py")).read()
-    reward_src = open(os.path.join(FD, "moshi_family", "rl", "selfplay_reward.py")).read()
+    judge_src = _read(os.path.join(I6, "selfplay_judge.py"))
+    bench_src = _read(os.path.join(I6, "selfplay_bench.py"))
+    reward_src = _read(os.path.join(FD, "moshi_family", "rl", "selfplay_reward.py"))
     need_j, need_b = {"EMPTY_TRANSCRIPT", "two_sided_transcript"}, {"parse_reply"}
     need_r = need_j | need_b
     check("selfplay_judge binds EMPTY_TRANSCRIPT + two_sided_transcript from dialogue_text on every import path",
@@ -543,7 +548,8 @@ def check_source():
                  "voice_codes_other": np.ones(16, np.int16)} for i in range(30)]  # fmt: skip
         Dataset.from_list(rows).save_to_disk(os.path.join(d, "ds"))
         man = os.path.join(d, "m.json")
-        json.dump({"scenarios": os.path.join(d, "ds"), "n_probe": 4, "seed": 0}, open(man, "w"))
+        with open(man, "w") as f:
+            json.dump({"scenarios": os.path.join(d, "ds"), "n_probe": 4, "seed": 0}, f)
         src = ps.SelfPlayScenarioSource(man, length=(20.0, 60.0, 40), draws_per_step=4, log=lambda *_: None)
         draws = [src.sample(AXIS_SELFPLAY) for _ in range(44)]
         pairs_ok = all(a.meta["scenario_id"] == b.meta["scenario_id"] and (a.meta["side"], b.meta["side"]) == (0, 1)

@@ -115,7 +115,7 @@ def check_run_dir_is_digested():
         )
         ResultNotify.run(job)
 
-        digest = json.load(open(digest_path))
+        digest = json.loads(Path(digest_path).read_text())
         entry = digest["results"]["run_dir"]
         assert "metrics" in entry, (
             f"the digest for a run_dir carries {sorted(entry)} -- no 'metrics'. A training arm's only "
@@ -125,7 +125,7 @@ def check_run_dir_is_digested():
         ev = entry["metrics"]["metrics.eval.jsonl"]["eval_loss"]
         assert (ev["first"], ev["last"]) == (1.42, 1.10), ev
         # And the central log really got a line with those numbers in it.
-        line = json.loads(open(os.path.join(tmp, "RESULTS.jsonl")).read().strip())
+        line = json.loads(Path(tmp, "RESULTS.jsonl").read_text().strip())
         assert line["tag"] == "train_a17_diag", line
         assert "1.1" in json.dumps(line["summary"]), (
             "RESULTS.jsonl line does not carry the eval loss -- scanning it at session start would "
@@ -197,7 +197,7 @@ def check_graph_coverage():
 def check_empty_and_malformed_are_survivable():
     with tempfile.TemporaryDirectory() as tmp:
         p = os.path.join(tmp, "metrics.train.jsonl")
-        open(p, "w").write('{"step": 1, "loss": 1.0}\n\n{"step": 2, "loss":\n')  # torn final line
+        Path(p).write_text('{"step": 1, "loss": 1.0}\n\n{"step": 2, "loss":\n')  # torn final line
         s = summarize_metrics_jsonl(p)
         assert s["rows"] == 1 and s["loss"]["last"] == 1.0, s
         empty = os.path.join(tmp, "empty.jsonl")

@@ -226,7 +226,8 @@ print("[ok] p2/p3 hparams carry no perf switch and render none")
 # p2's config as it was written on 2026-09-23, before the switches existed: re-render it byte for byte.
 P2_DIR = "work/i6_experiments/users/dorian_koch/speech_llm/finetune/SpeechFinetune.iAOoYovkkDAI/output"
 if os.path.exists(os.path.join(P2_DIR, "config.yaml")):
-    real = open(os.path.join(P2_DIR, "config.yaml")).read()
+    with open(os.path.join(P2_DIR, "config.yaml")) as f_real:
+        real = f_real.read()
     job = _FakeJob(_FakePath(yaml.safe_load(real)["train_data"]), hparams=P2_TRAINED_HPARAMS, adapter=ppx)
     job.out_rundir = _FakePath(yaml.safe_load(real)["out_dir"])
     job.duration_sec = 60

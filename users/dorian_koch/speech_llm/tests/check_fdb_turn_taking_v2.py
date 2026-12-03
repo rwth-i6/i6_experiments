@@ -56,7 +56,8 @@ def checks(mod, tmp):
     per = {}
     # per-clip values straight from the scorer's own functions
     for c in CLIPS:
-        T = json.load(open(os.path.join(tmp, c, "turn_taking.json")))[0]["timestamp"][0]
+        with open(os.path.join(tmp, c, "turn_taking.json")) as f_tt:
+            T = json.load(f_tt)[0]["timestamp"][0]
         per[c] = mod.score_clip(T, mod.clip_segments(os.path.join(tmp, c), FORK_EVAL))
     # [1] v1 columns == the fork's v1 scorer
     if not (

@@ -184,9 +184,11 @@ def render(run):
 
 def config_errors(run) -> list:
     cfg, hp, errs = render(run), run.hparams, []
-    for k in ("train_word_spans", "aux_data", "aux_train_rows", "aux_train_row_weights", "aux_train_word_spans"):
-        if hp.get(k) is None or cfg.get(k) != hp[k].get():
-            errs.append(f"config {k} {cfg.get(k)!r}")
+    errs.extend(
+        f"config {k} {cfg.get(k)!r}"
+        for k in ("train_word_spans", "aux_data", "aux_train_rows", "aux_train_row_weights", "aux_train_word_spans")
+        if hp.get(k) is None or cfg.get(k) != hp[k].get()
+    )
     if cfg.get("train_word_weight") != 0.0 or cfg.get("train_word_pad_frames") != 1 or cfg.get("aux_share") != 0.35:
         errs.append(
             f"config weight / pad / share {cfg.get('train_word_weight')}, {cfg.get('train_word_pad_frames')}, "

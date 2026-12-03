@@ -94,7 +94,8 @@ def fixtures(table, rows, name, seed):
             sides[side] = [[[float(words[i][1][0]), float(words[i][1][1])]] for i in pick]
         if sides:
             spans[str(int(row))] = sides
-    json.dump({"num_rows": table.num_rows, "rows": spans}, open(f"{tmp}/{name}_spans.json", "w"))
+    with open(f"{tmp}/{name}_spans.json", "w") as fh:
+        json.dump({"num_rows": table.num_rows, "rows": spans}, fh)
     return w, td.load_word_spans(f"{tmp}/{name}_spans.json", table.num_rows)
 
 
