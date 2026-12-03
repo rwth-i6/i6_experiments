@@ -1386,5 +1386,8 @@
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/check_rl_review_fixes.py": {
   "env": "venv:moshi_family_venv_v1"
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/check_latent_rl_review.py": {
+  "env": "venv:moshi_family_venv_v1"
  }
 }
