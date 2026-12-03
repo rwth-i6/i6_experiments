@@ -3,8 +3,9 @@
 Each conversation takes one training window's two sides -- per side its own persona prompt (at a
 chosen level) and its own speaker's voice prompt, from ``AttachPersonaPrompts(with_other_side=True)``
 -- and lets two models talk for ``duration_sec``, each hearing the other's output codes. The worker
-is ``moshi_family.personaplex.selfplay`` (see its docstring for the frame-level protocol); the output
-is one arrow dataset of codes + text streams per conversation, in the podcast codes schema.
+is ``moshi_family.duplex.selfplay_bench`` (every family; PersonaPlex's frame-level protocol:
+``moshi_family.personaplex.selfplay``); the output is one arrow dataset of the audio + text streams
+per conversation (PersonaPlex: codes, in the podcast codes schema).
 """
 
 from __future__ import annotations
@@ -26,9 +27,8 @@ class PersonaSelfPlay(Job):
     PersonaPlex), with its ``lora_rank_*``; or (2026-09-23, p5) a FULL finetune's ``model.safetensors`` with
     ``lora_rank_*`` None -- the engine then overlays the whole state dict, no LoRA wrapping.
     ``label_*`` name the models in the output rows. ``family`` (2026-11-27): ``personaplex`` (the default; the
-    PersonaPlex worker, codes exchanged) or a waveform family behind the duplex seam (``haru``: the worker
-    ``moshi_family.duplex.selfplay_bench``, both sides one model, so ``overlay_a == overlay_b``; ``hf_repo`` is that
-    family's repo)."""
+    codes exchanged) or a waveform family behind the duplex seam (``haru``: waveforms exchanged, its own sampler;
+    ``hf_repo`` is that family's repo). One worker for both: ``moshi_family.duplex.selfplay_bench``."""
 
     def __init__(
         self,
@@ -51,16 +51,16 @@ class PersonaSelfPlay(Job):
         text_sampler: str | None = None,
         family: str = "personaplex",
     ):
-        """Arguments: the class docstring. A waveform ``family`` takes one model for both sides and its own sampler."""
+        """Arguments: the class docstring. ``text_sampler`` is PersonaPlex-only."""
         # A LoRA rank needs its adapter; an overlay without a rank is a full state dict (full finetune).
         assert not (overlay_a is None and lora_rank_a is not None) and not (
             overlay_b is None and lora_rank_b is not None
         )
         assert text_sampler in (None, "two_stage"), text_sampler
         assert family in ("personaplex", "haru"), family
-        assert family == "personaplex" or (
-            overlay_a == overlay_b and lora_rank_a == lora_rank_b and temp_text is None and text_sampler is None
-        ), "a waveform family: one model on both sides, its own sampler"
+        assert family == "personaplex" or text_sampler is None, "text_sampler is a PersonaPlex sampler"
+        # a Haru overlay is a LoRA adapter (no full state dicts)
+        assert family == "personaplex" or ((overlay_a is None or lora_rank_a) and (overlay_b is None or lora_rank_b))
         self.family = family
         self.data = data
         self.venv_python_path = venv_python_path
@@ -114,42 +114,12 @@ class PersonaSelfPlay(Job):
 
     def run(self):
         env = worker_env(offline=True)
-        if getattr(self, "family", "personaplex") != "personaplex":
-            cmd = [self.venv_python_path.get(), "-m", "moshi_family.duplex.selfplay_bench", "--family", self.family]
-            cmd += ["--data", self.data.get_path(), "--out", self.out_dir.get_path(), "--n", str(self.n)]
-            cmd += ["--seed", str(self.seed), "--level", self.level, "--duration_sec", str(self.duration_sec)]
-            cmd += ["--hf_repo", self.hf_repo, "--label_a", self.label_a, "--label_b", self.label_b]
-            cmd += ["--batch_size", str(self.batch_size)]
-            if self.overlay_a is not None:
-                cmd += ["--overlay", self.overlay_a.get_path(), "--lora_rank", str(self.lora_rank_a)]
-            print(" ".join(cmd), flush=True)
-            subprocess.run(cmd, env=env, check=True)
-            return
-        cmd = [
-            self.venv_python_path.get(),
-            "-m",
-            "moshi_family.personaplex.selfplay",
-            "--data",
-            self.data.get_path(),
-            "--out",
-            self.out_dir.get_path(),
-            "--n",
-            str(self.n),
-            "--seed",
-            str(self.seed),
-            "--level",
-            self.level,
-            "--duration_sec",
-            str(self.duration_sec),
-            "--hf_repo",
-            self.hf_repo,
-            "--label_a",
-            self.label_a,
-            "--label_b",
-            self.label_b,
-            "--batch_size",
-            str(self.batch_size),
-        ]
+        family = getattr(self, "family", "personaplex")
+        cmd = [self.venv_python_path.get(), "-m", "moshi_family.duplex.selfplay_bench", "--family", family]
+        cmd += ["--data", self.data.get_path(), "--out", self.out_dir.get_path(), "--n", str(self.n)]
+        cmd += ["--seed", str(self.seed), "--level", self.level, "--duration_sec", str(self.duration_sec)]
+        cmd += ["--hf_repo", self.hf_repo, "--label_a", self.label_a, "--label_b", self.label_b]
+        cmd += ["--batch_size", str(self.batch_size)]
         for s, ov, rank in (("a", self.overlay_a, self.lora_rank_a), ("b", self.overlay_b, self.lora_rank_b)):
             if ov is not None:
                 cmd += [f"--overlay_{s}", ov.get_path()]
