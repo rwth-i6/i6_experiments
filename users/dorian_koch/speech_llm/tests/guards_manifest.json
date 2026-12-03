@@ -1292,5 +1292,8 @@
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_guard_setup_root.py": {
   "env": "login"
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_training_robustness.py": {
+  "env": "setup"
  }
 }
