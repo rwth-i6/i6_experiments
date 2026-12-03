@@ -290,6 +290,9 @@ class _CopyIndex:
         import numpy as np
 
         uh = self.uh
+        if len(uh) == 0:  # a corpus without one n-gram: nothing is found
+            z = np.zeros(len(h), dtype=bool)
+            return z, z, np.zeros(len(h), dtype=np.int64)
         i = np.searchsorted(uh, h)
         i = np.minimum(i, len(uh) - 1)
         found = (len(uh) > 0) & (uh[i] == h)

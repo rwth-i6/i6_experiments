@@ -766,11 +766,19 @@ class AttachPersonaPrompts(Job):
         other_min_words: int = 8,
         reject_same_voice: bool = True,
     ):
+        """level_weights: prompt level -> weight (> 0 = used; per_read stores every used level, so the weights
+        must be equal); levels other than minimal read prompt_set from prompt_data.
+        with_other_side (needs per_read): also the other channel's prompts (other_prompt_set, a different
+        set), voice and words; rows with fewer than other_min_words user words, or (reject_same_voice) one voice
+        for both sides, get other_ok False."""
         if with_other_side:
             assert per_read, "with_other_side stores prompt lists; it needs per_read=True"
             assert other_prompt_set, "with_other_side needs other_prompt_set"
         levels = {k for k, v in level_weights.items() if float(v) > 0}
         assert levels, level_weights
+        if with_other_side and levels != {"minimal"}:
+            # equal sets: every prompt lands on the assistant side, the other side gets none (other_ok False)
+            assert other_prompt_set != prompt_set, f"other_prompt_set must differ from prompt_set ({prompt_set!r})"
         if per_read:
             w = {float(v) for v in level_weights.values() if float(v) > 0}
             assert len(w) == 1, f"per_read draws uniformly in the loader; weights must be equal: {level_weights}"

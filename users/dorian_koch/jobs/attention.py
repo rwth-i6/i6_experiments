@@ -489,7 +489,7 @@ class PlotAttentionWeightsJobV2(Job):
                 return os.path.join(dirname, f"plot.{seq_tag.split(';')[0].replace('/', '_')}.+{concat_num - 1}")
         return os.path.join(dirname, "plot.%s" % seq_tag.replace("/", "_"))
 
-    def _save_overlays(self, axes, seq_tag, ctc_alignment, att_weights):
+    def _save_overlays(self, axes, seq_tag, ctc_alignment, att_weights_list):
         """Save the CTC-alignment and centre-of-gravity variants of the current figure, when configured."""
         # plot ctc alignment if available
         if ctc_alignment is not None:
@@ -497,7 +497,7 @@ class PlotAttentionWeightsJobV2(Job):
                 self.plot_ctc_alignment(
                     ax,
                     ctc_alignment,
-                    num_labels=att_weights.shape[0],
+                    num_labels=att_weights_list[-1].shape[0],
                     ctc_blank_idx=self.ref_alignment_blank_idx,  # works for us but better to add separate attribute for ctc
                 )
             filename = os.path.join(self.out_plot_w_ctc_dir.get_path(), "plot.%s" % seq_tag.replace("/", "_"))
@@ -506,7 +506,7 @@ class PlotAttentionWeightsJobV2(Job):
 
         # plot center of gravity
         if self.plot_w_cog:
-            for ax in axes:
+            for ax, att_weights in zip(axes, att_weights_list):
                 ax.lines[-1].remove()  # remove ctc alignment plot
                 self.plot_center_of_gravity(ax, att_weights)
             filename = os.path.join(self.out_plot_w_cog_dir.get_path(), "plot.%s" % seq_tag.replace("/", "_"))
@@ -621,7 +621,7 @@ class PlotAttentionWeightsJobV2(Job):
             plt.savefig(filename + ".png", bbox_inches="tight")
             plt.savefig(filename + ".pdf", bbox_inches="tight")
 
-            self._save_overlays(axes, seq_tag, ctc_alignment, att_weights)
+            self._save_overlays(axes, seq_tag, ctc_alignment, att_weights_list)
 
             plt.close()
 

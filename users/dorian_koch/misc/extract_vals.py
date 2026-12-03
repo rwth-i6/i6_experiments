@@ -116,7 +116,10 @@ def find_intermediary_wer(directory, fout=None):
         return
     # list directory
     entries = sorted(os.listdir(directory))
-    last_epoch = entries[-1] if entries else None
+    if not entries:
+        print("  |", "recog results directory is empty: no epoch scored yet", directory, file=fout)
+        return
+    last_epoch = entries[-1]
     print("  |", "still training?, data from recent epoch:", last_epoch, file=fout)
     filename = directory + last_epoch
     with open(filename, "r") as f:

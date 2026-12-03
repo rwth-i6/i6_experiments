@@ -659,7 +659,9 @@ for pl in plans_b[:64]:
         if p.row not in rows_b:
             ca_, cu_, _fr, al_ = decode_codes_row(vt, p.row)
             rows_b[p.row] = (np.asarray(ca_, np.int64), np.asarray(cu_, np.int64), normalize_alignments(al_))
-    kc.assemble(pl, rows_b, meta, fr=FR, onset_floor=bool(getattr(tok.cfg, "onset_floor", False)))
+    kc.assemble(
+        pl, [rows_b[p.row] for p in pl.pieces], meta, fr=FR, onset_floor=bool(getattr(tok.cfg, "onset_floor", False))
+    )
     n_asm += 1
 ck(n_asm == 64, "barge: 64 items assemble (every frame claimed exactly once)")
 print(

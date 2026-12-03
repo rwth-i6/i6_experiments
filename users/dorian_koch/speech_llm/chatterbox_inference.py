@@ -450,11 +450,18 @@ def _export_hf(args, id_base, last_diag_id, keep_cols):
     import shutil
     import tempfile
 
+    if last_diag_id < id_base:  # nothing processed (--limit 0): an empty dataset (from_generator refuses 0 rows)
+        empty = Dataset.from_dict({k: [] for k in export_features}, features=export_features)
+        empty.save_to_disk(args.out_hf, num_shards=1)
+        print(f"Dataset saved successfully to {args.out_hf} (no dialogues)!")
+        return
     gen_cache = tempfile.mkdtemp(prefix="hf_gen_cache_", dir=os.getcwd())
-    dataset = Dataset.from_generator(gen, features=export_features, cache_dir=gen_cache)
-    dataset.save_to_disk(args.out_hf)
-    del dataset
-    shutil.rmtree(gen_cache, ignore_errors=True)
+    try:
+        dataset = Dataset.from_generator(gen, features=export_features, cache_dir=gen_cache)
+        dataset.save_to_disk(args.out_hf)
+        del dataset
+    finally:
+        shutil.rmtree(gen_cache, ignore_errors=True)
     print(f"Dataset saved successfully to {args.out_hf}!")
 
 
@@ -597,7 +604,7 @@ def main():
         "Cannot provide both --in_jsonl and --in_hf. Please choose one."
     )
 
-    last_diag_id = 0
+    last_diag_id = None  # None: nothing processed (the export then holds no dialogue, never a stale dialogue_0)
     id_base = 0  # first output id; the HF path moves it to its sub-shard's start (the jsonl path's export needs it too)
     if args.in_hf is not None:
         assert args.limit is None, (
@@ -658,7 +665,7 @@ def main():
     print("All dialogues processed successfully!")
 
     if args.out_hf is not None:
-        _export_hf(args, id_base, last_diag_id, keep_cols)
+        _export_hf(args, id_base, id_base - 1 if last_diag_id is None else last_diag_id, keep_cols)
 
 
 if __name__ == "__main__":
