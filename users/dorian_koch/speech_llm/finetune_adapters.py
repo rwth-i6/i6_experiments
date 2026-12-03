@@ -316,7 +316,7 @@ loss_norm: "{hp.get("loss_norm", "weight")}"
         + perf
         + render_launcher_fix_keys(
             hp,
-            ("resume_data_position", "fp32_master_weights", "stable_softmax"),
+            ("resume_data_position", "fp32_master_weights", "stable_softmax", "nonfinite_aux_check"),
             who=who,
             rendered_elsewhere=("loss_norm",),
         )
@@ -706,6 +706,8 @@ LAUNCHER_FIX_KEYS = {
     "eval_fixed_batches": bool,
     "stable_softmax": bool,
     "full_ft_sharded": bool,
+    # RULE_NONFINITE_AUX_CHECK (added by launcher_fix_hparams, not a preset): the user-text head / KL term fail loud
+    "nonfinite_aux_check": bool,
 }
 
 
@@ -910,7 +912,7 @@ knowledge_probe_audio_n: {hp.get("knowledge_probe_audio_n", 0)}
             hp,
             # full_ft_sharded (RULE_MOSHI_FULL_SHARDED): the full finetune's layout; a LoRA arm refuses it.
             # resume_data_position: rendered only when an arm sets it (false = restart the stream on a resume)
-            ("ddp_static_graph", "eval_fixed_batches", "stable_softmax", "resume_data_position")
+            ("ddp_static_graph", "eval_fixed_batches", "stable_softmax", "resume_data_position", "nonfinite_aux_check")
             + (("full_ft_sharded",) if job.adapter.overlay_kind == "full" else ()),
             who="base-Moshi lib",
             rendered_elsewhere=("fp32_master_weights", "loss_norm"),
@@ -1025,7 +1027,8 @@ def _render_haru_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: i
     (``aug_{gain,noise,echo_reverb,telephone,codec}_prob``, ``aug_clip_peak``, ``aug_noise_dir`` a ``tk.Path``),
     ``item_rng`` (``"stream"`` / ``"per_item"`` / ``"per_item_rank"``: ``row_item_stream``; absent = ``"stream"``,
     written only when set, so arms without it keep their hash), ``resume_failed_rows`` (``row_item_stream``'s
-    ``failed_rows_log``; absent = off) and the run-side ``gradient_checkpointing`` / ``log_every``."""
+    ``failed_rows_log``; absent = off), ``ddp_no_sync`` (one gradient all-reduce per step: ``TrainConfig.ddp_no_sync``;
+    absent = off) and the run-side ``gradient_checkpointing`` / ``log_every``."""
     hp = getattr(job, "hparams", None) or {}  # not a copy: unread_hparams tracks the reads on the job's dict
     need = ("voice_dir", "lr", "warmup_steps", "grad_accum", "audio_weight", "text_pad_weight", "text_segment_gap",
             "text_at", "text_offset", "lead_in_frames", "max_s", "save_every")  # fmt: skip
@@ -1035,7 +1038,7 @@ def _render_haru_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: i
                          "eval_every", "heldout_every", "heldout_max", "heldout_seed", "aug_gain_prob", "aug_noise_prob",
                          "aug_echo_reverb_prob", "aug_telephone_prob", "aug_codec_prob", "aug_clip_peak",
                          "aug_noise_dir", "gradient_checkpointing", "log_every", "item_rng",
-                         "resume_failed_rows"}  # fmt: skip
+                         "resume_failed_rows", "ddp_no_sync"}  # fmt: skip
     unknown = sorted(set(hp) - known)
     assert not unknown, f"Haru lib: unknown hparams {unknown}"
     assert (hp.get("aug_noise_prob") or 0) == 0 or hp.get("aug_noise_dir") is not None, "aug_noise_prob needs aug_noise_dir"

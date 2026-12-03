@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from typing import ClassVar
 
 from sisyphus import Job, Task, tk
 
@@ -158,7 +159,11 @@ class PersonaHeldoutLoss(Job):
     ``sets``: ``{name: PersonaHeldoutSet.out_dataset}``. ``train_config``: the config.yaml whose loss / text-stream
     settings apply (the run's own; for base PersonaPlex the config of the family it is compared with).
     ``overlay``: checkpoint weights (``checkpoint_path``) or None = base; ``lora_rank`` None for a full finetune.
+    ``stable_softmax_from_config``: the CE with ``stable_softmax`` set as ``train_config`` sets it (as the run trained);
+    False (hash-excluded default, every eval before 2026-12-03) = the plain CE. Set it on new evals.
     Output dir: ``results.json`` (per set: n, per metric mean + ci95; ``meta``), ``per_window.<set>.jsonl``."""
+
+    __sis_hash_exclude__: ClassVar[dict] = {"stable_softmax_from_config": False}
 
     def __init__(
         self,
@@ -170,6 +175,7 @@ class PersonaHeldoutLoss(Job):
         lora_rank: int | None = None,
         hf_repo: str = "nvidia/personaplex-7b-v1",
         seed: int = 0,
+        stable_softmax_from_config: bool = False,
     ):
         assert sets, "no window set"
         assert not (overlay is None and lora_rank is not None), "a LoRA rank needs its adapter"
@@ -180,6 +186,7 @@ class PersonaHeldoutLoss(Job):
         self.lora_rank = None if lora_rank is None else int(lora_rank)
         self.hf_repo = hf_repo
         self.seed = int(seed)
+        self.stable_softmax_from_config = bool(stable_softmax_from_config)
         self.out_dir = self.output_path("eval", directory=True)
         # One 7B in bf16 (~16 GB) + a B=1 forward of <= ~900 frames. A full-finetune overlay is read onto the GPU
         # beside it (~15 GB transient). Measured 2026-09-25: minutes per checkpoint.
@@ -204,6 +211,8 @@ class PersonaHeldoutLoss(Job):
         cmd = [self.venv_python_path.get(), "-u", "-m", "moshi_family.personaplex.heldout_loss"]
         cmd += ["--train_config", self.train_config.get_path(), "--out", self.out_dir.get_path()]
         cmd += ["--seed", str(self.seed)]
+        if getattr(self, "stable_softmax_from_config", False):  # a job pickled before the knob has no attribute
+            cmd += ["--stable_softmax_from_config"]
         for name, path in self.sets.items():
             cmd += ["--set", f"{name}={path.get_path()}"]
         if self.overlay is not None:
@@ -223,7 +232,9 @@ class PersonaHeldoutTurnPos(Job):
     settings apply (one for every checkpoint of the job). ``evals``: ``{label: (weights, lora_rank)}`` -- weights a
     ``checkpoint_path`` or None = base, lora_rank None for a full finetune. Output dir: ``results.json`` (per label,
     metric, bucket: mean, ci95, n_frames, n_windows) and ``per_window.<label>.jsonl`` (per-bucket sums / counts, for
-    paired comparisons)."""
+    paired comparisons). ``stable_softmax_from_config``: as :class:`PersonaHeldoutLoss`'s (hash-excluded default False)."""
+
+    __sis_hash_exclude__: ClassVar[dict] = {"stable_softmax_from_config": False}
 
     def __init__(
         self,
@@ -234,6 +245,7 @@ class PersonaHeldoutTurnPos(Job):
         evals: dict,
         gap_s: float = 1.0,
         seed: int = 0,
+        stable_softmax_from_config: bool = False,
     ):
         assert evals, "no checkpoint"
         for label, (weights, rank) in evals.items():
@@ -245,6 +257,7 @@ class PersonaHeldoutTurnPos(Job):
         self.evals = {k: (w, None if r is None else int(r)) for k, (w, r) in sorted(evals.items())}
         self.gap_s = float(gap_s)
         self.seed = int(seed)
+        self.stable_softmax_from_config = bool(stable_softmax_from_config)
         self.out_dir = self.output_path("eval", directory=True)
         # PersonaHeldoutLoss's per checkpoint (one 7B in bf16, a full-FT overlay read beside it), 1 h per 2 checkpoints
         self.rqmt = {"gpu": 1, "cpu": 4, "mem": 64, "time": 1 + len(self.evals) // 2, "gpu_mem_gb": 80}
@@ -279,6 +292,8 @@ class PersonaHeldoutTurnPos(Job):
         cmd = [self.venv_python_path.get(), "-u", "-m", "moshi_family.personaplex.heldout_turnpos"]
         cmd += ["--train_config", self.train_config.get_path(), "--set", self.heldout.get_path()]
         cmd += ["--out", self.out_dir.get_path(), "--gap", str(self.gap_s), "--seed", str(self.seed)]
+        if getattr(self, "stable_softmax_from_config", False):  # a job pickled before the knob has no attribute
+            cmd += ["--stable_softmax_from_config"]
         for label, (weights, rank) in self.evals.items():
             spec = "base" if weights is None else weights.get_path() + ("" if rank is None else f"@{rank}")
             cmd += ["--eval", f"{label}={spec}"]

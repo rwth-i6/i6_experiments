@@ -9,7 +9,7 @@ new Haru instruction-SFT arms and no existing one.
   [3] the real ``track_haru_isft._arm``: at 2026-11-05 the full pass builds the running job (``00rxZEWj15xl``, no
       ``item_rng`` in its rendered config); at POLICY_LATEST the same arm is a new job whose rendered config says
       ``item_rng: "per_item"`` (what the launcher reads).
-  [4] CAN FAIL: with the track's ``item_rng_hparams`` mutated to ``{}``, [3]'s new arm loses the key.
+  [4] CAN FAIL: with the track's ``haru_isft_policy_hparams`` mutated to ``{}``, [3]'s new arm loses the key.
 
 Run from the setup root (setup venv, ~1 min: builds the corpus jobs, no manager, no GPU):
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_policy_2026_11_23.py
@@ -65,13 +65,14 @@ def arms_ok():
 
 ok, why = arms_ok()
 check(ok, f"[3] _arm: 11-05 = the running job without item_rng, LATEST = a new job with item_rng per_item ({why})")
-real = T.item_rng_hparams
-T.item_rng_hparams = lambda policy: {}
+# the track's policy keys (haru_isft_policy_hparams since 2026-12-03; it calls item_rng_hparams)
+real = T.haru_isft_policy_hparams
+T.haru_isft_policy_hparams = lambda policy: {}
 try:
     bad, why = arms_ok()
     check(not bad, f"[4] CAN FAIL: item_rng_hparams -> {{}} breaks [3] ({why})")
 finally:
-    T.item_rng_hparams = real
+    T.haru_isft_policy_hparams = real
 
 print("FAILED: " + "; ".join(fails) if fails else "check_policy_2026_11_23 OK")
 sys.exit(1 if fails else 0)

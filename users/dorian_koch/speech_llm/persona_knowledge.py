@@ -488,10 +488,16 @@ class KnowledgeKnownScore(Job):
     ``codes``: ``KnowledgeDialogueCodes.out_dir``; ``dialogues``: the cleaned dialogue dataset the TTS read (question_id,
     answer, dialogue, template_name); ``tts``: ``[(name, ChatterboxInference output)]`` with the codes corpora's names
     (codes id = ``<name>/<TTS id>``; joined to the dialogue by slice + turn text). ``settings``: the text-stream / loss
-    keys of a run config (``heldout_loss.loss_settings``). ``max_rows``: 0 = every row; N = N rows evenly spaced over the corpus (the smoke).
+    keys of a run config (``heldout_loss.loss_settings``). ``stable_softmax_from_config``: the CE with ``stable_softmax`` as
+    ``settings`` sets it (as the scored run's launcher did); False (hash-excluded default, every scorer before 2026-12-03)
+    = the plain CE. Set it on new scorers, with the run's ``stable_softmax`` in ``settings``. ``max_rows``: 0 = every row; N = N rows evenly spaced over the corpus (the smoke).
+    ``spearman_ties``: the summary's length-check Spearman ranks, "ordinal" (hash-excluded default, every scorer before
+    2026-12-03: ties broken arbitrarily) or "average" (tied values share their mean rank; set it on new scorers).
     Outputs: ``out_dir`` (dialogues.jsonl, questions.jsonl, known_questions.json, summary.json), ``out_rows`` (the
     ascending codes-row keep-list of every dialogue of a known question: ``knowledge_train_rows`` of an arm),
     ``out_summary``."""
+
+    __sis_hash_exclude__: ClassVar[dict] = {"spearman_ties": "ordinal", "stable_softmax_from_config": False}
 
     def __init__(
         self,
@@ -505,6 +511,8 @@ class KnowledgeKnownScore(Job):
         max_rows: int = 0,
         batch: int = 16,
         control_n: int = 400,
+        spearman_ties: str = "ordinal",
+        stable_softmax_from_config: bool = False,
     ):
         names = [n for n, _ in tts]
         assert len(set(names)) == len(names), f"tts names must be unique: {names}"
@@ -518,6 +526,9 @@ class KnowledgeKnownScore(Job):
         self.max_rows = int(max_rows)
         self.batch = int(batch)
         self.control_n = int(control_n)
+        assert spearman_ties in ("ordinal", "average"), spearman_ties
+        self.spearman_ties = spearman_ties
+        self.stable_softmax_from_config = bool(stable_softmax_from_config)
         self.out_dir = self.output_path("score", directory=True)
         self.out_rows = self.output_path("known_rows.npy")
         # the same cut within each answer-length stratum (the per-token mean still favours longer answers)
@@ -547,6 +558,11 @@ class KnowledgeKnownScore(Job):
         cmd += ["--codes", self.codes.get_path(), "--dialogues", self.dialogues.get_path(), "--out", out]
         cmd += ["--settings", json.dumps(self.settings, sort_keys=True), "--quantile", str(self.quantile)]
         cmd += ["--max_rows", str(self.max_rows), "--batch", str(self.batch), "--control_n", str(self.control_n)]
+        # a job pickled before these knobs has neither attribute: the defaults
+        if getattr(self, "spearman_ties", "ordinal") != "ordinal":
+            cmd += ["--spearman_ties", self.spearman_ties]
+        if getattr(self, "stable_softmax_from_config", False):
+            cmd += ["--stable_softmax_from_config"]
         for n, p in self.tts:
             cmd += ["--tts", f"{n}={p.get_path()}"]
         print(" ".join(cmd), flush=True)
