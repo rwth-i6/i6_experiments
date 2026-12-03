@@ -345,6 +345,9 @@
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_partition_routing.py": {
   "env": "setup"
  },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_pipeline_retry_and_none.py": {
+  "env": "setup"
+ },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_path_hash_pinning.py": {
   "env": "setup"
  },

@@ -853,7 +853,7 @@ aug_noise_prob: {float(hp.get("aug_noise_prob", 0.0))}
 aug_echo_reverb_prob: {float(hp.get("aug_echo_reverb_prob", 0.0))}
 aug_telephone_prob: {float(hp.get("aug_telephone_prob", 0.0))}
 aug_codec_prob: {float(hp.get("aug_codec_prob", 0.0))}
-aug_clip_peak: {hp.get("aug_clip_peak", "null")}
+aug_clip_peak: {"null" if hp.get("aug_clip_peak") is None else hp["aug_clip_peak"]}
 token_corrupt_audio_prob: {float(hp.get("token_corrupt_audio_prob", 0.0))}
 text_pad_target_share: {hp.get("text_pad_target_share", "null")}
 pack_to_window: {str(bool(hp.get("pack_to_window", False))).lower()}
@@ -881,7 +881,7 @@ kl_temperature: {_yaml_float(hp.get("kl_temperature", 1.0))}
 l2sp_weight: {_yaml_float(hp.get("l2sp_weight", 0.0))}
 text_lr_mult: {_yaml_float(hp.get("text_lr_mult", 1.0))}
 save_every: {hp.get("save_every", 500)}
-save_steps: {list(hp.get("save_steps", []))}
+save_steps: {list(hp.get("save_steps") or [])}
 log_every: 10
 seed: {getattr(job, "seed", 0)}
 sample_every: {hp.get("sample_every", 100)}

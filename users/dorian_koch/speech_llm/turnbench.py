@@ -21,8 +21,8 @@ Two facts that shape the design, both measured rather than assumed (2026-09-15):
   are offline. The projected read is cached per (source, revision, columns), so repeat scoring is
   instant.
 
-The dev dataset is gated; access is via the ``HF_TOKEN`` that ``settings.py`` injects into every
-job env. Verified reachable 2026-09-15.
+The dev dataset is gated; access is via the ``HF_TOKEN`` every job inherits from the manager's
+environment (settings.py does not set it). Verified reachable 2026-09-15.
 """
 
 from __future__ import annotations

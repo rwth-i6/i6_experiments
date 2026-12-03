@@ -7,7 +7,7 @@ references with permutation-invariant SI-SDR / SI-SDRi (full-file + overlap-only
 
 Model-agnostic: ``separator`` selects the approach (``separation.separators.build_separator``); to benchmark
 a new method later, register it there and pass its name -- this job is unchanged. HF gating (PixIT needs an
-accepted token) is handled by Sisyphus injecting ``HF_TOKEN`` into the job env (see ``settings.py``), which
+accepted token) is handled by the ``HF_TOKEN`` every job inherits from the manager's environment (not ``settings.py``), which
 ``run_worker_script`` forwards.
 """
 
@@ -76,6 +76,6 @@ class SpeakerSeparationBenchmarkJob(Job):
             script,
             args,
             log_label=f"Separation benchmark ({self.separator})",
-            with_hf_home=True,  # forwards HF_HOME + the injected HF_TOKEN from the job env
+            with_hf_home=True,  # forwards HF_HOME + the HF_TOKEN inherited from the manager's env
             extra_env={"PYTHONPATH": lib_parent},
         )

@@ -24,6 +24,7 @@ Usage (from synthetic_train_data.py):
 """
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -74,6 +75,9 @@ class VoiceBenchClone(Job):
 
     def run(self):
         dst = self.out_repo.get()
+        # a failed earlier attempt leaves a partial clone: git refuses a non-empty dir, so start from an empty one
+        shutil.rmtree(dst, ignore_errors=True)
+        os.makedirs(dst)
         subprocess.run(["git", "clone", self.repo_url, dst], check=True)
         subprocess.run(["git", "-C", dst, "checkout", self.commit], check=True)
 

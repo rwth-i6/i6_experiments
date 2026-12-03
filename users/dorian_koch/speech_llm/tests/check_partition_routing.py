@@ -278,6 +278,27 @@ print(
     f"[ok] {'down partition, failed probe skipped':38s} -> sinfo down = never starts; sinfo up / unreadable = unknown"
 )
 
+# ... and when the OTHER partition's probe fails too (2026-12-03 review: c25g down = inf, the c23g probe timed out =
+# unknown): the fallback rules must choose among the partitions that may start, never the dead one.
+try:
+    ns["_estimated_start"] = _real_probe
+
+    def _both_fail(cmd, **kw):
+        if cmd[0] == "sinfo":
+            return _sp.CompletedProcess(
+                cmd, 0, stdout="down\n" if cmd[cmd.index("-p") + 1] == "c25g" else "up\n", stderr=""
+            )
+        raise _sp.TimeoutExpired(cmd, 10)
+
+    _sp.run = _both_fail
+    ns["_start_cache"].clear()
+    _got = {select_gpu_partition(time_h=4, spread_key=f"job{i}", rqmt=dict(_r8, time=4)) for i in range(50)}
+    assert _got == {"c23g"}, f"c25g down and the c23g probe failed: jobs still went to {_got}"
+finally:
+    _sp.run = _real_run
+    ns["_start_cache"].clear()
+print(f"[ok] {'down partition + failed sibling probe':38s} -> fallback only among partitions that may start")
+
 _fake({"c23g": float("inf"), "c25g": float("inf")})  # nothing can run anywhere: the old rules, no crash
 
 _seen = {select_gpu_partition(time_h=8, spread_key=f"job{i}", rqmt=_r8) for i in range(200)}

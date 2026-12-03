@@ -20,6 +20,7 @@ from __future__ import annotations
 from typing import ClassVar
 import json
 import os
+import shutil
 import subprocess
 import time
 
@@ -77,6 +78,11 @@ class InteractionBenchCode(Job):
     def run(self):
         out = self.out_dir.get_path()
         tmp = out + ".gitclone"
+        # a failed earlier attempt leaves a partial clone (git refuses an existing dir) or a half-moved output
+        shutil.rmtree(tmp, ignore_errors=True)
+        for name in os.listdir(out):
+            p = os.path.join(out, name)
+            shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.remove(p)
         subprocess.run(["git", "clone", "-q", self.repo_url, tmp], check=True)
         subprocess.run(["git", "-C", tmp, "checkout", "-q", self.commit], check=True)
         head = subprocess.run(["git", "-C", tmp, "rev-parse", "HEAD"], check=True, capture_output=True, text=True)

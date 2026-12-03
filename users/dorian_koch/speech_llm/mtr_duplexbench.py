@@ -27,6 +27,7 @@ from typing import ClassVar
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 
@@ -103,6 +104,11 @@ class MTRCodeDownload(Job):
         # output_path(directory=True) pre-creates an empty dir; git refuses to clone into a non-empty
         # one, so clone into a temp sibling then move its contents in.
         tmp = out + ".gitclone"
+        # a failed earlier attempt leaves a partial clone (git refuses an existing dir) or a half-moved output
+        shutil.rmtree(tmp, ignore_errors=True)
+        for name in os.listdir(out):
+            p = os.path.join(out, name)
+            shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.remove(p)
         subprocess.run(["git", "clone", self.repo_url, tmp], check=True)
         subprocess.run(["git", "-C", tmp, "checkout", "-q", self.commit], check=True)
         head = subprocess.run(
