@@ -365,10 +365,10 @@ def ctc_training(*, model: Model, data: rf.Tensor, data_spatial_dim: Dim, target
         )
 
         logits_packed, pack_dim = rf.pack_padded(
-            logits, dims=batch_dims + [targets_w_eos_spatial_dim], enforce_sorted=False
+            logits, dims=[*batch_dims, targets_w_eos_spatial_dim], enforce_sorted=False
         )
         targets_packed, _ = rf.pack_padded(
-            targets_w_eos, dims=batch_dims + [targets_w_eos_spatial_dim], enforce_sorted=False, out_dim=pack_dim
+            targets_w_eos, dims=[*batch_dims, targets_w_eos_spatial_dim], enforce_sorted=False, out_dim=pack_dim
         )
 
         log_prob = rf.log_softmax(logits_packed, axis=model.target_dim)
@@ -407,13 +407,13 @@ def model_recog(
         final beam_dim
     """
     batch_dims = data.remaining_dims((data_spatial_dim, data.feature_dim))
-    logits, enc, enc_spatial_dim = model(data, in_spatial_dim=data_spatial_dim)
+    logits, _enc, enc_spatial_dim = model(data, in_spatial_dim=data_spatial_dim)
     beam_size = 12
 
     # Eager-mode implementation of beam search.
     # Initial state.
     beam_dim = Dim(1, name="initial-beam")
-    batch_dims_ = [beam_dim] + batch_dims
+    batch_dims_ = [beam_dim, *batch_dims]
     seq_log_prob = rf.constant(0.0, dims=batch_dims_)  # Batch, Beam
 
     label_log_prob = model.log_probs_wb_from_logits(logits)  # Batch, Spatial, Vocab
@@ -423,7 +423,7 @@ def model_recog(
         rf.sparse_to_dense(model.blank_idx, axis=model.wb_target_dim, label_value=0.0, other_value=-1.0e30),
     )
     label_log_prob_pre_filter, (backrefs_pre_filter,), pre_filter_beam_dim = rf.top_k(
-        label_log_prob, k_dim=Dim(beam_size, name=f"pre-filter-beam"), axis=[model.wb_target_dim]
+        label_log_prob, k_dim=Dim(beam_size, name="pre-filter-beam"), axis=[model.wb_target_dim]
     )  # seq_log_prob, backrefs_global: Batch, Spatial, PreFilterBeam. backrefs_pre_filter -> Vocab
     label_log_prob_pre_filter_ta = TensorArray.unstack(
         label_log_prob_pre_filter, axis=enc_spatial_dim
@@ -468,6 +468,10 @@ model_recog.output_blank_label = "<blank>"
 model_recog.batch_size_dependent = False  # not totally correct, but we treat it as such...
 
 
+#: ``Model``'s default encoder dim (one shared instance, as the former call in the argument default was).
+_DEFAULT_ENC_MODEL_DIM = Dim(name="enc", dimension=512)
+
+
 class Model(rf.Module):
     """Model definition"""
 
@@ -482,13 +486,12 @@ class Model(rf.Module):
         eos_idx: int,
         bos_idx: int,
         enc_aux_logits: Sequence[int] = (),  # layers
-        enc_model_dim: Dim = Dim(name="enc", dimension=512),
+        enc_model_dim: Dim = _DEFAULT_ENC_MODEL_DIM,
         enc_conformer_layer: Optional[Dict[str, Any]] = None,
         enc_other_opts: Optional[Dict[str, Any]] = None,
     ):
         super(Model, self).__init__()
 
-        import numpy
         from returnn.config import get_global_config
 
         config = get_global_config(return_empty_if_none=True)
@@ -516,6 +519,33 @@ class Model(rf.Module):
             **(enc_other_opts or {}),
         )
 
+        self._patch_encoder(config)
+
+        self.target_dim = target_dim
+        self.blank_idx = blank_idx
+        self.eos_idx = eos_idx
+        self.bos_idx = bos_idx  # for non-blank labels; for with-blank labels, we use bos_idx=blank_idx
+
+        self._init_output(config, target_dim, wb_target_dim, enc_aux_logits, blank_idx)
+
+        self._init_ctc_opts(config)
+
+        self._init_features(config)
+
+        self.decoder = None
+        aux_attention_decoder = config.typed_value("aux_attention_decoder", None)
+        if aux_attention_decoder:
+            assert isinstance(aux_attention_decoder, dict)
+            aux_attention_decoder = aux_attention_decoder.copy()
+            aux_attention_decoder.setdefault("class", "returnn.frontend.decoder.transformer.TransformerDecoder")
+            if isinstance(aux_attention_decoder.get("model_dim", None), int):
+                aux_attention_decoder["model_dim"] = Dim(aux_attention_decoder["model_dim"], name="dec_model")
+            self.decoder = rf.build_from_dict(aux_attention_decoder, encoder_dim=enc_model_dim, vocab_dim=target_dim)
+
+        self._apply_weight_noise_and_dropout(config)
+
+    def _patch_encoder(self, config):
+        """``__init__``: the encoder config patches (no final layer norm, no self-attention)."""
         # Experiments without final layer norm. (We might clean this up when this is not successful.)
         # Just patch the encoder here.
         enc_conformer_final_layer_norm = config.typed_value("enc_conformer_final_layer_norm", None)
@@ -535,11 +565,8 @@ class Model(rf.Module):
 
             apply_disable_self_attention_(self.encoder, disable_encoder_self_attention)
 
-        self.target_dim = target_dim
-        self.blank_idx = blank_idx
-        self.eos_idx = eos_idx
-        self.bos_idx = bos_idx  # for non-blank labels; for with-blank labels, we use bos_idx=blank_idx
-
+    def _init_output(self, config, target_dim, wb_target_dim, enc_aux_logits, blank_idx):
+        """``__init__``: the (aux) output layers over the with-blank labels, and their vocab."""
         if not wb_target_dim:
             wb_target_dim = target_dim + 1
         for i in enc_aux_logits:
@@ -553,11 +580,13 @@ class Model(rf.Module):
 
             # Just assumption for code now, might extend this later.
             assert wb_target_dim.dimension == target_dim.dimension + 1 and blank_idx == target_dim.dimension
-            vocab_labels = list(target_dim.vocab.labels) + [model_recog.output_blank_label]
+            vocab_labels = [*target_dim.vocab.labels, model_recog.output_blank_label]
             wb_target_dim.vocab = Vocabulary.create_vocab_from_labels(
                 vocab_labels, user_defined_symbols={model_recog.output_blank_label: blank_idx}
             )
 
+    def _init_ctc_opts(self, config):
+        """``__init__``: the CTC label smoothing and normed-gradient options."""
         ctc_label_smoothing = config.float("ctc_label_smoothing", 0.0)
         ctc_label_smoothing_exclude_blank = config.bool("ctc_label_smoothing_exclude_blank", self.out_blank_separated)
         self.ctc_label_smoothing_exclude_blank = ctc_label_smoothing_exclude_blank
@@ -576,6 +605,10 @@ class Model(rf.Module):
         self.log_prob_normed_grad_exclude_blank = config.bool(
             "log_prob_normed_grad_exclude_blank", self.out_blank_separated
         )
+
+    def _init_features(self, config):
+        """``__init__``: feature normalisation, SpecAugment and mixup."""
+        import numpy
 
         self.feature_batch_norm = None
         if config.bool("feature_batch_norm", False):
@@ -609,16 +642,8 @@ class Model(rf.Module):
 
             self._mixup = Mixup(feature_dim=self.in_dim, opts=MixupOpts(**config.typed_value("mixup")))
 
-        self.decoder = None
-        aux_attention_decoder = config.typed_value("aux_attention_decoder", None)
-        if aux_attention_decoder:
-            assert isinstance(aux_attention_decoder, dict)
-            aux_attention_decoder = aux_attention_decoder.copy()
-            aux_attention_decoder.setdefault("class", "returnn.frontend.decoder.transformer.TransformerDecoder")
-            if isinstance(aux_attention_decoder.get("model_dim", None), int):
-                aux_attention_decoder["model_dim"] = Dim(aux_attention_decoder["model_dim"], name="dec_model")
-            self.decoder = rf.build_from_dict(aux_attention_decoder, encoder_dim=enc_model_dim, vocab_dim=target_dim)
-
+    def _apply_weight_noise_and_dropout(self, config):
+        """``__init__``: variational noise and weight dropout on the weights (blacklisted modules and biases excluded)."""
         vn = config.typed_value("variational_noise", None)
         if vn:
             # Use some blacklist. I think the same blacklist as for weight decay is reasonable.

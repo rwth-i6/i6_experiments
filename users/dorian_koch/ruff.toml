@@ -56,9 +56,7 @@ max-statements = 80
 # LEGACY: rules a file broke when the standard was adopted. Fix a file, then delete its line; phases
 # take the worst first. New files never get a line here.
 "**/dorian_koch/datasets/ConcatDataPostproc.py" = ["F401"]
-"**/dorian_koch/datasets/MixingDataset.py" = ["B011", "E741", "F401", "F841", "RUF059", "SIM105", "SIM201"]
 "**/dorian_koch/datasets/__init__.py" = ["F401"]
-"**/dorian_koch/e2024_10_11__denoising_lm/ctc.py" = ["B008", "C901", "F541", "PLR0912", "PLR0915", "RUF005", "RUF059"]
 "**/dorian_koch/e2026_09_16__fzj_dlm/albert_big_asr.py" = ["F401"]
 "**/dorian_koch/e2026_09_16__fzj_dlm/fzj_dlm.py" = ["C901", "PLR0912", "PLR0915", "RUF022"]
 "**/dorian_koch/e2026_09_16__fzj_dlm/german_xling.py" = ["B007"]
@@ -117,7 +115,6 @@ max-statements = 80
 "**/dorian_koch/speech_llm/seamless_jobs.py" = ["SIM115"]
 "**/dorian_koch/speech_llm/selfplay_bench.py" = ["C901", "PERF401", "SIM115"]
 "**/dorian_koch/speech_llm/selfplay_judge.py" = ["SIM115"]
-"**/dorian_koch/speech_llm/sft_dialogues.py" = ["C901", "PLR0912", "RUF005", "SIM115"]
 "**/dorian_koch/speech_llm/sft_parler_voices.py" = ["SIM115"]
 "**/dorian_koch/speech_llm/sft_voice_design.py" = ["SIM115"]
 "**/dorian_koch/speech_llm/speech_backends.py" = ["RUF005"]
@@ -289,7 +286,6 @@ max-statements = 80
 "**/full_duplex/moshi_family/personaplex/voice_reembed.py" = ["C901", "PERF401"]
 "**/full_duplex/moshi_family/podcast_asr.py" = ["PERF401"]
 "**/full_duplex/moshi_family/podcast_episode_main.py" = ["B904", "PERF401", "SIM105"]
-"**/full_duplex/moshi_family/podcast_ingest_main.py" = ["B904", "C901", "PERF401", "PLR0912", "PLR0915", "SIM105", "SIM108", "SIM115"]
 "**/full_duplex/moshi_family/podcast_mimi_encode.py" = ["PERF401", "SIM115"]
 "**/full_duplex/moshi_family/podcast_slice_main.py" = ["C901", "PLR0912", "PLR0915"]
 "**/full_duplex/moshi_family/rl/audio_quality.py" = ["SIM115"]

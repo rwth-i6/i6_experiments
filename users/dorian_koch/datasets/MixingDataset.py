@@ -1,15 +1,11 @@
 from __future__ import annotations
 
-from typing import Literal, Optional, Union, Any, Callable, Sequence, List, Dict, Tuple
-from returnn.datasets.basic import Dataset, DatasetSeq, init_dataset, convert_data_dims
+import contextlib
+from typing import Literal, Optional, Union, Any, List, Dict
+from returnn.datasets.basic import DatasetSeq, init_dataset
 from returnn.datasets.cached2 import CachedDataset2
-import returnn.util.basic as util
-from returnn.util.basic import NumbersDict, load_json, OptionalNotImplementedError
 from i6_experiments.users.zeyer.utils.basic import make_hashable
-from random import Random
 import numpy
-import sys
-import typing
 from i6_experiments.users.zeyer.utils.lru_cache import lru_cache
 import math
 from returnn.log import log
@@ -213,6 +209,8 @@ class MixingDataset(CachedDataset2):
                 self.datasets_loaded_until[dataset_index] = end
 
     def _run_seq_idx(self, seq_idx):
+        """Run the left/right chooser up to ``seq_idx``; raises when asked for an index already passed or after the
+        chooser ended (early_exit)."""
         if seq_idx < self.chooser_index:
             raise Exception("seq_idx < chooser_index")
         assert seq_idx < self.total_num_seqs_upper_bound, (
@@ -263,7 +261,7 @@ class MixingDataset(CachedDataset2):
                         break
                     # the modulo operator below will wrap around
                 else:
-                    assert False, f"{self.how_to_handle_end_of_data[dataset_index]} not implemented"
+                    raise AssertionError(f"{self.how_to_handle_end_of_data[dataset_index]} not implemented")
 
             self._make_sure_idx_is_loaded_in_child_ds(
                 dataset_index, self.chooser_childindices[dataset_index] % child_lens[dataset_index]
@@ -539,17 +537,16 @@ class MixingDataset2(CachedDataset2):
         self._reset_params()
 
     def _reset_seqs(self):
+        """Estimate ``num_seqs`` from the children's lengths (only for debugging; assumes equal average data sizes)."""
         # here we estimate num_seqs of this MixingDataset, we don't really need this but it has been helpful for debugging
         # we consider each child dataset individually, and calculate how much total num_seqs we have seen when the child dataset has exhausted for the first time
         # this estimate assumes that the average `_data_metric` of all datasets is equal, which is not always true in practice
         for i, ds in enumerate(self.datasets):
             self.child_ds_lens[i] = None
-            try:
+            with contextlib.suppress(NotImplementedError):  # num_seqs not implemented
                 self.child_ds_lens[i] = ds.num_seqs
-            except NotImplementedError:
-                pass  # num_seqs not implemented
 
-        if all([l is not None for l in self.child_ds_lens]):
+        if all([n is not None for n in self.child_ds_lens]):
             finish_seqs_arr = []
             for i in range(len(self.datasets)):
                 completion_frac_of_other_datasets = 0
@@ -646,10 +643,8 @@ class MixingDataset2(CachedDataset2):
         if hasattr(chosen_dataset, "expected_load_seq_start") and seq_idx < chosen_dataset.expected_load_seq_start:
             prev_num_seqs = self.child_ds_lens[dataset_index]
             chosen_dataset.init_seq_order(epoch=self.epoch)
-            try:
+            with contextlib.suppress(NotImplementedError):
                 self.child_ds_lens[dataset_index] = chosen_dataset.num_seqs
-            except NotImplementedError:
-                pass
             assert self.child_ds_lens[dataset_index] == prev_num_seqs, (
                 "data in ds has changed even though we reinitialized the same epoch. this code is only supposed to reset the state back to index zero, not change the data"
             )
@@ -667,6 +662,8 @@ class MixingDataset2(CachedDataset2):
             self.datasets_loaded_until[dataset_index] = end
 
     def _run_seq_idx(self, seq_idx):
+        """Run the chooser (highest bias first) up to ``seq_idx``, applying each child's end-of-data handling; raises
+        when asked for an index already passed."""
         if seq_idx < self.chooser_index:
             raise Exception("seq_idx < chooser_index")
         assert not self.is_chooser_done
@@ -675,7 +672,7 @@ class MixingDataset2(CachedDataset2):
             # we need to choose
             dataset_index = max(range(len(self.bias)), key=self.bias.__getitem__)  # dataset idx with highest bias
             if self.datasets_exhausted[dataset_index]:
-                assert not self.how_to_handle_end_of_data[dataset_index] == "wait", self.bias
+                assert self.how_to_handle_end_of_data[dataset_index] != "wait", self.bias
 
             chosen_dataset = self.datasets[dataset_index]
             self._last_decision = dataset_index
@@ -725,7 +722,7 @@ class MixingDataset2(CachedDataset2):
                         self.bias[dataset_index] = Decimal("-inf")
                         continue
                 else:
-                    assert False, f"{self.how_to_handle_end_of_data[dataset_index]} not implemented"
+                    raise AssertionError(f"{self.how_to_handle_end_of_data[dataset_index]} not implemented")
 
             self._make_sure_idx_is_loaded_in_child_ds(dataset_index, cur_idx % self.child_ds_lens[dataset_index])
             datalen = self._data_metric(
@@ -794,7 +791,7 @@ class MixingDataset2(CachedDataset2):
             return False
         # TODO this could potentially lead to a bug because the following function can only go forward
         # then we fail when this function steps too far forward and we can't get the indices when we want to access the data
-        ids, decision = self._get_raw_childindices_and_decision_at_seq_idx(seq_idx)
+        ids, _decision = self._get_raw_childindices_and_decision_at_seq_idx(seq_idx)
         return ids is not None
 
     @property
@@ -818,7 +815,6 @@ class MixingDataset2(CachedDataset2):
 
     def _print_progress(self):
         for ds_name, ds_idx in self.dataset_name_to_idx.items():
-            ds = self.datasets[ds_idx]
             prefix = f"MixingDataset: [{ds_idx}]'{ds_name}'"
             if self.child_ds_lens[ds_idx] == 0:
                 print(f"{prefix}: empty", file=log.v4)
@@ -856,9 +852,11 @@ class MixingDataset2(CachedDataset2):
     def get_complete_frac(
         self, sorted_seq_idx: int, *, allow_only_lr_suitable: bool = False, **kwargs
     ) -> Optional[float]:
+        """Epoch progress from the children's: the least complete one's when all wrap around / wait, else the most
+        complete among those that end the epoch (1.0 once done)."""
         # we need to get the raw ones (so not wrapped around) because `datasets_exhausted` is only set to true once we actually access that index
         # so we would read 0% completion when we are actually one decision away from ending the epoch, which also breaks monotonicity of this function
-        indices, decision = self._get_raw_childindices_and_decision_at_seq_idx(sorted_seq_idx)
+        indices, _decision = self._get_raw_childindices_and_decision_at_seq_idx(sorted_seq_idx)
         if indices is None:
             return 1.0  # we are done
 

@@ -1041,22 +1041,41 @@ def _unencodable(obj) -> bool:
 
 
 def validate(obj: dict, seed: dict) -> str | None:
-    """Why the writer's ``obj`` is unusable for ``seed`` (None = fine)."""
-    from .chatterbox_v2_core import parse_segments, plain_text, speech_units
-
+    """Why the writer's ``obj`` is unusable for ``seed`` (None = fine). The checks run in a fixed order: the first that
+    fails names the reason."""
     if _unencodable(obj):
         return "unencodable text (lone surrogate)"
     turns, sp = obj.get("turns") or [], (obj.get("system_prompt") or "").strip()
+    return (
+        _header_problem(sp, turns, seed)
+        or _turns_problem(turns, seed)
+        or _policy_problem(turns, seed)
+        or _text_problem(obj, sp, turns, seed)
+        or _cuts_problem(sp, turns, seed)
+        or _user_facts_problem(obj, seed)
+        or _cast_name_problem(sp, turns, seed)
+    )
+
+
+def _header_problem(sp: str, turns: list[dict], seed: dict) -> str | None:
+    """``validate``: the system prompt, the dialogue's length, a CEFR level said aloud."""
     if not sp:
         return "empty system prompt"
     if not _script_ok(sp, seed["prompt_lang"]):
         return "system prompt not in prompt_lang"
     if len(turns) < max(2, n_turns(seed) - 3) or len(turns) > n_turns(seed) + 6:  # the writer runs long: p4 0..+4
         return "length"
-    first = seed.get("opens", "user")
-    second = "assistant" if first == "user" else "user"
     if seed.get("cefr") and any(_LEVEL_SAID.search(t["text"]) for t in turns):
         return "the learner's level code is said aloud"
+    return None
+
+
+def _turns_problem(turns: list[dict], seed: dict) -> str | None:
+    """``validate``: speakers alternate from the seed's opener; every turn is non-empty, unformatted, well tagged."""
+    from .chatterbox_v2_core import parse_segments
+
+    first = seed.get("opens", "user")
+    second = "assistant" if first == "user" else "user"
     for k, t in enumerate(turns):
         if t["speaker"] != (first if k % 2 == 0 else second):
             return f"speakers do not alternate from the {first}"
@@ -1071,20 +1090,33 @@ def validate(obj: dict, seed: dict) -> str | None:
         if not segs:
             return "empty turn"
         for s in segs:
-            if s["lang"] not in LANGS:
-                return "unknown language tag"
-            if not _script_ok(s["text"], s["lang"]):
-                return f"segment not in its language's script ({s['lang']})"
-            if not _foreign_ok(s["text"], s["lang"]):
-                return f"untagged foreign-script words ({s['lang']})"
-            if _untagged_latin(s["text"], s["lang"]):
-                return f"untagged {LANGS[_LATIN_OTHER[s['lang']]]} words in {LANGS[s['lang']]} text"
-            if re.search(r"\d", s["text"]):
-                return "digits (numbers must be words)"
-            if _WRITTEN_ONLY.search(s["text"]):
-                return "written-only symbols (brackets, +, /, *, %...)"
-            if s["lang"] in ("ru", "zh") and _LAT.search(s["text"]):
-                return f"untagged Latin-script words in a {s['lang']} stretch"
+            why = _segment_problem(s)
+            if why:
+                return why
+    return None
+
+
+def _segment_problem(s: dict) -> str | None:
+    """``validate``: one language segment of a turn is speakable text in its own language and script."""
+    if s["lang"] not in LANGS:
+        return "unknown language tag"
+    if not _script_ok(s["text"], s["lang"]):
+        return f"segment not in its language's script ({s['lang']})"
+    if not _foreign_ok(s["text"], s["lang"]):
+        return f"untagged foreign-script words ({s['lang']})"
+    if _untagged_latin(s["text"], s["lang"]):
+        return f"untagged {LANGS[_LATIN_OTHER[s['lang']]]} words in {LANGS[s['lang']]} text"
+    if re.search(r"\d", s["text"]):
+        return "digits (numbers must be words)"
+    if _WRITTEN_ONLY.search(s["text"]):
+        return "written-only symbols (brackets, +, /, *, %...)"
+    if s["lang"] in ("ru", "zh") and _LAT.search(s["text"]):
+        return f"untagged Latin-script words in a {s['lang']} stretch"
+    return None
+
+
+def _policy_problem(turns: list[dict], seed: dict) -> str | None:
+    """``validate``: the assistant ends; the turn languages follow the seed's language policy."""
     if turns[-1]["speaker"] != "assistant":
         return "does not end with the assistant"
     main = [t["lang"] for t in turns]
@@ -1100,6 +1132,12 @@ def validate(obj: dict, seed: dict) -> str | None:
             return "the user switches in the wrong turn"
         if any(t["lang"] != to for t in turns[k:]):
             return "the dialogue does not stay in the switched language"
+    return None
+
+
+def _text_problem(obj: dict, sp: str, turns: list[dict], seed: dict) -> str | None:
+    """``validate``: garbling, prompt markup / framing, pinyin names, names, other AIs, identity, language line,
+    safety, the tutor rules."""
     if _garbled(sp + " " + " ".join(t["text"] for t in turns)):
         return "garbled characters"
     if _SP_MARKUP.search(sp):
@@ -1118,9 +1156,14 @@ def validate(obj: dict, seed: dict) -> str | None:
     if why:
         return why
     if seed["policy"] == "tutor":
-        why = _tutor_problem(turns, seed)
-        if why:
-            return why
+        return _tutor_problem(turns, seed) or None
+    return None
+
+
+def _cuts_problem(sp: str, turns: list[dict], seed: dict) -> str | None:
+    """``validate``: the interruption marks: their count, place and words around them; no reaction to unheard words."""
+    from .chatterbox_v2_core import plain_text, speech_units
+
     want = len(seed.get("interruptions") or [])
     cuts = [(k, t) for k, t in enumerate(turns) if CUT in t["text"]]
     ok_n = {0} if want == 0 else set(range(max(1, want - 1), want + 2))  # the count is a draw; off by one is fine
@@ -1134,9 +1177,11 @@ def validate(obj: dict, seed: dict) -> str | None:
             return "an interruption without words before / after the cut"
     if _cut_leak(sp, turns, seed["lang"]) is not None:
         return "the user reacts to words after the cut (never heard)"
-    why = _user_facts_problem(obj, seed)
-    if why:
-        return why
+    return None
+
+
+def _cast_name_problem(sp: str, turns: list[dict], seed: dict) -> str | None:
+    """``validate``: a frequent invented personal name that is not in the seed's cast."""
     if "cast" in seed:
         names = [seed["cast"][k]["given"] for k in seed["cast"]]
         said = sp + " ".join(t["text"] for t in turns)
@@ -1740,29 +1785,6 @@ def repair(obj: dict, seed: dict | None = None) -> dict:
     user facts): consecutive turns of one speaker in one language are merged, a ``<cut/>`` in a user turn or in the
     last turn is dropped. Untagged stretches in another of our scripts get that script's language tag (Cyrillic ru,
     Chinese zh; Latin in Russian / Chinese turns: the tutor's target language if it is en / de, else en)."""
-    from num2words import num2words
-
-    def outside_tags(text: str, fn) -> str:
-        parts = _TAGGED.split(text)
-        out, k = [], 0
-        while k < len(parts):
-            out.append(fn(parts[k]))
-            if k + 1 < len(parts):
-                out.append(parts[k + 1])
-            k += 3
-        return "".join(out)
-
-    def num(m, lg):
-        # a year only after a year word ("in 1999", "seit 1850"): amounts are digits since writer v8 ("1250 Euro")
-        v, before, after = int(m.group(1)), m.string[: m.start()].split(), m.string[m.end() :].split()
-        nxt = re.sub(r"\W", "", after[0]).lower() if after else ""
-        year = (
-            len(m.group(1)) == 4
-            and 1100 <= v <= 2099
-            and ((before and before[-1].lower() in _YEAR_BEFORE) or nxt not in _AMOUNT_AFTER)
-        )
-        return (num2words(v, lang=lg, to="year") if year else num2words(v, lang=lg)).replace(",", "")
-
     from opencc import OpenCC
 
     t2s = OpenCC("t2s").convert
@@ -1773,27 +1795,71 @@ def repair(obj: dict, seed: dict | None = None) -> dict:
                 obj["system_prompt"]
             )  # the writer slips into traditional characters, which Chatterbox's zh misreads
     for t in obj.get("turns") or []:
-        lg, x = t.get("lang"), t.get("text") or ""
-        if _CJK.search(x):
-            x = t2s(x)
-        if lg == "zh":
-            x = outside_tags(x, lambda s: _ZH_NUM.sub(_zh_num_sub, s))
-            # "共 3 个" (spaces the writer puts around digits) -> "共三个": no space between Chinese characters
-            x = outside_tags(x, lambda s: re.sub(r"(?<=[\u3400-\u9fff，。、])[ \t]+(?=[\u3400-\u9fff])", "", s))
-        for other, rx in _SCRIPT_RUN.items():
-            if lg != other and lg in LANGS:
-                x = outside_tags(x, lambda s, o=other, r=rx: r.sub(lambda m: f"<{o}>{m.group(0)}</{o}>", s))
-        if lg in ("ru", "zh"):
-            lat = (seed or {}).get("l2") if (seed or {}).get("l2") in ("en", "de") else "en"
-            x = outside_tags(x, lambda s, lat=lat: _LAT_RUN.sub(lambda m: _tag_en(m, lat), s))
-        elif lg in ("en", "de"):
-            if not (seed or {}).get("cefr"):  # tutoring: a level code said aloud is rejected instead (spec: never said)
-                x = outside_tags(
-                    x, lambda s, lg=lg: _CEFR.sub(lambda m: f"{m.group(1)} {_CEFR_WORD[lg][int(m.group(2)) - 1]}", s)
-                )
-            x = outside_tags(x, lambda s, lg=lg: (_NUM_DE if lg == "de" else _NUM).sub(lambda m: num(m, lg), s))
-            x = outside_tags(x, lambda s, lg=lg: re.sub(r"\s?%", _PERCENT[lg], s))
-        t["text"] = _spoken_punct(x, lg)
+        t["text"] = _repair_text(t.get("text") or "", t.get("lang"), seed, t2s)
+    _repair_structure(obj)
+    langs = [t.get("lang") for t in obj.get("turns") or [] if t.get("speaker") == "user"]
+    lg = max(set(langs), key=langs.count) if langs else None
+    if lg in ("en", "de") and isinstance(obj.get("user_facts"), list):  # quoted from the turns: same numbers as words
+        obj["user_facts"] = [_NUM.sub(lambda m: _spoken_number(m, lg), f) if isinstance(f, str) else f
+                             for f in obj["user_facts"]]  # fmt: skip
+    return obj
+
+
+def _outside_tags(text: str, fn) -> str:
+    """``fn`` applied to the parts of ``text`` outside its language tags (``_TAGGED``); tagged parts kept as they are."""
+    parts = _TAGGED.split(text)
+    out, k = [], 0
+    while k < len(parts):
+        out.append(fn(parts[k]))
+        if k + 1 < len(parts):
+            out.append(parts[k + 1])
+        k += 3
+    return "".join(out)
+
+
+def _spoken_number(m, lg):
+    """An integer match spelled out in ``lg``; a 4-digit 1100-2099 is a year unless an amount word follows."""
+    from num2words import num2words
+
+    # a year only after a year word ("in 1999", "seit 1850"): amounts are digits since writer v8 ("1250 Euro")
+    v, before, after = int(m.group(1)), m.string[: m.start()].split(), m.string[m.end() :].split()
+    nxt = re.sub(r"\W", "", after[0]).lower() if after else ""
+    year = (
+        len(m.group(1)) == 4
+        and 1100 <= v <= 2099
+        and ((before and before[-1].lower() in _YEAR_BEFORE) or nxt not in _AMOUNT_AFTER)
+    )
+    return (num2words(v, lang=lg, to="year") if year else num2words(v, lang=lg)).replace(",", "")
+
+
+def _repair_text(x: str, lg, seed: dict | None, t2s) -> str:
+    """``repair``'s text fixes of one turn in language ``lg`` (see there)."""
+    outside_tags = _outside_tags
+    if _CJK.search(x):
+        x = t2s(x)
+    if lg == "zh":
+        x = outside_tags(x, lambda s: _ZH_NUM.sub(_zh_num_sub, s))
+        # "共 3 个" (spaces the writer puts around digits) -> "共三个": no space between Chinese characters
+        x = outside_tags(x, lambda s: re.sub(r"(?<=[\u3400-\u9fff，。、])[ \t]+(?=[\u3400-\u9fff])", "", s))
+    for other, rx in _SCRIPT_RUN.items():
+        if lg != other and lg in LANGS:
+            x = outside_tags(x, lambda s, o=other, r=rx: r.sub(lambda m: f"<{o}>{m.group(0)}</{o}>", s))
+    if lg in ("ru", "zh"):
+        lat = (seed or {}).get("l2") if (seed or {}).get("l2") in ("en", "de") else "en"
+        x = outside_tags(x, lambda s, lat=lat: _LAT_RUN.sub(lambda m: _tag_en(m, lat), s))
+    elif lg in ("en", "de"):
+        if not (seed or {}).get("cefr"):  # tutoring: a level code said aloud is rejected instead (spec: never said)
+            x = outside_tags(
+                x, lambda s, lg=lg: _CEFR.sub(lambda m: f"{m.group(1)} {_CEFR_WORD[lg][int(m.group(2)) - 1]}", s)
+            )
+        x = outside_tags(x, lambda s, lg=lg: (_NUM_DE if lg == "de" else _NUM).sub(lambda m: _spoken_number(m, lg), s))
+        x = outside_tags(x, lambda s, lg=lg: re.sub(r"\s?%", _PERCENT[lg], s))
+    return _spoken_punct(x, lg)
+
+
+def _repair_structure(obj: dict) -> None:
+    """``repair``'s structural fixes: a cut outside an assistant turn followed by a user turn is dropped; consecutive
+    turns of one speaker in one language are merged."""
     turns = obj.get("turns") or []
     for k, t in enumerate(turns):  # an interruption only cuts an assistant turn that is followed by a user turn
         if CUT in (t.get("text") or "") and (t.get("speaker") != "assistant" or k == len(turns) - 1):
@@ -1807,11 +1873,6 @@ def repair(obj: dict, seed: dict | None = None) -> dict:
             merged.append(t)
     if turns:
         obj["turns"] = merged
-    langs = [t.get("lang") for t in obj.get("turns") or [] if t.get("speaker") == "user"]
-    lg = max(set(langs), key=langs.count) if langs else None
-    if lg in ("en", "de") and isinstance(obj.get("user_facts"), list):  # quoted from the turns: same numbers as words
-        obj["user_facts"] = [_NUM.sub(lambda m: num(m, lg), f) if isinstance(f, str) else f for f in obj["user_facts"]]
-    return obj
 
 
 def assistant_voice_lang(obj: dict, seed: dict) -> str:
@@ -2043,6 +2104,49 @@ def _retry_hint(why: str, obj: dict) -> str:
     return ""
 
 
+def _review_once(client, model: str, max_tokens: int, rv: dict, seed: dict, obj: dict) -> tuple[dict, bool]:
+    """One review pass (:data:`REVIEW_TEXT`) over a kept dialogue: ``(the reviewed version if it passes the checks, else
+    obj; clean = no problem and no unsourced claim)``; counts into ``rv`` (``stats["review"]``)."""
+    from .common import json_schema_format
+
+    msgs = [*writer_messages(seed), {"role": "assistant", "content": json.dumps(obj, ensure_ascii=False)},
+            {"role": "user", "content": review_text(seed)}]  # fmt: skip
+    try:
+        r = client.chat.completions.create(model=model, messages=msgs, temperature=0.3,
+                                           max_tokens=max(max_tokens, 10000),
+                                           extra_body=_writer_body(False, None),
+                                           **json_schema_format(REVIEW_SCHEMA, "review"))  # fmt: skip
+        new = json.loads(r.choices[0].message.content)
+        problems = new.pop("problems", [])
+        claims = new.pop("claims", [])
+        new = repair(new, seed)
+        why = validate(new, seed)
+    except Exception as e:
+        new, problems, why = None, [], f"error: {type(e).__name__}"
+    if why is not None:
+        rv["rejected"][why] = rv["rejected"].get(why, 0) + 1
+        return obj, False
+    same = json.dumps(new, sort_keys=True) == json.dumps(obj, sort_keys=True)
+    rv["unchanged" if same else "changed"] += 1
+    if not same and len(rv["examples"]) < 40:
+        rv["examples"].append(
+            {"id": seed["id"], "claims": claims, "problems": problems, "before": obj, "after": new}
+        )
+    return new, not problems and not any(c.get("source") == "none" for c in claims)
+
+
+def _note_rejection(stats: dict, seed: dict, k: int, why: str, obj, rc: str, thinking: bool) -> None:
+    """Count a rejected attempt in ``stats`` (reasons, per scenario, up to 3 examples per scenario, thinking traces)."""
+    if thinking and len(stats["traces"]) < 40:  # the reasoning of rejected attempts, to see where it trips
+        stats["traces"].append({"id": seed["id"], "try": k + 1, "why": why, "reasoning": rc})
+    stats["reasons"][why] = stats["reasons"].get(why, 0) + 1
+    by = stats["reasons_by_scenario"].setdefault(seed["scenario"], {})
+    by[why] = by.get(why, 0) + 1
+    ex = stats["examples"].setdefault(why, [])
+    if sum(e["id"].startswith(seed["scenario"] + "_") for e in ex) < 3 and obj is not None:  # 3 per scenario
+        ex.append({"id": seed["id"], "obj": obj})
+
+
 def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float, max_tries: int,
                     workers: int = 64, thinking: bool = False, max_tokens: int = 12288,
                     reasoning_effort: str | None = None, review: int = 0,
@@ -2069,40 +2173,13 @@ def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float,
              "review": {"rounds": review, "until_clean": review_until_clean, "changed": 0, "unchanged": 0,
                         "rejected": {}, "clean_after": {}, "never_clean": 0, "examples": []}}  # fmt: skip
 
-    def reviewed(seed, obj):
-        msgs = writer_messages(seed) + [{"role": "assistant", "content": json.dumps(obj, ensure_ascii=False)},
-                                        {"role": "user", "content": review_text(seed)}]  # fmt: skip
-        rv = stats["review"]
-        try:
-            r = client.chat.completions.create(model=model, messages=msgs, temperature=0.3,
-                                               max_tokens=max(max_tokens, 10000),
-                                               extra_body=_writer_body(False, None),
-                                               **json_schema_format(REVIEW_SCHEMA, "review"))  # fmt: skip
-            new = json.loads(r.choices[0].message.content)
-            problems = new.pop("problems", [])
-            claims = new.pop("claims", [])
-            new = repair(new, seed)
-            why = validate(new, seed)
-        except Exception as e:
-            new, problems, why = None, [], f"error: {type(e).__name__}"
-        if why is not None:
-            rv["rejected"][why] = rv["rejected"].get(why, 0) + 1
-            return obj, False
-        same = json.dumps(new, sort_keys=True) == json.dumps(obj, sort_keys=True)
-        rv["unchanged" if same else "changed"] += 1
-        if not same and len(rv["examples"]) < 40:
-            rv["examples"].append(
-                {"id": seed["id"], "claims": claims, "problems": problems, "before": obj, "after": new}
-            )
-        return new, not problems and not any(c.get("source") == "none" for c in claims)
-
     def review_loop(seed, obj):
         """Review rounds until one finds nothing (kept) or ``review`` rounds pass without a clean one (dropped,
         ``review_until_clean``) / the last version (kept otherwise). (Named apart from the flag: as
         ``review_until_clean`` it shadowed the flag, so every unclean dialogue was dropped; p16_gemma8 kept 126/256.)"""
         rv = stats["review"]
         for k in range(review):
-            obj, clean = reviewed(seed, obj)
+            obj, clean = _review_once(client, model, max_tokens, rv, seed, obj)
             if clean:
                 rv["clean_after"][k + 1] = rv["clean_after"].get(k + 1, 0) + 1
                 return obj
@@ -2110,6 +2187,7 @@ def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float,
         return None if review_until_clean else obj
 
     def one(seed):
+        """``(dialogue, tries)`` for one seed, or ``(None, last reason)`` after ``max_tries`` (one round of feedback)."""
         last, msgs = None, writer_messages(seed)
         for k in range(max_tries):
             rc = ""
@@ -2134,20 +2212,14 @@ def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float,
                         return None, "review: never clean"
                 return obj, k + 1
             if obj is not None and k + 1 < max_tries:  # the next try sees what was wrong (one round of feedback)
-                msgs = writer_messages(seed) + [
+                msgs = [
+                    *writer_messages(seed),
                     {"role": "assistant", "content": json.dumps(obj, ensure_ascii=False)},
                     {"role": "user", "content": f"This was rejected by the checks: {why}{_retry_hint(why, obj)}. "
                                                 f"Write the whole conversation again, fixing that and keeping every "
                                                 f"other rule."},
                 ]  # fmt: skip
-            if thinking and len(stats["traces"]) < 40:  # the reasoning of rejected attempts, to see where it trips
-                stats["traces"].append({"id": seed["id"], "try": k + 1, "why": why, "reasoning": rc})
-            stats["reasons"][why] = stats["reasons"].get(why, 0) + 1
-            by = stats["reasons_by_scenario"].setdefault(seed["scenario"], {})
-            by[why] = by.get(why, 0) + 1
-            ex = stats["examples"].setdefault(why, [])
-            if sum(e["id"].startswith(seed["scenario"] + "_") for e in ex) < 3 and obj is not None:  # 3 per scenario
-                ex.append({"id": seed["id"], "obj": obj})
+            _note_rejection(stats, seed, k, why, obj, rc, thinking)
             last = why
         return None, last
 
@@ -2307,7 +2379,8 @@ def select_podcast_voices(pool_dir: str, out: str, tts_python: str, hf_home: str
             sf.write(p, wav, sr)
             paths.append(p)
             cands.append({"voice_id": r["voice_id"], "wav": wav, "gender": g, "p_gender": round(lab[g], 3), **mz})
-        json.dump(paths, open(f"{tmp}/paths.json", "w"))
+        with open(f"{tmp}/paths.json", "w") as f:
+            json.dump(paths, f)
         subprocess.run([tts_python, "-c", _VE_EMBED, f"{tmp}/paths.json", f"{tmp}/emb.npy", f"{hf_home}/hub"],
                        check=True)  # fmt: skip
         emb = np.load(f"{tmp}/emb.npy")
@@ -2373,7 +2446,8 @@ def build_voice_dir(out: str, langs: list[str], n_per_role: int = 10, pool: int 
     report = {}
     if en_voices:
         shutil.copytree(f"{en_voices}/en", f"{out}/en", dirs_exist_ok=True)
-        report["en"] = {"source": "podcast", **json.load(open(f"{en_voices}/en/podcast_voices.json"))}
+        with open(f"{en_voices}/en/podcast_voices.json") as f:
+            report["en"] = {"source": "podcast", **json.load(f)}
     for lang in langs:
         if lang == "en" and en_voices:
             continue
@@ -2386,8 +2460,9 @@ def build_voice_dir(out: str, langs: list[str], n_per_role: int = 10, pool: int 
                 break
             meta = {}
             tsv = hf_hub_download("google/fleurs", f"data/{fl}/{split}.tsv", repo_type="dataset")
-            for r in csv.reader(open(tsv, encoding="utf-8"), delimiter="\t", quoting=csv.QUOTE_NONE):
-                meta.setdefault(r[1], (int(r[5]), r[6].strip().upper(), r[2]))  # file -> (samples, gender, text)
+            with open(tsv, encoding="utf-8") as fh:
+                for r in csv.reader(fh, delimiter="\t", quoting=csv.QUOTE_NONE):
+                    meta.setdefault(r[1], (int(r[5]), r[6].strip().upper(), r[2]))  # file -> (samples, gender, text)
             names = sorted(f for f, (n, g, _) in meta.items() if 6 * 16000 <= n <= 12 * 16000 and g in short)
             rng.shuffle(names)
             want, cnt = set(), {g: len(cand[g]) for g in cand}
@@ -2485,7 +2560,7 @@ class SftSeeds(Job):
         yield Task("run", mini_task=True)
 
     def run(self):
-        rows = {k: [json.loads(x) for p in (v if isinstance(v, list) else [v]) for x in open(p.get(), encoding="utf-8")]
+        rows = {k: [x for p in (v if isinstance(v, list) else [v]) for x in _read_jsonl(p.get())]
                 for k, v in self.sources.items()}  # fmt: skip
         with open(self.out_seeds.get(), "w", encoding="utf-8") as f:
             for s in make_seeds(self.scenario, self.lang, self.n, self.seed, rows, start=self.start,
@@ -2558,7 +2633,7 @@ class SftWriteDialogues(Job):
 
         if self.per_input:
             return self._run_per_input()
-        seeds = [json.loads(x) for p in self.seeds for x in open(p.get(), encoding="utf-8")]
+        seeds = [x for p in self.seeds for x in _read_jsonl(p.get())]
         if self.seed_slice is not None:
             k, n = self.seed_slice
             seeds = seeds[k::n]
@@ -2577,7 +2652,7 @@ class SftWriteDialogues(Job):
 
         from .common import vllm_server
 
-        lists = [[json.loads(x) for x in open(p.get(), encoding="utf-8")] for p in self.seeds]
+        lists = [_read_jsonl(p.get()) for p in self.seeds]
         t0 = time.time()
         identities = IdentityCap(seeds=sum(len(x) for x in lists))  # counts over the whole job, across its shards
         with vllm_server(self.model, max_model_len=self.max_model_len, extra_args=self.vllm_args) as url:
@@ -2650,11 +2725,15 @@ def voice_design_jobs(
     return out
 
 
+def _read_jsonl(path: str) -> list[dict]:
+    with open(path, encoding="utf-8") as f:
+        return [json.loads(x) for x in f]
+
+
 def voice_prompt_texts(texts_jsonl: str, langs: list[str]) -> dict[str, list[str]]:
     """The voice-prompt texts per language (``sft_pipeline.SftVoiceTexts``' ``{"lang", "text"}`` rows)."""
     texts = {lg: [] for lg in langs}
-    for line in open(texts_jsonl, encoding="utf-8"):
-        r = json.loads(line)
+    for r in _read_jsonl(texts_jsonl):
         if r["lang"] in texts:
             texts[r["lang"]].append(r["text"])
     return texts
@@ -2703,11 +2782,11 @@ class SftDesignVoices(Job):
 #: broadened VoiceDesign attributes for the RL voice pool (``rl_voice_descriptions``): more timbres (two per voice),
 #: energies and accents incl. non-native English than ``voice_descriptions``; a 100-voice female pilot gave 51 distinct
 #: voices (ECAPA same-speaker threshold) vs 44 with ``voice_descriptions``
-RL_VD_TIMBRE = VD_TIMBRE + ["nasal", "gravelly", "thin", "full-bodied", "smoky", "reedy", "velvety", "throaty",
+RL_VD_TIMBRE = [*VD_TIMBRE, "nasal", "gravelly", "thin", "full-bodied", "smoky", "reedy", "velvety", "throaty",
                             "creaky", "airy", "metallic", "mellow"]  # fmt: skip
-RL_VD_ENERGY = VD_ENERGY + ["matter-of-fact", "dry and deadpan", "nervous and hesitant", "bubbly", "sleepy and slow",
+RL_VD_ENERGY = [*VD_ENERGY, "matter-of-fact", "dry and deadpan", "nervous and hesitant", "bubbly", "sleepy and slow",
                             "authoritative", "sarcastic", "earnest", "shy and quiet", "brisk and efficient"]  # fmt: skip
-RL_VD_ACCENT = VD_REGION["en"] + ["from Texas", "from Boston", "from Wales", "from Jamaica", "from South Africa",
+RL_VD_ACCENT = [*VD_REGION["en"], "from Texas", "from Boston", "from Wales", "from Jamaica", "from South Africa",
                                   "from New Zealand", "from Nigeria", "from India", "from the Philippines",
                                   "from Singapore", "who grew up in Spain", "who grew up in Germany",
                                   "who grew up in France", "who grew up in Brazil", "who grew up in Poland",
