@@ -80,11 +80,11 @@ class BackendSpec:
     # retrieval-LLM-backed run gets a second GPU for the vLLM server). ``None`` => default.
     rqmt_override: dict | None = None
 
-    # --- cloud realtime API modality (Gemini Live, OpenAI Realtime) -----------
+    # --- cloud realtime API modality ------------------------------------------
     # True => the model is remote (no GPU, but needs outbound internet). The benchmark
     # jobs then run inference as a login-node mini_task (compute nodes are air-gapped).
-    # Uses the streaming-server fields above with a no-op local ``server``; see
-    # cloud_realtime.py. API key is read from the env at run time (gated, not hashed).
+    # Uses the streaming-server fields above with a no-op local ``server``. No backend sets it since the
+    # Gemini Live / OpenAI Realtime specs were removed (2026-12-04, never run); hash-excluded in the jobs.
     cloud_api: bool = False
 
     # --- KAME oracle modality -------------------------------------------------
@@ -177,40 +177,6 @@ def personaplex_backend_spec() -> BackendSpec:
         server=None,  # end-to-end + causal: no websocket server, offline path only
         offline_script="personaplex_offline_inference.py",
         inference_venv=_venv,
-    )
-
-
-def gemini_backend_spec() -> BackendSpec:
-    """Gemini Live API as a streaming backend (cloud realtime; no local server/GPU).
-
-    Runs through the shared streaming harness like Moshi/Unmute, but the websocket is
-    Google's. Needs ``GEMINI_API_KEY`` (or ``GOOGLE_API_KEY``) in the job env and the
-    ``cloud_venv`` (websockets); see cloud_realtime.py.
-    """
-    from .cloud_realtime import GeminiLiveFileClient, gemini_live_server, gemini_ws_url
-
-    return BackendSpec(
-        name="gemini",
-        server=gemini_live_server,
-        file_client=GeminiLiveFileClient,
-        ws_url=gemini_ws_url,
-        cloud_api=True,
-    )
-
-
-def openai_backend_spec() -> BackendSpec:
-    """OpenAI Realtime API as a streaming backend (cloud realtime; no local server/GPU).
-
-    Needs ``OPENAI_API_KEY`` in the job env and the ``cloud_venv`` (websockets).
-    """
-    from .cloud_realtime import OpenAIRealtimeFileClient, openai_realtime_server, openai_ws_url
-
-    return BackendSpec(
-        name="openai",
-        server=openai_realtime_server,
-        file_client=OpenAIRealtimeFileClient,
-        ws_url=openai_ws_url,
-        cloud_api=True,
     )
 
 

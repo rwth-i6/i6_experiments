@@ -24,7 +24,44 @@ Run (any python3 with the recipe on PYTHONPATH; seconds)::
 
 import statistics
 
-from moshi_family.live.jitter import JitterTarget, fill_slack, random_stalls, simulate_arrivals, simulate_queue
+from moshi_family.live.jitter import JitterTarget, fill_slack, random_stalls
+
+
+def simulate_arrivals(
+    duration_s: float, *, packet_s: float = 0.08, stalls: list[tuple[float, float]] = (), base_delay_s: float = 0.02
+) -> list[tuple[float, float]]:
+    """(arrival, audio_s) of a real-time packet stream whose delivery pauses during each ``(start, length)``
+    stall and then releases the held packets at once (TCP head-of-line blocking)."""
+    out = []
+    n = round(duration_s / packet_s)
+    for i in range(n):
+        t = (i + 1) * packet_s + base_delay_s
+        for s0, ln in stalls:
+            if s0 <= t < s0 + ln:
+                t = s0 + ln
+        out.append((t, packet_s))
+    out.sort()
+    return out
+
+
+def simulate_queue(frame: int, packet: int, fill: int, ticks: int = 2000) -> int:
+    """Underruns of the paced loop on a perfectly steady stream: packets of ``packet`` samples at real time, the first
+    tick once ``fill`` samples are queued, then one tick per frame. A packet due exactly at a tick counts as arrived."""
+    queue, k = 0, 0  # k packets arrived (packet k arrives at sample time k * packet)
+    while queue < fill:
+        k += 1
+        queue += packet
+    t, under = k * packet, 0
+    for _ in range(ticks):
+        while (k + 1) * packet <= t:
+            k += 1
+            queue += packet
+        if queue >= frame:
+            queue -= frame
+        else:
+            under += 1
+        t += frame
+    return under
 
 
 def run(ctrl, arrivals):

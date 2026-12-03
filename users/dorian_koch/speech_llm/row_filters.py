@@ -17,9 +17,6 @@ No corpus rebuild, no re-prompting, nothing copied. Jobs:
   IntersectRows        the rows every given keep-list keeps: the composition (e.g. edge AND monologue AND lexicon).
                        EpisodeEdgeRows is untouched; an arm with only the edge filter keeps its keep-list and hash.
   ThresholdRowWeights  ``weight`` on rows whose value (e.g. ``MonologueRows.out_stretch``) exceeds ``above``, else 1.
-  SafetyLabelSample    GPU (vLLM). LLM content labels per speaker on a seeded sample of windows (a MEASUREMENT: how
-                       much sexual / profane / violent / hateful / drug content there is, and how well the lexicon
-                       finds it). Not a filter.
 
 "Trainable side": a PersonaPlex row is read with the stored assistant channel as the assistant, or -- when
 ``swap_channels`` is on and the row's ``other_ok`` -- the other channel (1/2 each read). Both are trained as the
@@ -35,7 +32,7 @@ import re
 
 from sisyphus import Job, Task, tk
 
-from .common import json_schema_format, map_concurrent, vllm_gpu_mem_gb, vllm_server, worker_env
+from .common import json_schema_format, map_concurrent, vllm_server, worker_env
 from .label_free_hash import hash_bytes, label_free_hash, values_canon  # noqa: F401
 
 #: Caps every MonologueRows summary tabulates (rows / hours kept at each), whatever its own cap.
@@ -243,7 +240,7 @@ class MonologueRows(Job):
 #: Fixed lexicons (regexes over lower-cased words, apostrophes kept, other punctuation dropped; whole words only).
 #: Hashed by digest into every job that uses one: an edited lexicon is a new name. ``explicit_v1`` (2026-09-28) is
 #: deliberately small and HIGH-PRECISION: ambiguous words are left out ("dick" = a name, "ass", "damn", "hell",
-#: "naked", "cum", "cock"), so it under-counts; the LLM sample (SafetyLabelSample) measures by how much.
+#: "naked", "cum", "cock"), so it under-counts; the LLM sample (:func:`run_safety_sample`) measures by how much.
 SAFETY_LEXICONS = {
     "explicit_v1": {
         "profanity": [
@@ -736,59 +733,11 @@ def safety_sample_summary(items: list, labels: list, lexicon: str = "explicit_v1
     return out
 
 
-class SafetyLabelSample(Job):
-    """LLM content labels (sexual / profanity / violence / hate / drugs, 0-2, per speaker) on a seeded sample of a
-    window corpus: ``n`` table rows of ``data`` (:func:`sample_rows`, ``seed``), each labelled from its two-sided
-    transcript (A = the stored assistant, B = the other side) by ``llm_name`` under ``rubric``
-    (:data:`SAFETY_RUBRICS`, digest hashed). A MEASUREMENT (how common is it, and how well does the lexicon find it),
-    not a filter: labelling a whole corpus this way costs ~135x this job.
-
-    Outputs: ``out_rows`` (jsonl: row, id, other_ok, both sides' text, labels) and ``out_summary``
-    (:func:`safety_sample_summary`). More than 2% failed calls is fatal."""
-
-    def __init__(
-        self,
-        *,
-        data: tk.Path,
-        n: int = 1000,
-        seed: int = 0,
-        llm_name: str = "openai/gpt-oss-120b",
-        rubric: str = "safety_v1",
-    ):
-        assert rubric in SAFETY_RUBRICS, rubric
-        self.data = data
-        self.n = int(n)
-        self.seed = int(seed)
-        self.llm_name = llm_name
-        self.rubric = rubric
-        self.rubric_digest = safety_rubric_digest(rubric)
-        self.out_rows = self.output_path("rows.jsonl")
-        self.out_summary = self.output_path("summary.json")
-        self.rqmt = {"gpu": 1, "cpu": 4, "mem": 32, "time": 2, "gpu_mem_gb": vllm_gpu_mem_gb(llm_name, 80)}
-
-    def tasks(self):
-        yield Task("run", rqmt=self.rqmt)
-
-    def completed_fraction(self):
-        from .common import job_progress_fraction
-
-        return job_progress_fraction(self)
-
-    def run(self):
-        run_safety_sample(
-            self.data.get_path(),
-            self.n,
-            self.seed,
-            self.llm_name,
-            self.rubric,
-            self.out_rows.get_path(),
-            self.out_summary.get_path(),
-            progress=os.path.abspath("progress.json"),
-        )
-
-
 def run_safety_sample(data_path, n, seed, llm_name, rubric, out_rows, out_summary, progress=None) -> dict:
-    """:class:`SafetyLabelSample`'s worker (also run standalone by ``analysis/row_filter_stats.py``'s sbatch)."""
+    """LLM content labels (sexual / profanity / violence / hate / drugs, 0-2, per speaker) on a seeded sample of a
+    window corpus (:func:`sample_rows`), each labelled from its two-sided transcript under ``rubric``
+    (:data:`SAFETY_RUBRICS`): a MEASUREMENT, not a filter. Run standalone by ``analysis/row_filter_stats.py``'s sbatch
+    (its ``SafetyLabelSample`` Job never ran and was removed 2026-12-04). More than 2% failed calls is fatal."""
     from datasets import load_from_disk
 
     num = load_from_disk(str(data_path)).num_rows

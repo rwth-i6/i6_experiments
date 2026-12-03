@@ -102,7 +102,7 @@ class StreamOptions:
     # The served file clients (MoshiFileClient, UnmuteFileClient) end a capture quietly on ANY websocket close, an
     # abnormal one (ConnectionClosedError: server crash, network drop) included, keeping a cut reply. True: an abnormal
     # close raises, so the clip is retried. False (the old behaviour) for every job before 2026-12-03 (code review);
-    # passed to the client only when True, so clients without the kwarg (cloud_realtime) are unaffected.
+    # passed to the client only when True, so clients without the kwarg are unaffected.
     strict_close: bool = False
 
 
