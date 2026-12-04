@@ -33,6 +33,8 @@ extend-exclude = [
     "**/sis_recipe/schmitt/**",
     "**/sis_recipe/datasets/**",
     "**/sis_recipe/train/**",
+    # frozen pre-de-dup copy, the old side of a parity guard
+    "**/moshirag/tests/moshirag_reference/**",
 ]
 
 [lint]
@@ -234,7 +236,6 @@ max-statements = 80
 "**/full_duplex/moshi_family/modules/streaming.py" = ["B027", "SIM108"]
 "**/full_duplex/moshi_family/modules/transformer.py" = ["B008", "RUF059", "SIM108"]
 "**/full_duplex/moshi_family/moshirag/conditioners/arc_encoder.py" = ["B007"]
-"**/full_duplex/moshi_family/moshirag/conditioners/base.py" = ["B011", "RUF012", "SIM108", "SIM118"]
 "**/full_duplex/moshi_family/moshirag/conditioners/text.py" = ["RUF012", "SIM108"]
 "**/full_duplex/moshi_family/moshirag/inference_utils/__init__.py" = ["RUF022"]
 "**/full_duplex/moshi_family/moshirag/inference_utils/channel.py" = ["B904"]
