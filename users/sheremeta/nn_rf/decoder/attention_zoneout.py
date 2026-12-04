@@ -5,7 +5,7 @@ from returnn.tensor import Dim as ReturnnDim
 from returnn.tensor import Tensor as ReturnnTensor
 from returnn.tensor import single_step_dim
 
-from ..encoder.attention_zoneout import _last_updated_frame
+from i6_experiments.users.sheremeta.nn_rf.encoder.attention_zoneout import _last_updated_frame
 
 
 class CausalAttentionTimeZoneoutMixin:

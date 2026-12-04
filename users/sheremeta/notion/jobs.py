@@ -12,8 +12,8 @@ from typing import Any, Dict, Optional, Tuple
 from sisyphus import Job, Task, gs
 from sisyphus.delayed_ops import DelayedBase
 
-from . import api
-from .properties import COLUMN_KINDS, property_value
+from i6_experiments.users.sheremeta.notion import api
+from i6_experiments.users.sheremeta.notion.properties import COLUMN_KINDS, property_value
 
 #: where the integration token is read from when the sisyphus settings set no NOTION_TOKEN_FILE
 DEFAULT_TOKEN_FILE = "~/.config/notion/token"

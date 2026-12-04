@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Set
 
 from sisyphus import tk
 
-from .core import (
+from i6_experiments.users.sheremeta.alignment.mfa.core import (
     _DEFAULT_MFA_OVERRIDES,
     EnsureMfaModelsJob,
     MergeWordAlignmentStoresJob,

@@ -1,4 +1,4 @@
-from .core import (
+from i6_experiments.users.sheremeta.alignment.mfa.core import (
     ConvertWordAlignmentStoreToSqliteJob,
     EnsureMfaModelsJob,
     MergeWordAlignmentStoresJob,
@@ -7,8 +7,15 @@ from .core import (
     MfaWordStoreToWordTimeHdfJob,
     WordTimeHdfSeqTagsJob,
 )
-from .bliss import PrepareMfaCorpusFromBlissJob, RunMfaAlignJob, align_bliss_corpus
-from .huggingface import RunMfaAlignHuggingFaceShardJob, align_huggingface_dataset
+from i6_experiments.users.sheremeta.alignment.mfa.bliss import (
+    PrepareMfaCorpusFromBlissJob,
+    RunMfaAlignJob,
+    align_bliss_corpus,
+)
+from i6_experiments.users.sheremeta.alignment.mfa.huggingface import (
+    RunMfaAlignHuggingFaceShardJob,
+    align_huggingface_dataset,
+)
 
 __all__ = [
     "PrepareMfaCorpusFromBlissJob",
