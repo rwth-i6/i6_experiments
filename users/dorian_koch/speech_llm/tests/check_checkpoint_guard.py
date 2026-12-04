@@ -196,7 +196,14 @@ def check_stop_at_step(tmp):
     assert "past the end" in _rejects(early, "lora", 5)
     assert "past the end" in _rejects(early, "lora", 10)
     assert run_final_step(early_creator) == 4
-    assert final_save_step(10, None) == 10 and final_save_step(None, 7) == 7 and final_save_step(10, 12) == 10
+    assert final_save_step(10, None) == 10 and final_save_step(None, 7) is None and final_save_step(10, 12) == 10
+    # a run sized at run time (num_epochs) with a stop: it ends at min(stop, its total), unknown here -> the stop is
+    # not claimed as a save (only the cadence rule), and its final eval is its latest checkpoint
+    ep, ep_creator = _make_run(tmp, "stop_epochs", hparams={"num_epochs": 1, "save_every": 5, "stop_at_step": 12})
+    ep_creator.max_steps, ep_creator.num_epochs = 2000, 1
+    assert "not a checkpoint" in _rejects(ep, "lora", 12)
+    _accepts(ep, "lora", 10)
+    assert run_final_step(ep_creator) is None, run_final_step(ep_creator)
     print("PASS  stop_at_step: the last save is min(stop_at_step, max_steps); a stop past the end wires nothing to it")
 
 
