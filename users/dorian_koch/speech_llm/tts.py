@@ -598,6 +598,7 @@ class ChatterboxInferenceV2(Job):
             shutil.rmtree(scratch, ignore_errors=True)
 
     def _run(self, scratch: str):
+        """Build the worker argv (a group input is concatenated into ``scratch`` and split again afterwards), run one worker per GPU on sub-shards, then merge the per-GPU parts and stats."""
         from . import chatterbox_v2_core as core
 
         here = Path(__file__).resolve().parent
@@ -648,7 +649,7 @@ class ChatterboxInferenceV2(Job):
                                       log_label="ChatterboxInferenceV2", env_hook=env_hook)  # fmt: skip
         if n > 1:
             merge_hf_parts(out_hf, [f"{out_hf}.part{k}" for k in range(n)])
-        parts = [json.load(open(f"{stats}.part{k}")) for k in range(n)]
+        parts = [json.loads(Path(f"{stats}.part{k}").read_text()) for k in range(n)]
         raw = core.stats_merge([p["raw"] for p in parts])
         with open(stats, "w") as f:
             json.dump({"summary": core.stats_summary(raw), "raw": raw, "workers": n,

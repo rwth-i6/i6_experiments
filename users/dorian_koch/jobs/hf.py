@@ -37,7 +37,8 @@ def save_linked(merged: Dataset, parts: list[Dataset], out_path: str) -> bool:
         own = [c["filename"] for c in p.cache_files]
         state = os.path.join(os.path.dirname(own[0]), "state.json")
         try:
-            listed = [f["filename"] for f in json.load(open(state))["_data_files"]]
+            with open(state) as fh:
+                listed = [f["filename"] for f in json.load(fh)["_data_files"]]
         except (OSError, ValueError, KeyError):
             return False
         if [os.path.basename(f) for f in own] != listed or len({os.path.dirname(f) for f in own}) != 1:

@@ -84,9 +84,10 @@ def _durations(table) -> "np.ndarray | None":
                 f"WAV row {i} has (rate, channels, width, header) {got}, row 0 {(sr, ch, sw, header)}: durations "
                 f"from byte lengths would be wrong; add a duration column"
             )
-    lens = []
-    for chunk in col.chunks if col.num_chunks else [col]:
-        lens.append(np.asarray(pc.binary_length(chunk.field("bytes")), dtype="float64"))
+    lens = [
+        np.asarray(pc.binary_length(chunk.field("bytes")), dtype="float64")
+        for chunk in (col.chunks if col.num_chunks else [col])
+    ]
     return (np.concatenate(lens) - header) / (sr * ch * sw)
 
 

@@ -101,9 +101,7 @@ class MoshiAnnotate(Job):
         if num_shards == 1:
             return MoshiAnnotate(**kwargs).out_hf
         assert num_shards > 1
-        shards = []
-        for shard in range(num_shards):
-            shards.append(MoshiAnnotate(shard=shard, num_shards=num_shards, **kwargs))
+        shards = [MoshiAnnotate(shard=shard, num_shards=num_shards, **kwargs) for shard in range(num_shards)]
         return HfMergeShards(shard_paths=[s.out_hf for s in shards]).out_hf
 
     def run(self):

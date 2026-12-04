@@ -199,6 +199,7 @@ class SelfPlayCoherenceJudge(Job):
         return items
 
     def run(self):
+        """Serve the judge LLM with vLLM and score every conversation 1-5 (5 tries, each reseeded from the transcript seed); fail the job if more than 2% of calls fail; write rows and per-label stats."""
         import numpy as np
         from openai import OpenAI
 
@@ -286,7 +287,8 @@ class SelfPlayCoherenceJudge(Job):
                 "first32": stats([o["score"] for it, o in rows if it["idx"] < 32]),
                 "mute_conv_frac": float(np.mean([it["n_a"] == 0 or it["n_b"] == 0 for it, _ in rows])),
             }
-        json.dump(summary, open(self.out_summary.get_path(), "w"), indent=2)
+        with open(self.out_summary.get_path(), "w") as f:
+            json.dump(summary, f, indent=2)
         for label, s in summary["labels"].items():
             ci = s.get("ci95")
             ci_s = f"[{ci[0]:.2f}, {ci[1]:.2f}]" if ci else ""

@@ -108,11 +108,12 @@ UPSTREAM_COMMIT = "{SHA}"
 MIMI_FRAME_RATE = 12.5
 ''')
 
-for name in ("SPECIAL_TOKEN_PATTERN", "NON_ALNUM_RE", "WHITESPACE_RE"):
-    parts.append(assign_source(U, name))
+parts.extend(assign_source(U, name) for name in ("SPECIAL_TOKEN_PATTERN", "NON_ALNUM_RE", "WHITESPACE_RE"))
 parts.append("")
-for name in ("normalize_text", "tokens_to_plain_text", "average", "get_keyword_step_delay"):
-    parts.append("\n" + func_source(U, name) + "\n")
+parts.extend(
+    "\n" + func_source(U, name) + "\n"
+    for name in ("normalize_text", "tokens_to_plain_text", "average", "get_keyword_step_delay")
+)
 parts.append("\n" + func_source(S, "extract_answer_variants") + "\n")
 
 prompts = {

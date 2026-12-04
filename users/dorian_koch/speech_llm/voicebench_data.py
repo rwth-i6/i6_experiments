@@ -49,7 +49,11 @@ def main():
     os.makedirs(args.out_dir, exist_ok=True)
     for i, ex in enumerate(ds):
         a = ex["audio"]
-        raw = a["bytes"] if a.get("bytes") is not None else open(a["path"], "rb").read()
+        if a.get("bytes") is not None:
+            raw = a["bytes"]
+        else:
+            with open(a["path"], "rb") as pf:
+                raw = pf.read()
         data, sr = sf.read(io.BytesIO(raw), dtype="float32")
         if data.ndim > 1:
             data = data.mean(axis=1)

@@ -19,11 +19,13 @@ MAX_CER, MIN_S, MAX_S = 0.08, 5.0, 16.0
 
 
 def gen(d: str, model: str) -> None:
+    """Generate the not-yet-existing voice-design clips of ``jobs.json`` in batches of 16, shortest text first, with a token budget from the text length (Chinese counts fewer characters per second)."""
     import soundfile as sf
     import torch
     from qwen_tts import Qwen3TTSModel
 
-    jobs = [j for j in json.load(open(f"{d}/jobs.json")) if not os.path.exists(f"{d}/wav/{j['id']}.wav")]
+    with open(f"{d}/jobs.json") as f:
+        jobs = [j for j in json.load(f) if not os.path.exists(f"{d}/wav/{j['id']}.wav")]
     os.makedirs(f"{d}/wav", exist_ok=True)
     t0, audio = time.time(), 0.0
     m = Qwen3TTSModel.from_pretrained(model, device_map="cuda:0", dtype=torch.bfloat16, attn_implementation="sdpa")
@@ -41,6 +43,7 @@ def gen(d: str, model: str) -> None:
 
 
 def check(d: str, asr: str) -> None:
+    """Transcribe each designed clip, keep those with CER <= MAX_CER and a duration in [MIN_S, MAX_S] as ``voices/<lang>/<role>/<gender>/<name>.wav|txt``; raise if fewer than 80% pass."""
     import shutil
 
     import soundfile as sf
@@ -48,7 +51,8 @@ def check(d: str, asr: str) -> None:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from speech_annotate_worker import Qwen3Speech
 
-    jobs = json.load(open(f"{d}/jobs.json"))
+    with open(f"{d}/jobs.json") as f:
+        jobs = json.load(f)
     q = Qwen3Speech(asr, None, "cuda", 16)
     res = {}
     for lg in sorted({j["lang"] for j in jobs}):

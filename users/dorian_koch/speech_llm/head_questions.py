@@ -74,16 +74,19 @@ class HeadTranscriptQuestions(Job):
         yield Task("run", mini_task=True)
 
     def run(self):
+        """Verify the declared hypotheses sha256, take the transcript of each question at ``step``/``pop`` (every gold index must have one), write the (optionally de-duplicated) questions plus length stats."""
         if self.hypotheses_sha256 is not None:
             got = file_sha256(self.hypotheses.get_path())
             if got != self.hypotheses_sha256:
                 raise RuntimeError(f"{self.hypotheses}: sha256 {got} != declared {self.hypotheses_sha256}")
         hyp = {}
-        for r in map(json.loads, open(self.hypotheses.get_path())):
-            if r["step"] == self.step and r["pop"] == self.pop:
-                assert r["unit"].startswith("q"), r["unit"]
-                hyp[r["unit"][1:]] = r["hyp"] or ""
-        gold = [json.loads(line) for line in open(self.questions.get_path())]
+        with open(self.hypotheses.get_path()) as fh:
+            for r in map(json.loads, fh):
+                if r["step"] == self.step and r["pop"] == self.pop:
+                    assert r["unit"].startswith("q"), r["unit"]
+                    hyp[r["unit"][1:]] = r["hyp"] or ""
+        with open(self.questions.get_path()) as fh:
+            gold = [json.loads(line) for line in fh]
         missing = [str(r["index"]) for r in gold if str(r["index"]) not in hyp]
         assert not missing, f"no transcript at step {self.step} for {len(missing)} questions, e.g. {missing[:3]}"
         rows, examples = [], []
@@ -107,5 +110,6 @@ class HeadTranscriptQuestions(Job):
             "dedup": self.dedup,
             "examples": examples,
         }
-        json.dump(stats, open(self.out_stats.get_path(), "w"), indent=2)
+        with open(self.out_stats.get_path(), "w") as f:
+            json.dump(stats, f, indent=2)
         print(json.dumps({k: v for k, v in stats.items() if k != "examples"}))

@@ -66,14 +66,16 @@ class KnowledgeForcedChoice(Job):
             cmd += ["--limit", str(self.limit)]
         print(" ".join(cmd), flush=True)
         subprocess.run(cmd, env=worker_env(offline=True), check=True)
-        s = json.load(open(self.out_summary.get_path()))
+        with open(self.out_summary.get_path()) as fh:
+            s = json.load(fh)
         print(f"[forced-choice] acc {s['acc']:.3f} acc_norm {s['acc_norm']:.3f} (chance {s['chance']:.2f}, n {s['n']})")
 
     def info(self):
         """The driver's last progress line (``[forced-choice] k/n ... acc ...``)."""
         log = os.path.join(self._sis_path(), "log.run.1")
         try:
-            lines = [ln for ln in open(log, errors="replace") if ln.startswith("[forced-choice]")]
+            with open(log, errors="replace") as fh:
+                lines = [ln for ln in fh if ln.startswith("[forced-choice]")]
         except OSError:
             return None
         return lines[-1].strip()[:160] if lines else None

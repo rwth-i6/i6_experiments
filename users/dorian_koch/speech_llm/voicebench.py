@@ -307,7 +307,10 @@ class VoiceBenchMonologueResponses(Job):
         with open(self.out_jsonl.get(), "w") as f:
             for i, ex in enumerate(ref):
                 p = os.path.join(in_dir, f"{i}.txt")
-                mono = open(p, encoding="utf-8").read().strip() if os.path.exists(p) else ""
+                mono = ""
+                if os.path.exists(p):
+                    with open(p, encoding="utf-8") as g:
+                        mono = g.read().strip()
                 if not mono:
                     empty += 1
                 row = {k: ex[k] for k in ex}

@@ -195,6 +195,7 @@ class MergeSeamlessAudio(Job):
         yield Task("merge", mini_task=True)
 
     def merge(self):
+        """Symlink every input's audio and transcript files into one directory (first input wins on a name clash) and concatenate the non-empty manifest lines."""
         out = self.out_dir.get()
         for sub in ("audio", "transcripts"):
             os.makedirs(os.path.join(out, sub), exist_ok=True)
@@ -211,7 +212,8 @@ class MergeSeamlessAudio(Job):
                         os.symlink(os.path.join(sd, name), link)
             mf = os.path.join(d, "manifest.jsonl")
             if os.path.exists(mf):
-                manifest_lines.extend(ln for ln in open(mf).read().splitlines() if ln.strip())
+                with open(mf) as mfh:
+                    manifest_lines.extend(ln for ln in mfh.read().splitlines() if ln.strip())
         with open(os.path.join(out, "manifest.jsonl"), "w") as f:
             for ln in manifest_lines:
                 f.write(ln + "\n")

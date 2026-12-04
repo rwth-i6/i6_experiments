@@ -117,11 +117,8 @@ class AliasMatchGrading(Job):
     def run(self):
         if self.grader_version != GRADER_SCHEMA_VERSIONS["alias_match"]:
             raise RuntimeError(f"grader_version {self.grader_version}: only the current rule can run")
-        rows = []
         with open(str(self.in_json.get())) as f:
-            for line in f:
-                if line.strip():
-                    rows.append(json.loads(line))
+            rows = [json.loads(line) for line in f if line.strip()]
 
         eval_results = []
         for r in rows:

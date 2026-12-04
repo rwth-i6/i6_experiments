@@ -260,12 +260,15 @@ class AudioJudgeAgreement(Job):
 
     # ------------------------------------------------------------------ run: the judge
     def items(self) -> list[dict]:
+        """One judge call per knowledge question (text and audio condition) and per judged self-play row (text and audio); the prepared wavs must all exist."""
 
         wav = Path("wav").absolute()
         items = []
         for tag, v in self.knowledge.items():
-            t = [json.loads(line) for line in open(v["transcription"].get_path())]
-            e = [json.loads(line) for line in open(v["grades"].get_path())]
+            with open(v["transcription"].get_path()) as fh:
+                t = [json.loads(line) for line in fh]
+            with open(v["grades"].get_path()) as fh:
+                e = [json.loads(line) for line in fh]
             d = wav / "know" / hashlib.md5(tag.encode()).hexdigest()[:12]
             for i in self.know_indices():
                 assert t[i]["question"] == e[i]["question"] and int(t[i]["index"]) == i, (tag, i)
@@ -278,25 +281,29 @@ class AudioJudgeAgreement(Job):
                 items.append({**base, "cond": "K_audio", "msg": audio, "audio": [str(d / f"q{i}.wav")]})
         for label, v in self.selfplay.items():
             d = wav / "sp" / hashlib.md5(label.encode()).hexdigest()[:12]
-            for r in map(json.loads, open(v["grades"].get_path())):
-                if r["label"] != label or not r.get("judged"):
-                    continue
-                ref = {m: r["judged"][m]["score"] for m in sb.SPJ2_METRICS}
-                base = dict(pop="sp", tag=label, i=r["idx"], id=r["id"], scenario=r["scenario"], ref=ref)
-                kw = dict(prompt_a=r["prompt_a"], prompt_b=r["prompt_b"], duration=r["dur"], n_a=r["n_a"], n_b=r["n_b"])
-                text = sb.render_judge_message(SPJ2_RUBRIC, **kw, transcript=r["transcript"])
-                audio = selfplay_audio_prompt(
-                    sb.render_judge_message(SPJ2_RUBRIC, **kw, transcript="{AUDIO}"), r["n_a"], r["n_b"]
-                )
-                paths = [str(d / f"{r['idx']}_a.wav"), str(d / f"{r['idx']}_b.wav")]
-                items.append({**base, "cond": "S_text", "msg": text, "audio": []})
-                items.append({**base, "cond": "S_audio", "msg": audio, "audio": paths})
+            with open(v["grades"].get_path()) as fh:
+                for r in map(json.loads, fh):
+                    if r["label"] != label or not r.get("judged"):
+                        continue
+                    ref = {m: r["judged"][m]["score"] for m in sb.SPJ2_METRICS}
+                    base = dict(pop="sp", tag=label, i=r["idx"], id=r["id"], scenario=r["scenario"], ref=ref)
+                    kw = dict(
+                        prompt_a=r["prompt_a"], prompt_b=r["prompt_b"], duration=r["dur"], n_a=r["n_a"], n_b=r["n_b"]
+                    )
+                    text = sb.render_judge_message(SPJ2_RUBRIC, **kw, transcript=r["transcript"])
+                    audio = selfplay_audio_prompt(
+                        sb.render_judge_message(SPJ2_RUBRIC, **kw, transcript="{AUDIO}"), r["n_a"], r["n_b"]
+                    )
+                    paths = [str(d / f"{r['idx']}_a.wav"), str(d / f"{r['idx']}_b.wav")]
+                    items.append({**base, "cond": "S_text", "msg": text, "audio": []})
+                    items.append({**base, "cond": "S_audio", "msg": audio, "audio": paths})
             assert any(it["pop"] == "sp" and it["tag"] == label for it in items), f"no judged rows of {label}"
         missing = [a for it in items for a in it["audio"] if not os.path.exists(a)]
         assert not missing, f"{len(missing)} audio files missing, e.g. {missing[:2]}"
         return items
 
     def run(self):
+        """Serve the judge model with vLLM, send every item (3 tries each, seeded by message and condition), write rows and a summary; fail if more than 5% of calls fail."""
         from openai import OpenAI
 
         from .common import json_schema_format, map_concurrent, vllm_server
@@ -347,7 +354,8 @@ class AudioJudgeAgreement(Job):
             for it, r in zip(items, res):
                 f.write(json.dumps({k: v for k, v in {**it, **r}.items() if k != "msg"}) + "\n")
         summary = {"judge_model": model, "prompt_digest": prompt_digest(), "failed": failed, **summarize(items, res)}
-        json.dump(summary, open(self.out_summary.get_path(), "w"), indent=1)
+        with open(self.out_summary.get_path(), "w") as f:
+            json.dump(summary, f, indent=1)
         print(json.dumps(summary, indent=1), flush=True)
         shutil.rmtree("wav", ignore_errors=True)  # scratch: ~5 GB of decoded audio; prep re-creates it on a rerun
 
@@ -356,7 +364,8 @@ def judge_audio_sr(model: str) -> int:
     """The judge model's own audio rate (its ``config.json`` ``sound_config.sampling_rate``; Nemotron 3 Nano Omni: 16000)."""
     from huggingface_hub import hf_hub_download
 
-    cfg = json.load(open(hf_hub_download(model, "config.json")))
+    with open(hf_hub_download(model, "config.json")) as fh:
+        cfg = json.load(fh)
     return int(cfg["sound_config"]["sampling_rate"])
 
 

@@ -23,7 +23,8 @@ def main(d: str) -> None:
     from parler_tts import ParlerTTSForConditionalGeneration
     from transformers import AutoTokenizer
 
-    jobs = [j for j in json.load(open(f"{d}/jobs.json")) if not os.path.exists(f"{d}/wav/{j['id']}.wav")]
+    with open(f"{d}/jobs.json") as f:
+        jobs = [j for j in json.load(f) if not os.path.exists(f"{d}/wav/{j['id']}.wav")]
     os.makedirs(f"{d}/wav", exist_ok=True)
     m = ParlerTTSForConditionalGeneration.from_pretrained(MODEL, revision=REVISION).to("cuda").eval()
     tok = AutoTokenizer.from_pretrained(MODEL, revision=REVISION)

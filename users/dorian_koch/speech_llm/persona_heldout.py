@@ -351,7 +351,8 @@ def write_summary(entries: list, out_path: str, *, gap_sets=("heldout", "train_s
         if not os.path.isfile(res_path):
             missing.append({"run": e["run"], "step": int(e["step"])})
             continue
-        res = json.load(open(res_path))
+        with open(res_path) as fh:
+            res = json.load(fh)
         for set_name, r in sorted(res["sets"].items()):
             rows.append(
                 {

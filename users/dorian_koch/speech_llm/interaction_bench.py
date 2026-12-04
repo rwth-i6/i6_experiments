@@ -142,7 +142,8 @@ class InteractionBenchData(Job):
         while any file is missing, so a rerun continues."""
         import shutil
 
-        files = json.load(open(self.file_list.get_path()))
+        with open(self.file_list.get_path()) as fh:
+            files = json.load(fh)
         out = self.out_dir.get_path()
         if self.base_dir is not None:  # another data job's files under the same root (the stimuli under the runs)
             shutil.copytree(self.base_dir.get_path(), out, dirs_exist_ok=True)

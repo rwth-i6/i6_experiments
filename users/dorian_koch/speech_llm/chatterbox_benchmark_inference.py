@@ -52,7 +52,7 @@ class ClipSpool:
         self.path = path
         self.spans = {}  # clip index -> (offset in samples, sample count)
         self._n = 0
-        self._fh = open(path, "wb")
+        self._fh = open(path, "wb")  # noqa: SIM115  handle lives on self until close()
 
     def append(self, index, samples):
         """Spool one clip. Nothing is retained after this returns."""
