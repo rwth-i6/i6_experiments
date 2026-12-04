@@ -133,6 +133,7 @@ def check_save_resume():
         stale = ck.dir(1)
         stale.mkdir(parents=True)
         tl.save_trainer_state(stale, step=1, optimizer=opt)
+        (stale / "lora.safetensors").write_bytes((d4 / "lora.safetensors").read_bytes())  # a complete older checkpoint
         model3 = Tiny()
         opt3 = torch.optim.AdamW([model3.lora_A], lr=1e-2)
         ckpts_of(fc, out, model3, opt3).resume()
@@ -155,7 +156,19 @@ def check_save_resume():
         check(step == 4 and (d4 / "trainer_state.pt").exists(), "2f a newer partial save: the resumed sidecar is kept")
         bad = core_variant("            if start_step == max(self.saved_steps(), default=start_step):\n",
                            "            if True:\n")  # fmt: skip
-        ckpts_of(bad, out, Tiny(), torch.optim.AdamW([Tiny().lora_A], lr=1e-2)).resume()
+        # The prune now ranks only checkpoints with weights AND a sidecar, so it alone no longer deletes d4's sidecar
+        # behind a weights-only d6; the mutant therefore also restores the pre-filter ranking (every checkpoint dir).
+        old_prune = tl.prune_optimizer_state
+        unfiltered = inspect.getsource(old_prune)
+        lo = unfiltered.index("            # Rank only checkpoints")
+        filt = unfiltered[lo : unfiltered.index("            try:\n                steps.append")]
+        ns = dict(vars(tl))
+        exec(unfiltered.replace(filt, "", 1), ns)
+        tl.prune_optimizer_state = ns["prune_optimizer_state"]
+        try:
+            ckpts_of(bad, out, Tiny(), torch.optim.AdamW([Tiny().lora_A], lr=1e-2)).resume()
+        finally:
+            tl.prune_optimizer_state = old_prune
         check(not (d4 / "trainer_state.pt").exists(), "2g CAN FAIL: an unconditional prune deletes it")
         import shutil
 

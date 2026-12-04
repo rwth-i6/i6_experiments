@@ -52,6 +52,7 @@ from moshi_family.train_data_common import (  # noqa: E402
     UserAugmentCfg,
     build_noise_track,
     draw_stored_user_stream,
+    noise_stage_label,
     read_arrow_table,
 )
 
@@ -136,7 +137,7 @@ _env = dict(os.environ)
 os.environ["TMPDIR"] = _scratch
 try:
     _staged = NoisePool(pool_dir, sample_rate=24000)
-    _copies = os.listdir(os.path.join(_scratch, "noise_pool_noise"))
+    _copies = os.listdir(os.path.join(_scratch, noise_stage_label(pool_dir)))
     assert [f for f in _copies if f.endswith(".arrow")], f"nothing staged: {_copies}"
     assert all(np.array_equal(_pool[i], _staged[i]) for i in range(len(_pool))), "staged pool serves different clips"
     os.environ["TMPDIR"] = "/nonexistent-scratch"  # no node-local disk -> read in place, never raise

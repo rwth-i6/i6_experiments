@@ -472,6 +472,8 @@ o.mask = torch.ones(Bn, 16, T, dtype=torch.bool)
 for name, sfw in (("no sample weight", None), ("row weights", wt3[..., 0])):
     l_new, c_new = tdc.paper_weight_loss(o, codes, mask, sample_frame_weight=sfw, **LKW)
     l_old, c_old = tdc_old.paper_weight_loss(o, codes, mask, sample_frame_weight=sfw, **LKW)
+    # the only intended difference: a monitoring key the row-weights path adds (it does not touch the loss)
+    c_new = {k: v for k, v in c_new.items() if k != "text_pad_loss_share_weighted"}
     ck(torch.equal(l_new, l_old) and c_new == c_old, f"asst_sample_weight None ({name}): bit-identical to {PRE_CHANGE}")
 l_one, _ = tdc.paper_weight_loss(o, codes, mask, asst_sample_weight=torch.ones(Bn, T, 2), **LKW)
 l_old, _ = tdc_old.paper_weight_loss(o, codes, mask, **LKW)

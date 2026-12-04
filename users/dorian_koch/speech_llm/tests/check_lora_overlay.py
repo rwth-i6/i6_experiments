@@ -17,7 +17,9 @@ class over a stub LM with the same ``model.layers`` / ``lm_head`` shape):
       ``config.json`` is written leaves the step unreleased. CAN FAIL: BayLing's / Lychee's old save (both), Haru's
       old save (``config.json`` through ``open`` + ``json.dump``): mutants ``nonatomic_save``, ``handle_config``,
       ``direct_write_text`` (``config.json`` by ``Path.write_text`` in place);
-      ``own_copy`` (a family re-defining ``save_checkpoint``) fails L1.
+      ``own_copy`` (a family re-defining ``save_checkpoint``) and ``override_no_super`` (a ``load_overlay`` override
+      that does not call ``super().load_overlay``) fail L1. An override that does call it (Haru's, adding the
+      user-text channel) passes L1 (AST check).
 Probe, driving the real ``text_mode_probe.main`` / ``probe`` over fake LMs on CPU:
   P1. ONE LOOP. Exactly one ``for ... in range(args.max_new)`` in the module, inside ``probe``.
   P2. SAME ROWS as the two old loops (kept below as the reference): codes LM (PersonaPlex / Moshi path) 5-shot
@@ -46,7 +48,10 @@ import textwrap
 import torch
 
 FAILS: list[str] = []
-MUTANTS = ("nonatomic_save", "handle_config", "direct_write_text", "own_copy", "probe_no_stop", "probe_cut_persona")
+MUTANTS = (
+    "nonatomic_save", "handle_config", "direct_write_text", "own_copy", "override_no_super", "probe_no_stop",
+    "probe_cut_persona",
+)  # fmt: skip
 LORA_METHODS = ("add_lora", "lora_state", "load_lora", "lora_config", "save_checkpoint", "load_overlay")
 
 
@@ -59,6 +64,32 @@ def check(ok: bool, what: str) -> None:
     print(("PASS " if ok else "FAIL ") + what, flush=True)
     if not ok:
         FAILS.append(what)
+
+
+def calls_super(fn, name: str) -> bool:
+    """Whether ``fn``'s body calls ``super().<name>(...)`` (an extension of the base method, not a second copy)."""
+    tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+    return any(
+        isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Attribute)
+        and n.func.attr == name
+        and isinstance(n.func.value, ast.Call)
+        and isinstance(n.func.value.func, ast.Name)
+        and n.func.value.func.id == "super"
+        for n in ast.walk(tree)
+    )
+
+
+def own_lora_copies(cls) -> list[str]:
+    """The LoRA methods ``cls`` defines itself WITHOUT calling ``super()`` of the same name (an override that extends
+    ``LoraOverlay``'s method, e.g. Haru's ``load_overlay`` adding the user-text channel, is not a copy)."""
+    return [m for m in LORA_METHODS if m in cls.__dict__ and not calls_super(cls.__dict__[m], m)]
+
+
+def _override_no_super(self, path, *, rank, scaling=2.0, **placement):
+    from moshi_family.duplex.lora_overlay import LoraOverlay
+
+    return LoraOverlay.load_overlay(self, path, rank=rank, scaling=scaling, **placement)  # bypasses super()
 
 
 def mutate(obj, name: str, *pairs: tuple[str, str]):
@@ -145,7 +176,7 @@ def check_lora(fams) -> None:
 
     for name, cls, make, place, cfg_text in fams:
         if "@" not in name:
-            own = [m for m in LORA_METHODS if m in cls.__dict__]
+            own = own_lora_copies(cls)
             check(issubclass(cls, LoraOverlay) and not own, f"L1 {name}: LoRA methods only from LoraOverlay {own}")
         a = make()
         params = a.add_lora(4, 2.0, **place)
@@ -464,6 +495,8 @@ def main() -> int:
                "Path(d, 'config.json').write_text(json.dumps(self.lora_config(rank, scaling, **placement)))"))  # fmt: skip
     if mutant == "own_copy":
         fams[0][1].save_checkpoint = LoraOverlay.save_checkpoint
+    if mutant == "override_no_super":
+        fams[0][1].load_overlay = _override_no_super
     if mutant == "probe_no_stop":
         mutate(tmp, "probe", ('if lm.stops and "Question" in lm.decode(out_ids):', "if False:"))
     if mutant == "probe_cut_persona":
