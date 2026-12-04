@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy
 from sisyphus import Job, Task, tk
 
-from .throughput import _rank_zero, _rank_zero_lines, step_losses
+from i6_experiments.users.sheremeta.returnn.throughput import _rank_zero, _rank_zero_lines, step_losses
 
 STEP_TOLERANCE = 5e-3
 MEAN_TOLERANCE = 1e-3

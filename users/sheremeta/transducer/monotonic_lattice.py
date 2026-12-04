@@ -83,7 +83,7 @@ def draw_paths(
         uniform = torch.rand(blank_lp.shape[0], num_paths, blank_lp.shape[1], device=blank_lp.device)
     assert uniform.shape == (blank_lp.shape[0], num_paths, blank_lp.shape[1]), (uniform.shape, blank_lp.shape)
     if blank_lp.is_cuda:
-        from .monotonic_lattice_kernel import draw_paths_kernel
+        from i6_experiments.users.sheremeta.transducer.monotonic_lattice_kernel import draw_paths_kernel
 
         return draw_paths_kernel(
             blank_lp.float().contiguous(),

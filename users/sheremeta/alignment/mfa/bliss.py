@@ -8,7 +8,7 @@ from typing import Any, Dict, Optional
 from sisyphus import Job, Task, tk
 from i6_core.lib import corpus
 
-from .core import (
+from i6_experiments.users.sheremeta.alignment.mfa.core import (
     _DEFAULT_MFA_OVERRIDES,
     EnsureMfaModelsJob,
     _MfaAlignBase,

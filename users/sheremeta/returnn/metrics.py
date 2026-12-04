@@ -7,7 +7,7 @@ from sisyphus import Job, Task
 
 from i6_experiments.users.sheremeta.returnn.checkpoint import resolve_label, resolve_names
 
-from .throughput import rank_zero_log_text
+from i6_experiments.users.sheremeta.returnn.throughput import rank_zero_log_text
 
 
 class _EpochData:

@@ -16,7 +16,7 @@ from sisyphus import Job, Task, tk
 
 from i6_core.returnn.config import ReturnnConfig
 
-from .throughput import _rank_zero_lines, summarize_log
+from i6_experiments.users.sheremeta.returnn.throughput import _rank_zero_lines, summarize_log
 
 __all__ = [
     "PEAK_TFLOPS",

@@ -65,7 +65,7 @@ def kernel_attention_zoneout_class():
     global _kernel_attention_zoneout_class
     if _kernel_attention_zoneout_class is not None:
         return _kernel_attention_zoneout_class
-    from .attention_zoneout import AttentionZoneoutMixin
+    from i6_experiments.users.sheremeta.nn_rf.encoder.attention_zoneout import AttentionZoneoutMixin
 
     class ChunkedRelPosSelfAttentionKernelZoneout(AttentionZoneoutMixin, kernel_attention_class()):
         """The chunked attention on the rf op with attention zoneout, per chunk, see :class:`AttentionZoneoutMixin`."""

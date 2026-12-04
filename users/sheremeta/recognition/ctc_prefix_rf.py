@@ -8,7 +8,7 @@ from typing import Tuple
 import returnn.frontend as rf
 from returnn.tensor import Dim, Tensor
 
-from .ctc_prefix import LOG0
+from i6_experiments.users.sheremeta.recognition.ctc_prefix import LOG0
 
 
 def prepare_ctc_log_probs(log_probs: Tensor, *, time_dim: Dim, vocab_dim: Dim, blank_id: int) -> Tuple[Tensor, Dim]:

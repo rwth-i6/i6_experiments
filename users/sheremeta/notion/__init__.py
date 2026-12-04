@@ -18,7 +18,7 @@ Setup, once per user:
 The job runs as a mini task, so on the machine of the manager, and that machine has to reach https://api.notion.com.
 """
 
-from .jobs import PushNotionRowJob
-from .properties import COLUMN_KINDS
+from i6_experiments.users.sheremeta.notion.jobs import PushNotionRowJob
+from i6_experiments.users.sheremeta.notion.properties import COLUMN_KINDS
 
 __all__ = ["PushNotionRowJob", "COLUMN_KINDS"]
