@@ -1405,5 +1405,9 @@
  "recipe/speech_llm/full_duplex/moshi_family/moshirag/tests/check_moshirag_dedup_parity.py": {
   "env": "setup",
   "timeout": 600
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/moshirag/tests/check_moshirag_tmpdirs.py": {
+  "env": "setup",
+  "timeout": 300
  }
 }
