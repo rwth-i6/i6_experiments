@@ -357,7 +357,11 @@ def moshified_fdb_eval(
     seed=None,
     batch_size=None,
 ):
-    # Cloud realtime backends (Gemini/OpenAI) run as a login-node mini_task.
+    """One FDB task for a backend: the inference job (served backends via the realtime path, server-less ones via the
+    offline driver) then the FDB evaluation; returns the evaluation output. seed and batch_size are hashed
+    only when set."""
+    # A backend with cloud_api=True (a remote model) would run as a login-node mini_task; none sets it now (the
+    # Gemini/OpenAI specs were removed), so every inference here is a GPU task, or the served backend's own server.
     infer = SpeechInference(
         mode="fdb",
         fdb_task=fdb_task,
