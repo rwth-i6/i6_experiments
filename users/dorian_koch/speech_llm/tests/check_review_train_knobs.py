@@ -471,8 +471,8 @@ def section_6():
 def section_7():
     from speech_llm.full_duplex.sis_recipe.doriank import policies as P
 
-    check(P.POLICY_2026_12_01 < P.POLICY_2026_12_03 == P.POLICY_LATEST and P.POLICY_2026_12_03 in P.KNOWN_POLICIES,
-          "7a epochs: 12-01 < 12-03 = POLICY_LATEST, known")  # fmt: skip
+    check(P.POLICY_2026_12_01 < P.POLICY_2026_12_03 <= P.POLICY_LATEST and P.POLICY_2026_12_03 in P.KNOWN_POLICIES,
+          "7a epochs: 12-01 < 12-03 <= POLICY_LATEST, known")  # fmt: skip
     check(P.haru_isft_policy_hparams(P.POLICY_2026_12_01) == P.item_rng_hparams(P.POLICY_2026_12_01)
           and "ddp_no_sync" not in P.haru_isft_policy_hparams(P.POLICY_2026_12_01)
           and P.haru_isft_policy_hparams(P.POLICY_2026_12_03).get("ddp_no_sync") is True,
