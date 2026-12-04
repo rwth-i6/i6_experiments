@@ -32,6 +32,11 @@ lengths (and different lengths across rows):
   7. WEB CHANNEL (``partner["web"]``, ``rl.web_channel``). On codes a 160 ms delay: what each side's LMGen is fed at
      step t == its partner's output of t - 3 (none: t - 1); the probe hears as before. CAN FAIL: the codes channel
      unset -> not delayed.
+  8. OVERLAPPED ROUND TRIP (the web spec's ``overlap``, rl_v2.md "Overlapped channel"). With a Mimi round trip and a
+     waveform web channel (libopus, NS, gain, delay, loss), ``overlap`` gives exactly the rollout of the plain round
+     trip fed each side's output one frame late (a silent inactive frame first): every step's LMGen input, the
+     recorded rows and samples, the stored speaker audio (at the step it was produced) and the web stats; the probe
+     hears the plain channel. CAN FAIL: the audio stored at the step it was heard.
 
 moshi_family venv, CPU, ~1 min:
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && python \\
@@ -773,6 +778,94 @@ def check_web():
     check("web channel can fail: codes channel unset -> not delayed", not lag_ok(*run(web, drop_codes=True), 2)[0])
 
 
+# ---- 8. overlapped round trip --------------------------------------------------------------------------------------
+class RoundMimi(StubMimi):
+    """StubMimi that also encodes: a frame's mean * 2048 -> that code in every codebook (the decode's inverse)."""
+
+    def encode(self, x):
+        return torch.round(x.mean(-1, keepdim=True) * 2048.0).clamp(0, 2047).long().expand(-1, 8, -1).contiguous()
+
+
+def check_overlap():
+    """``overlap`` == the plain round trip with each side's output one frame late (module docstring, section 8)."""
+    from moshi_family.rl.partner_channel import PartnerChannel
+
+    segs = scenario_pairs()
+    web = {"gain": {"prob": 1.0, "db": [-3.0, 3.0]}, "opus": {"prob": 0.6}, "ns": {"prob": 0.5},
+           "delay": {"prob": 0.5, "max_ms": 160.0}, "loss": {"prob": 0.5, "iso": 0.05}}  # fmt: skip
+
+    def run(overlap, shifted=False, mask_enabled=True):
+        torch.manual_seed(5)
+        m = make_model(sampling=True)
+        m.mimi = RoundMimi()
+        with quiet():
+            gen = ps.PpxSelfPlayGenerator([m], num_samples=2, convs_per_call=6, conversation_s=CONV_S,
+                                          decode_audio=True,
+                                          partner={"mimi_roundtrip": True, "web": {**web, "overlap": overlap}})  # fmt: skip
+        gen._group, gen.mask_enabled = 2, mask_enabled
+        fed = []
+        p = gen.players[0]
+        orig = p.lm_gen.step
+        from moshi_family.utils import compile as CP
+
+        scope = []  # the graph capture mode's scope at every step (thread_local while the channel's worker runs)
+        p.lm_gen.step = lambda heard, _o=orig: (fed.append(heard.detach().clone()), scope.append(int(CP.thread_local_capture_active())),
+                                                _o(heard))[2]  # fmt: skip
+        pc = gen.partner
+        if shifted:  # the reference: the plain channel, one frame more, fed (silence, inactive) then each output late
+            o_start, o_step, buf = pc.start, pc.step, {}
+
+            def start(call, steps, *, group=1, web=False, prime=None):
+                o_start(call, steps + 1, group=group, web=web)
+                if prime is None:  # the plain channel gets none: the silence codes, as the generator primes with
+                    prime = gen.players[0].lm_gen._encode_zero_frame().expand(gen.C, 8, 1).contiguous()
+                off = torch.zeros(prime.shape[0], dtype=torch.bool)
+                buf["prev"] = ([prime, prime], [off, off])
+
+            def step(codes, active):
+                prev, buf["prev"] = buf["prev"], ([c.clone() for c in codes], [a.clone() for a in active])
+                return o_step(*prev)
+
+            def finish():  # the last output: processed (as overlap's finish does), heard by nobody
+                if "prev" in buf:
+                    o_step(*buf.pop("prev"))
+
+            o_stats = pc.stats
+
+            def stats(*x):  # the plain channel has no finish call: process the last output before its stats
+                finish()
+                return o_stats(*x)
+
+            pc.start, pc.step, pc.stats = start, step, stats
+        convs = [{"prompts": a.meta["prompts"], "voices": a.meta["voices"]} for a, _ in gen._pairs(segs) for _ in range(2)]
+        o = gen._run(convs, round(CONV_S * FR))
+        o["capture_scope"] = sorted(set(scope))
+        return o, fed, pc
+
+    (o1, f1, p1), (o0, f0, p0) = run(True), run(False, shifted=True)
+    check("overlap: every step captures thread_local (the plain channel: global)",
+          o1["capture_scope"] == [1] and o0["capture_scope"] == [0], f"{o1['capture_scope']} / {o0['capture_scope']}")
+    n = len(f1)
+    fed = len(f1) == len(f0) and all(torch.equal(a, b) for a, b in zip(f1, f0))
+    keys = [k for k in ("inputs", "sampled", "sample_logp", "audio") if k in o1]
+    rows = keys == [k for k in ("inputs", "sampled", "sample_logp", "audio") if k in o0] and "sample_logp" in keys
+    rows = rows and all(torch.equal(x, y) for k in keys for x, y in zip(o1[k], o0[k]))
+    steps = p1.pcm.shape[1] // FS - 1
+    pcm = torch.equal(p1.pcm[:, : steps * FS], p0.pcm[:, FS : (steps + 1) * FS])
+    stats = {k: v for k, v in o1["partner_stats"].items() if k.startswith("web_")}
+    same_stats = stats == {k: v for k, v in o0["partner_stats"].items() if k.startswith("web_")} and bool(stats)
+    late = not all(torch.equal(a, b) for a, b in zip(f1, run(False)[1]))
+    check("overlap == plain round trip fed one frame late: LMGen inputs, rows, stored audio, web stats",
+          fed and rows and pcm and same_stats and late and n > 0,
+          f"({len(f1)} steps: fed {fed}, rows {rows} {keys}, audio {pcm}, stats {same_stats}, differs from plain {late})")
+    probe = all(torch.equal(a, b) for a, b in zip(run(True, mask_enabled=False)[1], run(False, mask_enabled=False)[1]))
+    check("overlap: the probe hears the plain channel", probe)
+    with source_mutant(PartnerChannel, "_submit", "if self._primed:", "if True:"):
+        (_o, _f, q1) = run(True)
+    bad = torch.equal(q1.pcm[:, : steps * FS], p0.pcm[:, FS : (steps + 1) * FS])
+    check("overlap can fail: mutant audio stored at the step it was heard", not bad)
+
+
 @contextlib.contextmanager
 def source_mutant(cls, name, old, new):
     """``cls.name`` recompiled from its own source with ``old`` (exactly once) replaced by ``new``, restored after."""
@@ -799,6 +892,7 @@ def main():
     check_source()
     check_early_stop()
     check_web()
+    check_overlap()
     if FAIL:
         print("\nFAILED:\n  " + "\n  ".join(FAIL))
         sys.exit(1)

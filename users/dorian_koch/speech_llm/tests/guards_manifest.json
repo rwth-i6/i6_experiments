@@ -1230,6 +1230,9 @@
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_web_channel.py": {
   "env": "venv:moshi_family_venv_v1"
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_channel_overlap.py": {
+  "env": "venv:moshi_family_venv_v1"
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_prefix_handover.py": {
   "env": "venv:moshi_family_venv_v1"
  },
