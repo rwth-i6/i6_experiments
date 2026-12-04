@@ -14,6 +14,7 @@ Run from the setup root, no GPU needed:
         recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_checkpoint_resume.py
 """
 
+import ast
 import os
 import sys
 import tempfile
@@ -233,22 +234,45 @@ print("[ok] default keep_last=1: newest sidecar only, weights everywhere, a mid-
 
 # Every launcher that writes a per-checkpoint sidecar must also prune it, AFTER saving: on 2026-10-15 the RL,
 # Audex and MoshiRAG launchers never pruned (1.5 TiB of trainer_state.pt on /hpcwork, every checkpoint).
+def _call_name(node: ast.Call) -> str:
+    f = node.func
+    return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+
+
 def unpruned_launchers(moshi_family_dir: Path) -> list:
-    """Launcher files whose last ``save_trainer_state(`` call is not followed by ``prune_optimizer_state(``."""
+    """Launcher files with a real ``save_trainer_state(`` call not followed, in the SAME function and within 10 lines
+    of its end, by a real ``prune_optimizer_state(`` call. Scans AST ``Call`` nodes: a call that is only in a comment or a
+    string does not count, nor one before the save or in another function."""
     bad = []
     for f in sorted(moshi_family_dir.rglob("*.py")):
         if "tests" in f.parts or f.name == "train_loop.py":
             continue
         src = f.read_text()
-        calls = [i for i in range(len(src)) if src.startswith("save_trainer_state(", i) and src[i - 4 : i] != "def "]
-        if not calls:
-            continue
+        tree = ast.parse(src)
+        parents = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
+
+        def scope(node):
+            while node in parents:
+                node = parents[node]
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Module)):
+                    return node
+
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+        saves = [n for n in calls if _call_name(n) == "save_trainer_state"]
+        prunes = [n for n in calls if _call_name(n) == "prune_optimizer_state"]
         # The PersonaPlex heads layout keeps ONE flat sidecar, rewritten in place: nothing to prune there.
-        calls = [i for i in calls if 'out_dir / "consolidated", step=step' not in src[i : i + 80]]
+        saves = [
+            n for n in saves if 'out_dir / "consolidated", step=step' not in (ast.get_source_segment(src, n) or "")[:80]
+        ]
         bad.extend(
-            f"{f.relative_to(moshi_family_dir)}:{src.count(chr(10), 0, i) + 1}"
-            for i in calls
-            if "prune_optimizer_state(" not in src[i : i + 400]
+            f"{f.relative_to(moshi_family_dir)}:{n.lineno}"
+            for n in saves
+            if not any(
+                scope(p) is scope(n)
+                and (n.end_lineno, n.end_col_offset) <= (p.lineno, p.col_offset)
+                and p.lineno <= n.end_lineno + 10
+                for p in prunes
+            )
         )
     return bad
 
@@ -266,6 +290,29 @@ ok_src = "def save_fn(step):\n    save_trainer_state(ckpt_dir, step=step, optimi
 assert unpruned_launchers(fake) == [], unpruned_launchers(fake)
 (fake / "x_launcher.py").write_text(ok_src.replace("prune_optimizer_state(out_dir", "pass  # (out_dir"))
 assert unpruned_launchers(fake) == ["x_launcher.py:2"], unpruned_launchers(fake)
+# ...nor is a prune BEFORE the save, or one in another function, or one far below a multi-line save call.
+for dead in (
+    "def save_fn(step):\n    prune_optimizer_state(out_dir); save_trainer_state(ckpt_dir, step=step)\n",
+    "def save_fn(step):\n    save_trainer_state(ckpt_dir, step=step)\n\n\ndef other():\n    prune_optimizer_state(out_dir)\n",
+    "def save_fn(step):\n    save_trainer_state(ckpt_dir, step=step)\n"
+    + "    pass\n" * 12
+    + "    prune_optimizer_state(o)\n",
+):
+    (fake / "x_launcher.py").write_text(dead)
+    assert unpruned_launchers(fake) == ["x_launcher.py:2"], (dead, unpruned_launchers(fake))
+# a long save call split over many lines, pruned right after its closing parenthesis, is fine
+(fake / "x_launcher.py").write_text(
+    "def save_fn(step):\n    save_trainer_state(\n"
+    + "        a=1,\n" * 14
+    + "    )\n    prune_optimizer_state(out_dir)\n"
+)
+assert unpruned_launchers(fake) == [], unpruned_launchers(fake)
+# ...a prune that exists only in a comment or a string is not a prune (the old text scan counted it).
+for dead in ("    # prune_optimizer_state(out_dir)\n", "    x = 'prune_optimizer_state(out_dir)'\n"):
+    (fake / "x_launcher.py").write_text(
+        "def save_fn(step):\n    save_trainer_state(ckpt_dir, step=step, optimizer=opt)\n" + dead
+    )
+    assert unpruned_launchers(fake) == ["x_launcher.py:2"], (dead, unpruned_launchers(fake))
 print("[ok] every launcher prunes after saving its sidecar (and the scan reports one that does not)")
 
 print("\ncheckpoint/resume round-trips, and refuses every partial checkpoint")

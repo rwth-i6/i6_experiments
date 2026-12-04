@@ -292,6 +292,79 @@ def main():
     launchers = sorted(p for p in FULL_DUPLEX.glob("moshi_family/**/*launcher.py") if "__pycache__" not in p.parts)
     assert len(launchers) >= 5, f"expected >= 5 launchers under {FULL_DUPLEX}/moshi_family, got {launchers}"
 
+    DDP_NAMES = {"DistributedDataParallel", "DDP", "ddp_wrap"}  # ddp_wrap: finetune_core's helper (forwards **kw)
+
+    def ddp_kwarg_offenders(name, tree):
+        """DDP(...) calls whose ``static_graph`` is not a literal False, as a keyword OR inside a ``**{...}`` dict
+        literal; and any ``**`` kwargs it cannot resolve statically (refused, fail loud). ``**kw`` that is the
+        enclosing wrapper function's own ``**kw`` is fine: that wrapper is itself a DDP name, so its callers are scanned."""
+        out = []
+        parents = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
+
+        def enclosing_fn(node):
+            while node in parents:
+                node = parents[node]
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    return node
+            return None
+
+        def bad_value(v):
+            return not (isinstance(v, ast.Constant) and v.value is False)
+
+        for c in ast.walk(tree):
+            if not (isinstance(c, ast.Call) and getattr(c.func, "attr", getattr(c.func, "id", "")) in DDP_NAMES):
+                continue
+            where = f"{name}:{c.lineno}: {ast.unparse(c.func)}"
+            for k in c.keywords:
+                if k.arg == "static_graph":
+                    if bad_value(k.value):  # anything but a literal False: a config-driven value defaulted to True
+                        out.append(f"{where}(static_graph={ast.unparse(k.value)})")
+                elif k.arg is None:  # **something
+                    fn = enclosing_fn(c)
+                    v = k.value
+                    if isinstance(v, ast.Name) and fn is not None:
+                        refs = [n for n in ast.walk(fn) if isinstance(n, ast.Name) and n.id == v.id]
+                        splats = {
+                            id(kk.value)
+                            for cc in ast.walk(fn)
+                            if isinstance(cc, ast.Call)
+                            for kk in cc.keywords
+                            if kk.arg is None
+                        }
+                        assigns = [
+                            a
+                            for a in ast.walk(fn)
+                            if isinstance(a, ast.Assign)
+                            and any(isinstance(t, ast.Name) and t.id == v.id for t in a.targets)
+                        ]
+                        is_param = fn.args.kwarg is not None and fn.args.kwarg.arg == v.id
+                        # the name may only ever be splatted (and, for a local dict, assigned once): any other use
+                        # (kw.update / kw[...] = / rebinding / setdefault) could change static_graph unseen
+                        stores = {id(t) for a in assigns for t in a.targets}
+                        if any(id(n) not in splats and id(n) not in stores for n in refs) or len(assigns) != (
+                            0 if is_param else 1
+                        ):
+                            out.append(
+                                f"{where}(**{v.id}): modified or rebound before the call, cannot be resolved statically"
+                            )
+                            continue
+                        if is_param:
+                            if fn.name in DDP_NAMES:
+                                continue  # forwarded by a wrapper whose own callers are scanned
+                            out.append(f"{where}(**{v.id}): forwarded from {fn.name}(), not a known DDP wrapper")
+                            continue
+                        if len(assigns) == 1:
+                            v = assigns[0].value
+                    if isinstance(v, ast.Dict) and all(isinstance(key, ast.Constant) for key in v.keys):
+                        out.extend(
+                            f"{where}(**{{{ast.unparse(key)}: {ast.unparse(val)}}})"
+                            for key, val in zip(v.keys, v.values)
+                            if key.value == "static_graph" and bad_value(val)
+                        )
+                    else:
+                        out.append(f"{where}(**{ast.unparse(k.value)}): kwargs cannot be resolved statically")
+        return out
+
     def offenders_in(name, src):
         found = []
         for n, line in enumerate(src.splitlines(), 1):
@@ -299,18 +372,7 @@ def main():
             if re.search(r"\.forward\s*\(", code):
                 found.append(f"{name}:{n}: {line.strip()}")
         tree = ast.parse(src)
-        # A literal static_graph=True on a DDP wrapper: it never synchronises an LMOutput-returning LM.
-        for c in ast.walk(tree):
-            if (
-                isinstance(c, ast.Call)
-                and getattr(c.func, "attr", getattr(c.func, "id", "")) == "DistributedDataParallel"
-            ):
-                # anything but a literal False: a config-driven value defaulted to True for old-epoch arms
-                found.extend(
-                    f"{name}:{c.lineno}: DistributedDataParallel(static_graph={ast.unparse(k.value)})"
-                    for k in c.keywords
-                    if k.arg == "static_graph" and not (isinstance(k.value, ast.Constant) and k.value.value is False)
-                )
+        found.extend(ddp_kwarg_offenders(name, tree))
         # Any .forward*() METHOD call inside loss_step (forward_train included): the bug-3 shape.
         for fn in ast.walk(tree):
             if isinstance(fn, ast.FunctionDef) and fn.name == "loss_step":
@@ -349,6 +411,48 @@ def main():
     print(
         f"[ok] source can fail      a static_graph other than a literal False is flagged ({mutated[0].split(': ', 1)[1]})"
     )
+
+    core_src = (FULL_DUPLEX / "moshi_family/finetune_core.py").read_text()
+    assert "ddp_wrap" in core_src
+    core_bad = ddp_kwarg_offenders("finetune_core", ast.parse(core_src))
+    assert not core_bad, core_bad
+    print(
+        "[ok] ddp_wrap helper      finetune_core's DDP **kw is forwarded by a known wrapper; every ddp_wrap call is scanned"
+    )
+
+    def flagged(code):
+        return ddp_kwarg_offenders("x", ast.parse(code))
+
+    d = "torch.nn.parallel.DistributedDataParallel"
+    assert not flagged(
+        f"{d}(m, static_graph=False)\n{d}(m, **{{'static_graph': False}})\nddp_wrap(m, d, broadcast_buffers=False)"
+    )
+    assert flagged(f"{d}(m, static_graph=True)"), "literal static_graph=True not flagged"
+    assert flagged(f"{d}(m, **{{'static_graph': True}})"), "static_graph=True inside **{...} not flagged"
+    assert flagged(f"def f():\n    kw = {{'static_graph': True}}\n    {d}(m, **kw)"), (
+        "**kw resolving to a True dict not flagged"
+    )
+    for mut in (
+        "kw.update(static_graph=True)",
+        "kw['static_graph'] = True",
+        "kw = {'static_graph': True}",
+        "kw.setdefault('static_graph', True)",
+    ):
+        assert flagged(f"def f():\n    kw = {{'static_graph': False}}\n    {mut}\n    {d}(m, **kw)"), (
+            f"{mut} before **kw accepted"
+        )
+        assert flagged(f"def ddp_wrap(m, d, **kw):\n    {mut}\n    return {d}(m, **kw)"), (
+            f"wrapper that does {mut} accepted"
+        )
+    assert flagged(f"{d}(m, **opts)"), "an unresolvable **opts was accepted"
+    assert flagged(f"{d}(m, **{{'static_graph': x}})"), "a non-literal static_graph in **{{}} was accepted"
+    assert flagged(f"{d}(m, **{{**a}})"), "a nested ** in the dict literal was accepted"
+    assert flagged("ddp_wrap(m, d, **{'static_graph': True})"), "ddp_wrap(static_graph=True via **) not flagged"
+    assert flagged(f"def g(m, **kw):\n    return {d}(m, **kw)"), "**kw forwarded from a non-wrapper was accepted"
+    assert not flagged(f"def ddp_wrap(m, d, **kw):\n    return {d}(m, **kw)")
+    mutated = offenders_in("moshi", moshi_src.replace("static_graph=False)", "**{'static_graph': True})", 1))
+    assert any("static_graph" in o for o in mutated), "launcher mutation via **{...} not flagged"
+    print("[ok] source can fail      static_graph=True via **{...} / unresolvable **kwargs to DDP is flagged")
 
     print("\nmulti-GPU runs synchronise gradients -- an N-GPU arm is one model, not N replicas")
 
