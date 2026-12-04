@@ -968,6 +968,9 @@
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_conversation_prefix.py": {
   "env": "module"
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_speaker_sim.py": {
+  "env": "module"
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_mix_match.py": {
   "env": "module"
  },
