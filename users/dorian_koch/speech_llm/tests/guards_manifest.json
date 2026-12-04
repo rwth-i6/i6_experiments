@@ -685,6 +685,14 @@
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_asr_worker_protocol.py": {
   "env": "module"
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_asr_worker_timeout.py": {
+  "env": "module",
+  "timeout": 600
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/check_scoring_watchdog.py": {
+  "env": "module",
+  "timeout": 900
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_checkpoint_commit.py": {
   "env": "module"
  },
