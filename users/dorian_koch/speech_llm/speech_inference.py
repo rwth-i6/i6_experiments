@@ -85,12 +85,21 @@ def impossible_checkpoint_reason(step, *, max_steps, save_every: int = SAVE_EVER
     return None
 
 
+def final_save_step(max_steps, stop_at_step):
+    """The step of a run's final save: ``max_steps``, or ``min(stop_at_step, max_steps)`` for a run that stops before
+    its LR schedule ends (``train_loop.run_training``'s ``last_step``: a stop past ``max_steps`` changes nothing).
+    ``max_steps`` None (a run sized at run time) -> ``stop_at_step``."""
+    if stop_at_step is None:
+        return max_steps
+    return int(stop_at_step) if max_steps is None else min(int(stop_at_step), int(max_steps))
+
+
 def run_final_step(run) -> int:
-    """The step of a training run's final checkpoint: its ``max_steps``, or ``hparams["stop_at_step"]`` for a run that
-    stops before its LR schedule ends (``train_loop.TrainConfig.stop_at_step``)."""
+    """The step of a training run's final checkpoint (:func:`final_save_step` of its ``max_steps`` and
+    ``hparams["stop_at_step"]``)."""
     hp = getattr(run, "hparams", None)
     stop = hp.get("stop_at_step") if isinstance(hp, dict) else None
-    return int(stop) if stop is not None else run.max_steps
+    return final_save_step(run.max_steps, stop)
 
 
 def expected_checkpoint_glob(run_dir: str, overlay_kind: str, step) -> str:
@@ -160,7 +169,7 @@ def assert_checkpoint_will_exist(run_dir: tk.Path, overlay_kind: str, step) -> N
         if max_steps is None and hparams.get("num_epochs") is None and getattr(creator, "num_epochs", None) is None:
             max_steps = getattr(creator, "max_steps", None)
         if hparams.get("stop_at_step") is not None:  # a run that stops before its schedule ends: its last save
-            max_steps = int(hparams["stop_at_step"])
+            max_steps = final_save_step(max_steps, hparams["stop_at_step"])
         reason = impossible_checkpoint_reason(
             step,
             max_steps=max_steps,

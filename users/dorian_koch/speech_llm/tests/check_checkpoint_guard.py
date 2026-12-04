@@ -46,7 +46,9 @@ from i6_experiments.users.dorian_koch.speech_llm.speech_inference import (  # no
     SAVE_EVERY,
     ResolveOverlayCheckpoint,
     assert_checkpoint_will_exist,
+    final_save_step,
     impossible_checkpoint_reason,
+    run_final_step,
 )
 
 
@@ -178,6 +180,26 @@ def check_max_steps_attribute(tmp):
     print("PASS  a SpeechFinetune-style max_steps attribute is the run's end (unless it is sized by num_epochs)")
 
 
+def check_stop_at_step(tmp):
+    """``stop_at_step`` (2026-12-04 review): the run's last save is ``min(stop_at_step, max_steps)``, as
+    ``run_training`` stops. A stop PAST max_steps changes nothing: max_steps=10, stop 12, save_every 5 writes
+    checkpoints 5 and 10, never 12 (the first version took the stop as the last save and wired evals to it)."""
+    past, past_creator = _make_run(tmp, "stop_past", hparams={"save_every": 5, "stop_at_step": 12})
+    past_creator.max_steps, past_creator.num_epochs = 10, None
+    _accepts(past, "lora", 10)
+    _accepts(past, "lora", 5)
+    assert "not a checkpoint" in _rejects(past, "lora", 12)
+    assert run_final_step(past_creator) == 10, run_final_step(past_creator)
+    early, early_creator = _make_run(tmp, "stop_early", hparams={"save_every": 5, "stop_at_step": 4})
+    early_creator.max_steps, early_creator.num_epochs = 10, None
+    _accepts(early, "lora", 4)  # the final save at the stop, off the cadence
+    assert "past the end" in _rejects(early, "lora", 5)
+    assert "past the end" in _rejects(early, "lora", 10)
+    assert run_final_step(early_creator) == 4
+    assert final_save_step(10, None) == 10 and final_save_step(None, 7) == 7 and final_save_step(10, 12) == 10
+    print("PASS  stop_at_step: the last save is min(stop_at_step, max_steps); a stop past the end wires nothing to it")
+
+
 def check_creator_without_hparams(tmp):
     """MoshiFinetune / RLFinetune / AudexDuplexFinetune declare no hparams dict: nothing can be said
     while they run, everything can once they finish."""
@@ -265,6 +287,7 @@ if __name__ == "__main__":
         check_disk_beats_declared_shape(tmp)
         check_pending_run_declared_shape(tmp)
         check_max_steps_attribute(tmp)
+        check_stop_at_step(tmp)
         check_creator_without_hparams(tmp)
         check_personaplex_layout(tmp)
         check_creator_less_path(tmp)
