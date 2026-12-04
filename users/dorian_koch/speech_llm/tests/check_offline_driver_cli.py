@@ -188,6 +188,38 @@ for tag, (module, expected_defaults) in sorted(DRIVERS.items()):
         f"batch_size={defaults['batch_size']}  ({how})"
     )
 
+# run_duplex: the shared flags reach run_pairs, collect_info returns each batch's info,
+# and combining it with the caller's after_batch is refused (it used to replace the callback silently).
+import types  # noqa: E402
+
+import moshi_family.duplex.reply as _reply  # noqa: E402
+from moshi_family.offline_cli import OfflineRun, run_duplex  # noqa: E402
+
+_seen_kw = {}
+
+
+def _fake_run_pairs(duplex, pairs, **kw):
+    _seen_kw.update(kw)
+    if kw.get("after_batch"):
+        kw["after_batch"](types.SimpleNamespace(info={"n": 1}), [], [])
+
+
+_orig_run_pairs, _reply.run_pairs = _reply.run_pairs, _fake_run_pairs
+try:
+    _args = parser_for("moshi_family.minicpm_o.offline_inference").parse_args(["--seed", "3", "--batch_size", "4"])
+    _run = OfflineRun([("a.wav", "b.wav")], 1.5, 7.0)
+    if run_duplex(None, _run, _args, "t", collect_info=True, batch_size=1) != [{"n": 1}] or _seen_kw["batch_size"] != 1:
+        failures.append("run_duplex: collect_info / override did not reach run_pairs")
+    if (_seen_kw["seed"], _seen_kw["capture_s"]) != (3, 7.0):
+        failures.append("run_duplex: shared flags not forwarded to run_pairs")
+    try:
+        run_duplex(None, _run, _args, "t", collect_info=True, after_batch=lambda *a: None)
+        failures.append("run_duplex: collect_info + after_batch silently drops the caller's callback")
+    except RuntimeError:
+        pass
+finally:
+    _reply.run_pairs = _orig_run_pairs
+
 if failures:
     print("\nFAILED:", file=sys.stderr)
     for f in failures:
