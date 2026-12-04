@@ -49,6 +49,11 @@ def old_merge(out, parts):
     concatenate_datasets(parts).save_to_disk(out)
 
 
+def _read(p):
+    with open(p) as f:
+        return f.read()
+
+
 def same_dataset(a_dir, b_dir, what):
     a, b = load_from_disk(a_dir), load_from_disk(b_dir)
     assert a.column_names == b.column_names, (what, a.column_names, b.column_names)
@@ -57,10 +62,10 @@ def same_dataset(a_dir, b_dir, what):
     assert a.to_dict() == b.to_dict(), f"{what}: rows differ"
     assert a._fingerprint == b._fingerprint, (what, a._fingerprint, b._fingerprint)
     assert (a.format, a.split) == (b.format, b.split), (what, a.format, b.format)
-    sa, sb = (json.load(open(os.path.join(d, "state.json"))) for d in (a_dir, b_dir))
+    sa, sb = (json.loads(_read(os.path.join(d, "state.json"))) for d in (a_dir, b_dir))
     sa.pop("_data_files"), sb.pop("_data_files")
     assert sa == sb, (what, sa, sb)
-    ia, ib = (open(os.path.join(d, "dataset_info.json")).read() for d in (a_dir, b_dir))
+    ia, ib = (_read(os.path.join(d, "dataset_info.json")) for d in (a_dir, b_dir))
     assert ia == ib, f"{what}: dataset_info.json differs"
 
 
@@ -178,9 +183,9 @@ def main():
         assert not new_m.add_shard_to_id, "ids_at_source merge still rewrites ids"
         assert [p.creator.id_prefix for p in new_m.shard_paths] == [f"shard_{i}_" for i in range(3)]
         assert [p.creator.shard for p in new_m.shard_paths] == [0, 1, 2]
-        src = open(
+        src = _read(
             os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "chatterbox_inference.py")
-        ).read()
+        )
         assert '"id": f"{args.id_prefix}dialogue_{i}"' in src and '"--id_prefix"' in src, "worker ignores --id_prefix"
         # ... and the data: old shards + add_shard_to_id copy == prefixed shards + link merge
         tts_feats = Features(

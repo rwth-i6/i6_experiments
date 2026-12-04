@@ -68,7 +68,14 @@ MUTANT = (
 )
 check(direct_builder_use(MUTANT) == {"build_data_loader"}, "CAN FAIL: the old dryrun import")
 scripts = sorted(glob.glob(str(SETUP / "analysis" / "*.py")))
-bad = {os.path.basename(p): sorted(h) for p in scripts if (h := direct_builder_use(open(p).read()))}
+
+
+def _builder_use_of(p):
+    with open(p) as f:
+        return direct_builder_use(f.read())
+
+
+bad = {os.path.basename(p): sorted(h) for p in scripts if (h := _builder_use_of(p))}
 check(len(scripts) > 20 and not bad, f"{len(scripts)} analysis scripts, none builds the loader itself {bad}")
 
 print("\nFAILURES: " + ("; ".join(FAILURES) if FAILURES else "none"))

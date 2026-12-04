@@ -269,10 +269,10 @@ print(f"[ok] guard can fail                the old unlimited skip spins ({got} r
 import ast  # noqa: E402
 
 _mtd = os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex", "moshi_family", "moshi_train_data.py")
+with open(_mtd) as _f:
+    _mtd_src = _f.read()
 _fn = next(
-    n
-    for n in ast.walk(ast.parse(open(_mtd).read()))
-    if isinstance(n, ast.FunctionDef) and n.name == "build_mixed_data_loader"
+    n for n in ast.walk(ast.parse(_mtd_src)) if isinstance(n, ast.FunctionDef) and n.name == "build_mixed_data_loader"
 )
 _calls = {ast.unparse(n.func) for n in ast.walk(_fn) if isinstance(n, ast.Call)}
 assert {"RowSkipBudget", "skips.failed", "skips.ok"} <= _calls, sorted(c for c in _calls if "kip" in c)

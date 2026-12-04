@@ -37,7 +37,8 @@ plain.join(timeout=1.5)
 assert plain.is_alive(), "the fixture cannot tell a blocking put from _put"
 print("[1] _put on a full queue returns once _STOP is set (a plain put keeps blocking)")
 
-src = open(PATH).read()
+with open(PATH) as _f:
+    src = _f.read()
 tree = ast.parse(src)
 main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
 main_src = ast.get_source_segment(src, main)

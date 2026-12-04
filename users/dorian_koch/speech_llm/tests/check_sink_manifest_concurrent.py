@@ -43,7 +43,8 @@ def run(mutant: bool) -> list:
         path = os.path.join(d, "RESULTS_SINKED.json")
         with mp.get_context("fork").Pool(N_PROC) as pool:
             errs = [e for e in pool.starmap(_writes, [(path, mutant)] * N_PROC) if e]
-        json.load(open(path))
+        with open(path) as f:
+            json.load(f)
         left = [n for n in os.listdir(d) if n.endswith(".tmp")]
     return errs + [f"temp files left: {left}"] * bool(left)
 

@@ -19,6 +19,7 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 SETUP = os.getcwd()
 FD = os.path.join(SETUP, "recipe", "speech_llm", "full_duplex")
@@ -56,7 +57,7 @@ for root in roots:
         if "/tests/" in p or "/old/" in p or os.path.realpath(p) == HOME:
             continue
         n += 1
-        c = copies(open(p, errors="replace").read())
+        c = copies(Path(p).read_text(errors="replace"))
         if c:
             found[os.path.relpath(p, SETUP)] = c
 check(n > 500 and found == EXCEPTIONS, f"{n} files scanned, no other copy beyond the named exception: {found}")
@@ -64,7 +65,7 @@ _extra = dict(found, **{"x/pasted.py": ["alias_match"]})
 check(_extra != EXCEPTIONS and {k: v for k, v in found.items() if k not in EXCEPTIONS} == {},
       "CAN FAIL: a copy outside the exception list is not excused")
 check(
-    copies(open(HOME).read()) == ["EnglishTextNormalizer", "alias_match", "normalize_answer"], "text_scoring has them"
+    copies(Path(HOME).read_text()) == ["EnglishTextNormalizer", "alias_match", "normalize_answer"], "text_scoring has them"
 )
 
 print("[2] stdlib-only import, py3.9")

@@ -74,8 +74,7 @@ def max_streaming_error(model, batch_size: int) -> float:
         reference = model(x)  # non-streaming: the ground truth
         steps = []
         with model.streaming(batch_size):
-            for t in range(STEPS):
-                steps.append(model(x[:, t : t + 1]))
+            steps.extend(model(x[:, t : t + 1]) for t in range(STEPS))
         streamed = torch.cat(steps, dim=1)
 
     assert streamed.shape == reference.shape, (streamed.shape, reference.shape)

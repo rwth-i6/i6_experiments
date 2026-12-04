@@ -38,6 +38,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 SETUP = os.getcwd()
 FD = os.path.join(SETUP, "recipe", "speech_llm", "full_duplex")
@@ -317,7 +318,7 @@ def load_old(name, relpath):
         ["git", "-C", FD, "show", f"{OLD_REV}:./{relpath}"], capture_output=True, text=True, check=True
     ).stdout
     path = os.path.join(tempfile.mkdtemp(prefix="old_"), os.path.basename(relpath))
-    open(path, "w").write(src)
+    Path(path).write_text(src)
     spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod  # dataclasses resolve their module through sys.modules

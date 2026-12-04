@@ -82,11 +82,10 @@ def raises(fn):
 def p4_slices():
     ctx_real = os.path.realpath("output/persona_v4/window_context_both")
     info = os.path.join(os.path.dirname(os.path.dirname(ctx_real)), "info")
-    slices = sorted(
-        ln.split("INPUT: ", 1)[1].strip()
-        for ln in open(info)
-        if ln.startswith("INPUT: ") and "/PodcastDialogueSlice." in ln
-    )
+    with open(info) as f:
+        slices = sorted(
+            ln.split("INPUT: ", 1)[1].strip() for ln in f if ln.startswith("INPUT: ") and "/PodcastDialogueSlice." in ln
+        )
     return ctx_real, slices
 
 
@@ -257,10 +256,13 @@ def job_part():
         job.out_summary = tk.Path(os.path.join(tmp, "lsummary.json"))
         job.out_flags = tk.Path(os.path.join(tmp, "lflags.jsonl"))
         job.run()
-        flags = [json.loads(x) for x in open(os.path.join(tmp, "lflags.jsonl"))]
+        with open(os.path.join(tmp, "lflags.jsonl")) as f:
+            flags = [json.loads(x) for x in f]
+        with open(os.path.join(tmp, "lsummary.json")) as f:
+            summary = json.load(f)
         return (
             np.load(os.path.join(tmp, "lrows.npy")).tolist(),
-            json.load(open(os.path.join(tmp, "lsummary.json"))),
+            summary,
             flags,
         )
 

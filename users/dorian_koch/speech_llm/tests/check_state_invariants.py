@@ -61,7 +61,7 @@ check("an old sidecar (no key) resumes", not raises(lambda: train_loop.check_res
 check(
     "another world is refused", raises(lambda: train_loop.check_resume_world({"world": world + 1}, "x"), RuntimeError)
 )
-src = open(os.path.join(LIB, "moshi_family", "moshi_finetune_launcher.py")).read()
+src = pathlib.Path(os.path.join(LIB, "moshi_family", "moshi_finetune_launcher.py")).read_text()
 check('the full-FT sidecar records "world"', '"world": world,' in src)
 check("the full-FT resume calls check_resume_world", "check_resume_world(state, trainer_state_path(cdir))" in src)
 
@@ -147,7 +147,7 @@ from moshi_family.personaplex import train_data as ptd  # noqa: E402
 from moshi_family.personaplex.finetune_launcher import train_loader_args  # noqa: E402
 
 for f in ("engine.py", "offline.py"):
-    txt = open(os.path.join(LIB, "moshi_family", "personaplex", f)).read()
+    txt = pathlib.Path(os.path.join(LIB, "moshi_family", "personaplex", f)).read_text()
     m = re.findall(r"audio_silence_frame_cnt=int\(([\d.]+) \* (?:self\.)?mimi\.frame_rate\)", txt)
     check(f"{f} primes int(0.5 * 12.5) spacer frames", m == ["0.5"], m)
 check(

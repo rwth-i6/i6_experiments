@@ -26,6 +26,7 @@ Run from the setup root, no GPU needed:
 import ast
 import os
 import re
+from pathlib import Path
 
 PKG = os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex", "moshi_family")
 
@@ -48,7 +49,7 @@ def load_classes():
         if not os.path.exists(path):
             missing.append(rel)
             continue
-        tree = ast.parse(open(path).read(), filename=path)
+        tree = ast.parse(Path(path).read_text(), filename=path)
         for node in ast.walk(tree):
             if not isinstance(node, ast.ClassDef):
                 continue
@@ -95,7 +96,7 @@ def package_sources():
         for fn in filenames:
             if fn.endswith(".py"):
                 p = os.path.join(dirpath, fn)
-                blobs[p] = open(p, encoding="utf-8", errors="replace").read()
+                blobs[p] = Path(p).read_text(encoding="utf-8", errors="replace")
     return blobs
 
 
@@ -149,7 +150,7 @@ def signatures(path_rel):
     """{class: {method: (parameter names, takes **kwargs)}} of one module."""
     path = os.path.join(PKG, path_rel)
     out = {}
-    for node in ast.walk(ast.parse(open(path).read(), filename=path)):
+    for node in ast.walk(ast.parse(Path(path).read_text(), filename=path)):
         if isinstance(node, ast.ClassDef):
             out[node.name] = {}
             for m in node.body:

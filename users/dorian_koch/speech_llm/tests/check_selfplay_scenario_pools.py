@@ -77,6 +77,22 @@ from sisyphus import tk  # noqa: E402
 
 import i6_experiments.users.dorian_koch.speech_llm.selfplay_bench as sb  # noqa: E402
 
+
+def _jload(p):
+    with open(p) as f:
+        return json.load(f)
+
+
+def _jlines(p):
+    with open(p) as f:
+        return [json.loads(x) for x in f]
+
+
+def _jdump(obj, p):
+    with open(p, "w") as f:
+        json.dump(obj, f)
+
+
 # [1] ---------------------------------------------------------------------------------------------------------------
 cases = {"José": "Jose", "Ömer": "Omer", "Anne-Marie": "Anne-Marie", "O'Neil": "O'Neil", "Kofi": "Kofi",
          "Michał": None, "Сергей": None, "Mary Ann": None, "maya": None, "R2": None, "": None,
@@ -388,18 +404,16 @@ try:
         with open(os.path.join(src, "provenance.jsonl"), "w") as f:
             for r in reqs5d:
                 f.write(json.dumps({**r, "tulu_id": r["scenario"], "constraints": ["include keywords"]}) + "\n")
-        json.dump({r["scenario"]: [[f"A{i}x", "f", "ES"], [f"B{i}x", "m", "GH"]] for i, r in enumerate(reqs5d)},
-                  open(os.path.join(src, "names.json"), "w"))  # fmt: skip
-        json.dump(
-            {r["scenario"]: f"notes {r['scenario']}" for r in reqs5d}, open(os.path.join(src, "grader_info.json"), "w")
-        )
+        _jdump({r["scenario"]: [[f"A{i}x", "f", "ES"], [f"B{i}x", "m", "GH"]] for i, r in enumerate(reqs5d)},
+                  os.path.join(src, "names.json"))  # fmt: skip
+        _jdump({r["scenario"]: f"notes {r['scenario']}" for r in reqs5d}, os.path.join(src, "grader_info.json"))
         job5d = sb.SelfPlayPersonaIfScenes(requests=tk.Path(src), n_keep=4, per_call=4)
         os.makedirs(os.path.join(tmp, "pool"))
         job5d.out_dir = tk.Path(os.path.join(tmp, "pool"))
         os.chdir(tmp)
         job5d.run()
-        kept_scen = json.load(open(os.path.join(tmp, "pool", "scenarios.json")))
-        rej = [json.loads(x) for x in open(os.path.join(tmp, "pool", "rejected.jsonl"))]
+        kept_scen = _jload(os.path.join(tmp, "pool", "scenarios.json"))
+        rej = _jlines(os.path.join(tmp, "pool", "rejected.jsonl"))
         assert [s[1] for s in kept_scen] == ["if_0", "if_3", "if_5", "if_7"], kept_scen
         assert {r["scenario"]: r["reason"] for r in rej} == {
             "if_1": "lost_number",
@@ -412,7 +426,7 @@ try:
             "Ask that it is spoken."
             for s in kept_scen
         ), kept_scen
-        notes5d = json.load(open(os.path.join(tmp, "pool", "grader_info.json")))
+        notes5d = _jload(os.path.join(tmp, "pool", "grader_info.json"))
         assert all(notes5d[s[1]].startswith(f'B was told: "{s[3]}"') for s in kept_scen), notes5d
         assert all(sb.SP_IF_LABEL_CHECKS["include keywords"] in v for v in notes5d.values())
         assert all(s[3].startswith(f"Your name is B{s[1][3:]}x.") for s in kept_scen)
@@ -504,7 +518,7 @@ sb.vllm_server = contextlib.contextmanager(lambda *_a, **_k: iter(["http://fake"
 openai.OpenAI = _PoolClient
 try:
     with tempfile.TemporaryDirectory() as tmp:
-        json.dump({"countries": big}, open(os.path.join(tmp, "names.json"), "w"))
+        _jdump({"countries": big}, os.path.join(tmp, "names.json"))
         lv = {"general": (15, 30, "two sentences")}
         job5e = sb.SelfPlayScenarioPool(category="topic", definition="a test category", example=("x", "Your name is A. a b c d e f", "Your name is B. a b c d e f"),
                                         names=tk.Path(os.path.join(tmp, "names.json")), per_level=4, per_call=3, levels=lv)  # fmt: skip
@@ -512,9 +526,9 @@ try:
         job5e.out_dir = tk.Path(os.path.join(tmp, "pool"))
         os.chdir(tmp)
         job5e.run()
-        st5e = json.load(open(os.path.join(tmp, "pool", "stats.json")))
-        sc5e = json.load(open(os.path.join(tmp, "pool", "scenarios.json")))
-        rej5e = [json.loads(x) for x in open(os.path.join(tmp, "pool", "rejected.jsonl"))]
+        st5e = _jload(os.path.join(tmp, "pool", "stats.json"))
+        sc5e = _jload(os.path.join(tmp, "pool", "scenarios.json"))
+        rej5e = _jlines(os.path.join(tmp, "pool", "rejected.jsonl"))
         assert st5e["rejected"].get("check_failed", 0) >= 1 and len(rej5e) == st5e["rejected"]["check_failed"], st5e
         assert all("BADSCEN" not in s[2] for s in sc5e) and len(sc5e) == 4, sc5e
         assert all("BADSCEN" in r["prompt_a"] for r in rej5e), rej5e
@@ -614,10 +628,10 @@ with _tf.TemporaryDirectory() as tmp:
         os.makedirs(d)
         scen = [[cat, f"{cat}_{i}", f"Your name is A{i}. a b c d e f", f"Your name is B{i}. a b c d e f", "l"]
                 for i in range(6)]  # fmt: skip
-        json.dump(scen, open(os.path.join(d, "scenarios.json"), "w"))
-        json.dump({s_[1]: [["Ana", "f", "ES"], None] for s_ in scen}, open(os.path.join(d, "names.json"), "w"))
+        _jdump(scen, os.path.join(d, "scenarios.json"))
+        _jdump({s_[1]: [["Ana", "f", "ES"], None] for s_ in scen}, os.path.join(d, "names.json"))
         if notes:
-            json.dump({s_[1]: f"facts {s_[1]}" for s_ in scen}, open(os.path.join(d, "grader_info.json"), "w"))
+            _jdump({s_[1]: f"facts {s_[1]}" for s_ in scen}, os.path.join(d, "grader_info.json"))
         pools6[cat] = tk.Path(d)
     vd = os.path.join(tmp, "voices")
     Dataset.from_list([{"label": f"v{i}", "codes": np.zeros(16, np.int16)} for i in range(5)]).save_to_disk(vd)
@@ -756,7 +770,7 @@ def _listener_run(tmp, part, n_seeds):
 
 
 def _rd(d, f):
-    return json.load(open(os.path.join(d, f)))
+    return _jload(os.path.join(d, f))
 
 
 marks = {1: "WRONGNAME", 3: "BADRATE", 5: "SKIPME", 7: "YOUCHECK", 9: "OPENVARY"}
@@ -771,8 +785,8 @@ sb.vllm_server = contextlib.contextmanager(lambda *_a, **_k: iter(["http://fake"
 openai.OpenAI = _ListenerClient
 lt = tempfile.mkdtemp()
 try:
-    json.dump(lseeds, open(os.path.join(lt, "seeds.json"), "w"))
-    json.dump({"countries": big}, open(os.path.join(lt, "names.json"), "w"))
+    _jdump(lseeds, os.path.join(lt, "seeds.json"))
+    _jdump({"countries": big}, os.path.join(lt, "names.json"))
     p0 = _listener_run(lt, 0, 10)
     st = _rd(p0, "stats.json")
     # WRONGNAME (A called Zorro, not its assigned name) is kept: the name filter is off (LISTENER_NAME_FILTER)
@@ -783,7 +797,7 @@ try:
     assert st["levels"][lv8[long8]]["length"] == 1, st["levels"]
     scen, nm, gi = _rd(p0, "scenarios.json"), _rd(p0, "names.json"), _rd(p0, "grader_info.json")
     assert _rd(p0, "pool.json") == {"category": "listener_vent", "minimal_prefix": False}
-    seed_of = {r["scenario"]: r["seed"] for r in map(json.loads, open(os.path.join(p0, "provenance.jsonl")))}
+    seed_of = {r["scenario"]: r["seed"] for r in _jlines(os.path.join(p0, "provenance.jsonl"))}
     lo_of = {lv: v[0] for lv, v in sb.LISTENER_LEVELS.items()}
     for cat_, name_, pa_, pb_, level_ in scen:
         (an, ag, ac), (bn, bg, bc) = nm[name_]
@@ -798,7 +812,7 @@ try:
     assert {s_[4] for s_ in scen} == set(sb.LISTENER_LEVELS), "a level without a kept row"
     assert len({nm[s[1]][1][0] for s in scen}) == len(scen), "two scenarios share a B persona"
     sb.check_scenarios([s[:4] for s in scen], categories=None, max_words=sb.LISTENER_MAX_WORDS)
-    rej = {r["seed"]: r["reason"] for r in map(json.loads, open(os.path.join(p0, "rejected.jsonl")))}
+    rej = {r["seed"]: r["reason"] for r in _jlines(os.path.join(p0, "rejected.jsonl"))}
     assert rej == {
         "ed_hit_3": "rating",
         "ed_hit_5": "skipped",
@@ -824,7 +838,7 @@ try:
         assert len(o) == len(set(o)) == sb.LISTENER_OTHER_NAMES and not set(o) & (a8 | b8), (o, a8, b8)
         oth8 += o
     assert len(set(oth8)) >= 0.8 * len(oth8), oth8
-    prov_o = [r["other_names"] for r in map(json.loads, open(os.path.join(p0, "provenance.jsonl")))]
+    prov_o = [r["other_names"] for r in _jlines(os.path.join(p0, "provenance.jsonl"))]
     assert prov_o and all(len(x) == sb.LISTENER_OTHER_NAMES and set(x) <= set(oth8) for x in prov_o), prov_o
     assert effort == {"write": {"medium"}, "rate": {"high"}, "persona": {"medium"}, "prate": {"high"}}, effort
     assert {n for _, n, _, _ in seen8} == {1} and not any(f for *_, f in seen8), "system message or schema sent"
@@ -840,7 +854,7 @@ try:
     finally:
         sb.listener_length_ok = orig_len
     # the name is recorded, not filtered: provenance says whether A's brief uses its assigned name
-    prov8 = {r["seed"]: r for r in map(json.loads, open(os.path.join(p0, "provenance.jsonl")))}
+    prov8 = {r["seed"]: r for r in _jlines(os.path.join(p0, "provenance.jsonl"))}
     assert prov8["ed_hit_1"]["uses_name"] is False, prov8["ed_hit_1"]
     assert all(r["uses_name"] for k, r in prov8.items() if k != "ed_hit_1"), prov8
     # B personas of 6 words (the minimal level asks for 6 to 14) are kept: a real pool job had asserted on a 7-word
@@ -894,9 +908,10 @@ for bad_parts, want in (([p0, p0], "scenario names"), ([p0, "dup_seed"], "seed")
     if "dup_seed" in bad_parts:
         dd = os.path.join(lt, "dup_seed")
         shutil.copytree(p1, dd)
-        rows = [json.loads(x) for x in open(os.path.join(dd, "provenance.jsonl"))]
+        rows = _jlines(os.path.join(dd, "provenance.jsonl"))
         rows[0]["seed"] = "ed_hit_0"  # part 0's seed
-        open(os.path.join(dd, "provenance.jsonl"), "w").write("".join(json.dumps(r) + "\n" for r in rows))
+        with open(os.path.join(dd, "provenance.jsonl"), "w") as _f:
+            _f.write("".join(json.dumps(r) + "\n" for r in rows))
         bad_parts = [p0, dd]
     tmp_out = os.path.join(lt, f"bad_{want.replace(' ', '_')}")
     os.makedirs(tmp_out)
@@ -913,9 +928,9 @@ from i6_experiments.users.dorian_koch.speech_llm.persona_prompts import PERSONA_
 
 plain = os.path.join(lt, "plain")
 os.makedirs(plain)
-json.dump([["topic", f"t{i}", f"Your name is A{i}. a b c d e f", f"Your name is B{i}. a b c d e f", "l"] for i in range(6)],
-          open(os.path.join(plain, "scenarios.json"), "w"))  # fmt: skip
-json.dump({f"t{i}": [["Ana", "f", "ES"], None] for i in range(6)}, open(os.path.join(plain, "names.json"), "w"))
+_jdump([["topic", f"t{i}", f"Your name is A{i}. a b c d e f", f"Your name is B{i}. a b c d e f", "l"] for i in range(6)],
+          os.path.join(plain, "scenarios.json"))  # fmt: skip
+_jdump({f"t{i}": [["Ana", "f", "ES"], None] for i in range(6)}, os.path.join(plain, "names.json"))
 vd8 = os.path.join(lt, "voices")
 Dataset.from_list([{"label": f"v{i}", "codes": np.zeros(16, np.int16)} for i in range(5)]).save_to_disk(vd8)
 
@@ -949,7 +964,7 @@ assert _prefix_ok(rows8), "listener prompts changed or the Minimal line missing 
 assert all(
     r["grader_info"] == _rd(out8, "grader_info.json")[r["scenario"]] for r in rows8 if r["category"] == "listener_vent"
 )
-assert json.load(open(os.path.join(lt, "mix_ok.json")))["no_minimal_prefix"] == ["listener_vent"]
+assert _jload(os.path.join(lt, "mix_ok.json"))["no_minimal_prefix"] == ["listener_vent"]
 orig_prefix = sb.pool_minimal_prefix
 sb.pool_minimal_prefix = lambda d: True  # mutant: no opt-out
 try:
@@ -968,7 +983,7 @@ v1d = os.path.join(lt, "v1")
 os.makedirs(v1d)
 v1_scen = [[c, f"{c}_s{i}", f"Your name is P{i}. {c} a b c d e", f"Your name is Q{i}. {c} a b c d e", "general"]
            for c in sb.SPJ2_CATEGORIES for i in range(2)]  # fmt: skip
-json.dump(v1_scen, open(os.path.join(v1d, "scenarios.json"), "w"))
+_jdump(v1_scen, os.path.join(v1d, "scenarios.json"))
 vd8e = os.path.join(lt, "voices8e")
 Dataset.from_list([{"label": f"v{i}", "codes": np.full(16, i, np.int16)} for i in range(5)]).save_to_disk(vd8e)
 v1set = sb.SelfPlayTrainScenarioSet(scenarios=tk.Path(os.path.join(v1d, "scenarios.json")), voices=tk.Path(vd8e))
@@ -986,7 +1001,7 @@ def _mix8e(tag, base=v1set.out_dir):
 
 def _source(ds):
     man = os.path.join(lt, f"manifest_{os.path.basename(ds)}.json")
-    json.dump({"scenarios": ds, "n_probe": 0, "seed": 0}, open(man, "w"))
+    _jdump({"scenarios": ds, "n_probe": 0, "seed": 0}, man)
     src = SelfPlayScenarioSource(man, log=lambda *_: None)
     out = {}
     for i in range(len(src.rows)):
@@ -1019,7 +1034,7 @@ def _v1_plus_listener_ok(ds) -> str:
 
 ds8e = _mix8e("ok")
 assert _v1_plus_listener_ok(ds8e) == "", _v1_plus_listener_ok(ds8e)
-st8e = json.load(open(os.path.join(lt, "mix8e_ok.json")))
+st8e = _jload(os.path.join(lt, "mix8e_ok.json"))
 assert st8e["base_rows"] == len(v1_scen) and st8e["rows"] == len(v1_scen) + len(_rd(out8, "scenarios.json")), st8e
 orig_prefix = sb.pool_minimal_prefix
 sb.pool_minimal_prefix = lambda d: True  # mutant: listener prompts prefixed

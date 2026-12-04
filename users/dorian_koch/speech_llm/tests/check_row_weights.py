@@ -280,7 +280,8 @@ ck(not (near(lo1, 1.0) and near(hi1, 1.0)), "a re-normalising weight is caught (
 
 # ---------------------------------------------------------------------------------------------------------------
 print("\n5. the launcher's real loss_step", flush=True)
-src_l = open(LAUNCHER).read()
+with open(LAUNCHER) as _f:
+    src_l = _f.read()
 ls_node = function_named(ast.parse(src_l), "loss_step")  # built by a factory main() calls
 LOSS_STEP_SRC = textwrap.dedent(ast.get_source_segment(src_l, ls_node))
 
@@ -325,7 +326,8 @@ src_old = subprocess.run(
     check=True,
 ).stdout  # fmt: skip
 old_path = os.path.join(tmp, "tdc_old.py")
-open(old_path, "w").write(src_old)
+with open(old_path, "w") as _f:
+    _f.write(src_old)
 spec = importlib.util.spec_from_file_location("tdc_old", old_path)
 tdc_old = importlib.util.module_from_spec(spec)
 sys.modules["tdc_old"] = tdc_old

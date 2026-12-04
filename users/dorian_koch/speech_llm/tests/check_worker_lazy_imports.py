@@ -75,7 +75,8 @@ def task_methods(cls):
 
 def lazy_imports(path, mod, tops):
     """(name, package) of every first-party import inside the worker-side methods of the module's Job classes."""
-    tree = ast.parse(open(path).read())
+    with open(path) as f:
+        tree = ast.parse(f.read())
     package = mod if path.endswith("__init__.py") else mod.rsplit(".", 1)[0]
     jobs = [n for n in tree.body if isinstance(n, ast.ClassDef) and any("Job" in ast.unparse(b) for b in n.bases)]
     out = set()

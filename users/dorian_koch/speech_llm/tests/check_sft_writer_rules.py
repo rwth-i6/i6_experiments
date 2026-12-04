@@ -79,9 +79,11 @@ def check_identity() -> list[str]:
         o = _obj(text)
         o["turns"][0].update(lang=lg, text=asks[lg])
         o["turns"][1]["lang"] = lg
-        for sc in ("help", "assistant"):
-            if sd.validate(o, {**seed, "scenario": sc, "lang": lg}) != NO_NAME:
-                bad.append(f"{sc} scenario accepted a no-name claim: {text!r}")
+        bad.extend(
+            f"{sc} scenario accepted a no-name claim: {text!r}"
+            for sc in ("help", "assistant")
+            if sd.validate(o, {**seed, "scenario": sc, "lang": lg}) != NO_NAME
+        )
     if sd.validate(_obj("I'm Mira, a voice assistant. What's the name of the shop you mean?"), seed) == NO_NAME:
         bad.append("a named assistant asking for a name was rejected as a no-name claim")
     return bad
@@ -193,13 +195,17 @@ def check_round6() -> list[str]:
         bad.append("language tags in the system prompt passed")
     if sd._pinyin_name([{"text": "和<en>Huang Bo</en>还有<en>Cui Yuyao</en>开会"}]) != "Huang Bo":
         bad.append("a pinyin name inside Chinese text passed")
-    for ok in ("<en>Sun RPC</en>公司", "在<en>Russell Square Student House</en>", "<en>Sun</en>公司"):
-        if sd._pinyin_name([{"text": ok}]):
-            bad.append(f"a non-name English span was taken for pinyin: {ok}")
+    bad.extend(
+        f"a non-name English span was taken for pinyin: {ok}"
+        for ok in ("<en>Sun RPC</en>公司", "在<en>Russell Square Student House</en>", "<en>Sun</en>公司")
+        if sd._pinyin_name([{"text": ok}])
+    )
     seed = {"scenario": "help", "lang": "en", "prompt_lang": "en", "policy": "same", "turns": 2}
-    for x in ("Write to R+V today.", "Say you are ready (or not).", "It is list(data)[one]."):
-        if sd.validate(_obj(x), seed) != "written-only symbols (brackets, +, /, *, %...)":
-            bad.append(f"written-only symbols passed: {x!r}")
+    bad.extend(
+        f"written-only symbols passed: {x!r}"
+        for x in ("Write to R+V today.", "Say you are ready (or not).", "It is list(data)[one].")
+        if sd.validate(_obj(x), seed) != "written-only symbols (brackets, +, /, *, %...)"
+    )
     o = sd.repair({"turns": [{"speaker": "user", "lang": "en", "text": "It went up 50%."}]})
     if o["turns"][0]["text"] != "It went up fifty percent.":
         bad.append(f"percent not spoken: {o['turns'][0]['text']!r}")
@@ -239,9 +245,11 @@ def check_round6() -> list[str]:
         bad.append(f"spaces between Chinese characters kept: {o['turns'][0]['text']!r}")
     if not sd._garbled("你是一个实用的搬家助手。你的任务是帮元创建并管理搬到新工佋的渁層。你如需問该特殊ሴ需。"):
         bad.append("a garbled system prompt passed")
-    for ok in ("夾纈 is a dyeing technique, 好。", "Привет, café über, 二〇二三年…", "It costs 5 € — fine."):
-        if sd._garbled(ok):
-            bad.append(f"normal text taken for garbled: {ok!r}")
+    bad.extend(
+        f"normal text taken for garbled: {ok!r}"
+        for ok in ("夾纈 is a dyeing technique, 好。", "Привет, café über, 二〇二三年…", "It costs 5 € — fine.")
+        if sd._garbled(ok)
+    )
     t = [sd.repair({"turns": [{"speaker": "user", "lang": "en", "text": x}]})["turns"][0]["text"]
          for x in ("It was released 1984.", "It cost 1250 euros.")]
     if t != ["It was released nineteen eighty-four.", "It cost one thousand two hundred and fifty euros."]:

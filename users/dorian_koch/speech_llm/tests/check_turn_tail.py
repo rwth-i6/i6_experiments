@@ -41,6 +41,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+from pathlib import Path
 from _launcher_readers import function_named
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
@@ -198,8 +199,8 @@ ck(capped > 0, "some frames down-weighted", f"{capped / frames:.3f} of {frames} 
 
 # ---------------------------------------------------------------------------------------------------------------
 print("\n4. the launcher's real loss_step: exactly x0.3 on the tail's assistant targets", flush=True)
-ls_node = function_named(ast.parse(open(LAUNCHER).read()), "loss_step")  # built by a factory main() calls
-LOSS_STEP_SRC = textwrap.dedent(ast.get_source_segment(open(LAUNCHER).read(), ls_node))
+ls_node = function_named(ast.parse(Path(LAUNCHER).read_text()), "loss_step")  # built by a factory main() calls
+LOSS_STEP_SRC = textwrap.dedent(ast.get_source_segment(Path(LAUNCHER).read_text(), ls_node))
 
 
 class Out:
@@ -339,7 +340,7 @@ src_old = subprocess.run(
 ).stdout
 tmpd = tempfile.mkdtemp(prefix="turncap_")
 old_path = os.path.join(tmpd, "tdc_old.py")
-open(old_path, "w").write(src_old)
+Path(old_path).write_text(src_old)
 spec = importlib.util.spec_from_file_location("tdc_old", old_path)
 tdc_old = importlib.util.module_from_spec(spec)
 sys.modules["tdc_old"] = tdc_old  # dataclasses look their module up

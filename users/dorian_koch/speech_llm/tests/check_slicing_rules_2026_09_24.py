@@ -43,6 +43,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
@@ -323,7 +324,7 @@ print(
 )
 
 # ---- 5. wiring --------------------------------------------------------------------------------------
-src = open("recipe/i6_experiments/users/dorian_koch/speech_llm/podcast_ingest.py").read()
+src = Path("recipe/i6_experiments/users/dorian_koch/speech_llm/podcast_ingest.py").read_text()
 cls = next(n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.ClassDef) and n.name == "PodcastDialogueSlice")
 init = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "__init__")
 kw = {a.arg: d for a, d in zip(init.args.kwonlyargs, init.args.kw_defaults)}
@@ -342,7 +343,7 @@ assert '"--min_intruder_sec"' in run_src, "run() does not forward min_intruder_s
 assert ast.literal_eval(kw["pre_roll_sec"]) == 0.0 and ex.get("pre_roll_sec", "missing") == 0.0, ex
 assert '"--pre_roll_sec"' in run_src, "run() does not forward pre_roll_sec"
 assert "start_jitter_sec" in WINDOW_SELECT_KEYS
-pp = open("recipe/i6_experiments/users/dorian_koch/speech_llm/persona_prompts.py").read()
+pp = Path("recipe/i6_experiments/users/dorian_koch/speech_llm/persona_prompts.py").read_text()
 for name, text in (("podcast_ingest", src), ("persona_prompts", pp)):
     calls = [
         n
