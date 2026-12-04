@@ -44,6 +44,7 @@ from sisyphus import Job, Task, tk
 from .common import json_schema_format, map_concurrent, prepend_pythonpath, vllm_gpu_mem_gb, vllm_server
 from .label_free_hash import hash_bytes, label_free_hash, values_canon  # noqa: F401
 from .podcast_ingest import _moshi_pythonpath
+from .row_filters import lexicon_digest, lexicon_hits, lexicon_patterns, norm_words
 from .selfplay_judge import EMPTY_TRANSCRIPT, two_sided_transcript  # noqa: F401  -- the v1 transcript builder
 
 # module level: a Sisyphus worker cannot import a recipe package lazily after its chdir (check_worker_lazy_imports)
@@ -3937,31 +3938,163 @@ class SelfPlayPoolMerge(Job):
         print(f"[sp-pool-merge] {stats['category']}: {stats['kept']} scenarios from {stats['parts']} parts", flush=True)
 
 
+#: ``ComprehensionScenarioPool(vocab_filter=...)``: rules that drop words from the ``wordfreq`` list, each a fixed rule
+#: over pinned corpora (no hand-written word list); a changed rule is a new name (``vocab_filter_digest`` is hashed).
+#: ``common_words_v1`` (2026-12-04, for MT v9: the raw list carried first names, places, politics, religion and sexual
+#: words): keep a word only if (1) WordNet 3.0 has a sense of it that is no proper noun (a lemma spelled as the word or
+#: its base form in lower case, in a synset that is no instance: "china" the porcelain stays, "london" goes), (2) it is
+#: no first name of NLTK's ``names`` corpus, (3) no ``lexicon`` pattern matches it, and (4) its most frequent noun
+#: sense that is no instance (WordNet's first; capitalised or not: "nazi" is first the party member; individuals such
+#: as Menachem Begin for "begin" are skipped) neither is nor lies below a ``hypernyms`` synset. Only the first sense:
+#: every sense would also drop "order", "service", "mother" or "office" for a rare church sense. The corpora's zips
+#: are read from ``NLTK_DATA_DIR`` (the project's shared data, not a home dir) and pinned by sha256 (another WordNet or
+#: names list is refused, never silently used). Known misses: "trump" (WordNet 3.0 has only the card), "china",
+#: "turkey" (their common senses); a proper-vs-common lemma-count rule fixes neither and drops "south", "earth", "moon".
+VOCAB_FILTERS = {
+    "common_words_v1": {
+        "wordfreq": "3.1.1",  # the raw list's release: another one is refused (the list may change with it)
+        "lexicon": "explicit_v1",
+        "hypernyms": {
+            "religion": ("religion.n.01", "religion.n.02", "religious_person.n.01", "spiritual_being.n.01",
+                         "clergyman.n.01", "clergy.n.01", "place_of_worship.n.01", "religious_ceremony.n.01",
+                         "sacred_text.n.01", "worship.n.01"),
+            "ethnic_group": ("ethnic_group.n.01", "race.n.03", "ethnic.n.01", "person_of_color.n.01"),
+            "politics": ("political_party.n.01", "politician.n.01", "politician.n.02", "political_orientation.n.01",
+                         "political_movement.n.01", "conservative.n.01", "liberal.n.01", "leftist.n.01"),
+        },
+        "corpora": {
+            "corpora/wordnet.zip": "cbda5ea6eef7f36a97a43d4a75f85e07fccbb4f23657d27b4ccbc93e2646ab59",
+            "corpora/names.zip": "0eec7e958b34982662b8f05824ae64642dea097b08057ade65c252191c5fe7ca",
+        },
+    },
+}  # fmt: skip
+
+
+def vocab_filter_digest(name: str) -> str:
+    """The rule and its lexicon's content: what a ``vocab_filter`` job hashes."""
+    spec = VOCAB_FILTERS[name]
+    blob = json.dumps({**spec, "lexicon_digest": lexicon_digest(spec["lexicon"])}, sort_keys=True)
+    return hashlib.sha256(blob.encode()).hexdigest()[:16]
+
+
+#: where the vocab filters' NLTK corpora live (``nltk.download(..., download_dir=)``; group-readable project data,
+#: beside ``common_hf_home``; environments.md "Storage & caches"). Not hashed: the files are pinned by sha256.
+NLTK_DATA_DIR = "/hpcwork/p0023999/common_nltk_data"
+
+
+def _pinned_nltk_zip(rel: str, sha256: str) -> str:
+    """``NLTK_DATA_DIR``/``rel``; raises unless it exists with sha256 ``sha256``."""
+    path = os.path.join(NLTK_DATA_DIR, rel)
+    if not os.path.isfile(path):
+        raise RuntimeError(
+            f"{path} missing: nltk.download({rel.split('/')[-1][:-4]!r}, download_dir={NLTK_DATA_DIR!r})"
+        )
+    with open(path, "rb") as f:
+        got = hashlib.sha256(f.read()).hexdigest()
+    if got != sha256:
+        raise RuntimeError(f"NLTK data {path}: sha256 {got}, pinned {sha256}")
+    return path
+
+
+def filter_vocab(words: list, name: str) -> tuple:
+    """``words`` through ``VOCAB_FILTERS[name]`` -> (the kept words in order, ``{removed word: reason}``); reasons
+    ``no_common_sense``, ``first_name``, ``lexicon:<category>``, ``noun_under:<group>:<the word's synset>``."""
+    import zipfile
+
+    from nltk.corpus.reader import WordNetCorpusReader
+    from nltk.data import ZipFilePathPointer
+
+    class PinnedWordNet(WordNetCorpusReader):
+        def map_wn(self, version="wordnet"):
+            # NLTK 3.9's __init__ maps onto the corpus NAMED "wordnet" from its search path (a home dir) whenever the
+            # loaded version string differs from "wordnet", i.e. always; this reader is WordNet 3.0 (asserted): no map
+            return None
+
+    from importlib.metadata import version
+
+    spec = VOCAB_FILTERS[name]
+    if version("wordfreq") != spec["wordfreq"]:
+        raise RuntimeError(f"vocab filter {name}: wordfreq {version('wordfreq')}, pinned {spec['wordfreq']}")
+    paths = {rel: _pinned_nltk_zip(rel, sha) for rel, sha in spec["corpora"].items()}
+    wn = PinnedWordNet(ZipFilePathPointer(paths["corpora/wordnet.zip"], "wordnet/"), None)
+    assert wn.get_version() == "3.0", wn.get_version()
+    with zipfile.ZipFile(paths["corpora/names.zip"]) as z:
+        first_names = {x.strip().lower() for fn in ("names/male.txt", "names/female.txt")
+                       for x in z.read(fn).decode().splitlines() if x.strip()}  # fmt: skip
+    pats = lexicon_patterns(spec["lexicon"])
+    roots = {wn.synset(s): g for g, ss in spec["hypernyms"].items() for s in ss}
+
+    def common_senses(w):  # senses with a lower-case lemma of the word (or its base form) that are no instance
+        out = []
+        for ss in wn.synsets(w):
+            forms = {w, wn.morphy(w, "a" if ss.pos() == "s" else ss.pos())}
+            if not ss.instance_hypernyms() and any(lm.name() in forms for lm in ss.lemmas()):
+                out.append(ss)
+        return out
+
+    kept, removed = [], {}
+    for w in words:
+        senses = common_senses(w)
+        nouns = [ss for ss in wn.synsets(w, pos="n") if not ss.instance_hypernyms()]
+        hits = [c for c, n in lexicon_hits(norm_words(w), pats).items() if n]
+        under = None
+        if nouns:
+            first = nouns[0]
+            up = first.closure(lambda x: x.hypernyms())
+            under = next((f"{roots[h]}:{first.name()}" for h in (first, *up) if h in roots), None)
+        if not senses:
+            removed[w] = "no_common_sense"
+        elif w in first_names:
+            removed[w] = "first_name"
+        elif hits:
+            removed[w] = "lexicon:" + ",".join(sorted(hits))
+        elif under:
+            removed[w] = "noun_under:" + under
+        else:
+            kept.append(w)
+    return kept, removed
+
+
 class ComprehensionScenarioPool(Job):
     """One category of self-play scenarios with a verifiable goal (``speech_llm.full_duplex.comprehension_tasks``:
     ``kind`` = ``word_relay`` | ``number_dictation``, or any kind added there): ``n`` scenarios, each made by the kind's
     ``make`` from a seeded ``random.Random``; the prompts, grader notes and task specs come from that module, so making
     and scoring a task share one definition. ``word_relay`` draws its words from the ``wordfreq`` English list, ranks
     ``vocab_ranks`` (a frequency-ranked list of real usage; no hand-written word list), letters only, ``vocab_len``
-    characters. ``kw``: the kind's ``make`` keywords (e.g. ``k_min`` / ``k_max``, ``n_min`` / ``n_max``).
+    characters, then ``vocab_filter`` (a ``VOCAB_FILTERS`` rule, hashed by its digest; None = the raw list).
+    ``kw``: the kind's ``make`` keywords (e.g. ``k_min`` / ``k_max``, ``n_min`` / ``n_max``).
 
     Output dir ``pool/`` in ``SelfPlayScenarioPool``'s layout, so ``SelfPlayTrainScenarioMix`` takes it as a pool:
     ``scenarios.json`` (``[category, name, prompt A, prompt B, level]``), ``names.json`` (no names: the prompts name
     nobody), ``grader_info.json`` (what the judge may check), ``tasks.json`` (``{name: task spec}``, the mix's ``task``
-    column) and ``stats.json``."""
+    column) and ``stats.json`` (with a filter: its digest, the list's size before, the removals per reason);
+    ``vocab_removed.json`` (``{word: reason}``) with a filter."""
+
+    __sis_hash_exclude__: ClassVar[dict] = {"vocab_filter": None}  # unfiltered pools keep their hash
+
+    @classmethod
+    def hash(cls, parsed_args):
+        d = dict(parsed_args)
+        if d.get("vocab_filter") is not None:
+            d["vocab_filter_digest"] = vocab_filter_digest(d["vocab_filter"])
+        return super().hash(d)
 
     def __init__(self, *, kind: str, n: int, seed: int = 0, kw: dict | None = None, vocab_ranks: tuple = (300, 6000),
-                 vocab_len: tuple = (4, 9), level: str = "general"):  # fmt: skip
+                 vocab_len: tuple = (4, 9), level: str = "general", vocab_filter: str | None = None):  # fmt: skip
+        assert vocab_filter is None or vocab_filter in VOCAB_FILTERS, vocab_filter
         self.kind, self.n, self.seed = str(kind), int(n), int(seed)
         self.kw = dict(kw or {})
         self.vocab_ranks, self.vocab_len, self.level = tuple(vocab_ranks), tuple(vocab_len), str(level)
+        self.vocab_filter = vocab_filter
+        # the rule as hashed: run() refuses a rule (or lexicon) edited between declaration and run
+        self.vocab_filter_digest = None if vocab_filter is None else vocab_filter_digest(vocab_filter)
         self.out_dir = self.output_path("pool", directory=True)
 
     def tasks(self):
         yield Task("run", mini_task=True)
 
-    def vocab(self) -> list:
-        """The candidate words of ``word_relay`` (``wordfreq`` ranks ``vocab_ranks``, letters only, ``vocab_len``)."""
+    def raw_vocab(self) -> list:
+        """``wordfreq`` ranks ``vocab_ranks``, letters only, ``vocab_len`` characters (before ``vocab_filter``)."""
         import re
 
         import wordfreq
@@ -3971,13 +4104,27 @@ class ComprehensionScenarioPool(Job):
         words = wordfreq.top_n_list("en", int(hi))[int(lo) :]
         return [w for w in words if re.fullmatch(r"[a-z]+", w) and int(a) <= len(w) <= int(b)]
 
+    def vocab(self) -> tuple:
+        """The candidate words of ``word_relay`` -> (words, ``{removed word: reason}``): ``raw_vocab`` through
+        ``vocab_filter`` (``filter_vocab``)."""
+        words = self.raw_vocab()
+        filt = getattr(self, "vocab_filter", None)  # a job.save from before the argument has none
+        if filt is None:
+            return words, {}
+        if vocab_filter_digest(filt) != self.vocab_filter_digest:
+            raise RuntimeError(f"vocab filter {filt} changed since this job was hashed: "
+                               f"{vocab_filter_digest(filt)} != {self.vocab_filter_digest}")  # fmt: skip
+        return filter_vocab(words, filt)
+
     def run(self):
+        import collections
         import random
 
         make = COMPREHENSION_KINDS[self.kind].make
-        kw = dict(self.kw)
+        kw, removed, n_raw = dict(self.kw), {}, None
         if self.kind == "word_relay":
-            kw["vocab"] = self.vocab()
+            kw["vocab"], removed = self.vocab()
+            n_raw = len(kw["vocab"]) + len(removed)
         rng = random.Random(self.seed)
         scen, names, grader, tasks = [], {}, {}, {}
         for i in range(self.n):
@@ -3990,6 +4137,12 @@ class ComprehensionScenarioPool(Job):
                         ("tasks.json", tasks)):  # fmt: skip
             json.dump(obj, open(os.path.join(d, fn), "w"), indent=1)
         stats = {"kind": self.kind, "n": self.n, "vocab": len(kw.get("vocab", [])), "example": scen[0][2:4]}
+        filt = getattr(self, "vocab_filter", None)
+        if filt is not None and n_raw is not None:
+            reasons = collections.Counter(r.split(":")[0] for r in removed.values())
+            stats.update(vocab_filter=filt, vocab_filter_digest=vocab_filter_digest(filt), vocab_raw=n_raw,
+                         vocab_removed=dict(sorted(reasons.items())))  # fmt: skip
+            json.dump(removed, open(os.path.join(d, "vocab_removed.json"), "w"), indent=1, sort_keys=True)
         json.dump(stats, open(os.path.join(d, "stats.json"), "w"), indent=1)
         print(f"[comprehension-pool] {stats}", flush=True)
 

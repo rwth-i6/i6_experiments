@@ -1409,5 +1409,8 @@
  "recipe/speech_llm/full_duplex/moshi_family/moshirag/tests/check_moshirag_tmpdirs.py": {
   "env": "setup",
   "timeout": 300
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_comprehension_vocab.py": {
+  "env": "setup"
  }
 }

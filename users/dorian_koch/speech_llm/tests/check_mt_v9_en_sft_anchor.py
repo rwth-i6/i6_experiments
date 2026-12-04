@@ -115,7 +115,7 @@ ck(diff and not outside, f"{len(diff)} differing leaves, all under train.sft_anc
 ck(not kwargs_diff(v9, ab), "the other hashed job arguments are equal", kwargs_diff(v9, ab))
 ck(v9.train.replace(sft_anchor=None) == ab.train.replace(sft_anchor=None), "Train equal outside the anchor")
 mutant = m.mt_lean_run(
-    m.mt_v9_tasks(v5_tasks, c_train.sft_anchor), pol, model,
+    m.mt_v9_tasks(v5_tasks, c_train.sft_anchor), m.mt_v9_policy(pol), model,  # the arms' label (unhashed)
     m.mt_v9_train(c_train).replace(sft_anchor=m.mt_v9_en_sft_anchor(c_train.sft_anchor), lr=2 * v9.train.lr), schedule,
     card=None,
 )  # fmt: skip
