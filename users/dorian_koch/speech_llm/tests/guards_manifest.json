@@ -1423,5 +1423,9 @@
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_comprehension_vocab.py": {
   "env": "setup"
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_noise_pool_lazy.py": {
+  "env": "setup",
+  "timeout": 900
  }
 }
