@@ -372,7 +372,7 @@ else:
 # re-voice the benchmark and make every existing knowledge number non-comparable. The historical
 # choice is pinned instead, and sorting applies only to un-pinned aliases.
 
-_HEAVY2 = ["torch", "torchaudio", "chatterbox", "chatterbox.tts_turbo", "datasets"]
+_HEAVY2 = ["torch", "torchaudio", "chatterbox", "chatterbox.tts_turbo", "datasets", "worker_io"]
 _saved2 = {name: sys.modules.get(name) for name in _HEAVY2}
 for name in _HEAVY2:
     stub = types.ModuleType(name)
