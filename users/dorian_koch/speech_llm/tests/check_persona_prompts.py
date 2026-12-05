@@ -58,7 +58,7 @@ for k, v in w.items():
 print("[2] choose_level deterministic and proportional")
 
 # ---- 3 ----
-RULE = dict(min_sec=20.0, max_sec=60.0, min_turns=3, max_stretch_sec=30.0, turn_min_sec=1.0)
+RULE = {"min_sec": 20.0, "max_sec": 60.0, "min_turns": 3, "max_stretch_sec": 30.0, "turn_min_sec": 1.0}
 K, FR, DUR = 8, 12.5, 100.0
 F = int(DUR * FR)
 rows = []
@@ -409,9 +409,12 @@ train8 = run(
     PodcastCodesTrainData(shard_dirs=dlg8, assistant_channel="random", window_select=RULE, min_assistant_words=1),
     "train8",
 )
-ctx_kw = dict(
-    train_data=tk.Path(os.path.join(tmp, "train8")), dialogue_shard_dirs=dlg8, window_select=RULE, with_other_side=True
-)
+ctx_kw = {
+    "train_data": tk.Path(os.path.join(tmp, "train8")),
+    "dialogue_shard_dirs": dlg8,
+    "window_select": RULE,
+    "with_other_side": True,
+}
 old8 = run(PodcastWindowContext(**ctx_kw, label_rule="per_channel"), "ctx8_old")
 new8 = run(PodcastWindowContext(**ctx_kw), "ctx8_joint")
 same_old = sum(r["assistant_label"] == r["user_label"] for r in old8)

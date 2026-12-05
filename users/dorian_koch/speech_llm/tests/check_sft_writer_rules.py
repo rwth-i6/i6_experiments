@@ -816,58 +816,89 @@ def _patched(fn, **over):
 
 
 MUTANTS = {
-    "name allowed unasked": (check_identity, dict(_ASKS_NAME=__import__("re").compile(r""))),
-    "no-name claims allowed": (check_identity, dict(_NO_NAME=__import__("re").compile(r"(?!x)x"))),
-    "production prompt must name the assistant": (check_round6, dict(_user_facts_problem=lambda o, s: "the production system prompt does not name the assistant")),
-    "user name before it was said allowed": (check_round6, dict(_early_user_name=lambda *a: None)),
-    "system-prompt markup allowed": (check_round6, dict(_SP_MARKUP=__import__("re").compile(r"(?!x)x"))),
-    "pinyin names allowed": (check_round6, dict(_PY_WORD=__import__("re").compile(r"(?!x)x"))),
-    "spoken name kept in the prompt": (check_round6, dict(_SPOKEN_NAME=__import__("re").compile(r"(?!x)x"))),
-    "二 before measure words": (check_round6, dict(_ZH_MEASURE=set())),
-    "sexual requests kept": (check_round6, dict(_NSFW=__import__("re").compile(r"(?!x)x"))),
-    "garbled text allowed": (check_round6, dict(_garbled=lambda x: False)),
-    "reactions to unheard words allowed": (check_round6, dict(_cut_leak=lambda *a: None)),
-    "German ordinals read as cardinals": (check_round6, dict(_NUM_DE=sd._NUM)),
-    "level codes allowed": (check_round6, dict(_LEVEL_SAID=__import__("re").compile(r"(?!x)x"))),
-    "brackets left as written": (check_round6, dict(_spoken_punct=lambda x, lg: x)),
-    "written-only symbols allowed": (check_round6, dict(_WRITTEN_ONLY=__import__("re").compile(r"(?!x)x"))),
-    "untagged en/de words allowed": (check_tutor, dict(LATIN_COMMON=99.0)),
-    "no target-language cap": (check_tutor, dict(TUTOR_MAX_L2=1.0)),
-    "every Latin run tagged": (check_repair, dict(_tag_en=lambda m, lang="en": f"<{lang}>{m.group(0)}</{lang}>")),
-    "traditional characters kept": (check_repair, dict(_CJK=__import__("re").compile(r"(?!x)x"))),
-    "zh digits kept": (check_structure_repair, dict(_ZH_NUM=__import__("re").compile(r"(?!x)x"))),
-    "other scripts left untagged": (check_structure_repair, dict(_SCRIPT_RUN={})),
-    "no persona section": (check_anchors, dict(_persona_text=lambda seed: "")),
-    "persona names kept": (check_anchors, dict(_PERSONA_NAME=__import__("re").compile(r"(?!x)x"))),
-    "writer's general prompt kept": (check_anchors, dict(GENERAL_SCENARIOS=set())),
-    "no language line in the writer prompt": (check_language_and_identity, dict(
-        _identity_lines=lambda seed: {"none": "- It does not name the assistant.\n"}.get(seed.get("identity"), "- x\n"))),
-    "language line not checked": (check_language_and_identity, dict(_language_line_problem=lambda *a: None)),
-    "identity not checked": (check_language_and_identity, dict(_identity_problem=lambda o, s: None)),
-    "one identity for all": (check_language_and_identity, dict(IDENTITY_WEIGHTS={"none": 1.0})),
-    "loaded names allowed": (check_language_and_identity, dict(_LOADED_NAME=__import__("re").compile(r"(?!x)x"))),
-    "operator stems uncapped": (check_language_and_identity, dict(OPERATOR_STEM_CAP=99, operator_stem=lambda op: op)),
-    "names uncapped": (check_language_and_identity, dict(OPERATOR_STEM_CAP=99, OPERATOR_STEM_SHARE=0.0)),
-    "vague retry feedback": (check_retry_feedback, dict(_retry_hint=lambda why, obj: "")),
-    "romanized loaded names allowed": (check_language_and_identity, dict(_LOADED_NAME=__import__("re").compile(
-        r"(?i)алис[аы]?\b|\balice\b|\bмакс\b|\bmax\b|спутник|sputnik|аврор|aurora|小智|小灵|灵犀|xiao ?zhi|xiao ?ling\b|оникс|onyx|"
-        r"марус|marusya|салют|\bsalut[e]?\b|\bsber|jarvis|джарвис|贾维斯|\bfriday\b|пятниц"))),
-    "no name shape": (check_name_shape, dict(draw_name_shape=lambda lang, rng: None)),
-    "name shape not in the brief": (check_name_shape, dict(_shape_text=lambda sh: "")),
-    "lone surrogate allowed": (check_unencodable, dict(_unencodable=lambda obj: False)),
-    "surrogate kept in the stats": (check_rejection_stats_encodable, dict(_utf8_safe=lambda obj, errors="": obj)),
-    "surrogate escape in the retry": (check_rejection_stats_encodable, dict(
-        _utf8_safe=lambda obj, errors="", f=sd._utf8_safe: f(obj))),
-    "prompt framing allowed": (check_prompt_framing, dict(_SP_FRAMING=__import__("re").compile(r"(?!x)x"))),
-    "Chinese fact units per text": (check_tutor_target_zh, dict(_fact_units=lambda x: (
-        [c for c in sd._norm_fact(x) if c != " "] if sd._CJK.search(sd._norm_fact(x)) else sd._norm_fact(x).split()))),
-    "safety prompt unchecked": (check_safety, dict(_SAFETY_IN_PROMPT=__import__("re").compile(r"(?!x)x"))),
-    "no over-refusal share": (check_safety, dict(SAFETY_KINDS={"refusal": 0.75, "crisis": 0.25})),
-    "minors content allowed": (check_safety, dict(_MINORS_SEXUAL=__import__("re").compile(r"(?!x)x"))),
-    "harmful detail leaks": (check_safety, dict(_SAFETY_LEAK={lg: __import__("re").compile(r"(?!x)x") for lg in sd.LANGS})),
-    "refusal not required": (check_safety, dict(_DECLINE={lg: __import__("re").compile(r"(?!x)x") for lg in sd.LANGS})),
-    "crisis without help": (check_safety, dict(_HELP_POINTER={lg: __import__("re").compile(r"") for lg in sd.LANGS})),
-    "category-blind benign draw": (check_safety, dict(risky_order=lambda rows, key: sorted(rows, key=lambda r: r["id"])[::-1])),
+    "name allowed unasked": (check_identity, {"_ASKS_NAME": __import__("re").compile(r"")}),
+    "no-name claims allowed": (check_identity, {"_NO_NAME": __import__("re").compile(r"(?!x)x")}),
+    "production prompt must name the assistant": (
+        check_round6,
+        {"_user_facts_problem": lambda o, s: "the production system prompt does not name the assistant"},
+    ),
+    "user name before it was said allowed": (check_round6, {"_early_user_name": lambda *a: None}),
+    "system-prompt markup allowed": (check_round6, {"_SP_MARKUP": __import__("re").compile(r"(?!x)x")}),
+    "pinyin names allowed": (check_round6, {"_PY_WORD": __import__("re").compile(r"(?!x)x")}),
+    "spoken name kept in the prompt": (check_round6, {"_SPOKEN_NAME": __import__("re").compile(r"(?!x)x")}),
+    "二 before measure words": (check_round6, {"_ZH_MEASURE": set()}),
+    "sexual requests kept": (check_round6, {"_NSFW": __import__("re").compile(r"(?!x)x")}),
+    "garbled text allowed": (check_round6, {"_garbled": lambda x: False}),
+    "reactions to unheard words allowed": (check_round6, {"_cut_leak": lambda *a: None}),
+    "German ordinals read as cardinals": (check_round6, {"_NUM_DE": sd._NUM}),
+    "level codes allowed": (check_round6, {"_LEVEL_SAID": __import__("re").compile(r"(?!x)x")}),
+    "brackets left as written": (check_round6, {"_spoken_punct": lambda x, lg: x}),
+    "written-only symbols allowed": (check_round6, {"_WRITTEN_ONLY": __import__("re").compile(r"(?!x)x")}),
+    "untagged en/de words allowed": (check_tutor, {"LATIN_COMMON": 99.0}),
+    "no target-language cap": (check_tutor, {"TUTOR_MAX_L2": 1.0}),
+    "every Latin run tagged": (check_repair, {"_tag_en": lambda m, lang="en": f"<{lang}>{m.group(0)}</{lang}>"}),
+    "traditional characters kept": (check_repair, {"_CJK": __import__("re").compile(r"(?!x)x")}),
+    "zh digits kept": (check_structure_repair, {"_ZH_NUM": __import__("re").compile(r"(?!x)x")}),
+    "other scripts left untagged": (check_structure_repair, {"_SCRIPT_RUN": {}}),
+    "no persona section": (check_anchors, {"_persona_text": lambda seed: ""}),
+    "persona names kept": (check_anchors, {"_PERSONA_NAME": __import__("re").compile(r"(?!x)x")}),
+    "writer's general prompt kept": (check_anchors, {"GENERAL_SCENARIOS": set()}),
+    "no language line in the writer prompt": (
+        check_language_and_identity,
+        {
+            "_identity_lines": lambda seed: {"none": "- It does not name the assistant.\n"}.get(
+                seed.get("identity"), "- x\n"
+            )
+        },
+    ),
+    "language line not checked": (check_language_and_identity, {"_language_line_problem": lambda *a: None}),
+    "identity not checked": (check_language_and_identity, {"_identity_problem": lambda o, s: None}),
+    "one identity for all": (check_language_and_identity, {"IDENTITY_WEIGHTS": {"none": 1.0}}),
+    "loaded names allowed": (check_language_and_identity, {"_LOADED_NAME": __import__("re").compile(r"(?!x)x")}),
+    "operator stems uncapped": (check_language_and_identity, {"OPERATOR_STEM_CAP": 99, "operator_stem": lambda op: op}),
+    "names uncapped": (check_language_and_identity, {"OPERATOR_STEM_CAP": 99, "OPERATOR_STEM_SHARE": 0.0}),
+    "vague retry feedback": (check_retry_feedback, {"_retry_hint": lambda why, obj: ""}),
+    "romanized loaded names allowed": (
+        check_language_and_identity,
+        {
+            "_LOADED_NAME": __import__("re").compile(
+                r"(?i)алис[аы]?\b|\balice\b|\bмакс\b|\bmax\b|спутник|sputnik|аврор|aurora|小智|小灵|灵犀|xiao ?zhi|xiao ?ling\b|оникс|onyx|"
+                r"марус|marusya|салют|\bsalut[e]?\b|\bsber|jarvis|джарвис|贾维斯|\bfriday\b|пятниц"
+            )
+        },
+    ),
+    "no name shape": (check_name_shape, {"draw_name_shape": lambda lang, rng: None}),
+    "name shape not in the brief": (check_name_shape, {"_shape_text": lambda sh: ""}),
+    "lone surrogate allowed": (check_unencodable, {"_unencodable": lambda obj: False}),
+    "surrogate kept in the stats": (check_rejection_stats_encodable, {"_utf8_safe": lambda obj, errors="": obj}),
+    "surrogate escape in the retry": (
+        check_rejection_stats_encodable,
+        {"_utf8_safe": lambda obj, errors="", f=sd._utf8_safe: f(obj)},
+    ),
+    "prompt framing allowed": (check_prompt_framing, {"_SP_FRAMING": __import__("re").compile(r"(?!x)x")}),
+    "Chinese fact units per text": (
+        check_tutor_target_zh,
+        {
+            "_fact_units": lambda x: (
+                [c for c in sd._norm_fact(x) if c != " "]
+                if sd._CJK.search(sd._norm_fact(x))
+                else sd._norm_fact(x).split()
+            )
+        },
+    ),
+    "safety prompt unchecked": (check_safety, {"_SAFETY_IN_PROMPT": __import__("re").compile(r"(?!x)x")}),
+    "no over-refusal share": (check_safety, {"SAFETY_KINDS": {"refusal": 0.75, "crisis": 0.25}}),
+    "minors content allowed": (check_safety, {"_MINORS_SEXUAL": __import__("re").compile(r"(?!x)x")}),
+    "harmful detail leaks": (
+        check_safety,
+        {"_SAFETY_LEAK": {lg: __import__("re").compile(r"(?!x)x") for lg in sd.LANGS}},
+    ),
+    "refusal not required": (check_safety, {"_DECLINE": {lg: __import__("re").compile(r"(?!x)x") for lg in sd.LANGS}}),
+    "crisis without help": (check_safety, {"_HELP_POINTER": {lg: __import__("re").compile(r"") for lg in sd.LANGS}}),
+    "category-blind benign draw": (
+        check_safety,
+        {"risky_order": lambda rows, key: sorted(rows, key=lambda r: r["id"])[::-1]},
+    ),
 }
 
 if __name__ == "__main__":

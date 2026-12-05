@@ -120,8 +120,8 @@ for k, v in (("turn_tail_weight", 0.3), ("floor_weight", 3.0), ("length_bucket_p
 tp.PPX_KNOWLEDGE_OPT_OUT["_guard_optout"] = "guard"
 oo = arm("optout", {"turn_tail_weight": 0.3}).hparams
 check("knowledge_data" not in oo and oo["weight_decay"] == 1e-4, "an opted-out arm trains without the mix, with wd")
-mf = dict(max_steps=10, register=False, evals=False, train_data=data)
-ml = dict(adapter=tc.MOSHI_LIB.adapter, venv_python_path=tc.MOSHI_LIB.venv())
+mf = {"max_steps": 10, "register": False, "evals": False, "train_data": data}
+ml = {"adapter": tc.MOSHI_LIB.adapter, "venv_python_path": tc.MOSHI_LIB.venv()}
 check(
     bool(raises(lambda: runs.make_finetune_run("_g1", policy=C, hparams={"lr": 1e-6}, **ml, **mf))),
     "make_finetune_run: no grad_accum raises",

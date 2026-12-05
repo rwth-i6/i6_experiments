@@ -214,7 +214,7 @@ args = parser.parse_args()
 
 print("+++++++++++++++")
 print("Baseline from ctc model:")
-baselines = dict()
+baselines = {}
 for metric, _key in important_metrics:
     filename = f"output/2024-denoising-lm/hyps_from_model_spm10k_tts/eval/librispeech/{metric}/dropout00p_specaugmentOFF/hyps0_score_wer_against_ref"
     if not os.path.exists(filename):

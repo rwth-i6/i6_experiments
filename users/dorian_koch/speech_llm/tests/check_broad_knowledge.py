@@ -45,15 +45,15 @@ SOURCES = ({"category": "search", "questions": P("nq_q"), "audio": P("nq_a")},)
 
 def rl(**kw):
     sisyphus.job.created_jobs.clear()
-    base = dict(
-        venv_python_path=P("venv"),
-        family="personaplex",
-        segment_source="knowledge",
-        knowledge_questions=P("tq"),
-        knowledge_audio=P("ta"),
-        quality_judge="judge",
-        max_steps=100,
-    )
+    base = {
+        "venv_python_path": P("venv"),
+        "family": "personaplex",
+        "segment_source": "knowledge",
+        "knowledge_questions": P("tq"),
+        "knowledge_audio": P("ta"),
+        "quality_judge": "judge",
+        "max_steps": 100,
+    }
     return RLFinetune(**{**base, **kw})
 
 

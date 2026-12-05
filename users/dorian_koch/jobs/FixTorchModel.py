@@ -39,7 +39,7 @@ def update_prefix(model_dict: dict, updates: list[tuple[str, Optional[str]]]) ->
 
     old_model: dict[str, Any] = model_dict["model"]
     assert isinstance(old_model, dict), "model should be a dict"
-    new_model = dict()
+    new_model = {}
     for k, v in old_model.items():
         for old_prefix, new_prefix in updates:
             if k.startswith(old_prefix):

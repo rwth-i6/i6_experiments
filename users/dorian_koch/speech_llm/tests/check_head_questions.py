@@ -34,7 +34,7 @@ with open(hyps, "w") as f:
 with open(qs, "w") as f:
     f.write(json.dumps({"index": 0, "question": "Who wrote it?"}) + "\n")
 
-kw = dict(hypotheses=tk.Path(hyps), questions=tk.Path(qs), step=7)
+kw = {"hypotheses": tk.Path(hyps), "questions": tk.Path(qs), "step": 7}
 plain = HeadTranscriptQuestions(**kw)
 pinned = HeadTranscriptQuestions(**kw, hypotheses_sha256=HeadTranscriptQuestions.HYPOTHESES_PINNED_SHA256)
 other = HeadTranscriptQuestions(**kw, hypotheses_sha256="0" * 64)

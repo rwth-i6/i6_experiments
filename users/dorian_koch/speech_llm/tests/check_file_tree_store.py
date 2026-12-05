@@ -138,8 +138,8 @@ def run_checks(tmp: Path) -> list[str]:
 
     seen = {}
     for cls, inner, kwargs in (
-        (fdb.FullDuplexBenchEval_Evaluation, "_run", dict(fdb_task="candor_pause_handling")),
-        (fdb.FDBTurnTakingRescore, "_score", dict(eval_venv_python=tk.Path("/usr/bin/python3"))),
+        (fdb.FullDuplexBenchEval_Evaluation, "_run", {"fdb_task": "candor_pause_handling"}),
+        (fdb.FDBTurnTakingRescore, "_score", {"eval_venv_python": tk.Path("/usr/bin/python3")}),
     ):
         job = cls(in_audios=tk.Path(str(packed)), **kwargs)
         orig = getattr(cls, inner)

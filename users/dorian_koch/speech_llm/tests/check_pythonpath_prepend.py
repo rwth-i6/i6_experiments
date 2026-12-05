@@ -118,7 +118,7 @@ def callers(tmp: str) -> dict:
     """{caller name: (expected prefix, fn() -> env)} -- the REAL code paths."""
     pred = os.path.join(tmp, "pred.jsonl")
     Path(pred).write_text("")
-    voice_kw = dict(voice_sec=4.0, venv_python_path=_Stub("/venv/python"), out_dir=_Stub(os.path.join(tmp, "o")))
+    voice_kw = {"voice_sec": 4.0, "venv_python_path": _Stub("/venv/python"), "out_dir": _Stub(os.path.join(tmp, "o"))}
     return {
         "worker_env(pythonpath='moshi')": (
             common.moshi_pythonpath(),

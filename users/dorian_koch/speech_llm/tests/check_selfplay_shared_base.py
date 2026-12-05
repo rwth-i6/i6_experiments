@@ -41,19 +41,19 @@ from moshi_family.personaplex.models import loaders
 from moshi_family.personaplex.models.lm import LMGen, LMModel
 from moshi_family.train_loop import is_lora_param
 
-TINY = dict(
-    dim=64,
-    num_heads=4,
-    num_layers=2,
-    hidden_scale=2.0,
-    text_card=100,
-    context=256,
-    depformer_dim=32,
-    depformer_dim_feedforward=64,
-    depformer_num_heads=2,
-    depformer_num_layers=1,
-    dep_q=16,
-)
+TINY = {
+    "dim": 64,
+    "num_heads": 4,
+    "num_layers": 2,
+    "hidden_scale": 2.0,
+    "text_card": 100,
+    "context": 256,
+    "depformer_dim": 32,
+    "depformer_dim_feedforward": 64,
+    "depformer_num_heads": 2,
+    "depformer_num_layers": 1,
+    "dep_q": 16,
+}
 SIL, CTX, NF, RANK = 6, 200, 20, 4
 
 

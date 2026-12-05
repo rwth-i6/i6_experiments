@@ -174,7 +174,7 @@ from sisyphus import tk  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm.speech_inference import SpeechInference  # noqa: E402
 
-_si = dict(mode="knowledge", in_dir=tk.Path("/tmp/stream_guard_in"))
+_si = {"mode": "knowledge", "in_dir": tk.Path("/tmp/stream_guard_in")}
 _j = SpeechInference(**_si)
 _pre = {k: v for k, v in _j._sis_kwargs.items() if k != "strict_close"}  # the arguments before the knob existed
 check(SpeechInference.hash(_j._sis_kwargs) == SpeechInference.hash(_pre), "[5] strict_close=False: the pre-knob hash")

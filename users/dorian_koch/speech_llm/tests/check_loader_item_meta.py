@@ -57,7 +57,12 @@ CONCAT = {
     "tail_frames": 1,
 }
 B, SHARE, N = 8, 0.3, 10
-KNOBS = dict(system_prompt_key="context", voice_codes_key="voice_codes", swap_channels=True, stored_user_augment=True)
+KNOBS = {
+    "system_prompt_key": "context",
+    "voice_codes_key": "voice_codes",
+    "swap_channels": True,
+    "stored_user_augment": True,
+}
 
 FAILED = []
 

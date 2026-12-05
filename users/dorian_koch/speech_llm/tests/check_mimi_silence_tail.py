@@ -283,7 +283,13 @@ import inspect  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm import seamless_jobs as sj  # noqa: E402
 
 assert inspect.signature(sj.SeamlessSegmentEncodeJob.__init__).parameters["silence_tail_s"].default == 0.0
-base = dict(venv_python_path="/x/python", audio_dir="/x/audio", hf_repo="r", per_axis_cap=2000, both_directions=True)
+base = {
+    "venv_python_path": "/x/python",
+    "audio_dir": "/x/audio",
+    "hf_repo": "r",
+    "per_axis_cap": 2000,
+    "both_directions": True,
+}
 h = sj.SeamlessSegmentEncodeJob.hash
 assert h(base) == h({**base, "silence_tail_s": 0.0}) and h(base) != h({**base, "silence_tail_s": 12.0})
 orig_register = sj.tk.register_output

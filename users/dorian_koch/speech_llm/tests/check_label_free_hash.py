@@ -150,25 +150,32 @@ def unit() -> None:
     x, y, z = P("/guard/x"), P("/guard/y"), P("/guard/z")
     # cls -> builder(labels: (a, b), path) with the labels in every label-carrying slot
     builders = {
-        PersonaSelfPlay: lambda L, p: dict(data=p, venv_python_path=x, label_a=L[0], label_b=L[1]),
-        SelfPlayCoherenceJudge: lambda L, p: dict(runs={L[0]: p, L[1]: y}),
-        SelfPlayJudgeV2: lambda L, p: dict(runs={L[0]: p, L[1]: y}),
-        SelfPlayJudgeV2Table: lambda L, p: dict(judges={L[0]: p, L[1]: y}, reference=L[0], order=[L[1], L[0]]),
-        SelfPlayCopyStats: lambda L, p: dict(runs={L[0]: p, L[1]: y}, windows=x, corpus=x),
-        SelfPlayLexiconRates: lambda L, p: dict(runs={L[0]: p, L[1]: y}),
-        PersonaHeldoutSummary: lambda L, p: dict(
-            entries=[
+        PersonaSelfPlay: lambda L, p: {"data": p, "venv_python_path": x, "label_a": L[0], "label_b": L[1]},
+        SelfPlayCoherenceJudge: lambda L, p: {"runs": {L[0]: p, L[1]: y}},
+        SelfPlayJudgeV2: lambda L, p: {"runs": {L[0]: p, L[1]: y}},
+        SelfPlayJudgeV2Table: lambda L, p: {"judges": {L[0]: p, L[1]: y}, "reference": L[0], "order": [L[1], L[0]]},
+        SelfPlayCopyStats: lambda L, p: {"runs": {L[0]: p, L[1]: y}, "windows": x, "corpus": x},
+        SelfPlayLexiconRates: lambda L, p: {"runs": {L[0]: p, L[1]: y}},
+        PersonaHeldoutSummary: lambda L, p: {
+            "entries": [
                 {"run": L[0], "step": 7, "windows_seen": 1, "eval": p},
                 {"run": L[1], "step": 7, "windows_seen": 1, "eval": y},
             ]
-        ),
-        PersonaHeldoutTurnPos: lambda L, p: dict(
-            heldout=x, train_config=x, venv_python_path=x, evals={L[0]: (p, 8), L[1]: (y, 8)}
-        ),
-        ResultNotify: lambda L, p: dict(tag=f"ppx_ft_{L[0]}", results={"knowledge": p}),
-        VoiceBenchResponses: lambda L, p: dict(
-            venv_python_path=x, in_dir=p, ref_ds=x, model_tag=f"ppx_ft_{L[0]}", subset="sd-qa"
-        ),
+        },
+        PersonaHeldoutTurnPos: lambda L, p: {
+            "heldout": x,
+            "train_config": x,
+            "venv_python_path": x,
+            "evals": {L[0]: (p, 8), L[1]: (y, 8)},
+        },
+        ResultNotify: lambda L, p: {"tag": f"ppx_ft_{L[0]}", "results": {"knowledge": p}},
+        VoiceBenchResponses: lambda L, p: {
+            "venv_python_path": x,
+            "in_dir": p,
+            "ref_ds": x,
+            "model_tag": f"ppx_ft_{L[0]}",
+            "subset": "sd-qa",
+        },
     }
     check(
         sorted(c.__name__ for c in builders) == sorted(label_hash_legacy.LEGACY_LABEL_HASHED),
@@ -219,15 +226,15 @@ def unit() -> None:
     from i6_experiments.users.dorian_koch.speech_llm.audio_judge import AudioJudgeAgreement
 
     new_builders = {
-        AudioJudgeAgreement: lambda L, p: dict(
-            knowledge={
+        AudioJudgeAgreement: lambda L, p: {
+            "knowledge": {
                 L[0]: {"replies": p, "transcription": x, "grades": x},
                 L[1]: {"replies": y, "transcription": y, "grades": y},
             },
-            selfplay={L[0]: {"conversations": p, "grades": x}, L[1]: {"conversations": y, "grades": y}},
-            question_audio=x,
-            venv_python_path=x,
-        ),
+            "selfplay": {L[0]: {"conversations": p, "grades": x}, L[1]: {"conversations": y, "grades": y}},
+            "question_audio": x,
+            "venv_python_path": x,
+        },
     }
     for cls, b in new_builders.items():
         n = cls.__name__

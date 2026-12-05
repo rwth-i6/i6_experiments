@@ -71,8 +71,14 @@ def unit():
         text = rf._render_rl_config(job)
         assert not [k for k in keys if f"\n{k}: " in text], (job.segment_source, text)
         assert not rf.unrendered_knobs(job, text), rf.unrendered_knobs(job, text)
-    inter = dict(lr_schedule="constant", loss_norm="constant", log_every=5, skip_zero_signal=True, probe_every=50)
-    sp = dict(advantage_split=True, scale_std=False, brevity_weight=0.0, garbled_weight=0.5)
+    inter = {
+        "lr_schedule": "constant",
+        "loss_norm": "constant",
+        "log_every": 5,
+        "skip_zero_signal": True,
+        "probe_every": 50,
+    }
+    sp = {"advantage_split": True, "scale_std": False, "brevity_weight": 0.0, "garbled_weight": 0.5}
     with tempfile.TemporaryDirectory() as tmp:
         text = write_config(rl(**inter), tmp)
         for line in ('lr_schedule: "constant"', 'loss_norm: "constant"', "log_every: 5", "skip_zero_signal: true",
@@ -123,7 +129,7 @@ def know(**kw):
 def qctx_unit():
     """Question-in-prompt OPD (2026-10-16): the teacher gate, opd_only and the grading pass are hash-neutral at their
     defaults, absent from the render then, rendered when set; mutants: a dropped render line -> write_config refuses."""
-    qctx = dict(text_teacher="qctx_speech", text_teacher_weight=0.1)
+    qctx = {"text_teacher": "qctx_speech", "text_teacher_weight": 0.1}
     sid = know(**qctx)._sis_id()
     assert know(**qctx, text_teacher_gate=None, opd_only=False, teacher_grade_questions=0)._sis_id() == sid
     assert know(**qctx, text_teacher_gate=GATE)._sis_id() != sid != know(**qctx, opd_only=True)._sis_id()

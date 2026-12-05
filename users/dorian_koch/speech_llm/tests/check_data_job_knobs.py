@@ -24,7 +24,7 @@ from i6_experiments.users.dorian_koch.speech_llm.hf_to_dialogue import HfToDialo
 from i6_experiments.users.dorian_koch.speech_llm.seamless_jobs import SeamlessSegmentEncodeJob
 
 p = tk.Path("/dev/null/knob_guard", hash_overwrite="knob_guard")
-kw = dict(dataset_split_path=p, llm_name="m", shard=1, num_shards=4, seed_offset=1)
+kw = {"dataset_split_path": p, "llm_name": "m", "shard": 1, "num_shards": 4, "seed_offset": 1}
 a, b, c = (
     HfToDialogue(**kw),
     HfToDialogue(**kw, seed_offset_effective=False),
@@ -55,7 +55,7 @@ from i6_experiments.users.dorian_koch.speech_llm import podcast_ingest as pi  # 
 asr = json.dumps({"channels": [{"channel": 0, "words": [{"text": "so", "start": 9.9, "end": 10.3}]}]})
 assert json.loads(slice_words(asr, 0, 10.0, 20.0))[0]["start"] < 0, "CAN FAIL: the old rule keeps a negative start"
 assert json.loads(slice_words(asr, 0, 10.0, 20.0, True))[0]["start"] == 0.0, "clamped start is not 0"
-sk = dict(mimi_venv_python=p, repo_dir=p, in_dir=p)
+sk = {"mimi_venv_python": p, "repo_dir": p, "in_dir": p}
 assert pi.PodcastDialogueSlice(**sk, clamp_row_start=False)._sis_id() != pi.PodcastDialogueSlice(**sk)._sis_id()
 from i6_experiments.users.dorian_koch.speech_llm.legacy_pins import pinned_or_default  # noqa: E402
 

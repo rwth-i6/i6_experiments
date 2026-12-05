@@ -672,20 +672,20 @@ def mtr_benchmark_py(
     tk.register_output("mtr/code", code.out_dir)
     tk.register_output("mtr/data", data.out_dir)
 
-    inf_kw = dict(
-        mtr_data=data.out_dir,
-        dimension=dimension,
-        inference_venv=speech_backend.inference_venv(),
-        mtr_backend=mtr_backend,
-        hf_repo=hf_repo,
-        scenario=scenario,
-        num_shards=num_shards,
-        overlay=overlay,
-        lora_rank=lora_rank,
-        lora_scaling=lora_scaling,
-        retrieval_llm=retrieval_llm,
-        batch_size=batch_size,
-    )
+    inf_kw = {
+        "mtr_data": data.out_dir,
+        "dimension": dimension,
+        "inference_venv": speech_backend.inference_venv(),
+        "mtr_backend": mtr_backend,
+        "hf_repo": hf_repo,
+        "scenario": scenario,
+        "num_shards": num_shards,
+        "overlay": overlay,
+        "lora_rank": lora_rank,
+        "lora_scaling": lora_scaling,
+        "retrieval_llm": retrieval_llm,
+        "batch_size": batch_size,
+    }
     from .legacy_pins import MTR_FIXED_ENGINE_BACKENDS, pinned_or_default
 
     if mtr_backend in MTR_FIXED_ENGINE_BACKENDS and engine_version == 1:
@@ -693,15 +693,15 @@ def mtr_benchmark_py(
         inf = pinned_or_default(MTRDuplexInference, "engine_version", 1, new_value=2, **inf_kw)
     else:
         inf = MTRDuplexInference(**inf_kw, engine_version=engine_version)
-    ev_kw = dict(
-        submission_dir=inf.out_dir,
-        mtr_data=data.out_dir,
-        mtr_code=code.out_dir,
-        eval_venv=eval_venv,
-        dimension=dimension,
-        scenario=scenario,
-        code_version=MTR_EVAL_CODE_VERSION.get(dimension, 1),
-    )
+    ev_kw = {
+        "submission_dir": inf.out_dir,
+        "mtr_data": data.out_dir,
+        "mtr_code": code.out_dir,
+        "eval_venv": eval_venv,
+        "dimension": dimension,
+        "scenario": scenario,
+        "code_version": MTR_EVAL_CODE_VERSION.get(dimension, 1),
+    }
     if dimension == "conv_features" and scenario == "pause":
         # the pause cells evaluated before 2026-10-29 keep the old windows (legacy_pins); a new one re-detects
         ev = pinned_or_default(MTRDuplexEval, "redetect_pause", False, new_value=True, **ev_kw)

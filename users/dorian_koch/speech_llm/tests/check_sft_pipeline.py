@@ -57,14 +57,14 @@ def _rows():
 ENV = {
     k: tk.Path(f"/tmp/sft_guard/{k}") for k in ("chatterbox", "annotate", "parakeet", "qwen3_tts", "parler", "ffmpeg")
 }
-VOICES = dict(n_assistant=4, n_user=6, n_parler=3, parler_share=0.3)
+VOICES = {"n_assistant": 4, "n_user": 6, "n_parler": 3, "parler_share": 0.3}
 
 
 def _build(**over):
-    kw = dict(name="guard", rows=_rows(), env=ENV, cell_seeds=32, shard_seeds=16, seed=100,
-              writer=dict(model="m", review=1), tts=dict(tts_model="qwen3", code_switch="segments"),
-              voices=VOICES, scenario_weights=SC_W, lang_weights=LG_W, tagger=dict(model="m"),
-              fallback={"de": "en"})  # fmt: skip
+    kw = {"name": "guard", "rows": _rows(), "env": ENV, "cell_seeds": 32, "shard_seeds": 16, "seed": 100,
+              "writer": {"model": "m", "review": 1}, "tts": {"tts_model": "qwen3", "code_switch": "segments"},
+              "voices": VOICES, "scenario_weights": SC_W, "lang_weights": LG_W, "tagger": {"model": "m"},
+              "fallback": {"de": "en"}}  # fmt: skip
     kw.update(over)
     return sp.build_sft_corpus(**kw)
 
@@ -546,24 +546,24 @@ def check_tts_mem() -> list[str]:
 
 MUTANTS = {
     "seeds keyed by the shard's own index": (check_shards, sd,
-                                             dict(make_seeds=lambda sc, lg, n, seed, rows, start=0: _make_seeds(sc, lg, n, seed, rows))),
-    "one shard per cell": (check_independence, sp, dict(shard_ranges=lambda n, size: [(0, n)])),
-    "one version for all scenarios": (check_independence, sd.SftSeeds, dict(hash=classmethod(_global_version_hash))),
-    "mix ignores the weights": (check_mix, sp, dict(mix_weights=lambda cells, a, b: {c: 1 / len(list(cells)) for c in cells})),
-    "voices from one stream per shard": (check_cast, sp, dict(cast_voices=_shared_stream_cast)),
+                                             {"make_seeds": lambda sc, lg, n, seed, rows, start=0: _make_seeds(sc, lg, n, seed, rows)}),
+    "one shard per cell": (check_independence, sp, {"shard_ranges": lambda n, size: [(0, n)]}),
+    "one version for all scenarios": (check_independence, sd.SftSeeds, {"hash": classmethod(_global_version_hash)}),
+    "mix ignores the weights": (check_mix, sp, {"mix_weights": lambda cells, a, b: {c: 1 / len(list(cells)) for c in cells}}),
+    "voices from one stream per shard": (check_cast, sp, {"cast_voices": _shared_stream_cast}),
     "cell grouping by language": (check_grouping, sp,
-                                  dict(job_groups=lambda sh, group="cell", per_job=1: _job_groups(sh, "language", per_job))),
+                                  {"job_groups": lambda sh, group="cell", per_job=1: _job_groups(sh, "language", per_job)}),
     "every shard written from the group's seeds": (check_grouping, sd,
-                                                   dict(write_groups=lambda lists, fn, w: [fn([x for lst in lists for x in lst], w) for _ in lists])),
+                                                   {"write_groups": lambda lists, fn, w: [fn([x for lst in lists for x in lst], w) for _ in lists]}),
     "TTS ids counted across the group": (check_grouping, __import__("i6_experiments.users.dorian_koch.speech_llm.tts",
-                                                                    fromlist=["tts"]), dict(split_group_output=_split_ids_across)),
-    "German users on the English personas": (check_sources, sp, dict(persona_rows=lambda rows, lg: rows[("personas", "en")])),
-    "German pool without LMArena": (check_sources, sp, dict(request_rows=lambda rows, lg: rows[("wildchat", lg)])),
-    "speech_llm looked up at run time": (check_task_cwd, sys.modules[__name__], dict(_TASK_CWD_MUTANT=True)),
-    "voice texts retried blind": (check_voice_texts, sp, dict(voice_text_retry=lambda text, why, lang: None)),
-    "silence never counted": (check_stats, sp, dict(SILENT_DBFS=-400.0)),
-    "TTS host memory as in the trial": (check_tts_mem, sp, dict(TTS_MEM_GB=32)),
-    "no duplicate detection": (check_stats, sp, dict(_digest=lambda x: os.urandom(8).hex())),
+                                                                    fromlist=["tts"]), {"split_group_output": _split_ids_across}),
+    "German users on the English personas": (check_sources, sp, {"persona_rows": lambda rows, lg: rows[("personas", "en")]}),
+    "German pool without LMArena": (check_sources, sp, {"request_rows": lambda rows, lg: rows[("wildchat", lg)]}),
+    "speech_llm looked up at run time": (check_task_cwd, sys.modules[__name__], {"_TASK_CWD_MUTANT": True}),
+    "voice texts retried blind": (check_voice_texts, sp, {"voice_text_retry": lambda text, why, lang: None}),
+    "silence never counted": (check_stats, sp, {"SILENT_DBFS": -400.0}),
+    "TTS host memory as in the trial": (check_tts_mem, sp, {"TTS_MEM_GB": 32}),
+    "no duplicate detection": (check_stats, sp, {"_digest": lambda x: os.urandom(8).hex()}),
 }  # fmt: skip
 
 if __name__ == "__main__":

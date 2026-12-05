@@ -130,7 +130,12 @@ def expected_user_row(tok, words, n):
 def part_items():
     tok = tokenizer()
     table = tdc.read_arrow_table(P4)
-    kw = dict(system_prompt_key="context", voice_codes_key="voice_codes", swap_channels=True, stored_user_augment=True)
+    kw = {
+        "system_prompt_key": "context",
+        "voice_codes_key": "voice_codes",
+        "swap_channels": True,
+        "stored_user_augment": True,
+    }
     metas = []
     off = td.persona_item_builder(table, tok, **kw)
     on = td.persona_item_builder(table, tok, user_text_delay=D, on_item=metas.append, **kw)
@@ -359,7 +364,12 @@ def part_model():
         return m, head, cap, zero_init
 
     def loss_kw():
-        return dict(text_pad_weight=0.3, text_epad_id=tdc.TEXT_EPAD_ID, text_epad_weight=1.0, weighted_mean=True)
+        return {
+            "text_pad_weight": 0.3,
+            "text_epad_id": tdc.TEXT_EPAD_ID,
+            "text_epad_weight": 1.0,
+            "weighted_mean": True,
+        }
 
     def main_loss(m):
         out = m.forward_train(codes)
@@ -488,7 +498,7 @@ def part_mid():
     mask[:, :3] = False
     tgt = torch.randint(0, 100, (2, T), generator=g)
     tgt[:, :3] = tdc.USER_TEXT_IGNORE
-    kw = dict(text_pad_weight=0.3, text_epad_id=tdc.TEXT_EPAD_ID, text_epad_weight=1.0, weighted_mean=True)
+    kw = {"text_pad_weight": 0.3, "text_epad_id": tdc.TEXT_EPAD_ID, "text_epad_weight": 1.0, "weighted_mean": True}
 
     def run(detach):
         for p in m.parameters():
@@ -704,7 +714,7 @@ def ctc_case(seed=5, B=3, T=120, V=40):
     return logits, tgt, mask
 
 
-CTC_KW = dict(text_pad_weight=0.3, text_epad_id=tdc.TEXT_EPAD_ID, text_epad_weight=1.0)
+CTC_KW = {"text_pad_weight": 0.3, "text_epad_id": tdc.TEXT_EPAD_ID, "text_epad_weight": 1.0}
 
 
 def part_ctc():

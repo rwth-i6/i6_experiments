@@ -147,7 +147,7 @@ check(j.rollout_text_sampler == "released" and j.quality_asr_num_beams == 1, "an
 def echo_checks(sink):
     """[2b]: the echo aux arm's task mix on _asr_b04's spec."""
     aux = tpr.RL_AUX_SPEC["ppx_rl_knowledge_continue_from_greedy_b04_plus_echo_and_question_in_system_prompt_tasks"]
-    mix = dict(aux_tasks=aux["aux_tasks"], aux_prompt_set=aux["aux_prompt_set"])
+    mix = {"aux_tasks": aux["aux_tasks"], "aux_prompt_set": aux["aux_prompt_set"]}
     assert mix["aux_tasks"].get("echo", 0) > 0
     new = tpr.rl_know_run(ART, "asr", policy=runs.POLICY_LATEST, **know, **mix)
     old = tpr.rl_know_run(ART, "asr", policy=OLD, **know, **mix)

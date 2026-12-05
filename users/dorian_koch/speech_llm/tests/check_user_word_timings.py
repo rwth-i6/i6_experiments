@@ -143,11 +143,15 @@ def stage_graph(mutant, tmp):
     os.makedirs(voice_dir, exist_ok=True)
     open(os.path.join(voice_dir, "v.wav"), "wb").close()
     kw = {
-        "MoshiAnnotate": dict(venv_python_path=x, in_hf=x),
-        "KnowledgeDialogueCodes": dict(
-            corpora=[("a", x)], voice_dir=tk.Path(voice_dir), voice_alias="v", venv_python_path=x, loudness_norm={}
-        ),
-        "FisherToMoshiTrainData": dict(cutset=x, wav_dir=x),
+        "MoshiAnnotate": {"venv_python_path": x, "in_hf": x},
+        "KnowledgeDialogueCodes": {
+            "corpora": [("a", x)],
+            "voice_dir": tk.Path(voice_dir),
+            "voice_alias": "v",
+            "venv_python_path": x,
+            "loudness_norm": {},
+        },
+        "FisherToMoshiTrainData": {"cutset": x, "wav_dir": x},
     }
     fresh = {cls.__name__: cls(**kw[cls.__name__]) for cls in classes}  # a new corpus, declared as it would be
     off = {cls.__name__: cls(**kw[cls.__name__], user_words=False) for cls in classes}
@@ -247,9 +251,13 @@ def stage_graph(mutant, tmp):
     os.makedirs(wav_dir, exist_ok=True)
     for ch in "AB":
         sf.write(os.path.join(wav_dir, f"fe_03_00001{ch}.wav"), np.zeros(8000 * 50, dtype=np.int16), 8000)
-    fk = dict(
-        cutset=tk.Path(cutset), wav_dir=tk.Path(wav_dir), duration_sec=40.0, min_agent_speech_sec=1.0, min_agent_words=2
-    )
+    fk = {
+        "cutset": tk.Path(cutset),
+        "wav_dir": tk.Path(wav_dir),
+        "duration_sec": 40.0,
+        "min_agent_speech_sec": 1.0,
+        "min_agent_words": 2,
+    }
     f_on = fisher_prep.FisherToMoshiTrainData(**fk)
     f_off = fisher_prep.FisherToMoshiTrainData(**fk, user_words=False)
     w_on, _ = f_on._plan_windows()
@@ -510,7 +518,7 @@ def stage_codes(mutant, tmp):
             duration_sec=60.0, silence_frames=6, emit_epad=True, onset_floor=True, word_overlap="drop"
         ),
     )
-    kw = dict(system_prompt_key="context", voice_codes_key="voice_codes")
+    kw = {"system_prompt_key": "context", "voice_codes_key": "voice_codes"}
     with_tgt = td.persona_item_builder(on, tok, user_text_delay=D, **kw)
     base = td.persona_item_builder(plain, tok, **kw)
     tgt_ok = row_same = has_words = leak_visible = True

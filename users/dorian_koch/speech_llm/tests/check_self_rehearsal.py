@@ -168,7 +168,7 @@ def _bare_job():
 
 
 JOB = _bare_job()
-DEFAULTS = dict(min_words=JOB.min_words, max_repeat=JOB.max_repeat_ratio, max_sent=JOB.max_sentence_repeat_ratio)
+DEFAULTS = {"min_words": JOB.min_words, "max_repeat": JOB.max_repeat_ratio, "max_sent": JOB.max_sentence_repeat_ratio}
 
 
 def kept(raw):

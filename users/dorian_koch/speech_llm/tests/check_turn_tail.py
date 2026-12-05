@@ -156,15 +156,15 @@ ck(n_bad > 0, "CAN FAIL: the non-causal span variant is caught", f"{n_bad} of {n
 
 # ---------------------------------------------------------------------------------------------------------------
 print("\n3. the real loader: same stream, weight from this read's assistant words", flush=True)
-kw = dict(
-    batch_size=1,
-    seed=0,
-    system_prompt_key="context",
-    voice_codes_key="voice_codes",
-    swap_channels=True,
-    stored_user_augment=True,
-    infinite=False,
-)
+kw = {
+    "batch_size": 1,
+    "seed": 0,
+    "system_prompt_key": "context",
+    "voice_codes_key": "voice_codes",
+    "swap_channels": True,
+    "stored_user_augment": True,
+    "infinite": False,
+}
 on = build_data_loader(P4, tok, turn_tail_s=CAP, turn_tail_weight=W, turn_gap_s=GAP, **kw)
 off = build_data_loader(P4, tok, **kw)
 n_same = n_w = n_swapped = 0
@@ -353,7 +353,13 @@ o.text_logits = torch.randn(1, 1, T, 32000, generator=g)
 o.logits = torch.randn(1, 16, T, 2048, generator=g)
 o.text_mask = torch.ones(1, 1, T, dtype=torch.bool)
 o.mask = torch.ones(1, 16, T, dtype=torch.bool)
-lkw = dict(dep_q=16, weighted_mean=True, text_epad_id=TEXT_EPAD_ID, return_components=True, text_epad_weight=1.0)
+lkw = {
+    "dep_q": 16,
+    "weighted_mean": True,
+    "text_epad_id": TEXT_EPAD_ID,
+    "return_components": True,
+    "text_epad_weight": 1.0,
+}
 l_new, c_new = tdc.paper_weight_loss(o, codes[None], mask[None], **lkw)
 l_old, c_old = tdc_old.paper_weight_loss(o, codes[None], mask[None], **lkw)
 ck(torch.equal(l_new, l_old) and c_new == c_old, "cap off: loss + every component bit-identical to the pre-change code")

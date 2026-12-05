@@ -264,8 +264,14 @@ class AudioJudgeAgreement(Job):
             for i in self.know_indices():
                 assert t[i]["question"] == e[i]["question"] and int(t[i]["index"]) == i, (tag, i)
                 aliases = t[i]["aliases"] if isinstance(t[i]["aliases"], list) else json.loads(t[i]["aliases"])
-                base = dict(pop="know", tag=tag, i=i, ref=int(e[i]["binary_correct"]), whisper=t[i]["transcription"])
-                fields = dict(question=t[i]["question"], answer=t[i]["answer"], aliases=", ".join(aliases))
+                base = {
+                    "pop": "know",
+                    "tag": tag,
+                    "i": i,
+                    "ref": int(e[i]["binary_correct"]),
+                    "whisper": t[i]["transcription"],
+                }
+                fields = {"question": t[i]["question"], "answer": t[i]["answer"], "aliases": ", ".join(aliases)}
                 text = kb.GRADING_PROMPT_TEMPLATE.format(**fields, transcription=t[i]["transcription"])
                 audio = knowledge_audio_prompt(kb.GRADING_PROMPT_TEMPLATE.format(**fields, transcription="{AUDIO}"))
                 items.append({**base, "cond": "K_text", "msg": text, "audio": []})
@@ -277,10 +283,21 @@ class AudioJudgeAgreement(Job):
                     if r["label"] != label or not r.get("judged"):
                         continue
                     ref = {m: r["judged"][m]["score"] for m in sb.SPJ2_METRICS}
-                    base = dict(pop="sp", tag=label, i=r["idx"], id=r["id"], scenario=r["scenario"], ref=ref)
-                    kw = dict(
-                        prompt_a=r["prompt_a"], prompt_b=r["prompt_b"], duration=r["dur"], n_a=r["n_a"], n_b=r["n_b"]
-                    )
+                    base = {
+                        "pop": "sp",
+                        "tag": label,
+                        "i": r["idx"],
+                        "id": r["id"],
+                        "scenario": r["scenario"],
+                        "ref": ref,
+                    }
+                    kw = {
+                        "prompt_a": r["prompt_a"],
+                        "prompt_b": r["prompt_b"],
+                        "duration": r["dur"],
+                        "n_a": r["n_a"],
+                        "n_b": r["n_b"],
+                    }
                     text = sb.render_judge_message(SPJ2_RUBRIC, **kw, transcript=r["transcript"])
                     audio = selfplay_audio_prompt(
                         sb.render_judge_message(SPJ2_RUBRIC, **kw, transcript="{AUDIO}"), r["n_a"], r["n_b"]

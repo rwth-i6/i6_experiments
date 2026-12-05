@@ -2467,7 +2467,7 @@ class SelfPlayScenarioPool(Job):
         pool = json.loads(Path(self.names.get_path()).read_text())["countries"]
         calls = self.calls(pool)
         print(f"[sp-pool:{self.category}] {len(calls)} calls x {self.per_call} scenarios ({self.llm_name})", flush=True)
-        gen = dict(schema=_SP_POOL_VALUES_SCHEMA, parse=_scenario_values_tuples) if self.values else {}
+        gen = {"schema": _SP_POOL_VALUES_SCHEMA, "parse": _scenario_values_tuples} if self.values else {}
         outs = generate_scenario_batches(self.llm_name, self.temperature, calls, tag=f"sp-pool:{self.category}",
                                          cache_path=os.path.abspath("calls.jsonl"), **gen)  # fmt: skip
         failed = sum(o is None for o in outs)
@@ -2479,7 +2479,7 @@ class SelfPlayScenarioPool(Job):
         cands = [tuple(s[:5]) for s in cands if not (len(s) > 5 and s[5])]
         cands, rule_dropped, bad_scene = split_v2_scene_rules(self.category, cands)
         dropped += rule_dropped
-        flags = dict(require_you=True, reject_sentence_counts=True, latin_only=True)
+        flags = {"require_you": True, "reject_sentence_counts": True, "latin_only": True}
         held = SPJ2_SCENARIOS[self.held_out]
         passed, rej = filter_train_scenarios(cands, held, per_cell=10**9, **flags)
         rej.update(bad_values)
@@ -3882,7 +3882,7 @@ class SelfPlayListenerPool(Job):
         pool = json.loads(Path(self.names.get_path()).read_text())["countries"]
         a_names, b_names = self.plan(chunk, pool)
         tag = f"sp-pool:{self.category}:p{self.part}"
-        gen = dict(system=None, schema=None, parse=_reply_object, concurrency=128)
+        gen = {"system": None, "schema": None, "parse": _reply_object, "concurrency": 128}
         wcalls = self.write_calls(chunk, a_names, b_names, self.other_names(chunk, pool, a_names, b_names))
         print(f"[{tag}] {len(chunk)} seeds, {len(wcalls)} write calls ({self.llm_name})", flush=True)
         wouts = generate_scenario_batches(self.llm_name, self.temperature, wcalls, tag=f"{tag}:write",

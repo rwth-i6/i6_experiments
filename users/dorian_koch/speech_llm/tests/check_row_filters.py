@@ -90,7 +90,13 @@ def job_part():
     from i6_experiments.users.dorian_koch.speech_llm import finetune as ft
     from i6_experiments.users.dorian_koch.speech_llm.podcast_ingest import select_windows
 
-    rule = dict(min_sec=20.0, max_sec=60.0, min_turns=3, max_stretch_sec=30.0, turn_min_sec=1.0)  # w20_60_t3_s30
+    rule = {
+        "min_sec": 20.0,
+        "max_sec": 60.0,
+        "min_turns": 3,
+        "max_stretch_sec": 30.0,
+        "turn_min_sec": 1.0,
+    }  # w20_60_t3_s30
 
     # ---- 1 ----
     ctx_real, slices = p4_slices()

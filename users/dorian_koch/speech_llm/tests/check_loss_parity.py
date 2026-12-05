@@ -159,7 +159,12 @@ def check_user_semantic_weight():
     for seed in (5, 6):
         codes, out, loss_mask = _two_stream_fixture(seed)
         for wm in (False, True):
-            kw = dict(dep_q=16, other_audio_weight=AUDIO_OTHER, text_pad_weight=TEXT_PAD, text_epad_id=TEXT_EPAD_ID)
+            kw = {
+                "dep_q": 16,
+                "other_audio_weight": AUDIO_OTHER,
+                "text_pad_weight": TEXT_PAD,
+                "text_epad_id": TEXT_EPAD_ID,
+            }
             kw.update(weighted_mean=wm, return_components=True)
             t0, p0 = duplex_ce_loss(out, codes, loss_mask, **kw)
             t1, p1 = duplex_ce_loss(out, codes, loss_mask, user_semantic_weight=None, **kw)

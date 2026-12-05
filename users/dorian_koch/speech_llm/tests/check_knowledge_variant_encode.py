@@ -150,15 +150,15 @@ def stage_graph(mutant, _tmp):
     os.makedirs(voice_dir, exist_ok=True)
     open(os.path.join(voice_dir, "v.wav"), "wb").close()
     aug = {"variants": 3, "seed": 0, "augment": {"gain_prob": 0.5, "noise_prob": 0.0, "echo_reverb_prob": 0.3}}
-    kw = dict(
-        corpora=[("a", x)],
-        voice_dir=tk.Path(voice_dir),
-        voice_alias="v",
-        venv_python_path=x,
-        loudness_norm={},
-        user_augment=aug,
-        user_words=False,
-    )
+    kw = {
+        "corpora": [("a", x)],
+        "voice_dir": tk.Path(voice_dir),
+        "voice_alias": "v",
+        "venv_python_path": x,
+        "loudness_norm": {},
+        "user_augment": aug,
+        "user_words": False,
+    }
     default, off, on = cls(**kw), cls(**kw, batch_variants=False), cls(**kw, batch_variants=True)
     check(
         "g1b a NEW declaration gets batch_variants=True (= explicit True); the pinned False re-hashes",

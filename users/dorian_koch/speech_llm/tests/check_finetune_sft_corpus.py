@@ -104,9 +104,9 @@ def haru_job(root, train_data, max_s):
     job.out_config = _P(os.path.join(root, f"config_{max_s}.yaml"))
     job.duration_sec, job.num_epochs, job.max_steps = 100, None, 300  # SpeechFinetune's default duration_sec
     job.audio_jitter_sec, job.lora_rank, job.seed = 0.0, 128, 0
-    job.hparams = dict(voice_dir=_P(root), lr=1e-5, warmup_steps=30, grad_accum=8, audio_weight=1.0,
-                       text_pad_weight=0.3, text_segment_gap=0.2, text_at="start", text_offset=-1, lead_in_frames=4,
-                       max_s=float(max_s), save_every=50)  # fmt: skip
+    job.hparams = {"voice_dir": _P(root), "lr": 1e-5, "warmup_steps": 30, "grad_accum": 8, "audio_weight": 1.0,
+                       "text_pad_weight": 0.3, "text_segment_gap": 0.2, "text_at": "start", "text_offset": -1, "lead_in_frames": 4,
+                       "max_s": float(max_s), "save_every": 50}  # fmt: skip
     job.adapter = finetune.HARU_LIB_ADAPTER
     return job
 

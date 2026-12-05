@@ -162,7 +162,13 @@ o16.mask = torch.ones(B, DQ, T, dtype=torch.bool)
 o16.mask[:, :, :2] = False  # delayed/invalid positions are excluded
 lm16 = torch.ones(B, T, dtype=torch.bool)
 lm16[:, :5] = False  # a masked prompt
-kw16 = dict(dep_q=DQ, other_audio_weight=0.02, text_pad_weight=0.3, weighted_mean=True, text_epad_id=TEXT_EPAD_ID)
+kw16 = {
+    "dep_q": DQ,
+    "other_audio_weight": 0.02,
+    "text_pad_weight": 0.3,
+    "weighted_mean": True,
+    "text_epad_id": TEXT_EPAD_ID,
+}
 tot_c, aux16 = duplex_ce_loss(o16, codes16, lm16, return_components=True, **kw16)
 tot_p = duplex_ce_loss(o16, codes16, lm16, **kw16)
 ck(torch.equal(tot_c, tot_p), "the objective is unchanged by return_components")

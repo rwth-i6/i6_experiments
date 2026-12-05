@@ -20,7 +20,7 @@ IM_END_TOKEN = "<|im_end|>"
 # question text here would let the model READ it (not a speech-in test; not comparable to the FD models).
 QA_INSTRUCTION = "Answer the spoken question."
 #: Audex's audio-QA sampling (audio_utils.py)
-QA_SAMPLING = dict(do_sample=True, temperature=0.7, top_p=0.9)
+QA_SAMPLING = {"do_sample": True, "temperature": 0.7, "top_p": 0.9}
 
 
 def resolve(subdir: str) -> str:

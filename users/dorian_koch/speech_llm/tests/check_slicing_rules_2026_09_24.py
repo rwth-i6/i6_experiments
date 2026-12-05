@@ -217,7 +217,7 @@ print(
 )
 
 # ---- 3. select_windows start jitter ---------------------------------------------------------------
-RULE = dict(min_sec=20.0, max_sec=60.0, min_turns=3, max_stretch_sec=30.0, turn_min_sec=1.0)
+RULE = {"min_sec": 20.0, "max_sec": 60.0, "min_turns": 3, "max_stretch_sec": 30.0, "turn_min_sec": 1.0}
 JIT = dict(RULE, start_jitter_sec=0.5)
 
 

@@ -174,7 +174,7 @@ def main():
         from i6_experiments.users.dorian_koch.speech_llm.tts import ChatterboxInference
         from sisyphus import tk
 
-        kw = dict(in_hf=tk.Path("/x/in_hf"), venv_python_path=tk.Path("/x/py"), speaker_dir=tk.Path("/x/spk"))
+        kw = {"in_hf": tk.Path("/x/in_hf"), "venv_python_path": tk.Path("/x/py"), "speaker_dir": tk.Path("/x/spk")}
         old_m = ChatterboxInference.sharded(num_shards=3, **kw).creator
         same_m = ChatterboxInference.sharded(num_shards=3, ids_at_source=False, **kw).creator
         new_m = ChatterboxInference.sharded(num_shards=3, ids_at_source=True, **kw).creator

@@ -867,7 +867,7 @@ def _loq_eval_albert_asr(*, prefix: str):
     loq_prior = _fzj._get_loq_transcription_labelwise_prior("spm10k", task)
     loq_dlm = _get_dlm(LOQ_DLM, model_dim=1024)
     p = f"{prefix}/{LOQ_BEST_ASR_NAME}"
-    _common = dict(task=task, aux_ctc_layer=aux_ctc_layer, num_shards=8)
+    _common = {"task": task, "aux_ctc_layer": aux_ctc_layer, "num_shards": 8}
 
     real_aed_ctc(prefix=f"{p}/aed+ctc-batched", aed_ctc_model=asr_model, **_common)
     ctc_recog_recomb_labelwise_prior_auto_scale_batched(
@@ -903,11 +903,11 @@ def _loq_eval_winner(*, prefix: str, ctc_lm_kwargs: Dict[str, Any]):
     )
     from denoising_lm_2024.sis_recipe.ood_exps import get_loquacious_eval_task_raw
 
-    _common = dict(
-        aux_ctc_layer=ctc_lm_kwargs["aux_ctc_layer"],
-        num_shards=ctc_lm_kwargs["num_shards"],
-        extra_config=ctc_lm_kwargs.get("extra_config"),
-    )
+    _common = {
+        "aux_ctc_layer": ctc_lm_kwargs["aux_ctc_layer"],
+        "num_shards": ctc_lm_kwargs["num_shards"],
+        "extra_config": ctc_lm_kwargs.get("extra_config"),
+    }
     _dlms = {
         "dlm-n1280": lambda: _get_dlm(DLM_N1280, model_dim=1280),
         f"dlm-ours-ep{OUR_TRAINED_DLM_EPOCH:03d}": lambda: _get_dlm(OUR_TRAINED_DLM, model_dim=1280),

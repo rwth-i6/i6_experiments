@@ -78,7 +78,7 @@ def main():
                     batch_size=args.batch_size,
                     # Silero VAD: skip non-speech regions (incl. trailing silence)
                     vad_filter=True,
-                    vad_parameters=dict(min_silence_duration_ms=500),
+                    vad_parameters={"min_silence_duration_ms": 500},
                     # Standard Whisper anti-hallucination thresholds
                     no_speech_threshold=0.6,
                     log_prob_threshold=-1.0,

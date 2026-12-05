@@ -221,14 +221,14 @@ def run_checks(fix_hparams):
         venv = tk.Path("/dev/null/python", hash_overwrite="fix_policy_guard_venv")
         jobs = {}
         for stage in ("stage0", "stage1"):
-            kw = dict(venv_python_path=venv, stage=stage, synthetic=True, max_steps=10)
+            kw = {"venv_python_path": venv, "stage": stage, "synthetic": True, "max_steps": 10}
             if stage == "stage1":
                 kw["init_checkpoint"] = tk.Path("/dev/null/s0", hash_overwrite="fix_policy_guard_s0")
             jobs[f"audex_{stage}"] = (audex_finetune.AudexDuplexFinetune, audex_finetune._render_audex_config, kw)
         jobs["rl_grpo"] = (
             rl_finetune.RLFinetune,
             rl_finetune._render_rl_config,
-            dict(venv_python_path=venv, max_steps=10),
+            {"venv_python_path": venv, "max_steps": 10},
         )
         for fam, (cls, render, kw) in jobs.items():
             preset = fix_hparams(runs.POLICY_2026_09_23, fam)

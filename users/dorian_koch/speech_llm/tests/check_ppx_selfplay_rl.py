@@ -485,9 +485,14 @@ def check_reward(gen, batches):
         for a, b in ((wa, wb), ([], []), (wb, wa))
     )
     check("two_sided_transcript == selfplay_judge's", same)
-    kw = dict(
-        prompt_a="Be {n_a} A.", prompt_b="B", duration=59.6, n_a=3, n_b=2, transcript=two_sided_transcript(wa, wb, 60.0)
-    )
+    kw = {
+        "prompt_a": "Be {n_a} A.",
+        "prompt_b": "B",
+        "duration": 59.6,
+        "n_a": 3,
+        "n_b": 2,
+        "transcript": two_sided_transcript(wa, wb, 60.0),
+    }
     check(
         "render_message == render_judge_message",
         render_message(rubric["text"], **kw) == ns["render_judge_message"]("spj2_judge_v1", **kw),

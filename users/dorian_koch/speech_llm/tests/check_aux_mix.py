@@ -65,16 +65,16 @@ rows4 = np.sort(rng.choice(n4, 20000, replace=False)).astype(np.int64)
 rows3 = np.sort(rng.choice(n3, 5000, replace=False)).astype(np.int64)
 np.save(f"{tmp}/rows4.npy", rows4)
 np.save(f"{tmp}/rows3.npy", rows3)
-KW = dict(
-    batch_size=B,
-    share=SHARE,
-    seed=0,
-    system_prompt_key="context",
-    voice_codes_key="voice_codes",
-    swap_channels=True,
-    stored_user_augment=True,
-    train_rows=f"{tmp}/rows4.npy",
-)
+KW = {
+    "batch_size": B,
+    "share": SHARE,
+    "seed": 0,
+    "system_prompt_key": "context",
+    "voice_codes_key": "voice_codes",
+    "swap_channels": True,
+    "stored_user_augment": True,
+    "train_rows": f"{tmp}/rows4.npy",
+}
 
 
 def run(n, meta, **kw):
@@ -133,9 +133,9 @@ check(
 )
 # ---- 4: refusals --------------------------------------------------------------------------------------------------
 for name, kw in (
-    ("aux_share without aux_path", dict(aux_share=0.2)),
-    ("share + aux_share >= 1", dict(aux_path=P3, aux_share=0.7)),
-    ("aux + train_row_weights", dict(aux_path=P3, aux_share=0.2, train_row_weights=f"{tmp}/rows4.npy")),
+    ("aux_share without aux_path", {"aux_share": 0.2}),
+    ("share + aux_share >= 1", {"aux_path": P3, "aux_share": 0.7}),
+    ("aux + train_row_weights", {"aux_path": P3, "aux_share": 0.2, "train_row_weights": f"{tmp}/rows4.npy"}),
 ):
     try:
         next(td.build_knowledge_mix_loader(P4, V6, tok, **{**KW, **kw}))

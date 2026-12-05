@@ -169,9 +169,9 @@ def check_seed_by_part() -> list[str]:
         if old != want:
             bad.append("without a seed key the seeds are no longer the row index's")
     sis_job.created_jobs.clear()
-    kw = dict(venv_python_path=tk.Path("/x/py"), annotate_python_path=tk.Path("/x/an"), speaker_dir=tk.Path("/x/v"),
-              parakeet_python_path=tk.Path("/x/pk"),
-              in_hfs=[tk.Path("/x/a")], in_prefixes=["a_"])  # fmt: skip
+    kw = {"venv_python_path": tk.Path("/x/py"), "annotate_python_path": tk.Path("/x/an"), "speaker_dir": tk.Path("/x/v"),
+              "parakeet_python_path": tk.Path("/x/pk"),
+              "in_hfs": [tk.Path("/x/a")], "in_prefixes": ["a_"]}  # fmt: skip
     h0 = tts.ChatterboxInferenceV2(**kw)._sis_id()
     sis_job.created_jobs.clear()
     h1 = tts.ChatterboxInferenceV2(**kw, seed_by_part=False)._sis_id()
@@ -225,14 +225,14 @@ def _slices_every(valid, n):
 
 
 MUTANTS = {
-    "one call per chunk": (check_sliced_calls, awc, dict(call_slices=lambda valid, per_call=0: [(0, len(valid))])),
-    "slices by clip count, not transcribable clips": (check_sliced_calls, awc, dict(
-        call_slices=lambda valid, per_call=None: [(a, min(a + inf.ANN_CALL, len(valid))) for a in range(0, len(valid), inf.ANN_CALL)])),
-    "slices of 255 transcribable clips (a forward batch split across calls)": (check_sliced_calls, awc, dict(
-        call_slices=lambda valid, per_call=255: _slices_every(valid, 255))),
-    "parakeet edge from the input rate": (check_sliced_calls, inf, dict(
-        parakeet_valid=lambda pcms, sr: [len(p) >= int(0.1 * sr) for p in pcms])),
-    "seed key = index in the whole group": (check_seed_by_part, tts, dict(concat_group_inputs=_concat_global)),
+    "one call per chunk": (check_sliced_calls, awc, {"call_slices": lambda valid, per_call=0: [(0, len(valid))]}),
+    "slices by clip count, not transcribable clips": (check_sliced_calls, awc, {
+        "call_slices": lambda valid, per_call=None: [(a, min(a + inf.ANN_CALL, len(valid))) for a in range(0, len(valid), inf.ANN_CALL)]}),
+    "slices of 255 transcribable clips (a forward batch split across calls)": (check_sliced_calls, awc, {
+        "call_slices": lambda valid, per_call=255: _slices_every(valid, 255)}),
+    "parakeet edge from the input rate": (check_sliced_calls, inf, {
+        "parakeet_valid": lambda pcms, sr: [len(p) >= int(0.1 * sr) for p in pcms]}),
+    "seed key = index in the whole group": (check_seed_by_part, tts, {"concat_group_inputs": _concat_global}),
 }  # fmt: skip
 
 if __name__ == "__main__":

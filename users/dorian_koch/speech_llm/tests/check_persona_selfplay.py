@@ -316,8 +316,14 @@ def make_model_ctx(ctx):
 
 
 steps = int(max(la.max(), lb.max())) + NF
-kw_rows = dict(voices_a=[r[0] for r in rows], texts_a=[r[1] for r in rows], voices_b=[r[2] for r in rows],
-               texts_b=[r[3] for r in rows], n_frames=NF, silence_frames=SIL)
+kw_rows = {
+    "voices_a": [r[0] for r in rows],
+    "texts_a": [r[1] for r in rows],
+    "voices_b": [r[2] for r in rows],
+    "texts_b": [r[3] for r in rows],
+    "n_frames": NF,
+    "silence_frames": SIL,
+}
 (((cs, _), (cs_b, _)), _) = sp.converse_batched(make_model_ctx(steps), make_model_ctx(steps), **kw_rows)
 assert np.array_equal(cs, ca) and np.array_equal(cs_b, cb), "a just-sufficient context changed the output"
 try:

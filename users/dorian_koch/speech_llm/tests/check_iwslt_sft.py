@@ -87,18 +87,18 @@ def tiny_tables(tmp: str) -> dict:
         for k in range(40):
             base = f"{name}/seg{k}"
             dur = 1.0 + (k * 7) % 19
-            rows.append(dict(id=f"{base}/asr-en", audio=audio, duration=dur, task="asr", src_lang="en", tgt_lang="en",
-                             prompt="", content="", text=f"{SENT['en']} {k}"))  # fmt: skip
-            rows.extend(dict(id=f"{base}/st-{lg}", audio=audio, duration=dur, task="st", src_lang="en", tgt_lang=lg,
-                             prompt="", content="", text=f"{SENT[lg]} {k}") for lg in langs)  # fmt: skip
+            rows.append({"id": f"{base}/asr-en", "audio": audio, "duration": dur, "task": "asr", "src_lang": "en", "tgt_lang": "en",
+                             "prompt": "", "content": "", "text": f"{SENT['en']} {k}"})  # fmt: skip
+            rows.extend({"id": f"{base}/st-{lg}", "audio": audio, "duration": dur, "task": "st", "src_lang": "en", "tgt_lang": lg,
+                             "prompt": "", "content": "", "text": f"{SENT[lg]} {k}"} for lg in langs)  # fmt: skip
         out[name] = rows
-    out["librisqa"] = [dict(id=f"librisqaI/1-2-{k}#0/sqa-en", audio=audio, duration=1.0 + (k * 5) % 19, task="sqa",
-                            src_lang="en", tgt_lang="en", prompt="", content=f"What did the committee approve {k}?",
-                            text=f"The committee approved the budget {k}.") for k in range(40)]  # fmt: skip
+    out["librisqa"] = [{"id": f"librisqaI/1-2-{k}#0/sqa-en", "audio": audio, "duration": 1.0 + (k * 5) % 19, "task": "sqa",
+                            "src_lang": "en", "tgt_lang": "en", "prompt": "", "content": f"What did the committee approve {k}?",
+                            "text": f"The committee approved the budget {k}."} for k in range(40)]  # fmt: skip
     # a second question on every other recording (same audio)
-    out["librisqa"] += [dict(id=f"librisqaI/1-2-{k}#1/sqa-en", audio=audio, duration=1.0 + (k * 5) % 19, task="sqa",
-                             src_lang="en", tgt_lang="en", prompt="", content=f"What did the committee approve {k + 100}?",
-                             text=f"The committee approved the budget {k}.") for k in range(0, 40, 2)]  # fmt: skip
+    out["librisqa"] += [{"id": f"librisqaI/1-2-{k}#1/sqa-en", "audio": audio, "duration": 1.0 + (k * 5) % 19, "task": "sqa",
+                             "src_lang": "en", "tgt_lang": "en", "prompt": "", "content": f"What did the committee approve {k + 100}?",
+                             "text": f"The committee approved the budget {k}."} for k in range(0, 40, 2)]  # fmt: skip
     dirs = {}
     for name, rows in out.items():
         d = os.path.join(tmp, name)

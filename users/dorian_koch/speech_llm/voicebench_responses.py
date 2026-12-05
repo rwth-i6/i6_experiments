@@ -60,7 +60,7 @@ def main():
                     audio,
                     batch_size=args.batch_size,
                     vad_filter=True,
-                    vad_parameters=dict(min_silence_duration_ms=500),
+                    vad_parameters={"min_silence_duration_ms": 500},
                     no_speech_threshold=0.6,
                     log_prob_threshold=-1.0,
                     compression_ratio_threshold=2.4,

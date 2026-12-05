@@ -201,7 +201,12 @@ tok = PersonaPlexTokenizer(
     device="cpu",
     cfg=PersonaPlexDataConfig(duration_sec=60.0, emit_epad=True, onset_floor=True, word_overlap="drop"),
 )
-KNOBS = dict(system_prompt_key="context", voice_codes_key="voice_codes", swap_channels=True, stored_user_augment=True)
+KNOBS = {
+    "system_prompt_key": "context",
+    "voice_codes_key": "voice_codes",
+    "swap_channels": True,
+    "stored_user_augment": True,
+}
 N_BATCH = 10
 kvoice = np.asarray(K[0]["voice_codes"], dtype=np.int64).reshape(8, -1)
 kprefix = system_prompt_prefix(tok.system_prompt_text_tokens(QA_ROLE), kvoice, n_q=16, silence_frames=6)
@@ -296,7 +301,7 @@ kidx = [next(ks) for _ in range(len(K))]
 ck(sorted(kidx) == list(range(len(K))), "the knowledge stream visits every row once per epoch")
 
 print("[4] resume: skip_batches=4 == batch 4 onwards (dialogue codes; swap/augment off so reads are deterministic)")
-plain = dict(system_prompt_key="context", voice_codes_key="voice_codes")
+plain = {"system_prompt_key": "context", "voice_codes_key": "voice_codes"}
 
 
 def dialogue(items):

@@ -34,7 +34,13 @@ from moshi_family.train_data_common import stratified_share_count  # noqa: E402
 
 P4, P3, V6 = "output/persona_v4/p1_data", "output/persona_v3/p1_data", "output/persona_knowledge/v6_codes"
 FAILS = []
-OFF = dict(train_censor=False, train_row_weights=None, aux_row_weights=None, train_word_spans=None, aux_word_spans=None)
+OFF = {
+    "train_censor": False,
+    "train_row_weights": None,
+    "aux_row_weights": None,
+    "train_word_spans": None,
+    "aux_word_spans": None,
+}
 
 
 def check(name, ok, detail=""):

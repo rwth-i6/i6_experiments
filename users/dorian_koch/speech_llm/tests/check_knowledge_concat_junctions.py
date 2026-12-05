@@ -103,18 +103,18 @@ def plan_and_assemble(rows: list, words: dict, stream, cfg, *, voice=None, windo
 def cfg_of(safe: bool, **kw):
     from moshi_family.knowledge_concat import ConcatCfg
 
-    base = dict(dialogues=[3, 3], gap_sec=[0.3, 0.3], barge_prob=1.0, barge_lead_sec=[0.8, 0.8],
-                min_next_sec=1.0, tail_frames=1, safe_junctions=safe)  # fmt: skip
+    base = {"dialogues": [3, 3], "gap_sec": [0.3, 0.3], "barge_prob": 1.0, "barge_lead_sec": [0.8, 0.8],
+                "min_next_sec": 1.0, "tail_frames": 1, "safe_junctions": safe}  # fmt: skip
     return ConcatCfg.from_dict({**base, **kw})
 
 
 # A: 24 s, its last answer (2 s .. 22 s) ends in one long word (10 s .. 23.5 s) that covers the barge-in point 21.2 s.
-A = dict(n=300, u=0.0, a=2.0, e=22.0)
+A = {"n": 300, "u": 0.0, "a": 2.0, "e": 22.0}
 A_WORDS = [("long", (10.0, 23.5), "S")]
 # B: a 0.2 s user turn, a 1.5 s answer; C: ordinary.
-B = dict(n=60, u=0.0, a=0.2, e=1.7)
+B = {"n": 60, "u": 0.0, "a": 0.2, "e": 1.7}
 B_WORDS = [("short", (0.2, 1.7), "S")]
-C = dict(n=100, u=0.0, a=3.0, e=7.0)
+C = {"n": 100, "u": 0.0, "a": 3.0, "e": 7.0}
 C_WORDS = [("c", (3.0, 7.0), "S")]
 
 
@@ -138,7 +138,7 @@ def check_crash() -> None:
         kinds = [p.junction for p in plan.pieces]
         check(kinds == ["start", "barge", "gap"], f"1c the unplaceable barge-in became a gap junction ({kinds})")
     # review round: B ends (frame 287) inside A's assistant tail (to 295): a gap after B has no free assistant frame
-    short = dict(n=22, u=0.0, a=0.2, e=1.7)
+    short = {"n": 22, "u": 0.0, "a": 0.2, "e": 1.7}
     rows2 = [A, short, C]
     for safe in (False, True):
         try:
@@ -152,8 +152,8 @@ def check_crash() -> None:
             check(err is None and [p.row for p in plan.pieces] == [0, 1],
                   f"1e CAN FAIL: safe_junctions ends the item instead ({err!r}, rows {[p.row for p in plan.pieces] if err is None else None})")  # fmt: skip
     # the same inside a tail by barge_pos_frac: B starts mid-way through A's long closing word
-    pos = dict(barge_pos_frac=[0.5, 0.5], dialogues=[3, 3])
-    A2 = dict(n=300, u=0.0, a=2.0, e=22.0)
+    pos = {"barge_pos_frac": [0.5, 0.5], "dialogues": [3, 3]}
+    A2 = {"n": 300, "u": 0.0, "a": 2.0, "e": 22.0}
     for safe in (False, True):
         try:
             plan_and_assemble([A2, short, C], words, [0, 1, 2], cfg_of(safe, **pos))
@@ -167,7 +167,7 @@ def check_crash() -> None:
 
 
 def check_leak() -> None:
-    rows = [A, dict(n=100, u=0.0, a=0.4, e=4.0), C]
+    rows = [A, {"n": 100, "u": 0.0, "a": 0.4, "e": 4.0}, C]
     words = {0: A_WORDS, 1: [("early", (0.4, 1.0), "S"), ("late", (2.6, 4.0), "S")], 2: C_WORDS}
     for safe in (False, True):
         plan, (_ca, _cu, wout) = plan_and_assemble(rows, words, [0, 1, 2], cfg_of(safe, dialogues=[2, 2]))
@@ -185,10 +185,10 @@ def check_leak() -> None:
 def check_self_concat() -> None:
     import itertools
 
-    rows = [dict(n=100, u=0.0, a=3.0, e=7.0)] * 8
+    rows = [{"n": 100, "u": 0.0, "a": 3.0, "e": 7.0}] * 8
     words = {i: C_WORDS for i in range(8)}
     stream = [5, 6, 7, 7, 0, 1, 2, 3, 4]  # epoch 1 ends on 7, epoch 2 begins with 7: the second item is (7, 7)
-    cfg = dict(dialogues=[2, 2], barge_prob=0.0)
+    cfg = {"dialogues": [2, 2], "barge_prob": 0.0}
     for safe in (False, True):
         items = [
             [p.row for p in plan_and_assemble(rows, words, stream[o:], cfg_of(safe, **cfg))[0].pieces] for o in (0, 2)
@@ -226,7 +226,7 @@ def realistic_rows(rng, n_rows=40):
             w.append((f"w{i}_{len(w)}", (t, t + d), "S"))
             t += d + float(rng.uniform(0.0, 0.3))
         last = float(rng.uniform(u + 2.15, max(u + 2.2, w[-1][1][0])))
-        rows.append(dict(n=int(dur * FR), u=u, a=last, e=w[-1][1][1]))
+        rows.append({"n": int(dur * FR), "u": u, "a": last, "e": w[-1][1][1]})
         words[i] = w
     return rows, words
 
@@ -236,7 +236,7 @@ def check_real_data_fuzz() -> None:
     rows, words = realistic_rows(rng)
     n_barge = n_items = 0
     crashed = mismatch = leaks = 0
-    for label, extra in (("lead rule", {}), ("barge_pos_frac [0.2, 0.9]", dict(barge_pos_frac=[0.2, 0.9]))):
+    for label, extra in (("lead rule", {}), ("barge_pos_frac [0.2, 0.9]", {"barge_pos_frac": [0.2, 0.9]})):
         for k in range(400):
             stream = np.random.default_rng(k).permutation(len(rows)).tolist() * 3
             res = []

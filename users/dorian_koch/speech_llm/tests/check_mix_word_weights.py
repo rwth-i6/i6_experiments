@@ -101,26 +101,26 @@ def fixtures(table, rows, name, seed):
 
 w4, s4 = fixtures(t4, rows4, "p4", 1)
 w3, s3 = fixtures(t3, rows3, "p3", 2)
-BASE = dict(
-    batch_size=B,
-    share=SHARE,
-    seed=0,
-    system_prompt_key="context",
-    voice_codes_key="voice_codes",
-    swap_channels=True,
-    stored_user_augment=True,
-    train_rows=f"{tmp}/rows4.npy",
-    aux_path=P3,
-    aux_share=AUX,
-    aux_rows=f"{tmp}/rows3.npy",
-)
-WEIGHTS = dict(
-    train_row_weights=f"{tmp}/p4_w.npy",
-    aux_row_weights=f"{tmp}/p3_w.npy",
-    train_word_spans=f"{tmp}/p4_spans.json",
-    aux_word_spans=f"{tmp}/p3_spans.json",
-    train_word_weight=0.0,
-)
+BASE = {
+    "batch_size": B,
+    "share": SHARE,
+    "seed": 0,
+    "system_prompt_key": "context",
+    "voice_codes_key": "voice_codes",
+    "swap_channels": True,
+    "stored_user_augment": True,
+    "train_rows": f"{tmp}/rows4.npy",
+    "aux_path": P3,
+    "aux_share": AUX,
+    "aux_rows": f"{tmp}/rows3.npy",
+}
+WEIGHTS = {
+    "train_row_weights": f"{tmp}/p4_w.npy",
+    "aux_row_weights": f"{tmp}/p3_w.npy",
+    "train_word_spans": f"{tmp}/p4_spans.json",
+    "aux_word_spans": f"{tmp}/p3_spans.json",
+    "train_word_weight": 0.0,
+}
 
 
 def run(**kw):
@@ -220,14 +220,14 @@ check("[6] CAN FAIL: aux items against the PRIMARY corpus's spans differ", wrong
 
 # ---- 7: refusals ---------------------------------------------------------------------------------------------------
 for name, kw in (
-    ("train_row_weights without aux_row_weights", dict(train_row_weights=f"{tmp}/p4_w.npy")),
+    ("train_row_weights without aux_row_weights", {"train_row_weights": f"{tmp}/p4_w.npy"}),
     (
         "aux_word_spans without train_word_spans",
-        dict(aux_word_spans=f"{tmp}/p3_spans.json", train_word_weight=0.0),
+        {"aux_word_spans": f"{tmp}/p3_spans.json", "train_word_weight": 0.0},
     ),
-    ("a pad without spans", dict(train_word_pad_frames=1)),
+    ("a pad without spans", {"train_word_pad_frames": 1}),
     ("a negative pad", dict(**WEIGHTS, train_word_pad_frames=-1)),
-    ("train_censor with the aux corpus", dict(train_censor="/nonexistent")),
+    ("train_censor with the aux corpus", {"train_censor": "/nonexistent"}),
 ):
     try:
         next(td.build_knowledge_mix_loader(P4, V6, tok, **{**BASE, **kw}))

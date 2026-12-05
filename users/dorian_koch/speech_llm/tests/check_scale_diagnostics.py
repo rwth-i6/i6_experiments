@@ -58,18 +58,18 @@ from moshi_family.personaplex.models.lm import LMModel as PpxLM  # noqa: E402
 from moshi_family.train_loop import TrainConfig, run_training  # noqa: E402
 
 MOSHI_FAMILY = FULL_DUPLEX / "moshi_family"
-TINY = dict(
-    dim=32,
-    num_heads=2,
-    num_layers=2,
-    hidden_scale=2.0,
-    text_card=100,
-    context=64,
-    depformer_dim=16,
-    depformer_dim_feedforward=32,
-    depformer_num_heads=2,
-    depformer_num_layers=1,
-)
+TINY = {
+    "dim": 32,
+    "num_heads": 2,
+    "num_layers": 2,
+    "hidden_scale": 2.0,
+    "text_card": 100,
+    "context": 64,
+    "depformer_dim": 16,
+    "depformer_dim_feedforward": 32,
+    "depformer_num_heads": 2,
+    "depformer_num_layers": 1,
+}
 KEYS = tdc.SCALE_DIAG_KEYS
 REL = 1e-5
 

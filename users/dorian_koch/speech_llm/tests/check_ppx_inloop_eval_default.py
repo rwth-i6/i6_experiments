@@ -145,7 +145,7 @@ for ln in difflib.unified_diff(render(x1).splitlines(), render(acc).splitlines()
 print("[4] CAN FAIL: the gate")
 p6 = tp.PPX_ARMS["p6_alljre_firsthalf"]
 hp = {k: v for k, v in p6.hparams.items() if k not in CAD}
-kw = dict(hparams=hp, steps=8, benchmark=False)
+kw = {"hparams": hp, "steps": 8, "benchmark": False}
 old = tp._ppx_arm("guard_tmp_0924", p6.train_data, policy=runs.POLICY_2026_09_24, compute={"rqmt_time_h": 1}, **kw)
 two = tp._ppx_arm("guard_tmp_2gpu", p6.train_data, policy=runs.POLICY_2026_09_25, compute={"gpu": 2}, **kw)
 new = tp._ppx_arm("guard_tmp_0925", p6.train_data, policy=runs.POLICY_2026_09_25, compute={"rqmt_time_h": 1}, **kw)

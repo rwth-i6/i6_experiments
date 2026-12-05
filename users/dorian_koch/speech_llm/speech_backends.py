@@ -119,10 +119,10 @@ def offline_routing_kwargs(spec: BackendSpec) -> dict:
     repo, so routing it offline would silently run base Moshi under the spec's name.
     """
     offline = bool(spec.offline_script or spec.offline_module) and spec.server_hf_repo is None
-    kw = dict(
-        offline_script=(spec.offline_script or "moshi_offline_inference.py") if offline else None,
-        offline_module=spec.offline_module if offline else None,
-    )
+    kw = {
+        "offline_script": (spec.offline_script or "moshi_offline_inference.py") if offline else None,
+        "offline_module": spec.offline_module if offline else None,
+    }
     if spec.server_hf_repo is not None:
         kw["hf_repo"] = spec.server_hf_repo
     return kw

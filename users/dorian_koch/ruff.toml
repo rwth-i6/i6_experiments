@@ -42,7 +42,7 @@ extend-exclude = [
 # side effects or lazily (e.g. moshi_finetune), so an F401 autofix would break them.
 unfixable = ["F401"]
 # Bugs, cleanliness, complexity (phased in from 2026-11-26; existing violations: [lint.per-file-ignores]).
-extend-select = ["B", "PLE", "PLW", "RUF", "PERF", "SIM", "C901", "PLR0912", "PLR0915"]
+extend-select = ["B", "PLE", "PLW", "RUF", "PERF", "SIM", "C901", "PLR0912", "PLR0915", "C408"]
 extend-ignore = ["B905", "RUF001", "RUF002", "RUF003", "B023", "PLW2901", "PLW0603", "RUF100", "SIM300", "SIM905"]
 
 [lint.mccabe]
@@ -55,6 +55,8 @@ max-statements = 80
 [lint.per-file-ignores]
 # Guards are linear scripts of numbered checks: no complexity limits there.
 "**/tests/**" = ["C901", "PLR0912", "PLR0915"]
+# C408 (dict()/list() calls) is off in teammate code (Schmitt); dense_combiner.py is a RETURNN copy (below).
+"**/full_duplex/model/schmitt/**" = ["C408"]
 # LEGACY: rules a file broke when the standard was adopted. Fix a file, then delete its line; phases
 # take the worst first. New files never get a line here.
 "**/dorian_koch/datasets/ConcatDataPostproc.py" = ["F401"]
@@ -67,7 +69,7 @@ max-statements = 80
 "**/dorian_koch/jobs/calibration.py" = ["PLE1205"]
 "**/dorian_koch/misc/automl.py" = ["C901", "E402", "PLR0912"]
 "**/dorian_koch/misc/log_to_influx.py" = ["B904"]
-"**/dorian_koch/modules/dense_combiner.py" = ["B008", "F401"]
+"**/dorian_koch/modules/dense_combiner.py" = ["B008", "F401", "C408"]  # RETURNN copy
 "**/dorian_koch/speech_llm/audex_speech_s2s.py" = ["C901"]
 "**/dorian_koch/speech_llm/broad_questions.py" = ["C901"]
 "**/dorian_koch/speech_llm/chatterbox_fast_mtl.py" = ["C901"]

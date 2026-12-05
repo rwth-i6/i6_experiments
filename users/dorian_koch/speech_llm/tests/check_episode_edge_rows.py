@@ -288,9 +288,12 @@ def loader_part():
         ),
     )
     B, N = 8, 3
-    knobs = dict(
-        system_prompt_key="context", voice_codes_key="voice_codes", swap_channels=True, stored_user_augment=True
-    )
+    knobs = {
+        "system_prompt_key": "context",
+        "voice_codes_key": "voice_codes",
+        "swap_channels": True,
+        "stored_user_augment": True,
+    }
     concat = {"barge_lead_sec": [0.2, 0.8], "barge_min_answer_sec": 0.5, "barge_prob": 0.3, "dialogues": [2, 4],
               "gap_sec": [0.3, 1.5], "min_next_sec": 5.0, "tail_frames": 1}  # fmt: skip
     tmp = tempfile.mkdtemp(prefix="check_episode_edge_rows_")

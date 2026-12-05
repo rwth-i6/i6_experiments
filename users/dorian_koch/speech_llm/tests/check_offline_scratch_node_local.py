@@ -80,28 +80,28 @@ def make_job(root: Path, mode: str, **kw) -> "SI.SpeechInference":
     job_dir = root / f"job_{mode}"
     (job_dir / gs.JOB_WORK_DIR).mkdir(parents=True)
     (job_dir / "output" / "speech_output").mkdir(parents=True)
-    vals = dict(
-        mode=mode,
-        storage="hf" if mode == "knowledge" else "wav",
-        out_dir=_Var(job_dir / "output" / "speech_output"),
-        offline_script=str(root / "stub" / "driver.py"),
-        offline_module=None,
-        offline_extra_args=(),
-        venv_python_path=_Var(sys.executable),
-        lead_in_s=2.0,
-        capture_s=24.0,
-        batch_size=32,
-        oracle_dataset=None,
-        max_clips=None,
-        dump_text_logits=False,
-        shard=None,
-        num_shards=None,
-        retrieval_llm=None,
-        lora_weights=None,
-        lora_config=None,
-        seed=None,
-        _total_cache=0,
-    )
+    vals = {
+        "mode": mode,
+        "storage": "hf" if mode == "knowledge" else "wav",
+        "out_dir": _Var(job_dir / "output" / "speech_output"),
+        "offline_script": str(root / "stub" / "driver.py"),
+        "offline_module": None,
+        "offline_extra_args": (),
+        "venv_python_path": _Var(sys.executable),
+        "lead_in_s": 2.0,
+        "capture_s": 24.0,
+        "batch_size": 32,
+        "oracle_dataset": None,
+        "max_clips": None,
+        "dump_text_logits": False,
+        "shard": None,
+        "num_shards": None,
+        "retrieval_llm": None,
+        "lora_weights": None,
+        "lora_config": None,
+        "seed": None,
+        "_total_cache": 0,
+    }
     vals.update(kw)
     job.__dict__.update(vals)
     job._sis_path = lambda name=None, d=job_dir: str(d / name) if name else str(d)

@@ -225,15 +225,15 @@ o.text_mask = torch.ones(B, 1, T, dtype=torch.bool)
 o.logits = torch.randn(B, 16, T, 2048, generator=g)
 o.mask = torch.ones(B, 16, T, dtype=torch.bool)
 cb, mb, wb = codes[None], mask[None], w[None]
-kw = dict(
-    dep_q=16,
-    other_audio_weight=0.02,
-    text_pad_weight=0.3,
-    text_epad_id=TEXT_EPAD_ID,
-    text_epad_weight=1.0,
-    weighted_mean=True,
-    return_components=True,
-)
+kw = {
+    "dep_q": 16,
+    "other_audio_weight": 0.02,
+    "text_pad_weight": 0.3,
+    "text_epad_id": TEXT_EPAD_ID,
+    "text_epad_weight": 1.0,
+    "weighted_mean": True,
+    "return_components": True,
+}
 _, comp = duplex_ce_loss(o, cb, mb, text_frame_weight=wb, **kw)
 tgt = cb[:, TEXT_ROW].reshape(-1).clamp(0, 31999)  # the prefix's initial token is out of range; masked below
 ce = torch.nn.functional.cross_entropy(o.text_logits[:, 0].reshape(-1, 32000).float(), tgt, reduction="none")

@@ -204,7 +204,12 @@ tok = td.PersonaPlexTokenizer(
         duration_sec=60.0, silence_frames=6, emit_epad=True, onset_floor=True, word_overlap="drop"
     ),
 )
-knobs = dict(system_prompt_key="context", voice_codes_key="voice_codes", swap_channels=True, stored_user_augment=True)
+knobs = {
+    "system_prompt_key": "context",
+    "voice_codes_key": "voice_codes",
+    "swap_channels": True,
+    "stored_user_augment": True,
+}
 sp = tok.text_tok
 
 
@@ -378,8 +383,8 @@ hit_items = [b for b in b_on if bool((b[2][0, :, 1] != 1).any())][:2]
 codes, mask, wt3 = tdc.collate_codes([(b[0][0], b[1][0], b[2][0]) for b in hit_items])
 Bn, T = codes.shape[0], codes.shape[2]
 A = wt3[..., 1:3].clone()
-LKW = dict(dep_q=16, weighted_mean=True, text_epad_id=TEXT_EPAD_ID, return_components=True, text_epad_weight=1.0,
-           user_semantic_weight=1.0)  # fmt: skip
+LKW = {"dep_q": 16, "weighted_mean": True, "text_epad_id": TEXT_EPAD_ID, "return_components": True, "text_epad_weight": 1.0,
+           "user_semantic_weight": 1.0}  # fmt: skip
 
 
 def grads(asw, loss_fn=tdc.paper_weight_loss):

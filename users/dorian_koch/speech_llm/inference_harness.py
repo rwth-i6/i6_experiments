@@ -376,14 +376,14 @@ class BackendInferenceMixin:
 
     # --- shared helpers --------------------------------------------------------
     def _server_kwargs(self) -> dict:
-        return dict(
-            lora_weights=self.lora_weights.get_path() if self.lora_weights is not None else None,
-            lora_config=self.lora_config.get_path() if self.lora_config is not None else None,
-            python_exe=self._python_exe(),
-            unmute_llm=self.unmute_llm,
-            hf_repo=getattr(self, "hf_repo", None),
-            seed=getattr(self, "seed", None),
-        )
+        return {
+            "lora_weights": self.lora_weights.get_path() if self.lora_weights is not None else None,
+            "lora_config": self.lora_config.get_path() if self.lora_config is not None else None,
+            "python_exe": self._python_exe(),
+            "unmute_llm": self.unmute_llm,
+            "hf_repo": getattr(self, "hf_repo", None),
+            "seed": getattr(self, "seed", None),
+        }
 
     def _stream(self, items, *, opts: "StreamOptions") -> None:
         stream_inference(

@@ -246,7 +246,7 @@ def OLD_candidates(meta, *, min_sec, max_sec, min_wps):
     return {s: sorted(v) for s, v in sorted(out.items())}
 
 
-kw = dict(min_sec=1.0, max_sec=10.0, min_wps=1.0)
+kw = {"min_sec": 1.0, "max_sec": 10.0, "min_wps": 1.0}
 check(
     evc.candidates(meta, **kw) == OLD_candidates(meta, **kw) and evc.candidates(meta, **kw),
     "eval_voice_codes.candidates",

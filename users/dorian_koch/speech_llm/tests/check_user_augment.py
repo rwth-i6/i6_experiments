@@ -279,8 +279,8 @@ print(f"  speech-like channel: {lufs:.2f} LUFS, peak {20 * np.log10(np.abs(va).m
 # [a] None == the pre-knob implementation, bit for bit, over paper-rate and all-on draws with noise.
 same, n_draws = True, 0
 for fields_ in (
-    dict(gain_prob=0.5, noise_prob=0.3, echo_reverb_prob=0.3),
-    dict(gain_prob=1.0, noise_prob=1.0, echo_reverb_prob=1.0),
+    {"gain_prob": 0.5, "noise_prob": 0.3, "echo_reverb_prob": 0.3},
+    {"gain_prob": 1.0, "noise_prob": 1.0, "echo_reverb_prob": 1.0},
 ):
     new_cfg, old_cfg = tdc.UserAugmentCfg(**fields_), pre.UserAugmentCfg(**fields_)
     for s in range(12):
@@ -544,9 +544,9 @@ def frame_db(y, ms=20):
 
 
 OFF_CFGS = (
-    dict(),
-    dict(gain_prob=0.5, noise_prob=0.3, echo_reverb_prob=0.3),
-    dict(gain_prob=1.0, noise_prob=1.0, echo_reverb_prob=1.0, clip_peak=1.0),
+    {},
+    {"gain_prob": 0.5, "noise_prob": 0.3, "echo_reverb_prob": 0.3},
+    {"gain_prob": 1.0, "noise_prob": 1.0, "echo_reverb_prob": 1.0, "clip_peak": 1.0},
 )
 TEL = tdc.UserAugmentCfg(telephone_prob=1.0, telephone_wideband_share=0.0)
 TEL_WB = tdc.UserAugmentCfg(telephone_prob=1.0, telephone_wideband_share=1.0)
@@ -683,15 +683,15 @@ check(
 
 # [f] mutants of the real source
 _MUTANTS = {
-    "the line ignored": dict(apply_augment=[("if draw.telephone_sr is not None:", "if False:")]),
-    "band-pass without the resample": dict(
-        telephone_band=[("y = _resample(np.asarray(x, dtype=np.float64), sr, line_sr)", "y = np.asarray(x, dtype=np.float64); line_sr = sr")]
-    ),
-    "codec a no-op": dict(apply_augment=[("out = opus_roundtrip(out, sr, draw.codec_kbps)", "pass")]),
-    "coins drawn when off": dict(
-        sample_augment=[("if cfg.telephone_prob > 0.0 and rng.random()", "if rng.random()"),
+    "the line ignored": {"apply_augment": [("if draw.telephone_sr is not None:", "if False:")]},
+    "band-pass without the resample": {
+        "telephone_band": [("y = _resample(np.asarray(x, dtype=np.float64), sr, line_sr)", "y = np.asarray(x, dtype=np.float64); line_sr = sr")]
+    },
+    "codec a no-op": {"apply_augment": [("out = opus_roundtrip(out, sr, draw.codec_kbps)", "pass")]},
+    "coins drawn when off": {
+        "sample_augment": [("if cfg.telephone_prob > 0.0 and rng.random()", "if rng.random()"),
                         ("if cfg.codec_prob > 0.0 and rng.random()", "if rng.random()")]
-    ),
+    },
 }  # fmt: skip
 for label, subs in _MUTANTS.items():
     got = telco_checks(chain(**subs))

@@ -434,7 +434,12 @@ tok = PersonaPlexTokenizer(
     device="cpu",
     cfg=PersonaPlexDataConfig(duration_sec=60.0, emit_epad=True, onset_floor=True, word_overlap="drop"),
 )
-KNOBS = dict(system_prompt_key="context", voice_codes_key="voice_codes", swap_channels=True, stored_user_augment=True)
+KNOBS = {
+    "system_prompt_key": "context",
+    "voice_codes_key": "voice_codes",
+    "swap_channels": True,
+    "stored_user_augment": True,
+}
 V7_SCHEME = {"dialogues": [2, 4], "gap_sec": [0.3, 1.5], "barge_prob": 0.3, "barge_lead_sec": [0.2, 0.8],
              "barge_min_answer_sec": 0.5, "tail_frames": 1, "min_next_sec": 5.0, "same_voice": True}  # fmt: skip
 stored = {j: decode_codes_row(k3t, j)[:2] for j in range(k3t.num_rows)}
@@ -455,7 +460,7 @@ prefixes = {
 
 def run_mix(n_batches, skip=0, concat=True, scheme=V7_SCHEME, aug=True):
     item_meta = []
-    kw = dict(knowledge_meta=meta_p, knowledge_concat=scheme) if concat else {}
+    kw = {"knowledge_meta": meta_p, "knowledge_concat": scheme} if concat else {}
     mix = build_knowledge_mix_loader(
         P4, k3, tok, batch_size=8, share=0.3, seed=0, skip_batches=skip, item_meta=item_meta,
         knowledge_user_augment=aug, **KNOBS, **kw,

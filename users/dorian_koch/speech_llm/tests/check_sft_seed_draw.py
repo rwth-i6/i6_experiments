@@ -309,24 +309,24 @@ def _global_assignment(scenario, lang, seed, rows, smoothing=0.01):  # mutant: r
 
 
 MUTANTS = {
-    "weights ignored": (check_draw, sd, dict(request_order=_uniform_order)),
-    "draw with replacement": (check_draw, sd, dict(draw_request=_with_replacement)),
-    "requests assigned across cells": (check_determinism, sd, dict(cell_requests=_global_assignment)),
-    "row order matters": (check_determinism, sd, dict(request_order=lambda t, s, k, m=0.0, sm=0.0: [
-        r for r in t if sd.request_eligible(r) and r["weights"][s] > 0 and r["weights"][s] >= m])),
-    "German waits for its zero-rated tail": (check_floors, sd, dict(cell_requests=lambda sc, lg, seed, rows, sm=0.01: (
+    "weights ignored": (check_draw, sd, {"request_order": _uniform_order}),
+    "draw with replacement": (check_draw, sd, {"draw_request": _with_replacement}),
+    "requests assigned across cells": (check_determinism, sd, {"cell_requests": _global_assignment}),
+    "row order matters": (check_determinism, sd, {"request_order": lambda t, s, k, m=0.0, sm=0.0: [
+        r for r in t if sd.request_eligible(r) and r["weights"][s] > 0 and r["weights"][s] >= m]}),
+    "German waits for its zero-rated tail": (check_floors, sd, {"cell_requests": lambda sc, lg, seed, rows, sm=0.01: (
         sd.request_order(rows.get("tagged") or [], sc, f"draw/{sc}/{lg}/{seed}", 0.0, sm)
-        + sd.request_order(rows.get("tagged_fallback") or [], sc, f"draw/{sc}/{lg}/{seed}/fallback", 0.0, sm)))),
-    "no German fallback": (check_floors, sd, dict(cell_requests=lambda sc, lg, seed, rows, sm=0.01: _cell(
-        sc, lg, seed, {k: v for k, v in rows.items() if k != "tagged_fallback"}, sm))),
-    "service without a floor": (check_floors, sd, dict(SERVICE_MIN_WEIGHT=0.0)),
-    "no smoothing": (check_smoothing, sd, dict(request_prob=lambda r, s, sm: _prob(r, s, 0.0))),
-    "German pool loads its first file only": (check_german_sources, sp, dict(load_request_rows=lambda paths: _load(paths[:1]))),
-    "seeds without the request's source": (check_german_sources, sd, dict(request_ref=lambda req: {
-        k: v for k, v in _ref(req).items() if k != "source"})),
-    "German persona keeps its name": (check_german_sources, sd, dict(_PERSONA_NAME_DE=__import__("re").compile("^$"))),
-    "German persona keeps a name given in passing": (check_german_sources, sd, dict(_PERSONA_NAMENS_DE=__import__("re").compile("^$"))),
-    "tutor = any tutoring": (check_tagger, sp, dict(TAG_DEFS={**sp.TAG_DEFS, "tutor": "a tutor in any subject"})),
+        + sd.request_order(rows.get("tagged_fallback") or [], sc, f"draw/{sc}/{lg}/{seed}/fallback", 0.0, sm))}),
+    "no German fallback": (check_floors, sd, {"cell_requests": lambda sc, lg, seed, rows, sm=0.01: _cell(
+        sc, lg, seed, {k: v for k, v in rows.items() if k != "tagged_fallback"}, sm)}),
+    "service without a floor": (check_floors, sd, {"SERVICE_MIN_WEIGHT": 0.0}),
+    "no smoothing": (check_smoothing, sd, {"request_prob": lambda r, s, sm: _prob(r, s, 0.0)}),
+    "German pool loads its first file only": (check_german_sources, sp, {"load_request_rows": lambda paths: _load(paths[:1])}),
+    "seeds without the request's source": (check_german_sources, sd, {"request_ref": lambda req: {
+        k: v for k, v in _ref(req).items() if k != "source"}}),
+    "German persona keeps its name": (check_german_sources, sd, {"_PERSONA_NAME_DE": __import__("re").compile("^$")}),
+    "German persona keeps a name given in passing": (check_german_sources, sd, {"_PERSONA_NAMENS_DE": __import__("re").compile("^$")}),
+    "tutor = any tutoring": (check_tagger, sp, {"TAG_DEFS": {**sp.TAG_DEFS, "tutor": "a tutor in any subject"}}),
 }  # fmt: skip
 
 if __name__ == "__main__":

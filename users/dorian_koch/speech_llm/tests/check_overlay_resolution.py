@@ -138,7 +138,7 @@ def check_attach_evals_passes_the_runs_kind():
     body = src.split("def attach_evals(")[1].split("\ndef ")[0]
     assert "**run.knowledge_kwargs()" in body, "attach_evals must take the checkpoint half from run.knowledge_kwargs()"
     kk = src.split("def knowledge_kwargs(")[1].split("\n    def ")[0].split("\n    @property")[0]
-    assert "moshi_overlay_kind=self.overlay_kind" in kk, (
+    assert '"moshi_overlay_kind": self.overlay_kind' in kk, (
         "knowledge_kwargs must pass the run's own overlay_kind, not rely on resolve_lora's default"
     )
     assert 'lora_rank=None if self.overlay_kind == "full"' in kk, (

@@ -581,9 +581,12 @@ class PlotAttentionWeightsJobV2(Job):
             if isinstance(vmax, dict):
                 vmax = vmax[seq_tag]
 
-            ticks_kwargs = dict(
-                ref_alignment=ref_alignment, targets=targets, target_vocab=target_vocab, ref_vocab=ref_vocab
-            )
+            ticks_kwargs = {
+                "ref_alignment": ref_alignment,
+                "targets": targets,
+                "target_vocab": target_vocab,
+                "ref_vocab": ref_vocab,
+            }
             for i, ax in enumerate(axes):
                 att_weights = att_weights_list[i]
                 mat = self._draw_axis(

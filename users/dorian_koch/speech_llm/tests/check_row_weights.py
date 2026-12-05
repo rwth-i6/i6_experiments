@@ -110,7 +110,12 @@ tok = td.PersonaPlexTokenizer(
         duration_sec=60.0, silence_frames=6, emit_epad=True, onset_floor=True, word_overlap="drop"
     ),
 )
-knobs = dict(system_prompt_key="context", voice_codes_key="voice_codes", swap_channels=True, stored_user_augment=True)
+knobs = {
+    "system_prompt_key": "context",
+    "voice_codes_key": "voice_codes",
+    "swap_channels": True,
+    "stored_user_augment": True,
+}
 
 
 def weight_errors(batches, meta, bsz):
@@ -215,8 +220,8 @@ Bn, T = codes.shape[0], codes.shape[2]
 S = mask.float().clone()
 S[0][mask[0]] = WT  # [B, T]: WT on row 0's dialogue, 1 elsewhere
 S[1] = 1.0
-LKW = dict(dep_q=16, weighted_mean=True, text_epad_id=TEXT_EPAD_ID, return_components=True, text_epad_weight=1.0,
-           user_semantic_weight=1.0)  # fmt: skip
+LKW = {"dep_q": 16, "weighted_mean": True, "text_epad_id": TEXT_EPAD_ID, "return_components": True, "text_epad_weight": 1.0,
+           "user_semantic_weight": 1.0}  # fmt: skip
 
 
 def grads(sfw, loss_fn=tdc.paper_weight_loss, **extra):

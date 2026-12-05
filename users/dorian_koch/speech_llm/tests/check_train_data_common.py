@@ -189,10 +189,10 @@ print("[ok] collate_codes pads text row with TEXT_PADDING_ID and audio rows with
 # ---------------------------------------------------------------------------------------------
 B, T, dep_q, card, text_card = 3, 24, 8, 2048, 32000
 for weights in [
-    dict(other_audio_weight=0.01, text_pad_weight=0.5),  # base Moshi (fork parity)
-    dict(other_audio_weight=0.02, text_pad_weight=0.3),  # PersonaPlex / MoshiRAG (paper)
-    dict(other_audio_weight=0.5, text_pad_weight=1.0),  # extremes
-    dict(other_audio_weight=0.0, text_pad_weight=0.0),
+    {"other_audio_weight": 0.01, "text_pad_weight": 0.5},  # base Moshi (fork parity)
+    {"other_audio_weight": 0.02, "text_pad_weight": 0.3},  # PersonaPlex / MoshiRAG (paper)
+    {"other_audio_weight": 0.5, "text_pad_weight": 1.0},  # extremes
+    {"other_audio_weight": 0.0, "text_pad_weight": 0.0},
 ]:
     r = np.random.default_rng(7)
     out = _FakeLMOutput(r, B, K, T, card, text_card, dep_q)

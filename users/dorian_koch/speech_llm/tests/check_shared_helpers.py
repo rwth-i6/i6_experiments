@@ -110,7 +110,7 @@ def run_merge_agree(RF, select_windows, merged_runs=None) -> bool:
     turns = [{"speaker": "A", "start": 0.0, "end": 10.0}, {"speaker": "A", "start": 1.0, "end": 3.0},
              {"speaker": "B", "start": 10.5, "end": 14.0}]  # fmt: skip
     stretch, who = RF.longest_stretch(merged_runs(turns), 0.0, 14.0)
-    kw = dict(min_sec=10, max_sec=14, min_turns=1, turn_min_sec=0.5)
+    kw = {"min_sec": 10, "max_sec": 14, "min_turns": 1, "turn_min_sec": 0.5}
     return (
         (stretch, who) == (10.0, "A")
         and bool(select_windows(turns, 14.0, max_stretch_sec=10, **kw))

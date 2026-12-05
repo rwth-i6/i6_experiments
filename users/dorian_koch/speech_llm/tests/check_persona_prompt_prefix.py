@@ -146,7 +146,7 @@ Dataset.from_list(
     ]
 ).save_to_disk(tmp)
 
-knobs = dict(emit_epad=True, onset_floor=True)
+knobs = {"emit_epad": True, "onset_floor": True}
 tok = PersonaPlexTokenizer(
     "nvidia/personaplex-7b-v1", device="cpu", cfg=PersonaPlexDataConfig(duration_sec=60, silence_frames=SIL, **knobs)
 )

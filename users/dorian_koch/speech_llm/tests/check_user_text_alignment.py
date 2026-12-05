@@ -75,7 +75,7 @@ BRIDGE = 3  # silent runs shorter than this (frames) inside speech are bridged (
 TOL = 2  # frames
 SEARCH = 6  # a segment's first onset is looked for from this many frames before it (an early word) to its end
 LEAD_IN = 25  # the off-by-lead-in mutant: 2 s at 12.5 Hz
-KW = dict(system_prompt_key="context", voice_codes_key="voice_codes")
+KW = {"system_prompt_key": "context", "voice_codes_key": "voice_codes"}
 FAILS = []
 
 

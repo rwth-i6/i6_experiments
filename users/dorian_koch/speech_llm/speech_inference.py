@@ -760,16 +760,16 @@ class SpeechInference(BackendInferenceMixin, Job):
             )
 
         if offline:
-            common = dict(
-                python_exe=self._python_exe(),
-                in_dir=str(in_path),
-                out_dir=str(out_dir),
-                lead_in_s=self.lead_in_s,
-                capture_s=self.capture_s,
-                batch_size=self.batch_size,
-                oracle_dataset=(self.oracle_dataset.get() if self.oracle_dataset is not None else None),
-                driver_args=self._probe_driver_args(),
-            )
+            common = {
+                "python_exe": self._python_exe(),
+                "in_dir": str(in_path),
+                "out_dir": str(out_dir),
+                "lead_in_s": self.lead_in_s,
+                "capture_s": self.capture_s,
+                "batch_size": self.batch_size,
+                "oracle_dataset": (self.oracle_dataset.get() if self.oracle_dataset is not None else None),
+                "driver_args": self._probe_driver_args(),
+            }
             # Per-GPU fan-out: the driver's own sharding is strided by clip index
             # (wavs[shard::num_shards]), so worker k of n inside this job's shard is the NESTED
             # stride (shard + k*num_shards, num_shards*n) -- a partition of the job's clips with no

@@ -143,7 +143,7 @@ def _ours(mut: dict) -> dict:
 
 # ---------------------------------------------------------------- checks
 # The CF call every published (protocol 1) number used, pinned from full_duplex a94f2957 (2026-06-29).
-V1_CF_KW = dict(language="en", vad=False, verbose=None)
+V1_CF_KW = {"language": "en", "vad": False, "verbose": None}
 
 SEG_L = [  # left = model (DQ layout)
     {"timestamp": (0.5, 2.25), "text": " Hello, how are you?"},
@@ -274,13 +274,13 @@ def check(ours: dict) -> list[str]:
 MUTATIONS = [
     (
         "eval_runner.py",
-        ("    2: TRANSCRIBE_KW,", '    2: dict(language="en", vad=False, verbose=None),'),
+        ("    2: TRANSCRIBE_KW,", '    2: {"language": "en", "vad": False, "verbose": None},'),
         "CF v2 = the old greedy call",
         "eval_runner._asr_channel (CF v2)",
     ),
     (
         "eval_runner.py",
-        ('    1: dict(language="en", vad=False, verbose=None),', "    1: TRANSCRIBE_KW,"),
+        ('    1: {"language": "en", "vad": False, "verbose": None},', "    1: TRANSCRIBE_KW,"),
         "CF v1 silently runs the v2 settings",
         "eval_runner._asr_channel (CF v1)",
     ),

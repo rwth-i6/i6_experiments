@@ -270,8 +270,8 @@ def check_render(c) -> list[str]:
 def check_job() -> list[str]:
     bad = []
     p = tk.Path("/dev/null")
-    kw = dict(venv_python_path=p, annotate_python_path=p, parakeet_python_path=p, in_hf=tk.Path("/tmp/in"),
-              speaker_dir=tk.Path("/tmp/voices"))  # fmt: skip
+    kw = {"venv_python_path": p, "annotate_python_path": p, "parakeet_python_path": p, "in_hf": tk.Path("/tmp/in"),
+              "speaker_dir": tk.Path("/tmp/voices")}  # fmt: skip
 
     def mk(**extra):
         sis_job.created_jobs.clear()  # same hash -> Sisyphus returns the cached object
@@ -289,7 +289,7 @@ def check_job() -> list[str]:
         bad.append("annotators did not move the hash")
     if mk(tts_model="chatterbox", qwen3_slots=16)._sis_id() != h:
         bad.append("the Qwen3-TTS options moved a Chatterbox job's hash")
-    q3 = dict(tts_model="qwen3", qwen3_tts_python_path=tk.Path("/tmp/q3/bin/python"), code_switch="single_pass")
+    q3 = {"tts_model": "qwen3", "qwen3_tts_python_path": tk.Path("/tmp/q3/bin/python"), "code_switch": "single_pass"}
     hq = mk(**q3)._sis_id()
     if hq == h or mk(**q3, qwen3_slots=16)._sis_id() != hq or mk(**q3, qwen3_mixed_lang="auto")._sis_id() == hq:
         bad.append("Qwen3-TTS job hash: must differ from Chatterbox's, ignore qwen3_slots, include qwen3_mixed_lang")
@@ -336,21 +336,21 @@ def _mutant(**over):
 
 
 MUTANTS = {
-    "tags kept in turn text": (check_render, dict(plain_text=lambda t: t)),
-    "no punctuation reattach / no tag errors": (check_segments, dict(TAG=__import__("re").compile(r"<(/?)(zz)>"))),
-    "regeneration reuses the seed": (check_regen, dict(attempt_seed=lambda seed, attempt: seed)),
-    "no inner trim": (check_render, dict(edge_trim=lambda wav, sr, **kw: (0, len(wav)))),
-    "quotes cut off their sentence": (check_split, dict(_SENT_END=__import__("re").compile(r"[.!?。！？；;…]+\\s*"))),
-    "no length cap": (check_split, dict(_split_long=lambda text, lang, max_chars: [text])),
-    "turn lead kept": (check_render, dict(edge_trim=lambda wav, sr, lead, trail, **kw: (0 if lead else 0, len(wav)))),
-    "no levelling": (check_render, dict(level_to=lambda wav, target, **kw: wav)),
-    "pace ignored": (check_pace, dict(_rank=lambda r: (False, r["err"]))),
-    "one pause distribution": (check_gaps, dict(DEFAULT_GAPS={"*": [0.2, 0.4, -0.3, 0.6]})),
-    "interruption ignored": (check_cut, dict(turn_cut_units=lambda turn, lang: None)),
-    "no short cap": (check_pace, dict(short_cap=lambda units, lang: 1e9)),
-    "wide gap at a language switch": (check_render, dict(INNER_MARGIN=0.05)),
-    "no pause at a sentence end": (check_render, dict(boundary_pause=lambda text, segment_gap: segment_gap)),
-    "inner pauses kept": (check_render, dict(cap_pauses=lambda wav, sr, **kw: (wav, []))),
+    "tags kept in turn text": (check_render, {"plain_text": lambda t: t}),
+    "no punctuation reattach / no tag errors": (check_segments, {"TAG": __import__("re").compile(r"<(/?)(zz)>")}),
+    "regeneration reuses the seed": (check_regen, {"attempt_seed": lambda seed, attempt: seed}),
+    "no inner trim": (check_render, {"edge_trim": lambda wav, sr, **kw: (0, len(wav))}),
+    "quotes cut off their sentence": (check_split, {"_SENT_END": __import__("re").compile(r"[.!?。！？；;…]+\\s*")}),
+    "no length cap": (check_split, {"_split_long": lambda text, lang, max_chars: [text]}),
+    "turn lead kept": (check_render, {"edge_trim": lambda wav, sr, lead, trail, **kw: (0 if lead else 0, len(wav))}),
+    "no levelling": (check_render, {"level_to": lambda wav, target, **kw: wav}),
+    "pace ignored": (check_pace, {"_rank": lambda r: (False, r["err"])}),
+    "one pause distribution": (check_gaps, {"DEFAULT_GAPS": {"*": [0.2, 0.4, -0.3, 0.6]}}),
+    "interruption ignored": (check_cut, {"turn_cut_units": lambda turn, lang: None}),
+    "no short cap": (check_pace, {"short_cap": lambda units, lang: 1e9}),
+    "wide gap at a language switch": (check_render, {"INNER_MARGIN": 0.05}),
+    "no pause at a sentence end": (check_render, {"boundary_pause": lambda text, segment_gap: segment_gap}),
+    "inner pauses kept": (check_render, {"cap_pauses": lambda wav, sr, **kw: (wav, [])}),
 }
 
 if __name__ == "__main__":

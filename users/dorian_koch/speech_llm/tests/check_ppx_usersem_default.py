@@ -136,7 +136,7 @@ check(ab2h._GROUP_BASE.get("ab2_turntail03") == ab2h.AB2H_BASELINE_USERSEM, "tur
 print("[4] CAN FAIL: the gate")
 x1 = ab2h.AB2H_RUNS["lrsweep_x1"]
 hp = {k: v for k, v in x1.hparams.items() if k != "user_semantic_weight"}
-kw = dict(hparams=hp, steps=8, benchmark=False, compute={"rqmt_time_h": 1})
+kw = {"hparams": hp, "steps": 8, "benchmark": False, "compute": {"rqmt_time_h": 1}}
 old = tp._ppx_arm("guard_usw_0925", x1.train_data, policy=runs.POLICY_2026_09_25, **kw)
 new = tp._ppx_arm("guard_usw_0925b", x1.train_data, policy=runs.POLICY_2026_09_25B, **kw)
 own = tp._ppx_arm("guard_usw_own", x1.train_data, {"user_semantic_weight": 0.02}, policy=runs.POLICY_2026_09_25B, **kw)

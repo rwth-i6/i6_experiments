@@ -203,7 +203,7 @@ def run_checks(fast_train_hparams, render_perf):
         print("[4] Audex / RL jobs (train_perf=)")
         venv = tk.Path("/dev/null/python", hash_overwrite="fast_policy_guard_venv")
         for stage in ("stage0", "stage1"):
-            kw = dict(venv_python_path=venv, stage=stage, synthetic=True, max_steps=10)
+            kw = {"venv_python_path": venv, "stage": stage, "synthetic": True, "max_steps": 10}
             if stage == "stage1":
                 kw["init_checkpoint"] = tk.Path("/dev/null/s0", hash_overwrite="fast_policy_guard_s0")
             sisyphus.job.created_jobs.clear()

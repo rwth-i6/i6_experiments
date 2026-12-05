@@ -84,8 +84,8 @@ def check_persona(mutant):
         mutate(pp.AttachPersonaPrompts, "__init__",
                'assert other_prompt_set != prompt_set, f"other_prompt_set must differ from prompt_set ({prompt_set!r})"',
                "pass")  # fmt: skip
-    kw = dict(train_data=tk.Path("/x/train"), context_data=tk.Path("/x/ctx"), voice_codes=tk.Path("/x/voice"),
-              prompt_data=[tk.Path("/x/prompts")], per_read=True, with_other_side=True)  # fmt: skip
+    kw = {"train_data": tk.Path("/x/train"), "context_data": tk.Path("/x/ctx"), "voice_codes": tk.Path("/x/voice"),
+              "prompt_data": [tk.Path("/x/prompts")], "per_read": True, "with_other_side": True}  # fmt: skip
     full = {"minimal": 1.0, "full": 1.0}
     pp.AttachPersonaPrompts(**kw, level_weights=full, prompt_set="s", other_prompt_set="s|other")  # control: builds
     # minimal-only reads no prompt set: equal names are harmless there

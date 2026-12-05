@@ -224,7 +224,7 @@ def section_3():
     tgt[1, -2:] = tdc.USER_TEXT_IGNORE
     mask = torch.ones(B, T, dtype=torch.bool)
     lg = torch.randn(B, T, V)
-    kw = dict(text_pad_weight=0.3, weighted_mean=True)
+    kw = {"text_pad_weight": 0.3, "weighted_mean": True}
     for name, fn in (("ce", tdc.user_text_loss), ("ctc", lambda *a, **k: tdc.user_text_ctc_loss(*a, margin=2, **k))):
         clean = fn(lg, tgt, mask, **kw)[0]
         clean_on = fn(lg, tgt, mask, check_nonfinite=True, **kw)[0]
@@ -298,7 +298,7 @@ def section_4():
     o = SimpleNamespace(text_logits=torch.randn(B, 1, T, V), text_mask=torch.ones(B, 1, T, dtype=torch.bool),
                         logits=torch.randn(B, K, T, C), mask=torch.ones(B, K, T, dtype=torch.bool))  # fmt: skip
     lm = torch.ones(B, T, dtype=torch.bool)
-    kw = dict(dep_q=K, other_audio_weight=0.02, text_pad_weight=0.3, return_components=True)
+    kw = {"dep_q": K, "other_audio_weight": 0.02, "text_pad_weight": 0.3, "return_components": True}
     _, a = tdc.duplex_ce_loss(o, codes, lm, **kw)
     _, a0 = tdc.duplex_ce_loss(o, codes, lm, **kw)
     check("text_pad_loss_share_weighted" not in a and a == a0,

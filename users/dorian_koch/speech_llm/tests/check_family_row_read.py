@@ -154,7 +154,12 @@ def row_read_checks(td):
     from moshi_family.train_data_common import normalize_alignments
 
     table, data = toy_table(td)
-    kw = dict(system_prompt_key="context", voice_codes_key="voice_codes", swap_channels=True, stored_user_augment=True)
+    kw = {
+        "system_prompt_key": "context",
+        "voice_codes_key": "voice_codes",
+        "swap_channels": True,
+        "stored_user_augment": True,
+    }
     tok = RecordingTok()
     ppx = persona_item_builder(table, tok, **kw)
 
