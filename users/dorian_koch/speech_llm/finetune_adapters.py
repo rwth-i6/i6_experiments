@@ -280,6 +280,7 @@ def _render_personaplex_lora_config(
         _ppx_row_selection_yaml(hp, who),
         _ppx_word_spans_yaml(hp, who),
         _ppx_eval_yaml(job, hp, who),
+        _ppx_distill_yaml(hp, who, full=full),
     ]
     perf = "".join(reversed(blocks))
     scope_block = (
@@ -438,6 +439,29 @@ def _ppx_optimizer_yaml(hp: dict, who: str) -> str:
             raise ValueError(f"{who}: lr_schedule must be 'cosine' or 'constant', got {hp['lr_schedule']!r}")
         out = f'lr_schedule: "{hp["lr_schedule"]}"\n' + out
     return out
+
+
+def _ppx_distill_yaml(hp: dict, who: str, *, full: bool) -> str:
+    """``distill_alpha`` (SALAD-style distillation, ``moshi_family.salad_teacher``) as YAML, "" when unset or 0; refused
+    (ValueError) for a full finetune, the knowledge mix, length bucketing, the user-text head or any per-frame loss
+    weight, none of which the teacher pass or the KL implements."""
+    # SALAD-style distillation from a privileged-context speech teacher (2026-12-05; moshi_family.salad_teacher): the
+    # distilled content frames' text CE x (1 - alpha) + alpha x forward KL to the LoRA-off init with the heard user words
+    # in its system prompt. Rendered only when set and nonzero (absent = off, every config before).
+    if not hp.get("distill_alpha"):
+        return ""
+    alpha = float(hp["distill_alpha"])
+    if not 0.0 < alpha <= 1.0:
+        raise ValueError(f"{who}: distill_alpha must be in (0, 1], got {alpha}")
+    if full or hp.get("knowledge_data") or hp.get("length_bucket_pool") or hp.get("user_text_loss_weight") is not None:
+        raise ValueError(f"{who}: distill_alpha needs LoRA, the plain loader (no knowledge mix, no length bucketing) and "
+                         "no user-text head")  # fmt: skip
+    # the KL carries no per-frame weight, so none of the weights the CE it replaces could carry (review 2026-12-05)
+    weighted = [k for k in ("floor_weight", "turn_tail_weight", "train_row_weights", "train_word_spans", "train_censor")
+                if hp.get(k) is not None]  # fmt: skip
+    if weighted:
+        raise ValueError(f"{who}: distill_alpha with per-frame loss weights {weighted}: not built")
+    return f"distill_alpha: {_yaml_float(alpha)}\n"
 
 
 def _ppx_turn_tail_yaml(hp: dict, who: str) -> str:

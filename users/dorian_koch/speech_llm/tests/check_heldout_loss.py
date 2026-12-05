@@ -212,6 +212,7 @@ def launcher_loss_step(cfg: dict, model, **over):
         # ... and the user-text head (user_text_loss_weight, eef4e848, default off): main()'s user_head is None
         "user_head": None,
         "stream": None,  # the user-text input stream (user_text_input_stream), off
+        "distill": None,  # SALAD-style distillation (distill_alpha, 2026-12-05), off: training-only
         **over,
     }
     exec(LOSS_STEP_SRC, ns)
