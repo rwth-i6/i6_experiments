@@ -157,6 +157,9 @@ def check_reader_renders_the_live_log():
     assert not bad, f"{len(bad)} of {len(recs)} records have no reader: {bad[:5]}"
     text, ok = read_results.render({"tag": "x", "summary": {"summary": {"some_new_metric": 1}}})
     assert not ok and text.startswith("?"), f"an unknown shape must be flagged, got {text!r}"
+    shard = {"n_calls": 2, "hours": 1.5, "words_a": 10, "words_b": 20, "frames": 300}
+    text, ok = read_results.render({"tag": "c", "summary": {"shard_00": shard, "shard_01": shard}})
+    assert ok and "2 shards: 4 calls, 3.0 h, words 20/40, 600 frames" in text, text
     print(f"[ok] read_results renders all {len(recs)} records of RESULTS.jsonl; an unknown shape is flagged")
 
 

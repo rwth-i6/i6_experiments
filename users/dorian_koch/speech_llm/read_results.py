@@ -220,16 +220,31 @@ def _mfdb(tasks: dict) -> str:
     return "MFDB " + " | ".join(cells)
 
 
+_CORPUS_KEYS = {"n_calls", "hours", "frames"}
+
+
+def _corpus(shards: list[dict]) -> str:
+    """One line for a sharded corpus's per-shard stats.json payloads (FisherTwoSidedCodes)."""
+    tot = {k: sum(s.get(k) or 0 for s in shards) for k in ("n_calls", "hours", "words_a", "words_b", "frames")}
+    return (
+        f"corpus {len(shards)} shards: {tot['n_calls']} calls, {tot['hours']:.1f} h, "
+        f"words {tot['words_a']}/{tot['words_b']}, {tot['frames']} frames"
+    )
+
+
 def render(rec: dict) -> tuple[str, bool]:
     """``(one-line text, recognised)`` for a record of any kind."""
     parts = _parts(rec)
     tasks = {}
+    shards = []
     out = []
     for lab0, p in parts:
         if not isinstance(p, dict):
             continue
         o = _overall(p)
-        if o:
+        if _CORPUS_KEYS <= set(p):
+            shards.append(p)
+        elif o:
             out.append(f"acc {100 * o['accuracy']:.1f}% q {_num(o.get('avg_quality'), '{:.2f}')} n={o.get('n', '?')}")
         elif {"average_take_turn", "JSD", "average_rating"} & set(p):
             tasks[lab0] = p  # an MFDB task's eval.json, labelled by its task
@@ -237,6 +252,8 @@ def render(rec: dict) -> tuple[str, bool]:
             out.extend(_part_lines(lab0, p))
     if tasks:
         out.append(_mfdb(tasks))
+    if shards:
+        out.append(_corpus(shards))
     if not out and parts and all(isinstance(p, str) for _, p in parts):
         out.append("artifacts: " + ", ".join(str(k) for k in (rec.get("summary") or {})))
     if out:
