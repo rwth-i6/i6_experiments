@@ -63,8 +63,11 @@ def average(values: Iterable[Optional[float]]) -> Optional[float]:
 
 
 def get_keyword_step_delay(
-    tokens: List[str] = [], timestamps: List[Dict[str, Any]] = [], keyword: str = ""
+    tokens: List[str] | None = None, timestamps: List[Dict[str, Any]] | None = None, keyword: str = ""
 ) -> Tuple[int, float, str]:
+    """Index, delay and keyword where the keyword first completes in the token stream; (-1, -1, "") if absent."""
+    tokens = [] if tokens is None else tokens
+    timestamps = [] if timestamps is None else timestamps
     if not tokens and not timestamps:
         return -1, -1, ""
     if not keyword:
