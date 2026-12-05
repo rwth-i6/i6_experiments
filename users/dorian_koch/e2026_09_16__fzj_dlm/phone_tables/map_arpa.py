@@ -3,6 +3,7 @@ No hand choices: ARPAbet->IPA is the standard CMUdict convention; each target ph
 with the smallest weighted feature edit distance (ties: alphabetical). Vowels get primary stress (1), except the
 reduced vowels that CMUdict itself writes with stress 0 (AH0 = ə, ER0 = ɚ), which are separate candidates."""
 import json, sys, unicodedata
+from pathlib import Path
 import panphon.distance
 ARPA = {"AA": "ɑ", "AE": "æ", "AH": "ʌ", "AO": "ɔ", "AW": "aʊ", "AY": "aɪ", "B": "b", "CH": "tʃ", "D": "d", "DH": "ð",
         "EH": "ɛ", "ER": "ɝ", "EY": "eɪ", "F": "f", "G": "ɡ", "HH": "h", "IH": "ɪ", "IY": "i", "JH": "dʒ", "K": "k",
@@ -21,4 +22,4 @@ for p in target:
     scores = sorted((dst.weighted_feature_edit_distance(ipa, unicodedata.normalize("NFD", v)), a) for a, v in cands.items())
     out[p] = scores[0][1]
     print(f"{p:4s} -> {scores[0][1]:4s} ({scores[0][0]:.2f})   next: {scores[1][1]} ({scores[1][0]:.2f})")
-json.dump(out, open(sys.argv[2], "w"), ensure_ascii=False, indent=0)
+Path(sys.argv[2]).write_text(json.dumps(out, ensure_ascii=False, indent=0))

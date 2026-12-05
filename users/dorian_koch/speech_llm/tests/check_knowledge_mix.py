@@ -47,6 +47,7 @@ Runs in moshi_family_venv, CPU (~2-4 min, + [6] ~3 min; mimi + spm from the HF c
 """
 
 import io
+from pathlib import Path
 import json
 import os
 import subprocess
@@ -148,7 +149,7 @@ print("\n".join("    " + ln for ln in (r.stdout + r.stderr).strip().splitlines()
 ck(r.returncode == 0, "worker exit 0")
 K = load_from_disk(out)
 kt = read_arrow_table(out)
-summary = json.load(open(os.path.join(tmp, "out", "summary.json")))
+summary = json.loads(Path(os.path.join(tmp, "out", "summary.json")).read_text())
 ck(len(K) == sum(SLICES.values()), f"{len(K)} rows out of {sum(SLICES.values())}")
 ck(set(K["context"]) == {QA_ROLE}, "every row's context is the paper's QA role, verbatim")
 vf = set(K["voice_n_frames"])
@@ -312,7 +313,7 @@ ck(
 )
 
 print("[5] launcher")
-src_l = open(os.path.join(LIB, "moshi_family", "personaplex", "finetune_launcher.py")).read()
+src_l = Path(os.path.join(LIB, "moshi_family", "personaplex", "finetune_launcher.py")).read_text()
 ck(
     'knowledge_data = cfg.get("knowledge_data")' in src_l and 'knowledge_share = cfg.get("knowledge_share")' in src_l,
     "reads both keys",
@@ -328,11 +329,11 @@ import moshi_family.knowledge_concat as kc  # noqa: E402
 from moshi_family.personaplex.models.lm import SINE_TOKENS  # noqa: E402
 
 V6C = os.path.realpath("output/persona_knowledge/v6_codes")
-V6_NAMES = sorted(json.load(open("output/persona_knowledge/v6_codes_summary.json"))["by_source"])
+V6_NAMES = sorted(json.loads(Path("output/persona_knowledge/v6_codes_summary.json").read_text())["by_source"])
 RECIPE = os.path.join(LIB, "sis_recipe", "doriank", "track_persona_knowledge.py")
 SCHEME = next(
     ast.literal_eval(node.value)
-    for node in ast.parse(open(RECIPE).read()).body
+    for node in ast.parse(Path(RECIPE).read_text()).body
     if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "KNOWLEDGE_CONCAT_SCHEME"
 )
 print(f"  scheme (from the recipe): {SCHEME}")
@@ -572,7 +573,7 @@ import hashlib  # noqa: E402
 AB2 = os.path.join(LIB, "sis_recipe", "doriank", "track_persona_ab2.py")
 VARIANTS = next(
     ast.literal_eval(node.value)
-    for node in ast.parse(open(AB2).read()).body
+    for node in ast.parse(Path(AB2).read_text()).body
     if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "AB2_BARGE_VARIANTS"
 )
 print(f"    variants (from the recipe): {VARIANTS}")

@@ -27,6 +27,7 @@ Recipe venv, login node, ~30 s:
 """
 
 import ast
+from pathlib import Path
 import contextlib
 import glob
 import json
@@ -90,7 +91,7 @@ files = [
 hits = []
 for f in files:
     try:
-        src = open(f).read()
+        src = Path(f).read_text()
         hits += [(f, ln, k) for ln, k in removed_keys(src)]
     except (SyntaxError, UnicodeDecodeError):
         pass
@@ -107,7 +108,7 @@ check(
     == {"response_format": {"type": "json_schema", "json_schema": {"name": "n", "schema": S}}},
     "json_schema_format builds response_format json_schema",
 )
-rw = open(os.path.join(fd, "moshi_family", "rl", "selfplay_reward.py")).read()
+rw = Path(os.path.join(fd, "moshi_family", "rl", "selfplay_reward.py")).read_text()
 forms = [
     n
     for n in ast.walk(ast.parse(rw))

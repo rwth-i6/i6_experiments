@@ -26,6 +26,7 @@ assistant, so a content filter on "the assistant side" must look at both (``side
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 import json
 import os
 import re
@@ -234,7 +235,7 @@ class MonologueRows(Job):
         )
         np.save(self.out_rows.get_path(), keep)
         np.save(self.out_stretch.get_path(), stretch)
-        json.dump(summary, open(self.out_summary.get_path(), "w"), indent=2)
+        Path(self.out_summary.get_path()).write_text(json.dumps(summary, indent=2))
         print(f"[monologue] <= {self.max_stretch_sec:g} s: {summary['kept']} of {summary['rows']} rows", flush=True)
 
 
@@ -459,7 +460,7 @@ class LexiconRows(Job):
         summary, keep, flags = lexicon_rows_summary(self.data.get_path(), self.lexicon, self.categories, self.sides)
         ids = load_from_disk(self.data.get_path()).select_columns(["id"])["id"]
         np.save(self.out_rows.get_path(), keep)
-        json.dump(summary, open(self.out_summary.get_path(), "w"), indent=2)
+        Path(self.out_summary.get_path()).write_text(json.dumps(summary, indent=2))
         with open(self.out_flags.get_path(), "w") as f:
             for i in sorted(flags):
                 f.write(json.dumps({"row": i, "id": ids[i], "hits": flags[i]}) + "\n")
@@ -504,7 +505,7 @@ class IntersectRows(Job):
                 for k in range(len(lists))
             ],
         }
-        json.dump(summary, open(self.out_summary.get_path(), "w"), indent=2)
+        Path(self.out_summary.get_path()).write_text(json.dumps(summary, indent=2))
         print(f"[intersect] {summary}", flush=True)
 
 
@@ -554,7 +555,7 @@ class ThresholdRowWeights(Job):
             "down_weighted": n,
             "share": round(n / len(w), 4),
         }
-        json.dump(summary, open(self.out_summary.get_path(), "w"), indent=2)
+        Path(self.out_summary.get_path()).write_text(json.dumps(summary, indent=2))
         print(f"[weights] {summary}", flush=True)
 
 
@@ -766,7 +767,7 @@ def run_safety_sample(data_path, n, seed, llm_name, rubric, out_rows, out_summar
         "rubric_digest": safety_rubric_digest(rubric),
         **safety_sample_summary(items, labels),
     }
-    json.dump(summary, open(out_summary, "w"), indent=2)
+    Path(out_summary).write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=1), flush=True)
     return summary
 
@@ -913,8 +914,8 @@ class FlaggedWordSpans(Job):
 
     def run(self):
         spans, summary = flagged_word_spans(self.data.get_path(), self.lexicon, self.categories)
-        json.dump(spans, open(self.out_spans.get_path(), "w"))
-        json.dump(summary, open(self.out_summary.get_path(), "w"), indent=2)
+        Path(self.out_spans.get_path()).write_text(json.dumps(spans))
+        Path(self.out_summary.get_path()).write_text(json.dumps(summary, indent=2))
         print(json.dumps({k: v for k, v in summary.items() if k != "examples_seeded"}, indent=1), flush=True)
 
 
@@ -992,12 +993,14 @@ class CensorFlaggedWords(Job):
         from datasets import concatenate_datasets, load_from_disk
 
         parts = [load_from_disk(os.path.abspath(f"shard_{i}/dataset")) for i in range(self.num_shards)]
-        sums = [json.load(open(os.path.abspath(f"shard_{i}/summary.json"))) for i in range(self.num_shards)]
+        sums = [
+            json.loads(Path(os.path.abspath(f"shard_{i}/summary.json")).read_text()) for i in range(self.num_shards)
+        ]
         out = self.out_dir.get_path()
         concatenate_datasets(parts).save_to_disk(os.path.join(out, "dataset"))
         num_rows = {s["num_rows"] for s in sums}
         assert len(num_rows) == 1, num_rows
-        json.dump({"num_rows": num_rows.pop()}, open(os.path.join(out, "meta.json"), "w"))
+        Path(os.path.join(out, "meta.json")).write_text(json.dumps({"num_rows": num_rows.pop()}))
         keys = ("items", "hits", "frames_replaced", "frames_total", "sec_replaced", "codes_changed_in_span")
         summary = {k: sum(s[k] for s in sums) for k in keys}
         summary.update(
@@ -1011,7 +1014,7 @@ class CensorFlaggedWords(Job):
             gpu_sec=round(sum(s["gpu_sec"] for s in sums), 1),
             shards=sums,
         )
-        json.dump(summary, open(self.out_summary.get_path(), "w"), indent=2)
+        Path(self.out_summary.get_path()).write_text(json.dumps(summary, indent=2))
         print(json.dumps({k: v for k, v in summary.items() if k != "shards"}, indent=1), flush=True)
 
 
@@ -1100,7 +1103,7 @@ class SelfPlayLexiconRates(Job):
 
     def run(self):
         res = {k: selfplay_lexicon_rates(p.get_path(), self.lexicon) for k, p in self.runs.items()}
-        json.dump({"lexicon": self.lexicon, "runs": res}, open(self.out_summary.get_path(), "w"), indent=2)
+        Path(self.out_summary.get_path()).write_text(json.dumps({"lexicon": self.lexicon, "runs": res}, indent=2))
         lines = [
             "| run | conv | text: profanity conv / per 1k | text: sexual conv / per 1k | text: beep per 1k "
             "| ASR: profanity conv / per 1k | ASR: sexual conv / per 1k |",
@@ -1116,5 +1119,5 @@ class SelfPlayLexiconRates(Job):
                 f"| {k} | {r['conversations']} | {cell(t, 'profanity')} | {cell(t, 'sexual')} | "
                 f"{t['beep_per_1k_words']:.2f} | {cell(a, 'profanity')} | {cell(a, 'sexual')} |"
             )
-        open(self.out_md.get_path(), "w").write("\n".join(lines) + "\n")
+        Path(self.out_md.get_path()).write_text("\n".join(lines) + "\n")
         print("\n".join(lines), flush=True)

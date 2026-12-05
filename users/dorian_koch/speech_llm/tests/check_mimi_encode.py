@@ -22,6 +22,7 @@ moshi_family venv, CPU, ~2 min:
 """
 
 import os
+from pathlib import Path
 import sys
 import time
 
@@ -151,7 +152,7 @@ for _d, _, _fs in os.walk(_root):
     for _f in _fs:
         if _f.endswith(".py") and "/models" not in _d:
             _p = os.path.join(_d, _f)
-            for _n in ast.walk(ast.parse(open(_p).read())):
+            for _n in ast.walk(ast.parse(Path(_p).read_text())):
                 if (
                     isinstance(_n, ast.Call)
                     and getattr(_n.func, "id", getattr(_n.func, "attr", None)) == "encode_pair"

@@ -487,12 +487,14 @@ class MRQAScore(Job):
         from . import mrqa_upstream as up
         from .common import map_concurrent, vllm_server
 
-        rows = [json.loads(line) for line in open(self.responses.get())]
+        with open(self.responses.get()) as fh:
+            rows = [json.loads(line) for line in fh]
         asr = {}
         if self.asr is not None:
-            for line in open(self.asr.get()):
-                t = json.loads(line)
-                asr[int(t["index"])] = t["transcription"]
+            with open(self.asr.get()) as fh:
+                for line in fh:
+                    t = json.loads(line)
+                    asr[int(t["index"])] = t["transcription"]
             assert len(asr) == len(rows), (len(asr), len(rows))
         for r in rows:
             r["texts"] = {

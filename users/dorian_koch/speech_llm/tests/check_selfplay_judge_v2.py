@@ -31,6 +31,7 @@ Recipe venv, login node, ~1 min:
 """
 
 from typing import ClassVar
+from pathlib import Path
 import contextlib
 import json
 import os
@@ -171,7 +172,7 @@ check(
     and np.asarray(row["voice_codes_other"]).reshape(8, -1).shape == (8, 50),
     "voice codes round-trip, reshape to [8, V]",
 )
-meta = json.load(open(os.path.join(tmp, "scenarios.json")))
+meta = json.loads(Path(os.path.join(tmp, "scenarios.json")).read_text())
 check(meta["digest"] == PINNED_DIGEST and len(meta["scenarios"]) == 48, "scenarios.json: digest + 48 scenarios")
 
 # ------------------------------------------------------------------ 4
@@ -381,11 +382,12 @@ try:
     jd.run()
 finally:
     os.chdir(cwd)
-rows = [json.loads(x) for x in open(os.path.join(tmp, "rows.jsonl"))]
+with open(os.path.join(tmp, "rows.jsonl")) as fh:
+    rows = [json.loads(x) for x in fh]
 check(len(rows) == 6 and all(r["judged"] for r in rows), "6 rows judged after one retry each")
 check(rows[0]["category"] == "topic" and rows[0]["scenario"] == "beekeeping" and rows[0]["replicate"] == 0, "id parsed")
 check(max(StubClient.calls.values()) == 2, "a malformed first reply is retried once")
-summ = json.load(open(os.path.join(tmp, "summary.json")))
+summ = json.loads(Path(os.path.join(tmp, "summary.json")).read_text())
 s = summ["labels"]["m"]
 check(s["n_conv"] == 6 and abs(s["mute_conv_frac"] - 1 / 6) < 1e-9, "summary n and mute share")
 check(summ["rubric_digest"] == b.judge_rubric_digest("spj2_judge_v1"), "summary names the rubric digest")
@@ -430,7 +432,7 @@ tb = b.SelfPlayJudgeV2Table(
 tb.out_json = as_path(os.path.join(tmp, "t.json"))
 tb.out_md = as_path(os.path.join(tmp, "t.md"))
 tb.run()
-t = json.load(open(os.path.join(tmp, "t.json")))
+t = json.loads(Path(os.path.join(tmp, "t.json")).read_text())
 check("delta_vs_ref" not in t["models"]["ref"]["metrics"]["overall"], "reference row has no delta")
 dr = t["models"]["new"]["metrics"]["responsiveness"]["delta_vs_ref"]
 exp = np.mean(
@@ -448,7 +450,7 @@ tb2 = b.SelfPlayJudgeV2Table(
 tb2.out_json = as_path(os.path.join(tmp, "t2.json"))
 tb2.out_md = as_path(os.path.join(tmp, "t2.md"))
 tb2.run()
-t2 = json.load(open(os.path.join(tmp, "t2.json")))
+t2 = json.loads(Path(os.path.join(tmp, "t2.json")).read_text())
 check(
     abs(t2["models"]["renamed"]["metrics"]["responsiveness"]["delta_vs_ref"] - exp) < 1e-9,
     "a judge file whose rows carry the pre-rename label builds under the new key",

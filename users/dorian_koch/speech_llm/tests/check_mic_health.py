@@ -28,6 +28,7 @@ moshi_family venv (torch, sphn, aiohttp), CPU, ~10 s; needs ``node`` (login node
 """
 
 import asyncio
+from pathlib import Path
 import glob
 import json
 import os
@@ -248,16 +249,19 @@ def patch_checks() -> None:
         with tarfile.open(tgz[-1]) as t:
             t.extractall(td)
         out = ls._patched_client(os.path.join(td, "dist"), 80, 600, 20)
-        html = open(os.path.join(out, "index.html")).read()
+        html = Path(os.path.join(out, "index.html")).read_text()
         mh = glob.glob(os.path.join(out, "assets", "mic-health-*.js"))
-        check(len(mh) == 1 and open(mh[0]).read() == ls.MIC_HEALTH_JS.read_text(), "4a script served byte-identical")
+        check(
+            len(mh) == 1 and Path(mh[0]).read_text() == ls.MIC_HEALTH_JS.read_text(),
+            "4a script served byte-identical",
+        )
         name = os.path.basename(mh[0]) if mh else "?"
         head = html.split("</head>")[0]
         check(
             f'<script src="/assets/{name}"></script>' in head, "4b classic <script> in <head> (runs before the bundle)"
         )
         idx = [p for p in glob.glob(os.path.join(out, "assets", "index-*.js")) if "-j80-" in p]
-        src = open(idx[0]).read() if idx else ""
+        src = Path(idx[0]).read_text() if idx else ""
         hook = ls._MIC_HOOK[1]
         i = src.find(hook)
         start = src.rfind("_.prototype.start = function", 0, i)
@@ -267,8 +271,8 @@ def patch_checks() -> None:
         bad = os.path.join(td, "bad")
         shutil.copytree(os.path.join(td, "dist"), os.path.join(bad, "dist"))
         b_idx = [p for p in glob.glob(os.path.join(bad, "dist", "assets", "index-*.js"))][0]
-        s = open(b_idx).read().replace(ls._MIC_HOOK[0], "b.sourceNode.connect(b.recordingGainNode) , ")
-        open(b_idx, "w").write(s)
+        s = Path(b_idx).read_text().replace(ls._MIC_HOOK[0], "b.sourceNode.connect(b.recordingGainNode) , ")
+        Path(b_idx).write_text(s)
         try:
             ls._patched_client(os.path.join(bad, "dist"), 80, 600, 20)
             raised = False

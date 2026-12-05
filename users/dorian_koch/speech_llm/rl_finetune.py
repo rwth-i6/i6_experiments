@@ -15,6 +15,7 @@ lora.safetensors``), so an RL-tuned model evaluates through the unchanged
 from __future__ import annotations
 
 from typing import ClassVar
+from pathlib import Path
 from sisyphus import Job, Task, tk
 
 from .finetune import (
@@ -1130,7 +1131,7 @@ class KnowledgeDrawSubsets(Job):
         assert src.categories is None, "single-pool manifests only"
         pools = {"seen": src.train_ids[: self.seen_draws], "unseen": src.train_ids[self.unseen_from :]}
         assert not set(pools["seen"]) & set(pools["unseen"]) and not set(src.probe_ids) & set(pools["unseen"])
-        questions = load_from_disk(json.loads(open(self.manifest.get()).read())["questions"])
+        questions = load_from_disk(json.loads(Path(self.manifest.get()).read_text())["questions"])
         rng = np.random.default_rng(self.seed)
         stats = {"n_train_pool": len(src.train_ids), "n_probe": len(src.probe_ids)}
         for name, out in (("seen", self.out_seen), ("unseen", self.out_unseen)):

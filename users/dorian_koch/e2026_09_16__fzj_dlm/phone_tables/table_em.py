@@ -12,6 +12,7 @@ usage: table_em.py <min_dur_frames> <n_iter> <out_prefix> [init_table.npz]
 import io
 import json
 import sys
+from pathlib import Path
 
 import numpy as np
 import pyarrow.parquet as pq
@@ -34,9 +35,10 @@ SIL, UNK, V = LI["[space]"], LI["[UNKNOWN]"], len(labels)
 SIL_PEN = 5.0  # log-penalty for an inter-word silence, so silence is used only where the audio has one
 
 lex = {}
-for line in open(K + "german_ext.dict", encoding="utf8"):
-    f = line.rstrip("\n").split("\t")
-    lex.setdefault(f[0], [p if p != "spn" else "[UNKNOWN]" for p in f[-1].split()])
+with open(K + "german_ext.dict", encoding="utf8") as fh:
+    for line in fh:
+        f = line.rstrip("\n").split("\t")
+        lex.setdefault(f[0], [p if p != "spn" else "[UNKNOWN]" for p in f[-1].split()])
 
 out_dim = Dim(80, name="mel")
 
@@ -191,6 +193,7 @@ for it in range(N_ITER):
 med = np.array([np.median(runs[i]) if i in runs else 1.0 for i in range(V)], dtype=np.float32)
 np.savez(OUT + ".npz", means=mu.astype(np.float32), labels=np.array(labels, dtype=object))
 np.savez(OUT + "_durations.npz", medians=med, labels=np.array(labels, dtype=object))
-json.dump({"min_dur": MIN_DUR, "iters": hist, "frame_counts": {labels[i]: int(n[i]) for i in range(V)}, "init": INIT},
-          open(OUT + "_stats.json", "w"), indent=1)
+Path(OUT + "_stats.json").write_text(json.dumps(
+    {"min_dur": MIN_DUR, "iters": hist, "frame_counts": {labels[i]: int(n[i]) for i in range(V)}, "init": INIT},
+    indent=1))
 print("wrote", OUT)

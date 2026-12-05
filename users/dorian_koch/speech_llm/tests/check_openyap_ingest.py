@@ -35,6 +35,7 @@ moshi_family venv, CPU, ~2 min (setup root):
 """
 
 import glob
+from pathlib import Path
 import importlib.util
 import io
 import json
@@ -294,7 +295,7 @@ def main():
          "--user_augment", json.dumps(aug), "--device", "cpu", "--convs_per_part", "8"],
         env=env, check=True, cwd=tmp,
     )  # fmt: skip
-    prog = json.load(open(os.path.join(tmp, "progress.json")))
+    prog = json.loads(Path(os.path.join(tmp, "progress.json")).read_text())
     check("[4b] progress.json in the worker cwd, done == total", prog["done"] == prog["total"] == 2, str(prog))
     from datasets import load_from_disk
 

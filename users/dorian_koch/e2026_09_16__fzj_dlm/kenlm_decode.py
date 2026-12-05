@@ -29,6 +29,7 @@ Pipeline:
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import os
 import subprocess
 import sys
@@ -291,7 +292,7 @@ def main(args_file: str):
     import random
     import sentencepiece
 
-    a = json.load(open(args_file))
+    a = json.loads(Path(args_file).read_text())
     global _NORM2LM
     sp = sentencepiece.SentencePieceProcessor(model_file=a["spm_model"])
     a["_vocab"] = sp.get_piece_size() + 1  # + blank
@@ -317,11 +318,12 @@ def main(args_file: str):
     n_out = len(norm2lm)
     print(f"LM words: {n_in:,}; normalised forms: {n_out:,}", flush=True)
 
-    refs_raw = ast.literal_eval(
-        gzip.open(a["dev_text_dict"], "rt").read()
-        if a["dev_text_dict"].endswith(".gz")
-        else open(a["dev_text_dict"]).read()
-    )
+    if a["dev_text_dict"].endswith(".gz"):
+        with gzip.open(a["dev_text_dict"], "rt") as fh:
+            refs_text = fh.read()
+    else:
+        refs_text = Path(a["dev_text_dict"]).read_text()
+    refs_raw = ast.literal_eval(refs_text)
     refs = {k: _norm(v) for k, v in refs_raw.items()}
 
     dev_tags, dev_data = _load_hdf(a["dev_hdf"])
@@ -344,7 +346,7 @@ def main(args_file: str):
     test_hyps = _decode_set(a, (lw, ws), [(t, v, i) for t, (v, i) in zip(test_tags, test_data)])
     _write_py_dict(a["out_dev"], dev_hyps)
     _write_py_dict(a["out_test"], test_hyps)
-    json.dump(
+    Path(a["out_grid"]).write_text(json.dumps(
         {
             "grid": grid,
             "best": {"lm_weight": lw, "word_score": ws},
@@ -352,9 +354,8 @@ def main(args_file: str):
             "lexicon_words": n_out,
             "tune_num_seqs": len(tune_items),
         },
-        open(a["out_grid"], "w"),
         indent=1,
-    )
+    ))
 
 
 if __name__ == "__main__":

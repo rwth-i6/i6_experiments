@@ -23,6 +23,7 @@ Read the log with ``read_results.py`` (``--recent N``: newest by when the result
 from __future__ import annotations
 
 from typing import ClassVar
+from pathlib import Path
 import json
 import os
 import time
@@ -58,6 +59,7 @@ class ResultNotify(Job):
         yield Task("run", mini_task=True)
 
     def run(self):
+        """Write the digest of the finished results and append it to RESULTS.jsonl."""
         digest = {
             "tag": self.tag,
             "finished_at": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -75,11 +77,11 @@ class ResultNotify(Job):
             try:
                 base = os.path.basename(path)
                 if os.path.isfile(path) and (path.endswith(".json") or "summary" in base):
-                    entry["content"] = json.load(open(path))
+                    entry["content"] = json.loads(Path(path).read_text())
                 elif os.path.isfile(path) and path.endswith(".jsonl"):
                     entry["metrics"] = summarize_metrics_jsonl(path)
                 elif os.path.isfile(path):
-                    entry["preview"] = open(path, encoding="utf-8", errors="replace").read()[:2000]
+                    entry["preview"] = Path(path).read_text(encoding="utf-8", errors="replace")[:2000]
                 else:
                     entry["is_dir"] = os.path.isdir(path)
                     if os.path.isdir(path):

@@ -106,7 +106,7 @@ def check_fan_out_runs_one_pinned_worker_per_gpu(tmp):
         import json
 
         for k in range(4):
-            seen = json.load(open(cwd / f"gpu{k}" / "seen.json"))
+            seen = json.loads(Path(cwd / f"gpu{k}" / "seen.json").read_text())
             assert seen["gpu"] == str(k), seen
             assert seen["argv"] == ["--part", str(k), "--of", "4"], seen
             assert Path(seen["cwd"]).resolve() == (cwd / f"gpu{k}").resolve(), seen

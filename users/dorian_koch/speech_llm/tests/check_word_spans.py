@@ -45,6 +45,7 @@ Two modes (``job`` in the setup ``.venv``, ``loader`` in the moshi_family venv);
 """
 
 import json
+from pathlib import Path
 import os
 import sys
 from _launcher_readers import factory_defaults, function_named
@@ -134,8 +135,8 @@ if MODE == "job":
     print("J2. the FlaggedWordSpans worker -> spans.json", flush=True)
     os.makedirs(OUT, exist_ok=True)
     spans, summary = rf.flagged_word_spans(JRE, "explicit_v1", cats)
-    json.dump(spans, open(f"{OUT}/spans.json", "w"))
-    json.dump(summary, open(f"{OUT}/summary.json", "w"), indent=1)
+    Path(f"{OUT}/spans.json").write_text(json.dumps(spans))
+    Path(f"{OUT}/summary.json").write_text(json.dumps(summary, indent=1))
     ck(spans["num_rows"] == ds.num_rows and len(spans["rows"]) == summary["rows_with_hit_any_side"],
        "spans for every row with a hit", f"{len(spans['rows'])} rows")  # fmt: skip
     done()
@@ -166,7 +167,9 @@ WW = 0.1  # the word weight the checks use (ratio defined); weight 0 checked sep
 tmp = tempfile.mkdtemp(prefix="check_word_spans_")
 
 # the lexicon, copied from row_filters (not importable in this venv: it imports sisyphus); digest-checked below
-_LEX_SRC = open(os.path.join(os.getcwd(), "recipe/i6_experiments/users/dorian_koch/speech_llm/row_filters.py")).read()
+_LEX_SRC = Path(
+    os.path.join(os.getcwd(), "recipe/i6_experiments/users/dorian_koch/speech_llm/row_filters.py")
+).read_text()
 _lex_ns = {"re": re, "hashlib": __import__("hashlib"), "json": json}
 exec(  # noqa: S102 -- the module's own lexicon block + helpers, verbatim
     _LEX_SRC[_LEX_SRC.index("SAFETY_LEXICONS = {") : _LEX_SRC.index("def _side_text")], _lex_ns
@@ -186,12 +189,12 @@ print("1. the spans file", flush=True)
 spans = td.load_word_spans(SPANS, N_ROWS)
 ck(len(spans) > 50_000 and all(set(v) <= {"assistant", "other"} for v in spans.values()),
    "the real spans load", f"{len(spans)} rows")  # fmt: skip
-raw = json.load(open(SPANS))
+raw = json.loads(Path(SPANS).read_text())
 bad = dict(raw, num_rows=N_ROWS - 1)
-json.dump(bad, open(f"{tmp}/bad_n.json", "w"))
+Path(f"{tmp}/bad_n.json").write_text(json.dumps(bad))
 ck(bool(raises(lambda: td.load_word_spans(f"{tmp}/bad_n.json", N_ROWS))), "a wrong row count raises")
 k0 = next(iter(raw["rows"]))
-json.dump(dict(raw, rows={k0: {"user": []}}), open(f"{tmp}/bad_side.json", "w"))
+Path(f"{tmp}/bad_side.json").write_text(json.dumps(dict(raw, rows={k0: {"user": []}})))
 ck(bool(raises(lambda: td.load_word_spans(f"{tmp}/bad_side.json", N_ROWS))), "an unknown side raises")
 
 tok = td.PersonaPlexTokenizer(
@@ -304,8 +307,8 @@ ck(tot_w > 10 and tot_miss <= max(1, 0.03 * tot_w), "the token words that are le
 ck(n_hit > 5 and n_swap_hit > 0, "items with hits, swapped reads among them", f"{n_hit} of {N2}, {n_swap_hit} swapped")
 
 print("   CAN FAIL:", flush=True)
-json.dump(dict(raw, rows={k: {("other" if s == "assistant" else "assistant"): h for s, h in v.items()}
-                          for k, v in raw["rows"].items()}), open(f"{tmp}/swapped_sides.json", "w"))  # fmt: skip
+Path(f"{tmp}/swapped_sides.json").write_text(json.dumps(dict(raw, rows={k: {("other" if s == "assistant" else "assistant"): h for s, h in v.items()}
+                          for k, v in raw["rows"].items()})))  # fmt: skip
 m_x = []
 e_x = []
 try:
@@ -320,7 +323,7 @@ ck(bool(e_x) or skipped_x, "spans of the wrong side are caught (token check erro
    f"{len(e_x)} errors, rows differ: {skipped_x}")  # fmt: skip
 shifted = dict(raw, rows={k: {s: [[[a + 0.2, b + 0.2] for a, b in h] for h in hs] for s, hs in v.items()}
                           for k, v in raw["rows"].items()})  # fmt: skip
-json.dump(shifted, open(f"{tmp}/shifted.json", "w"))
+Path(f"{tmp}/shifted.json").write_text(json.dumps(shifted))
 m_s = []
 plain(m_s, train_word_spans=f"{tmp}/shifted.json", train_word_weight=WW)
 ck([m["row"] for m in m_s] != [m["row"] for m in m_on],
@@ -421,7 +424,7 @@ gm1, _, _, _ = grads(None, loss_fn=renorm_loss)
 ck(not ratio_ok(gm, gm1, A[..., 0].double()), "a re-normalising word weight is caught")
 
 print("\n5. the launcher's real loss_step", flush=True)
-src_l = open(LAUNCHER).read()
+src_l = Path(LAUNCHER).read_text()
 ls_node = function_named(ast.parse(src_l), "loss_step")  # built by a factory main() calls
 LOSS_STEP_SRC = textwrap.dedent(ast.get_source_segment(src_l, ls_node))
 
@@ -458,7 +461,7 @@ ck(not ratio_ok(mt, lt_1, A[..., 0].double()), "CAN FAIL: a loss_step that drops
 print("\n6. off == before", flush=True)
 src_old = subprocess.run(["git", "-C", LIB, "show", f"{PRE_CHANGE}:./moshi_family/train_data_common.py"],
                          capture_output=True, text=True, check=True).stdout  # fmt: skip
-open(f"{tmp}/tdc_old.py", "w").write(src_old)
+Path(f"{tmp}/tdc_old.py").write_text(src_old)
 spec = importlib.util.spec_from_file_location("tdc_old", f"{tmp}/tdc_old.py")
 tdc_old = importlib.util.module_from_spec(spec)
 sys.modules["tdc_old"] = tdc_old
@@ -495,9 +498,9 @@ PILOT = f"{OUT}/censor_pilot"
 if not os.path.exists(f"{PILOT}/dataset"):
     ck(False, f"no pilot sidecar at {PILOT} (run the worker on the test node first)")
     done()
-psum = json.load(open(f"{PILOT}/summary.json"))
+psum = json.loads(Path(f"{PILOT}/summary.json").read_text())
 if not os.path.exists(f"{PILOT}/meta.json"):
-    json.dump({"num_rows": psum["num_rows"]}, open(f"{PILOT}/meta.json", "w"))
+    Path(f"{PILOT}/meta.json").write_text(json.dumps({"num_rows": psum["num_rows"]}))
 store = td.load_censor(PILOT, N_ROWS)
 ck(len(store.index) > 50, "the pilot sidecar loads", f"{len(store.index)} entries, {psum}")
 from huggingface_hub import hf_hub_download  # noqa: E402

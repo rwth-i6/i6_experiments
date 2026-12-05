@@ -265,7 +265,7 @@ ck(not any(e._forward_hooks for e in [pcore.text_emb, *pcore.emb]), "no hook lef
 # ---------------------------------------------------------------------------------------------------------------
 print("[4] wiring: every run_training launcher passes model=; RL and the CE loss feed the collector")
 for path in sorted(glob.glob(str(MOSHI_FAMILY / "**" / "*launcher.py"), recursive=True)):
-    tree = ast.parse(open(path).read())
+    tree = ast.parse(Path(path).read_text())
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "run_training"]
     if calls:
         ck(

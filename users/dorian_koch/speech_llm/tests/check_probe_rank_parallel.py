@@ -141,7 +141,7 @@ def check_audio_named_by_global_index(tmp):
     d = os.path.join(tmp, "step")
     n = _write_probe_audio(d, clips, sr, [{"question": "a"}, {"question": "b"}], indices=[3, 7])
     assert n == 2 and sorted(os.listdir(d)) == ["003.txt", "003.wav", "007.txt", "007.wav"], os.listdir(d)
-    assert "Q: b" in open(os.path.join(d, "007.txt")).read()
+    assert "Q: b" in Path(os.path.join(d, "007.txt")).read_text()
     print("PASS  probe audio files are named by global question index, so ranks cannot collide")
 
 

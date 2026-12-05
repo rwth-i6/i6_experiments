@@ -132,8 +132,10 @@ class OpenYapShards(Job):
         yield Task("run", mini_task=True)
 
     def run(self):
+        """Filter, hold out and bin-pack the indexed conversations into shard lists plus a summary."""
         C = openyap_common()
-        rows = [json.loads(line) for line in open(os.path.join(self.index_dir.get_path(), "conversations.jsonl"))]
+        with open(os.path.join(self.index_dir.get_path(), "conversations.jsonl")) as fh:
+            rows = [json.loads(line) for line in fh]
         order = {r["id"]: i for i, r in enumerate(rows)}
         tally, kept = {}, []
 

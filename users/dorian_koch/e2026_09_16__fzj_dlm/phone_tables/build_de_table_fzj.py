@@ -19,6 +19,7 @@ Output contract (aed_glowtts_model_def :4947, :4950): means float32 [V,80], labe
 Usage: build_de_table_fzj.py <textgrid_dir> <parquet> <dict> <out_prefix>
 """
 import glob
+from pathlib import Path
 import io
 import json
 import os
@@ -85,7 +86,7 @@ _IV = re.compile(
 
 
 def phones_of(path):
-    s = open(path, encoding="utf8").read()
+    s = Path(path).read_text(encoding="utf8")
     tier = None
     for t in re.split(r"item\s*\[\d+\]:", s):
         m = re.search(r'name\s*=\s*"([^"]*)"', t)
@@ -164,8 +165,8 @@ zero = [labels[i] for i in range(NL) if counts[i] == 0]
 print(f"labels with NO frames (-> global mean): {len(zero)} {zero}")
 print(f"frames/label: min {counts[nz].min()} median {int(np.median(counts[nz]))} max {counts.max()}")
 print("rarest:", sorted(((int(counts[i]), labels[i]) for i in range(NL) if counts[i] > 0))[:6])
-json.dump({"n_seq": n_seq, "n_missing": n_miss, "labels": labels,
+Path(OUT + "_stats.json").write_text(json.dumps({"n_seq": n_seq, "n_missing": n_miss, "labels": labels,
            "frame_counts": {labels[i]: int(counts[i]) for i in range(NL)},
            "duration_medians_frames": med, "unmapped": unmapped},
-          open(OUT + "_stats.json", "w"), indent=1, ensure_ascii=False)
+          indent=1, ensure_ascii=False))
 print(f"wrote {OUT}.npz / _durations.npz / _stats.json")

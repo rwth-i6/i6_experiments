@@ -415,7 +415,7 @@ check(
 import ast as _ast
 
 _EPISODE = os.path.join(SETUP, "recipe/speech_llm/full_duplex/moshi_family/podcast_episode_main.py")
-_tree = _ast.parse(open(_EPISODE).read())
+_tree = _ast.parse(Path(_EPISODE).read_text())
 _fn = next(
     (n for n in _ast.walk(_tree) if isinstance(n, _ast.FunctionDef) and n.name == "embedding_scores"),
     None,
@@ -475,7 +475,7 @@ if _fn is not None:
 # The caller must label the decision by the METHOD actually used, and `scores is None` is the
 # blind one. If this ever reads `scores is not None` on the energy side, every unverified episode
 # would be counted as verified -- the exact inversion the record exists to prevent.
-_src = open(_EPISODE).read()
+_src = Path(_EPISODE).read_text()
 # Whitespace-normalised: ruff rewraps long lines, and a formatter must not be able to break a
 # check. The CLAIM is the conditional's direction, not its line breaks.
 _flat = " ".join(_src.split())

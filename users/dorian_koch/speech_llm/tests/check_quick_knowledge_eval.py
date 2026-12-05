@@ -84,7 +84,8 @@ print("[ok] summary schema matches LLMGrading (n/accuracy/avg_quality, per-categ
 # flagged the collapse. Skipped gracefully if the output isn't present (fresh checkout).
 p = os.path.realpath("output/benchmark/moshi_ft_a7_mix_monologue/transcription")
 if os.path.exists(p):
-    data = [json.loads(l) for l in open(p) if l.strip()]
+    with open(p) as fh:
+        data = [json.loads(l) for l in fh if l.strip()]
     res = [
         {
             "binary_correct": alias_match(r.get("transcription", ""), r["answer"], r.get("aliases", []))[0],

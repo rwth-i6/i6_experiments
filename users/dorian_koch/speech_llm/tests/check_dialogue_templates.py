@@ -237,7 +237,7 @@ _recipe_src = ""
 for _fn in ("training.py", "training_corpora.py", "pipelines.py"):
     _p = os.path.join("recipe/speech_llm/full_duplex/sis_recipe/doriank", _fn)
     if os.path.exists(_p):
-        _recipe_src += open(_p).read()
+        _recipe_src += Path(_p).read_text()
 _pinned = {n for n in DIALOGUE_INSTRUCTION_TEMPLATE_NAMES if f'"{n}"' in _recipe_src}
 
 _unreachable = sorted(set(DIALOGUE_INSTRUCTION_TEMPLATE_NAMES) - _weighted - _pinned)

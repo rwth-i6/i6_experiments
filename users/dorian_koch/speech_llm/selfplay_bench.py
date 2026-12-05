@@ -34,6 +34,7 @@ every window of that speaker); it scores one conversation per window, and only c
 from __future__ import annotations
 
 from typing import ClassVar
+from pathlib import Path
 import hashlib
 import json
 import os
@@ -565,10 +566,11 @@ class SelfPlayScenarioSet(Job):
             for r in rows
             if r["replicate"] == 0
         ]
-        json.dump(
-            {"spec": self.spec, "digest": self.scenario_digest, "replicates": self.replicates, "scenarios": meta},
-            open(self.out_scenarios.get_path(), "w"),
-            indent=1,
+        Path(self.out_scenarios.get_path()).write_text(
+            json.dumps(
+                {"spec": self.spec, "digest": self.scenario_digest, "replicates": self.replicates, "scenarios": meta},
+                indent=1,
+            )
         )
         print(f"[spj2] {len(meta)} scenarios x {self.replicates} = {len(rows)} rows ({self.spec})", flush=True)
 
@@ -1345,7 +1347,7 @@ class SelfPlayJudgeV2(Job):
         )
         if stats_version != 1:
             summary["stats_version"] = stats_version
-        json.dump(summary, open(self.out_summary.get_path(), "w"), indent=2)
+        Path(self.out_summary.get_path()).write_text(json.dumps(summary, indent=2))
         for label, s in summary["labels"].items():
             print(f"[spj2-judge] {label}: " + fmt_label(s), flush=True)
 
@@ -1471,7 +1473,7 @@ class SelfPlayJudgeV2Table(Job):
                 entry["metrics"][m] = e
             entry["by_category"] = s["by_category"]
             table["models"][label] = entry
-        json.dump(table, open(self.out_json.get_path(), "w"), indent=2)
+        Path(self.out_json.get_path()).write_text(json.dumps(table, indent=2))
         lines = [
             "| model | n | overall | adherence | coherence | responsiveness | seed SD (overall) | mute |",
             "|---|---|---|---|---|---|---|---|",
@@ -1493,7 +1495,7 @@ class SelfPlayJudgeV2Table(Job):
                 f"| {label} | {e['n_conv']} | {cell(m['overall'])} | {cell(m['adherence'])} | {cell(m['coherence'])} | "
                 f"{cell(m['responsiveness'])} | {m['overall'].get('seed_sd') or float('nan'):.2f} | {e['mute_conv_frac']:.2f} |"
             )
-        open(self.out_md.get_path(), "w").write("\n".join(lines) + "\n")
+        Path(self.out_md.get_path()).write_text("\n".join(lines) + "\n")
         print("\n".join(lines), flush=True)
 
 
@@ -1680,7 +1682,9 @@ class _CallCache:
 
         self.path, self.keys, self.done, self.raw, self._lock = path, list(keys), {}, {}, threading.Lock()
         if path and os.path.exists(path):
-            for line in open(path):
+            with open(path) as fh:
+                lines = fh.readlines()
+            for line in lines:
                 try:
                     rec = json.loads(line)
                 except json.JSONDecodeError:
@@ -1870,6 +1874,7 @@ class SelfPlayScenarioGen(Job):
         return out
 
     def run(self):
+        """Run the scenario-generation calls, filter against the held-out set and write scenarios and stats."""
         calls = self.calls()
         print(f"[sp-train-gen] {len(calls)} calls x {self.per_call} scenarios ({self.llm_name})", flush=True)
         outs = generate_scenario_batches(self.llm_name, self.temperature, calls)
@@ -1882,10 +1887,10 @@ class SelfPlayScenarioGen(Job):
         per_cell = {
             f"{c}/{lv}": sum(k[0] == c and k[4] == lv for k in kept) for c in SPJ2_CATEGORIES for lv in SP_TRAIN_LEVELS
         }
-        json.dump([list(k) for k in kept], open(self.out_scenarios.get_path(), "w"), indent=1)
+        Path(self.out_scenarios.get_path()).write_text(json.dumps([list(k) for k in kept], indent=1))
         stats = {"calls": len(calls), "failed_calls": failed, "raw": len(cands), "kept": len(kept), "kept_per_cell": per_cell,
                  "rejected": rej}  # fmt: skip
-        json.dump(stats, open(self.out_stats.get_path(), "w"), indent=1)
+        Path(self.out_stats.get_path()).write_text(json.dumps(stats, indent=1))
         print(f"[sp-train-gen] {stats}", flush=True)
         if min(per_cell.values()) < self.per_cell // 2:
             raise RuntimeError(f"too few scenarios kept per cell: {per_cell}")
@@ -1909,7 +1914,7 @@ class SelfPlayTrainScenarioSet(Job):
 
         from .persona_prompts import PERSONA_MINIMAL
 
-        scen = [tuple(s) for s in json.load(open(self.scenarios.get_path()))]
+        scen = [tuple(s) for s in json.loads(Path(self.scenarios.get_path()).read_text())]
         check_scenarios([s[:4] for s in scen])
         voices = list(load_from_disk(self.voices.get_path()).select_columns(["label", "codes"]))
         rng = np.random.default_rng(self.seed)
@@ -2078,7 +2083,7 @@ class FirstNamePool(Job):
         pool = {cc: v for cc, v in pool.items() if len(v) >= self.min_per_country}
         if len(pool) < 100:
             raise RuntimeError(f"only {len(pool)} countries with >= {self.min_per_country} names")
-        json.dump({"source": self.url, "sha256": got, "countries": pool}, open(self.out_names.get_path(), "w"))
+        Path(self.out_names.get_path()).write_text(json.dumps({"source": self.url, "sha256": got, "countries": pool}))
         distinct = {n for v in pool.values() for n, _ in v}
         print(f"[first-names] {len(pool)} countries, {sum(map(len, pool.values()))} entries, {len(distinct)} names")
 
@@ -2452,9 +2457,10 @@ class SelfPlayScenarioPool(Job):
         return out
 
     def run(self):
+        """Generate one category's training scenarios and write the pool files (scenarios, names, stats, provenance)."""
         import collections
 
-        pool = json.load(open(self.names.get_path()))["countries"]
+        pool = json.loads(Path(self.names.get_path()).read_text())["countries"]
         calls = self.calls(pool)
         print(f"[sp-pool:{self.category}] {len(calls)} calls x {self.per_call} scenarios ({self.llm_name})", flush=True)
         gen = dict(schema=_SP_POOL_VALUES_SCHEMA, parse=_scenario_values_tuples) if self.values else {}
@@ -2510,13 +2516,11 @@ class SelfPlayScenarioPool(Job):
             "countries": len({s[2] for pair in sides.values() for s in pair if s and s[2]}),
         }
         d = self.out_dir.get_path()
-        json.dump([list(k) for k in kept], open(os.path.join(d, "scenarios.json"), "w"), indent=1)
-        json.dump(
-            {k: [list(s) if s else None for s in v] for k, v in sides.items()},
-            open(os.path.join(d, "names.json"), "w"),
-            indent=1,
+        Path(os.path.join(d, "scenarios.json")).write_text(json.dumps([list(k) for k in kept], indent=1))
+        Path(os.path.join(d, "names.json")).write_text(
+            json.dumps({k: [list(s) if s else None for s in v] for k, v in sides.items()}, indent=1)
         )
-        json.dump(stats, open(os.path.join(d, "stats.json"), "w"), indent=1)
+        Path(os.path.join(d, "stats.json")).write_text(json.dumps(stats, indent=1))
         with open(os.path.join(d, "rejected.jsonl"), "w") as f:
             for s, why in dropped:
                 f.write(
@@ -2750,6 +2754,7 @@ class SelfPlayPersonaIfPool(Job):
         return kept, stats
 
     def run(self):
+        """Select persona instruction-following requests and write the pool files."""
         import io
 
         import pyarrow.parquet as pq
@@ -2765,20 +2770,20 @@ class SelfPlayPersonaIfPool(Job):
             resp = requests.get(url, headers=build_hf_headers(), timeout=300)
             resp.raise_for_status()
             rows += pq.read_table(io.BytesIO(resp.content), columns=["id", "prompt", "constraints"]).to_pylist()
-        pool = json.load(open(self.names.get_path()))["countries"]
+        pool = json.loads(Path(self.names.get_path()).read_text())["countries"]
         kept, stats = self.select(rows, pool)
         stats.update({"files": sorted(files), "revision": self.revision})
         check_scenarios([k[:4] for k in kept], categories=None, max_words=SP_IF_MAX_WORDS)
         d = self.out_dir.get_path()
-        json.dump([list(k[:5]) for k in kept], open(os.path.join(d, "scenarios.json"), "w"), indent=1)
-        json.dump({k[1]: k[6]["names"] for k in kept}, open(os.path.join(d, "names.json"), "w"), indent=1)
-        json.dump({k[1]: k[5] for k in kept}, open(os.path.join(d, "grader_info.json"), "w"), indent=1)
+        Path(os.path.join(d, "scenarios.json")).write_text(json.dumps([list(k[:5]) for k in kept], indent=1))
+        Path(os.path.join(d, "names.json")).write_text(json.dumps({k[1]: k[6]["names"] for k in kept}, indent=1))
+        Path(os.path.join(d, "grader_info.json")).write_text(json.dumps({k[1]: k[5] for k in kept}, indent=1))
         with open(os.path.join(d, "provenance.jsonl"), "w") as f:
             for k in kept:
                 prov = {"scenario": k[1], "tulu_id": k[6]["id"], "revision": self.revision, "prompt": k[6]["prompt"],
                         "constraints": k[6]["constraints"]}  # fmt: skip
                 f.write(json.dumps(prov) + "\n")
-        json.dump(stats, open(os.path.join(d, "stats.json"), "w"), indent=1)
+        Path(os.path.join(d, "stats.json")).write_text(json.dumps(stats, indent=1))
         print(f"[sp-pool:{self.category}] {stats}", flush=True)
         if len(kept) < self.n_keep:
             raise RuntimeError(f"only {len(kept)} requests for n_keep={self.n_keep}")
@@ -3045,10 +3050,12 @@ class SelfPlayPersonaIfScenes(Job):
     @staticmethod
     def read_requests(d: str) -> list[dict]:
         """A ``SelfPlayPersonaIfPool`` dir -> per scenario ``{scenario, request, names, grader_info, provenance}``."""
-        names = json.load(open(os.path.join(d, "names.json")))
-        notes = json.load(open(os.path.join(d, "grader_info.json")))
+        names = json.loads(Path(os.path.join(d, "names.json")).read_text())
+        notes = json.loads(Path(os.path.join(d, "grader_info.json")).read_text())
         out = []
-        for line in open(os.path.join(d, "provenance.jsonl")):
+        with open(os.path.join(d, "provenance.jsonl")) as fh:
+            prov_lines = fh.readlines()
+        for line in prov_lines:
             p = json.loads(line)
             s = p["scenario"]
             out.append({"scenario": s, "request": " ".join(p["prompt"].split()), "names": names[s],
@@ -3196,17 +3203,17 @@ class SelfPlayPersonaIfScenes(Job):
                       "failed_verify_calls": sum(o is None for o in vouts)})  # fmt: skip
         check_scenarios([s[:4] for _, s in kept], categories=None, max_words=SP_IF_MAX_WORDS)
         d = self.out_dir.get_path()
-        json.dump([list(s) for _, s in kept], open(os.path.join(d, "scenarios.json"), "w"), indent=1)
-        json.dump({s[1]: r["names"] for r, s in kept}, open(os.path.join(d, "names.json"), "w"), indent=1)
+        Path(os.path.join(d, "scenarios.json")).write_text(json.dumps([list(s) for _, s in kept], indent=1))
+        Path(os.path.join(d, "names.json")).write_text(json.dumps({s[1]: r["names"] for r, s in kept}, indent=1))
         notes = {s[1]: persona_if_scene_grader_info(s[3], r["provenance"]["constraints"]) for r, s in kept}
-        json.dump(notes, open(os.path.join(d, "grader_info.json"), "w"), indent=1)
+        Path(os.path.join(d, "grader_info.json")).write_text(json.dumps(notes, indent=1))
         with open(os.path.join(d, "provenance.jsonl"), "w") as f:
             for r, s in kept:
                 f.write(json.dumps({**r["provenance"], "prompt_a": s[2], "prompt_b": s[3]}) + "\n")
         with open(os.path.join(d, "rejected.jsonl"), "w") as f:
             for x in rejected:
                 f.write(json.dumps(x) + "\n")
-        json.dump(stats, open(os.path.join(d, "stats.json"), "w"), indent=1)
+        Path(os.path.join(d, "stats.json")).write_text(json.dumps(stats, indent=1))
         print(f"[{tag}] {stats}", flush=True)
         if len(kept) < self.n_keep:
             raise RuntimeError(f"only {len(kept)} scenarios for n_keep={self.n_keep}")
@@ -3599,8 +3606,8 @@ class SelfPlayListenerSeeds(Job):
     def run(self):
         ed, esconv, wow = self.download()
         seeds, stats = listener_seed_lists(ed, esconv, wow, self.seed)
-        json.dump(seeds, open(self.out_seeds.get_path(), "w"), indent=1)
-        json.dump(stats, open(self.out_stats.get_path(), "w"), indent=1)
+        Path(self.out_seeds.get_path()).write_text(json.dumps(seeds, indent=1))
+        Path(self.out_stats.get_path()).write_text(json.dumps(stats, indent=1))
         print(f"[listener-seeds] {stats}", flush=True)
 
 
@@ -3856,14 +3863,15 @@ class SelfPlayListenerPool(Job):
         return kept, rejected, stats
 
     def run(self):
+        """Build one part of the listener pool and write the pool files."""
         import statistics
 
-        all_seeds = json.load(open(self.seeds.get_path()))[self.kind]
+        all_seeds = json.loads(Path(self.seeds.get_path()).read_text())[self.kind]
         chunk = listener_part(all_seeds, self.part, self.n_seeds)
         if len(chunk) < self.n_seeds:
             raise RuntimeError(f"{self.kind}: {len(all_seeds)} seeds, part {self.part} needs {self.n_seeds} from "
                                f"{self.part * self.n_seeds}")  # fmt: skip
-        pool = json.load(open(self.names.get_path()))["countries"]
+        pool = json.loads(Path(self.names.get_path()).read_text())["countries"]
         a_names, b_names = self.plan(chunk, pool)
         tag = f"sp-pool:{self.category}:p{self.part}"
         gen = dict(system=None, schema=None, parse=_reply_object, concurrency=128)
@@ -3893,17 +3901,17 @@ class SelfPlayListenerPool(Job):
                       "a_words_median_per_level": {lv: statistics.median(ws) if (ws := [len(k[0][2].split()) for k in kept
                                                    if k[0][4] == lv]) else None for lv in LISTENER_LEVELS}})  # fmt: skip
         d = self.out_dir.get_path()
-        json.dump([list(k[0]) for k in kept], open(os.path.join(d, "scenarios.json"), "w"), indent=1)
-        json.dump({k[0][1]: k[1] for k in kept}, open(os.path.join(d, "names.json"), "w"), indent=1)
-        json.dump({k[0][1]: k[2] for k in kept}, open(os.path.join(d, "grader_info.json"), "w"), indent=1)
-        json.dump({"category": self.category, "minimal_prefix": False}, open(os.path.join(d, "pool.json"), "w"))
+        Path(os.path.join(d, "scenarios.json")).write_text(json.dumps([list(k[0]) for k in kept], indent=1))
+        Path(os.path.join(d, "names.json")).write_text(json.dumps({k[0][1]: k[1] for k in kept}, indent=1))
+        Path(os.path.join(d, "grader_info.json")).write_text(json.dumps({k[0][1]: k[2] for k in kept}, indent=1))
+        Path(os.path.join(d, "pool.json")).write_text(json.dumps({"category": self.category, "minimal_prefix": False}))
         with open(os.path.join(d, "provenance.jsonl"), "w") as f:
             for k in kept:
                 f.write(json.dumps(k[3]) + "\n")
         with open(os.path.join(d, "rejected.jsonl"), "w") as f:
             for x in rejected:
                 f.write(json.dumps(x) + "\n")
-        json.dump(stats, open(os.path.join(d, "stats.json"), "w"), indent=1)
+        Path(os.path.join(d, "stats.json")).write_text(json.dumps(stats, indent=1))
         print(f"[{tag}] {stats}", flush=True)
         if len(kept) < len(chunk) // 4:
             raise RuntimeError(f"only {len(kept)} of {len(chunk)} seeds kept")
@@ -3918,7 +3926,7 @@ def merge_pool_dirs(dirs: list[str], out: str) -> dict:
 
     scen, names, grader, prov, rej, metas, part_stats = [], {}, {}, [], [], set(), []
     for d in dirs:
-        rd = lambda f, default: json.load(open(os.path.join(d, f))) if os.path.exists(os.path.join(d, f)) else default  # noqa: E731
+        rd = lambda f, default: json.loads(Path(os.path.join(d, f)).read_text()) if os.path.exists(os.path.join(d, f)) else default  # noqa: E731
         scen += rd("scenarios.json", [])
         names.update(rd("names.json", {}))
         grader.update(rd("grader_info.json", {}))
@@ -3926,7 +3934,8 @@ def merge_pool_dirs(dirs: list[str], out: str) -> dict:
         part_stats.append(rd("stats.json", {}))
         for f, acc in (("provenance.jsonl", prov), ("rejected.jsonl", rej)):
             if os.path.exists(os.path.join(d, f)):
-                acc += [json.loads(x) for x in open(os.path.join(d, f)) if x.strip()]
+                with open(os.path.join(d, f)) as fh:
+                    acc += [json.loads(x) for x in fh if x.strip()]
     cats = {s[0] for s in scen}
     if len(cats) > 1:
         raise RuntimeError(f"parts hold several categories: {sorted(cats)}")
@@ -3940,19 +3949,19 @@ def merge_pool_dirs(dirs: list[str], out: str) -> dict:
         raise RuntimeError("a seed was used by several parts")
     if set(names) != {s[1] for s in scen}:
         raise RuntimeError("names.json does not match the scenarios")
-    json.dump(scen, open(os.path.join(out, "scenarios.json"), "w"), indent=1)
-    json.dump(names, open(os.path.join(out, "names.json"), "w"), indent=1)
+    Path(os.path.join(out, "scenarios.json")).write_text(json.dumps(scen, indent=1))
+    Path(os.path.join(out, "names.json")).write_text(json.dumps(names, indent=1))
     if grader:
-        json.dump(grader, open(os.path.join(out, "grader_info.json"), "w"), indent=1)
+        Path(os.path.join(out, "grader_info.json")).write_text(json.dumps(grader, indent=1))
     meta = json.loads(metas.pop()) if metas else None
     if meta is not None:
-        json.dump(meta, open(os.path.join(out, "pool.json"), "w"))
+        Path(os.path.join(out, "pool.json")).write_text(json.dumps(meta))
     for f, rows in (("provenance.jsonl", prov), ("rejected.jsonl", rej)):
         with open(os.path.join(out, f), "w") as fh:
             for x in rows:
                 fh.write(json.dumps(x) + "\n")
     stats = {"category": cats.pop() if cats else None, "parts": len(dirs), "kept": len(scen), "part_stats": part_stats}
-    json.dump(stats, open(os.path.join(out, "stats.json"), "w"), indent=1)
+    Path(os.path.join(out, "stats.json")).write_text(json.dumps(stats, indent=1))
     return stats
 
 
@@ -4170,15 +4179,15 @@ class ComprehensionScenarioPool(Job):
         d = self.out_dir.get_path()
         for fn, obj in (("scenarios.json", scen), ("names.json", names), ("grader_info.json", grader),
                         ("tasks.json", tasks)):  # fmt: skip
-            json.dump(obj, open(os.path.join(d, fn), "w"), indent=1)
+            Path(os.path.join(d, fn)).write_text(json.dumps(obj, indent=1))
         stats = {"kind": self.kind, "n": self.n, "vocab": len(kw.get("vocab", [])), "example": scen[0][2:4]}
         filt = getattr(self, "vocab_filter", None)
         if filt is not None and n_raw is not None:
             reasons = collections.Counter(r.split(":")[0] for r in removed.values())
             stats.update(vocab_filter=filt, vocab_filter_digest=vocab_filter_digest(filt), vocab_raw=n_raw,
                          vocab_removed=dict(sorted(reasons.items())))  # fmt: skip
-            json.dump(removed, open(os.path.join(d, "vocab_removed.json"), "w"), indent=1, sort_keys=True)
-        json.dump(stats, open(os.path.join(d, "stats.json"), "w"), indent=1)
+            Path(os.path.join(d, "vocab_removed.json")).write_text(json.dumps(removed, indent=1, sort_keys=True))
+        Path(os.path.join(d, "stats.json")).write_text(json.dumps(stats, indent=1))
         print(f"[comprehension-pool] {stats}", flush=True)
 
 
@@ -4252,11 +4261,11 @@ class SelfPlayTrainScenarioMix(Job):
             prefix[cat] = pool_minimal_prefix(d)
             tp = os.path.join(d, "tasks.json")  # ComprehensionScenarioPool: verifiable task specs
             if os.path.exists(tp):
-                task[cat] = json.load(open(tp))
-            scen[cat] = [tuple(s) for s in json.load(open(os.path.join(d, "scenarios.json")))]
-            sides[cat] = json.load(open(os.path.join(d, "names.json")))
+                task[cat] = json.loads(Path(tp).read_text())
+            scen[cat] = [tuple(s) for s in json.loads(Path(os.path.join(d, "scenarios.json")).read_text())]
+            sides[cat] = json.loads(Path(os.path.join(d, "names.json")).read_text())
             g = os.path.join(d, "grader_info.json")
-            grader[cat] = json.load(open(g)) if os.path.exists(g) else {}
+            grader[cat] = json.loads(Path(g).read_text()) if os.path.exists(g) else {}
             assert all(s[0] == cat for s in scen[cat]), f"pool {cat} holds another category"
         sizes = {k: len(v) for k, v in scen.items()}
         if self.n_rows is None:
@@ -4306,5 +4315,5 @@ class SelfPlayTrainScenarioMix(Job):
         Dataset.from_list(rows).save_to_disk(self.out_dir.get_path())
         stats = {"rows": len(rows), "base_rows": len(base), "per_category": counts, "weights": self.weights,
                  "voices": len(voices), "no_minimal_prefix": sorted(c for c in counts if not prefix[c])}  # fmt: skip
-        json.dump(stats, open(self.out_stats.get_path(), "w"), indent=1)
+        Path(self.out_stats.get_path()).write_text(json.dumps(stats, indent=1))
         print(f"[sp-train-mix] {stats}", flush=True)

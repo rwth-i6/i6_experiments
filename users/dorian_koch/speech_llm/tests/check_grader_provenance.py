@@ -20,6 +20,7 @@ the reader groups by grader instead of printing one sorted table.
 """
 
 import json
+from pathlib import Path
 import os
 import sys
 import tempfile
@@ -84,7 +85,7 @@ for bad in (
         check(False, f"an invalid verdict must raise (-> retry -> judge error): {bad}")
     except ValueError:
         check(True, f"an invalid verdict raises (-> retry -> judge error): {bad}")
-_kb_src = open("recipe/i6_experiments/users/dorian_koch/speech_llm/knowledge_benchmark.py").read()
+_kb_src = Path("recipe/i6_experiments/users/dorian_koch/speech_llm/knowledge_benchmark.py").read_text()
 check(
     "**JUDGE_SAMPLING" in _kb_src
     and "grade = parse_judge_reply(" in _kb_src
@@ -132,7 +133,7 @@ with tempfile.TemporaryDirectory() as td:
         check(rb.grader_of(p, json.load(f)) == "alias_match", "a stamped grader overrides the path inference")
 
 # --- 3. The reader cannot print one cross-grader ranking.
-src = open("read_benchmarks.py").read()
+src = Path("read_benchmarks.py").read_text()
 check("by_grader" in src and "for grader in (" in src, "the ledger groups rows by grader before printing")
 check(
     "{ROOT}/*/n*/*/summary" in src, "the ledger globs the <grader>/n<N>/<tag> layout, so neither grader can be omitted"
@@ -186,7 +187,7 @@ _copies = [
     for d, _, fs in os.walk("recipe/i6_experiments/users/dorian_koch")
     if "read_benchmarks.py" in fs
 ]
-_real = [c for c in _copies if "runpy.run_path" not in open(c).read()]
+_real = [c for c in _copies if "runpy.run_path" not in Path(c).read_text()]
 check(not _real, f"no second benchmark ledger under recipe/ (only stubs that run the setup-root one): {_real}")
 
 print()
