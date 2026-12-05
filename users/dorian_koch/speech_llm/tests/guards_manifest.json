@@ -128,6 +128,9 @@
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_iwslt_data_main.py": {
   "env": "setup"
  },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_iwslt_sft.py": {
+  "env": "setup"
+ },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_local_engine_fit.py": {
   "env": "setup"
  },
