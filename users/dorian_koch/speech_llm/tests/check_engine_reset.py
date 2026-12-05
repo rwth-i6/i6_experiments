@@ -482,10 +482,12 @@ def check_moshirag():
     kw = small_kw(rloaders)
     kw["conditioners"] = {"first_speaker": copy.deepcopy(rloaders._lm_kwargs["conditioners"]["first_speaker"])}
     kw["fuser"] = {"sum": [], "streaming_sum": [], "prepend": ["first_speaker"], "cross": []}
+    # Seeded before the conditioner too: its random LUT otherwise takes whatever RNG state the earlier
+    # engines' checks left, and the tiny model (so <ret> and where it fires) depended on the check order.
+    torch.manual_seed(2)
     kw["condition_provider"] = rloaders.get_conditioner_provider(kw["dim"], "cpu", kw)
     kw["fuser"] = rloaders.get_condition_fuser(kw)
     del kw["conditioners"]
-    torch.manual_seed(2)
     rag_lm = RLMModel(device="cpu", dtype=torch.float64, **kw).eval()
     stt_kw = small_kw(rloaders, extra_heads_num_heads=3)
     stt_kw.pop("conditioners")
@@ -587,10 +589,12 @@ def check_moshirag():
         return got
 
     ins = write_inputs(3, 4, "rag")
-    # Make retrieval actually fire: use as <ret> the text token the tiny model emits most often.
-    probe = run(make(), ins[:1])[0][0][0]
-    ids = [int(t[2:]) for t in probe if t.startswith("▁t")]
-    rag_id = max(set(ids), key=ids.count) if ids else None
+    # Make retrieval actually fire: use as <ret> a text token the tiny model emits in EVERY clip (each probed
+    # alone), the most frequent such one. A token picked from clip 1 alone may never occur in clips 2-3.
+    probes = [[int(t[2:]) for t in run(make(), [p])[0][0][0] if t.startswith("▁t")] for p in ins]
+    common = set.intersection(*map(set, probes)) or set(probes[0])
+    ids = [i for p in probes for i in p]
+    rag_id = max(sorted(common), key=ids.count) if common else None
     leftover.clear()
     ok, first_ok, reused = reused_equals_fresh(lambda: make(rag_token_id=rag_id), run, ins, 1)
     fired = [r[0][2] for r in reused]
