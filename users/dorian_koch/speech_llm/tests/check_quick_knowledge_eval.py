@@ -85,7 +85,7 @@ print("[ok] summary schema matches LLMGrading (n/accuracy/avg_quality, per-categ
 p = os.path.realpath("output/benchmark/moshi_ft_a7_mix_monologue/transcription")
 if os.path.exists(p):
     with open(p) as fh:
-        data = [json.loads(l) for l in fh if l.strip()]
+        data = [json.loads(line) for line in fh if line.strip()]
     res = [
         {
             "binary_correct": alias_match(r.get("transcription", ""), r["answer"], r.get("aliases", []))[0],

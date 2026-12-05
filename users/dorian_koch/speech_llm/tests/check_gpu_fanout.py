@@ -465,7 +465,7 @@ def check_jsonl_merge_restores_clip_order(tmp):
         parts.append(p)
     out = Path(tmp, "out.jsonl")
     n = merge_jsonl_parts(out, parts)
-    rows = [json.loads(l) for l in out.read_text().splitlines()]
+    rows = [json.loads(line) for line in out.read_text().splitlines()]
     assert n == 19 and [r["index"] for r in rows] == [i for i in range(20) if i != 7], rows
     Path(tmp, "dup.part0").write_text(json.dumps({"index": 1}) + "\n")
     Path(tmp, "dup.part0.idx").write_text("1\n")

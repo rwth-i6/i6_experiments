@@ -30,7 +30,7 @@ MIN_DUR, N_ITER, OUT = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
 INIT = sys.argv[4] if len(sys.argv) > 4 else None
 K = "/e/project1/spell/koch13/"
 labels = [str(x) for x in np.load(K + "de_9h_table.npz", allow_pickle=True)["labels"]]
-LI = {l: i for i, l in enumerate(labels)}
+LI = {lbl: i for i, lbl in enumerate(labels)}
 SIL, UNK, V = LI["[space]"], LI["[UNKNOWN]"], len(labels)
 SIL_PEN = 5.0  # log-penalty for an inter-word silence, so silence is used only where the audio has one
 
@@ -78,11 +78,11 @@ def build(words):
     for i, w in enumerate(words):
         toks += [("ph", p) for p in w]
         toks.append(("sil", SIL))
-    for kind, l in toks:
+    for kind, lbl in toks:
         n = 1 if kind == "sil" else MIN_DUR
         tok_first.append(len(lab))
         for k in range(n):
-            lab.append(l)
+            lab.append(lbl)
             selfloop.append(k == n - 1)
             is_sil.append(kind == "sil")
         tok_last.append(len(lab) - 1)
@@ -184,7 +184,7 @@ for it in range(N_ITER):
         cut = np.flatnonzero(np.diff(fl)) + 1
         for seg in np.split(fl, cut):
             runs.setdefault(int(seg[0]), []).append(len(seg))
-    speech = [d for l, v in runs.items() if l != SIL for d in v]
+    speech = [d for lbl, v in runs.items() if lbl != SIL for d in v]
     floor = np.mean(np.array(speech) <= MIN_DUR) * 100  # share of phones at the minimum duration
     hist.append({"iter": it, "failed": failed, "floor_pct": float(floor), "median_dur": float(np.median(speech)),
                  "sil_frac": float(n[SIL] / n.sum())})

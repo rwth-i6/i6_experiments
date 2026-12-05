@@ -44,13 +44,13 @@ ck(
 )
 
 print("\nfilling from nothing")
-t, l = _apply_textstream_defaults(None, None, M)
+t, loss_cfg = _apply_textstream_defaults(None, None, M)
 ck(
     t.emit_epad is True and t.clamp_text_to_speech is True and t.onset_floor is True,
     "all three text knobs default True",
     str(t),
 )
-ck(l.norm == "weight", "loss_norm defaults to the paper denominator", str(l))
+ck(loss_cfg.norm == "weight", "loss_norm defaults to the paper denominator", str(loss_cfg))
 
 print("\nan explicit ablation must SURVIVE (that is why they are separate fields)")
 t2, _ = _apply_textstream_defaults(TextStream(onset_floor=False), None, M)

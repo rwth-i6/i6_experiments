@@ -60,7 +60,7 @@ phones.discard("spn")
 # Diverging here would not break the model (it finds [space] by name) but is how a silent
 # index mismatch between table rows and phonemizer output would later creep in.
 labels = sorted(list(phones) + [UNK_LAB, "[end]", SIL_LAB, "[start]"]) + ["[blank]"]
-idx = {l: i for i, l in enumerate(labels)}
+idx = {lbl: i for i, lbl in enumerate(labels)}
 SIL, UNK = idx[SIL_LAB], idx[UNK_LAB]
 NL = len(labels)
 print(f"vocab: {NL} labels ({len(phones)} phones + 5 specials)", flush=True)
@@ -107,7 +107,7 @@ print(f"textgrids: {len(tgs)}", flush=True)
 
 sums = np.zeros((NL, NMEL), dtype=np.float64)
 counts = np.zeros((NL,), dtype=np.int64)
-durs = {l: [] for l in labels}
+durs = {lbl: [] for lbl in labels}
 n_seq = n_miss = 0
 unmapped = {}
 
@@ -155,9 +155,9 @@ for i in range(NL):
     means[i] = (sums[i] / counts[i]) if counts[i] > 0 else gm
 np.savez(OUT + ".npz", means=means, labels=np.array(labels, dtype=object))
 
-med = {l: (float(np.median(durs[l]) / STEP) if durs[l] else 1.0) for l in labels}
+med = {lbl: (float(np.median(durs[lbl]) / STEP) if durs[lbl] else 1.0) for lbl in labels}
 np.savez(OUT + "_durations.npz",
-         medians=np.array([med[l] for l in labels], dtype="float32"),
+         medians=np.array([med[lbl] for lbl in labels], dtype="float32"),
          labels=np.array(labels, dtype=object))
 
 nz = counts > 0

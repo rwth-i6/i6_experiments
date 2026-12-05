@@ -198,11 +198,11 @@ def check_launcher_wiring():
     body = src.split("    def knowledge_probe_fn(step):")[1].split("    def assert_knowledge_probe_coverage")[0]
     after_gather = body.split("all_gather_object")[1]
     lines = after_gather.splitlines()
-    indent = lambda l: len(l) - len(l.lstrip())
-    i_inc = next(i for i, l in enumerate(lines) if '_kp["consecutive_failures"] += 1' in l)
-    i_main = next(i for i, l in enumerate(lines) if i > i_inc and l.strip() == "if is_main:")
+    indent = lambda line: len(line) - len(line.lstrip())
+    i_inc = next(i for i, line in enumerate(lines) if '_kp["consecutive_failures"] += 1' in line)
+    i_main = next(i for i, line in enumerate(lines) if i > i_inc and line.strip() == "if is_main:")
     i_fatal = next(
-        i for i, l in enumerate(lines) if 'if _kp["consecutive_failures"] >= KNOWLEDGE_PROBE_MAX_CONSECUTIVE' in l
+        i for i, line in enumerate(lines) if 'if _kp["consecutive_failures"] >= KNOWLEDGE_PROBE_MAX_CONSECUTIVE' in line
     )
     assert i_inc < i_main < i_fatal, "counter, then the rank-0 error record, then the fatal check"
     assert indent(lines[i_inc]) == indent(lines[i_main]) == indent(lines[i_fatal]), (
