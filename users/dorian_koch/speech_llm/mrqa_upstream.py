@@ -63,11 +63,9 @@ def average(values: Iterable[Optional[float]]) -> Optional[float]:
 
 
 def get_keyword_step_delay(
-    tokens: List[str] | None = None, timestamps: List[Dict[str, Any]] | None = None, keyword: str = ""
+    tokens: List[str] = [], timestamps: List[Dict[str, Any]] = [], keyword: str = ""
 ) -> Tuple[int, float, str]:
     """Index, delay and keyword where the keyword first completes in the token stream; (-1, -1, "") if absent."""
-    tokens = [] if tokens is None else tokens
-    timestamps = [] if timestamps is None else timestamps
     if not tokens and not timestamps:
         return -1, -1, ""
     if not keyword:
@@ -182,7 +180,9 @@ def parse_llama_questions(response: str | None) -> str | int | bool | None:
         parsed_response = re.findall(r"[Tt]he score is \[(Correct|Incorrect)\]", response)
         if len(parsed_response) > 0 and parsed_response[0] == "Correct":
             return 1
-        elif (len(parsed_response) > 0 and parsed_response[0] == "Incorrect") or "incorrect" in response.lower():
+        elif len(parsed_response) > 0 and parsed_response[0] == "Incorrect":
+            return 0
+        elif "incorrect" in response.lower():
             return 0
         elif "correct" in response.lower():
             return 1
