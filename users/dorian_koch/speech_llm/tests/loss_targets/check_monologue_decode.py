@@ -39,7 +39,7 @@ import sphn
 import torch
 
 from moshi_family import moshi_duplex, moshi_engine
-from moshi_family.rl import ppx_selfplay
+from moshi_family.rl.rollouts import ppx_selfplay
 from moshi_family.text_trace import TEXT_SPECIAL_IDS, decode_monologue
 
 FAILURES: list[str] = []

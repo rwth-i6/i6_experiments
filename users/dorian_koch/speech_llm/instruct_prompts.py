@@ -2,7 +2,7 @@
 
 Instruct datasets as RL training data. GRPO needs PROMPTS (the reply is
 sampled from the policy and judged), so only the user turn is synthesised; the dataset's own reply is kept as the
-judge's REFERENCE (``moshi_family.rl.instruct_reward``). Sources: human-written requests with human replies and
+judge's REFERENCE (``moshi_family.rl.rewards.instruct_reward``). Sources: human-written requests with human replies and
 permissive licences (checked on their dataset cards 2026-10-03):
 
   dolly15k   databricks/databricks-dolly-15k, CC BY-SA 3.0. Categories kept: open_qa, general_qa, brainstorming,
@@ -20,7 +20,7 @@ kept/dropped examples go to ``examples.jsonl``.
 Multi-turn threads (2026-10-11): ``LoadInstructThreads`` (oasst2 rank-0 paths with 2-3 user turns) ->
 ``InstructThreadPrep`` (one LLM call per THREAD: keep only threads whose follow-ups make sense after any reasonable
 reply; every turn rewritten as speech with its own reference) -> the same TTS. One row per user turn, a thread's turns
-consecutive, plus ``thread_id`` / ``turn`` / ``n_turns`` (``moshi_family.rl.knowledge_segments.InstructThreadSource``).
+consecutive, plus ``thread_id`` / ``turn`` / ``n_turns`` (``moshi_family.rl.data.knowledge_segments.InstructThreadSource``).
 """
 
 from __future__ import annotations

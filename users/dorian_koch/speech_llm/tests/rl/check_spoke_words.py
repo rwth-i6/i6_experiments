@@ -2,7 +2,7 @@
 
 Why (duplication audit item 7f, 2026-10-12: everything uses >= 1 word): eval ``spoke`` counted whitespace
 tokens (``evalstats.n_words`` / ``read_benchmarks.py``), the RL length term counts ``[A-Za-z0-9']+`` runs
-(``moshi_family/rl/knowledge_reward.count_words``). Over 244,526 saved replies, 142 had >= 1 whitespace token but 0
+(``moshi_family/rl/rewards/knowledge_reward.count_words``). Over 244,526 saved replies, 142 had >= 1 whitespace token but 0
 regex words -- all punctuation ('... ... ...', '--') or non-Latin-only Whisper output ('ご視聴ありがとうございました',
 'Продолжение следует...'), none judged correct -- so the ledger called them "spoke". Now ``evalstats.n_words`` is a
 a standalone COPY of ``text_scoring.count_words`` (evalstats is a single file synced next to ``read_benchmarks.py``: it
@@ -110,7 +110,7 @@ def ast_word_pattern(path, name="_WORD"):
 
 def check_parity(es_path):
     sys.path.insert(0, str(FD))
-    from moshi_family.rl import knowledge_reward as kr
+    from moshi_family.rl.rewards import knowledge_reward as kr
 
     # evalstats (a sandbox copy) must import ITS ``text_scoring``, not the cached real one
     sys.modules.pop("text_scoring", None)

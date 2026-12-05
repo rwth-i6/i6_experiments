@@ -1,4 +1,4 @@
-"""Guard: self-play GRPO on PersonaPlex (``rl.ppx_selfplay`` + ``rl.selfplay_reward``) samples the conversations the
+"""Guard: self-play GRPO on PersonaPlex (``rl.rollouts.ppx_selfplay`` + ``rl.rewards.selfplay_reward``) samples the conversations the
 self-play benchmark samples, scores them under the distribution it sampled from, and routes each side's update to that
 side's policy.
 
@@ -29,7 +29,7 @@ lengths (and different lengths across rows):
      stops``), and inside a scenario a stopped row's targets after its end are PAD and it trains nothing there (tokens nor PAD
      weight) while the others run on. CAN FAIL: stop off, or speech, -> no stop; the old call-wide rule ->
      conversations end late; the post-end padding dropped, or the own-end cutoff dropped (each caught on its own).
-  7. WEB CHANNEL (``partner["web"]``, ``rl.web_channel``). On codes a 160 ms delay: what each side's LMGen is fed at
+  7. WEB CHANNEL (``partner["web"]``, ``rl.rollouts.web_channel``). On codes a 160 ms delay: what each side's LMGen is fed at
      step t == its partner's output of t - 3 (none: t - 1); the probe hears as before. CAN FAIL: the codes channel
      unset -> not delayed.
   8. OVERLAPPED ROUND TRIP (the web spec's ``overlap``, rl_v2.md "Overlapped channel"). With a Mimi round trip and a
@@ -61,11 +61,11 @@ from moshi_family.personaplex import selfplay as sp
 from moshi_family.personaplex.components import encode_system_prompt
 from moshi_family.personaplex.models import loaders
 from moshi_family.personaplex.models.lm import LMGen, LMModel
-from moshi_family.rl import ppx_selfplay as ps
-from moshi_family.rl import selfplay_rollouts as spr
-from moshi_family.rl.ppx_policy import TARGET_ROW
+from moshi_family.rl.rollouts import ppx_selfplay as ps
+from moshi_family.rl.rollouts import selfplay_rollouts as spr
+from moshi_family.rl.rollouts.ppx_policy import TARGET_ROW
 from moshi_family.rl.rollout import AXIS_SELFPLAY, Segment
-from moshi_family.rl.selfplay_reward import (
+from moshi_family.rl.rewards.selfplay_reward import (
     SelfPlayJudgeReward,
     parse_reply,
     render_message,
@@ -255,10 +255,10 @@ def check_logprob():
         gen = ps.PpxSelfPlayGenerator(
             [make_model(sampling=True)], num_samples=2, convs_per_call=6, conversation_s=CONV_S
         )
-        import moshi_family.rl.ppx_selfplay as mod
+        import moshi_family.rl.rollouts.ppx_selfplay as mod
 
         orig = mod.PpxSelfPlayGenerator._batch
-        assert "_batch" not in mod.PpxSelfPlayGenerator.__dict__, "the driver (rl.selfplay_rollouts) owns _batch"
+        assert "_batch" not in mod.PpxSelfPlayGenerator.__dict__, "the driver (rl.rollouts.selfplay_rollouts) owns _batch"
         keep = []
 
         def _batch(self, seg, side, conv, rows, ends=None, score=True):
@@ -429,7 +429,7 @@ def check_dialogue_imports():
     """The benchmark modules' and the reward's real imports provide the shared names (and a dropped name fails)."""
     judge_src = _read(os.path.join(I6, "selfplay_judge.py"))
     bench_src = _read(os.path.join(I6, "selfplay_bench.py"))
-    reward_src = _read(os.path.join(FD, "moshi_family", "rl", "selfplay_reward.py"))
+    reward_src = _read(os.path.join(FD, "moshi_family", "rl", "rewards", "selfplay_reward.py"))
     need_j, need_b = {"EMPTY_TRANSCRIPT", "two_sided_transcript"}, {"parse_reply"}
     need_r = need_j | need_b
     check("selfplay_judge binds EMPTY_TRANSCRIPT + two_sided_transcript from dialogue_text on every import path",
@@ -604,7 +604,7 @@ def check_early_stop():
         if all_silent:
             ps.TEXT_SPECIAL_IDS = frozenset(range(KW["text_card"] + 8))
         orig, keep = ps.PpxSelfPlayGenerator._batch, []
-        assert "_batch" not in ps.PpxSelfPlayGenerator.__dict__, "the driver (rl.selfplay_rollouts) owns _batch"
+        assert "_batch" not in ps.PpxSelfPlayGenerator.__dict__, "the driver (rl.rollouts.selfplay_rollouts) owns _batch"
 
         def _batch(self, seg, side, conv, rows, ends=None, score=True):
             b = orig(self, seg, side, conv, rows, ends, score)
@@ -741,7 +741,7 @@ def check_early_stop():
 
 # ---- 7. web channel ------------------------------------------------------------------------------------------------
 def check_web():
-    """``partner["web"]`` (``rl.web_channel``) on codes (no round trip): a 160 ms delay makes what each side's LMGen is
+    """``partner["web"]`` (``rl.rollouts.web_channel``) on codes (no round trip): a 160 ms delay makes what each side's LMGen is
     fed at step t its partner's output of step t - 1 - 2 (without it: t - 1); the probe hears as before. CAN FAIL: the
     generator's codes channel unset. (The round trip's channel: ``test_web_channel``.)"""
     segs = scenario_pairs()
@@ -800,7 +800,7 @@ class RoundMimi(StubMimi):
 
 def check_overlap():
     """``overlap`` == the plain round trip with each side's output one frame late (module docstring, section 8)."""
-    from moshi_family.rl.partner_channel import PartnerChannel
+    from moshi_family.rl.rollouts.partner_channel import PartnerChannel
 
     segs = scenario_pairs()
     web = {"gain": {"prob": 1.0, "db": [-3.0, 3.0]}, "opus": {"prob": 0.6}, "ns": {"prob": 0.5},

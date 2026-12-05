@@ -159,7 +159,7 @@ from i6_experiments.users.dorian_koch.speech_llm import finetune_adapters as FA 
 from moshi_family import salad_teacher as ST  # noqa: E402
 from moshi_family import train_data_common as TDC  # noqa: E402
 from moshi_family.modules import lora as LORA  # noqa: E402
-from moshi_family.rl.text_teacher import N_SPECIAL, qctx_prompt, renorm_content  # noqa: E402
+from moshi_family.rl.rewards.text_teacher import N_SPECIAL, qctx_prompt, renorm_content  # noqa: E402
 from moshi_family.train_data_common import normalize_alignments  # noqa: E402
 
 #: the launcher's weights for the guard's run (loss_norm weight, EPAD at 1.0, user semantic 1.0)

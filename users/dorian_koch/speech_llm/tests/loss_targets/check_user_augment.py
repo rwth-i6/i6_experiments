@@ -665,7 +665,7 @@ check(
     and "codec_prob=knobs.aug_codec_prob" in _launcher,
     "base-Moshi launcher reads aug_telephone_prob / aug_codec_prob and passes them to UserAugmentCfg",
 )
-from moshi_family.rl import partner_channel  # noqa: E402
+from moshi_family.rl.rollouts import partner_channel  # noqa: E402
 
 for k in ("telephone_prob", "codec_prob"):
     try:

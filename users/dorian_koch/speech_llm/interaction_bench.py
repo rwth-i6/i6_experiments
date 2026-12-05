@@ -287,7 +287,7 @@ class InteractionBenchGrade(Job):
         cmd = [self.grader_python.get(), "-m", "interaction_bench.grade", "--upstream", self.code_dir.get_path(),
                "--tree", self.out_tree.get_path(), "--out_summary", self.out_summary.get_path(),
                "--nemo_python", self.nemo_python.get(),
-               "--parakeet_worker", os.path.join(fd, "moshi_family", "rl", "parakeet_worker.py")]  # fmt: skip
+               "--parakeet_worker", os.path.join(fd, "moshi_family", "rl", "asr", "parakeet_worker.py")]  # fmt: skip
         if self.runs is not None:
             cmd += ["--runs", self.runs.get_path()]
         else:

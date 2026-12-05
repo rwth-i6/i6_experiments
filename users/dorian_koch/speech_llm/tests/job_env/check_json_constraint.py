@@ -12,7 +12,7 @@ request form now.
      ``speech_llm`` package or the full_duplex package (AST over every .py, tests excluded). CAN FAIL: the scanner
      flags a mutant source that sends ``extra_body={"guided_json": S}``.
   2. HELPER. ``json_schema_format(S, n)`` == ``{"response_format": {"type": "json_schema", "json_schema": {"name": n,
-     "schema": S}}}`` (the training self-play judge's form, ``moshi_family/rl/selfplay_reward.py``, also checked
+     "schema": S}}}`` (the training self-play judge's form, ``moshi_family/rl/rewards/selfplay_reward.py``, also checked
      by AST: it must pass ``response_format`` with type ``json_schema``).
   3. COHERENCE JOB. the real ``SelfPlayCoherenceJudge.run`` with a stub server/client: v2 (default) sends the
      schema as response_format and no extra_body; ``judge_version=1`` and ``guided_json=False`` send no constraint;
@@ -105,7 +105,7 @@ check(
     == {"response_format": {"type": "json_schema", "json_schema": {"name": "n", "schema": S}}},
     "json_schema_format builds response_format json_schema",
 )
-rw = Path(os.path.join(fd, "moshi_family", "rl", "selfplay_reward.py")).read_text()
+rw = Path(os.path.join(fd, "moshi_family", "rl", "rewards", "selfplay_reward.py")).read_text()
 forms = [
     n
     for n in ast.walk(ast.parse(rw))

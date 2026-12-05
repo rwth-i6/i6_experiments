@@ -51,7 +51,7 @@ def drive(sp_judge: str, visible: str, run=None):
         yield f"http://localhost:{1000 + len(servers)}/v1"
 
     def fake_launch(j, adapter):
-        from moshi_family.rl import quality
+        from moshi_family.rl.rewards import quality
 
         env = {k: os.environ.get(k) for k in ENV_KEYS}
         n = len(env["CUDA_VISIBLE_DEVICES"].split(","))

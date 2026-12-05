@@ -1,4 +1,4 @@
-"""Guard: PersonaPlex GRPO log-probs (``rl.ppx_policy``) are the sampling distribution, frame for frame.
+"""Guard: PersonaPlex GRPO log-probs (``rl.rollouts.ppx_policy``) are the sampling distribution, frame for frame.
 
 The knowledge GRPO computes pi_old / pi_theta / pi_ref by ONE teacher-forced pass over what the streaming engine fed
 the backbone (recorded prompt-phase embeddings -- incl. the ``.pt`` voice-embedding replay -- then the recorded user-
@@ -34,7 +34,7 @@ import torch
 
 from moshi_family.personaplex.models import loaders
 from moshi_family.personaplex.models.lm import LMGen, LMModel
-from moshi_family.rl.ppx_policy import TARGET_ROW, PpxRolloutGenerator
+from moshi_family.rl.rollouts.ppx_policy import TARGET_ROW, PpxRolloutGenerator
 from moshi_family.rl.rollout import AXIS_KNOWLEDGE, Segment
 from moshi_family.train_data_common import TEXT_PADDING_ID
 
@@ -160,7 +160,7 @@ def run(mutant: str | None = None):
 
 
 def main():
-    import moshi_family.rl.ppx_policy as pp
+    import moshi_family.rl.rollouts.ppx_policy as pp
 
     # expose the per-row sampling log-probs on the batch for this guard (the real stats keep only the summary)
     orig = pp.PpxRolloutGenerator._batch

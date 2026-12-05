@@ -1,4 +1,4 @@
-"""Guard: ONE Seamless-transcript parser (``full_duplex/transcript_util.py``) for ``moshi_family/rl/seamless_corpus.py``
+"""Guard: ONE Seamless-transcript parser (``full_duplex/transcript_util.py``) for ``moshi_family/rl/data/seamless_corpus.py``
 and ``separation/benchmark_main.py`` (external-review refactor #10, 2026-12-01).
 
   [1] PARITY: the verbatim pre-refactor ``utterances_from_transcript`` (the OLD copy below) against the shared one, on
@@ -107,7 +107,7 @@ def mutant(obj):  # no longer skips end <= start
 check(not new_ok(mutant, objs), "CAN FAIL: a parser that keeps end <= start differs")
 
 print("[2] one definition")
-for rel in ("moshi_family/rl/seamless_corpus.py", "separation/benchmark_main.py"):
+for rel in ("moshi_family/rl/data/seamless_corpus.py", "separation/benchmark_main.py"):
     src = (FD / rel).read_text()
     check("utterances_from_transcript" not in function_defs(FD / rel), f"{rel}: does not define it")
     check(imports_util(src), f"{rel}: imports transcript_util")
@@ -118,7 +118,7 @@ check(
     "CAN FAIL: the detector flags a re-added copy",
 )
 try:
-    import moshi_family.rl.seamless_corpus as SC
+    import moshi_family.rl.data.seamless_corpus as SC
 
     check(
         SC.utterances_from_transcript is transcript_util.utterances_from_transcript,

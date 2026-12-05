@@ -159,7 +159,7 @@ class SeamlessAudioDownloadJob(Job):
 
     def run(self):
         lib_parent = _moshi_family_pythonpath()
-        script = os.path.join(lib_parent, "moshi_family", "rl", "seamless_download_main.py")
+        script = os.path.join(lib_parent, "moshi_family", "rl", "data", "seamless_download_main.py")
         shard_json = os.path.join(self.shards_dir.get(), f"{self.shard_index}.json")
         args = [
             "--shard_json",
@@ -274,7 +274,7 @@ class SeamlessSegmentEncodeJob(Job):
 
     def run(self):
         lib_parent = _moshi_family_pythonpath()
-        script = os.path.join(lib_parent, "moshi_family", "rl", "seamless_encode_main.py")
+        script = os.path.join(lib_parent, "moshi_family", "rl", "data", "seamless_encode_main.py")
         args = [
             "--audio_dir",
             self.audio_dir.get(),
@@ -343,7 +343,7 @@ def seamless_codes_data_dir(
     silence_tail_s: float = 0.0,
 ) -> tk.Path:
     """Build index -> sharded download -> merge -> encode and return the per-axis codes ``data_dir``
-    (consumed by ``rl.segments.CodesSegmentSource`` via ``RLFinetune(segment_source="codes")``)."""
+    (consumed by ``rl.data.segments.CodesSegmentSource`` via ``RLFinetune(segment_source="codes")``)."""
     silence_tail_s = normalize_silence_tail_s(silence_tail_s)
     audio_dir = seamless_audio_dir(
         venv_python_path=venv_python_path,

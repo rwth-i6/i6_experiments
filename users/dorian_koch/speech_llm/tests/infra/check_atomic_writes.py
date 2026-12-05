@@ -24,7 +24,7 @@ import sys
 import tempfile
 
 SITES = {
-    "recipe/speech_llm/full_duplex/moshi_family/rl/seamless_download_main.py": [
+    "recipe/speech_llm/full_duplex/moshi_family/rl/data/seamless_download_main.py": [
         r'str\(flac\) \+ "\.tmp"',
         r"os\.replace\(str\(flac\) \+ \"\.tmp\", flac\)",
         r"os\.replace\(tj,",
@@ -206,7 +206,7 @@ bad = {path: m for path, pats in SITES.items() if (m := missing(Path(path).read_
 if not ensure_ok:
     bad["ensure_json"] = ["truncated file reused"]
 old = 'sf.write(\n    str(out / "audio" / f"{file_id}.flac"),\n'
-assert missing(old, SITES["recipe/speech_llm/full_duplex/moshi_family/rl/seamless_download_main.py"]), "cannot fail"
+assert missing(old, SITES["recipe/speech_llm/full_duplex/moshi_family/rl/data/seamless_download_main.py"]), "cannot fail"
 print("  ok   can fail: the pre-fix seamless writer is flagged")
 for path, m in bad.items():
     print(f"  FAIL {os.path.basename(path)}: no atomic write ({m})")

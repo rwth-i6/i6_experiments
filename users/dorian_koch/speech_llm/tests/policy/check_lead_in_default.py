@@ -47,10 +47,10 @@ KNOWLEDGE_SITES = {
     "speech_llm/full_duplex/moshi_family/moshi_engine.py::run_pairs",
     "speech_llm/full_duplex/moshi_family/kame_engine.py::run_pairs",
     "speech_llm/full_duplex/moshi_family/knowledge_probe.py::run_knowledge_probe",
-    "speech_llm/full_duplex/moshi_family/rl/knowledge_segments.py::LEAD_IN_S",
+    "speech_llm/full_duplex/moshi_family/rl/data/knowledge_segments.py::LEAD_IN_S",
     "speech_llm/full_duplex/moshi_family/haru/rl.py::HaruRolloutGenerator.__init__",
-    "speech_llm/full_duplex/moshi_family/rl/ppx_policy.py::PpxRolloutGenerator.__init__",
-    "speech_llm/full_duplex/moshi_family/rl/moshi_policy.py::MoshiRolloutGenerator.__init__",
+    "speech_llm/full_duplex/moshi_family/rl/rollouts/ppx_policy.py::PpxRolloutGenerator.__init__",
+    "speech_llm/full_duplex/moshi_family/rl/rollouts/moshi_policy.py::MoshiRolloutGenerator.__init__",
     "speech_llm/full_duplex/flmaudio/offline_inference.py::--lead_in_s",
     "speech_llm/full_duplex/sis_recipe/doriank/tracks/persona/track_persona_depth.py::BASE_LEAD_IN_S",
     "i6_experiments/users/dorian_koch/speech_llm/speech_inference.py::DEFAULT_LEAD_IN_S",
@@ -68,9 +68,9 @@ LITERAL_OK = {
     "i6_experiments/users/dorian_koch/moshi_offline_inference.py::--lead_in_s": "fork-era driver, frozen",
     "i6_experiments/users/dorian_koch/personaplex_offline_inference.py::--lead_in_s": "fork-era driver, frozen",
     # RL: imported by running arms; pointed at the constant on branch audit8-rl (merge after the arms finish)
-    "speech_llm/full_duplex/moshi_family/rl/knowledge_segments.py::LEAD_IN_S": "RL, see branch audit8-rl",
-    "speech_llm/full_duplex/moshi_family/rl/ppx_policy.py::PpxRolloutGenerator.__init__": "RL, branch audit8-rl",
-    "speech_llm/full_duplex/moshi_family/rl/moshi_policy.py::MoshiRolloutGenerator.__init__": "RL, branch audit8-rl",
+    "speech_llm/full_duplex/moshi_family/rl/data/knowledge_segments.py::LEAD_IN_S": "RL, see branch audit8-rl",
+    "speech_llm/full_duplex/moshi_family/rl/rollouts/ppx_policy.py::PpxRolloutGenerator.__init__": "RL, branch audit8-rl",
+    "speech_llm/full_duplex/moshi_family/rl/rollouts/moshi_policy.py::MoshiRolloutGenerator.__init__": "RL, branch audit8-rl",
 }
 CLIP_MODE = (0.0, None)
 
@@ -215,11 +215,11 @@ def check(overrides: dict[str, str] | None = None) -> tuple[list[str], int]:
 #: (path under recipe/, old, new, what, expected substring)
 MUTATIONS = [
     (
-        "speech_llm/full_duplex/moshi_family/rl/knowledge_segments.py",
+        "speech_llm/full_duplex/moshi_family/rl/data/knowledge_segments.py",
         ("LEAD_IN_S = 2.0", "LEAD_IN_S = DEFAULT_LEAD_IN_S"),  # main / after branch audit8-rl
         "LEAD_IN_S = 1.5",
         "RL training lead-in drifts from the benchmark's",
-        "rl/knowledge_segments.py::LEAD_IN_S: lead-in 1.5",
+        "rl/data/knowledge_segments.py::LEAD_IN_S: lead-in 1.5",
     ),
     (
         "speech_llm/full_duplex/moshi_family/moshi_engine.py",

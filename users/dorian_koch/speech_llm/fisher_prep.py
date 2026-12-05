@@ -758,7 +758,7 @@ class FisherTwoSidedCodes(Job):
             self.asr_python.get(),
             _fisher_worker(),
             ["words", *self._common(),
-             "--parakeet_worker", os.path.join(moshi_family_lib_parent(), "moshi_family", "rl", "parakeet_worker.py"),
+             "--parakeet_worker", os.path.join(moshi_family_lib_parent(), "moshi_family", "rl", "asr", "parakeet_worker.py"),
              "--model", self.asr_model, "--batch", self.asr_batch, "--out", self.out_words.get_path(), "--work", "words_work"],
             log_label="Fisher two-sided words (Parakeet)",
             env_hook=no_pythonpath,

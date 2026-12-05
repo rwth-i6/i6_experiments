@@ -82,10 +82,10 @@ ALLOWLIST = {
         + "; the whole module is byte-identical, pinned by check_clip_codec.py"
         for fn in ("decode_row", "encode_exact", "wav_to_flac")
     },
-    frozenset({f"{DK}speech_llm/worker_io.py:read_msg", f"{MF}rl/asr_worker.py:read"}): _CROSS_REPO
+    frozenset({f"{DK}speech_llm/worker_io.py:read_msg", f"{MF}rl/asr/asr_worker.py:read"}): _CROSS_REPO
     + " (worker_io: speech_annotate / ru_stress / qwen3_tts workers; asr_worker: itself, parakeet_worker and "
     "interaction_bench.asr, which load it by path)",
-    frozenset({f"{DK}speech_llm/worker_io.py:write_msg", f"{MF}rl/asr_worker.py:write"}): _CROSS_REPO
+    frozenset({f"{DK}speech_llm/worker_io.py:write_msg", f"{MF}rl/asr/asr_worker.py:write"}): _CROSS_REPO
     + " (as read_msg)",
     frozenset({f"{DK}speech_llm/row_filters.py:merge_runs", f"{MF}openyap_common.py:turn_stats.merge"}): _CROSS_REPO
     + " (openyap_common: loaded by path in the Open Yap workers, stdlib + numpy only)",

@@ -166,7 +166,10 @@ check(
 )
 check(all(TS.wer(a, b) == OLD_wer(a, b) for a, b in LISTS), "text_scoring.wer")
 
-from moshi_family.rl import aux_tasks, forced_choice, knowledge_reward, ppx_policy  # noqa: E402
+from moshi_family.rl.data import aux_tasks  # noqa: E402
+from moshi_family.rl import forced_choice  # noqa: E402
+from moshi_family.rl.rewards import knowledge_reward  # noqa: E402
+from moshi_family.rl.rollouts import ppx_policy  # noqa: E402
 
 check(
     all(aux_tasks.words(t) == OLD_words(t) for t in TEXTS)
@@ -283,9 +286,9 @@ def defs(path):
 
 bad = []
 for rel in (
-    "moshi_family/rl/aux_tasks.py",
-    "moshi_family/rl/ppx_policy.py",
-    "moshi_family/rl/knowledge_reward.py",
+    "moshi_family/rl/data/aux_tasks.py",
+    "moshi_family/rl/rollouts/ppx_policy.py",
+    "moshi_family/rl/rewards/knowledge_reward.py",
     "moshi_family/rl/forced_choice.py",
     "moshi_family/eval_voice_codes.py",
 ):
@@ -324,7 +327,8 @@ check(
     "CAN FAIL: a re-added word pattern is detected",
 )
 check(
-    "_GARBLE_RUN" not in (FD / "moshi_family/rl/ppx_policy.py").read_text(), "no private garble pattern in ppx_policy"
+    "_GARBLE_RUN" not in (FD / "moshi_family/rl/rollouts/ppx_policy.py").read_text(),
+    "no private garble pattern in ppx_policy",
 )
 with tempfile.TemporaryDirectory() as _td:
     _tmp = Path(_td) / "copy.py"

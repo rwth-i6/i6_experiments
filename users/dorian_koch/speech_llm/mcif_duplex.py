@@ -261,7 +261,7 @@ class McifDuplexClips(Job):
 
 class McifDuplexTranscribe(Job):
     """The spoken replies (a ``SpeechInference`` clip store) transcribed per target language (``ASR_BY_LANG``):
-    Parakeet v3 (``moshi_family/rl/parakeet_worker.py``, NeMo venv) or Qwen3-ASR with the language forced
+    Parakeet v3 (``moshi_family/rl/asr/parakeet_worker.py``, NeMo venv) or Qwen3-ASR with the language forced
     (``speech_annotate_worker.py``, annotate venv). A clip shared by several languages (an unprompted model) is
     transcribed once per backend. Output ``transcripts.json``: ``{clip: {backend: text}}``."""
 

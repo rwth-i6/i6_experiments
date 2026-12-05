@@ -3,7 +3,7 @@
 Checks, each through the real code:
 * [qe_reply] every spoken QE answer (``QE_REPLIES``) is read as its letter by the RL reward's speech parser
   (``iwslt.tasks.qe_choice_speech``); the bracket form's text stream by ``qe_choice_text``, its speech by the speech one.
-* [rl_probe] ``iwslt.sft.rl_probe_rows`` == the RL source's probe rows (``moshi_family.rl.iwslt_source.IwsltItemSource``)
+* [rl_probe] ``iwslt.sft.rl_probe_rows`` == the RL source's probe rows (``moshi_family.rl.data.iwslt_source.IwsltItemSource``)
   on tiny instruct tables, for asr / s2tt / qe / sqa; ``iwslt.sft_jobs.RL_PROBE`` == the RL task set's own
   ``IwsltItems`` settings (``rl_spec.iwslt.iwslt_if_tasks``).
 * [items] ``build_items`` on tiny tables with a fake LLM: no item's segment is an RL probe segment; every cell
@@ -182,7 +182,7 @@ def _cols(dirs):
 def check_rl_probe(dirs):
     from types import SimpleNamespace
 
-    from moshi_family.rl.iwslt_source import IwsltItemSource
+    from moshi_family.rl.data.iwslt_source import IwsltItemSource
     from speech_llm.full_duplex.iwslt import sft as S
     from speech_llm.full_duplex.iwslt import sft_jobs as J
     from speech_llm.full_duplex.rl_spec.iwslt import iwslt_if_tasks
@@ -422,7 +422,7 @@ def check_speech():
 
 
 def check_voices():
-    import moshi_family.rl.seamless_asr as sa
+    import moshi_family.rl.asr.seamless_asr as sa
 
     from speech_llm.full_duplex.iwslt import sft_speak as W
 
@@ -469,7 +469,7 @@ def check_voices():
 
 
 def check_empty():
-    import moshi_family.rl.seamless_asr as sa
+    import moshi_family.rl.asr.seamless_asr as sa
     from datasets import load_from_disk
 
     from speech_llm.full_duplex.iwslt import sft_speak as W

@@ -6,7 +6,7 @@ stores may hold a row's samples as ``audio_flac`` (exact FLAC PCM_16, ``clip_cod
 This writes the same clips in three layouts -- old float, FLAC-only, hybrid (int16-valued rows FLAC, one non-int16
 row kept as floats) -- and drives the real readers on each: ``clip_store.open_clips`` / ``materialise_clips``
 (bit-identical arrays, byte-identical wavs), ``moshi_family.offline_cli._materialise_arrow_clips`` (byte-identical
-wavs: all offline drivers read through it), ``rl.knowledge_segments.KnowledgeQuestionSource.segment`` (identical
+wavs: all offline drivers read through it), ``rl.data.knowledge_segments.KnowledgeQuestionSource.segment`` (identical
 ``user_pcm``) and the whisper worker's ``_LazyArrowClips`` (its class source, executed: the worker module itself
 imports faster_whisper). Also: the two ``clip_codec.py`` copies are byte-identical, and ``encode_exact`` refuses
 anything it could not store losslessly. Shown able to fail: the step-1 readers raise ``KeyError: 'audio'`` on the
@@ -126,7 +126,7 @@ def _check_readers(tmp, name, path, want):
     for i in want:
         assert filecmp.cmp(f"{ref}/{i}.wav", f"{m}/{i}.wav", shallow=False), f"{name}: materialise_clips clip {i}"
         assert filecmp.cmp(ro / f"{i}.wav", o / f"{i}.wav", shallow=False), f"{name}: offline_cli clip {i}"
-    from moshi_family.rl.knowledge_segments import LEAD_IN_S, KnowledgeQuestionSource
+    from moshi_family.rl.data.knowledge_segments import LEAD_IN_S, KnowledgeQuestionSource
 
     lead = np.zeros(round(LEAD_IN_S * SR), dtype=np.float32)
 

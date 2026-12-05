@@ -1064,7 +1064,7 @@ def _render_haru_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: i
     written only when set, so arms without it keep their hash), ``resume_failed_rows`` (``row_item_stream``'s
     ``failed_rows_log``; absent = off), ``ddp_no_sync`` (one gradient all-reduce per step: ``TrainConfig.ddp_no_sync``;
     absent = off), ``fp32_master_keep_dtype`` (the fp32 master step through separate master params, so DDP keeps
-    all-reducing the LoRA: ``TrainConfig.fp32_master_keep_dtype``; absent = off), ``user_web`` (the user track through ``rl.web_channel``, a spec dict rendered as JSON; instead of
+    all-reducing the LoRA: ``TrainConfig.fp32_master_keep_dtype``; absent = off), ``user_web`` (the user track through ``rl.rollouts.web_channel``, a spec dict rendered as JSON; instead of
     ``aug_*``), ``item_workers`` (the CPU half of the reads in a process pool: an int or ``"auto"``; needs a per-item
     ``item_rng``), ``stop_at_step`` (stop there, the LR schedule still over ``max_steps``; absent = run to
     ``max_steps``), the user-text channel (``user_text_channel`` +

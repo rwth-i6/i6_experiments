@@ -46,9 +46,9 @@ from moshi_family.duplex.rollouts import DuplexRolloutGenerator
 from moshi_family.duplex.selfplay import selfplay_native
 from moshi_family.personaplex import duplex as pd
 from moshi_family.personaplex.duplex import PersonaPlexDuplex
-from moshi_family.rl import ppx_rollout as pr
-from moshi_family.rl.moshi_policy import MoshiRolloutGenerator
-from moshi_family.rl.ppx_rollout import TARGET_ROW
+from moshi_family.rl.rollouts import ppx_rollout as pr
+from moshi_family.rl.rollouts.moshi_policy import MoshiRolloutGenerator
+from moshi_family.rl.rollouts.ppx_rollout import TARGET_ROW
 from moshi_family.rl.rollout import AXES, AXIS_KNOWLEDGE, Segment
 from moshi_family.rl.tests.trainer import check_ppx_rollout_parity as kg
 from moshi_family.train_data_common import TEXT_PADDING_ID

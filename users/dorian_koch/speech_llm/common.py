@@ -222,7 +222,7 @@ _VLLM_MODEL_ARGS: dict[str, list[str]] = {
     # RL judge (2026-11-09 trial, sbatch judge_qwen38): thinking off server-side; text only; its linear-attention
     # layers need one Mamba cache block per running sequence (vLLM's default 1024 sequences refused to start on an
     # 80 GB card at 0.9, 326 fit; 128 leaves room at the RL judge card's 0.85 beside the ASR, ~4x the trial's 32 in
-    # flight); its own MTP layer drafts 2 tokens (~2.4 accepted per step). Sampling: rl.judge_call.
+    # flight); its own MTP layer drafts 2 tokens (~2.4 accepted per step). Sampling: rl.rewards.judge_call.
     "Qwen/Qwen3.8-27B": [
         "--max-model-len",
         "16384",
@@ -432,7 +432,7 @@ def json_schema_format(schema: dict, name: str = "reply") -> dict:
     and 0.30.0 (``vllm_venv_v030``) accept them with HTTP 200 and decode UNCONSTRAINED (0.30 logs a warning, 0.19
     only at debug). Every guided_json judge in this package (spj2, coherence, persona/profile/content prompts, safety
     labels, dialogue generation, self-play training scenarios) therefore ran unconstrained until 2026-10-12. The same
-    request form as the training self-play judge (``moshi_family/rl/selfplay_reward.py``). Guard:
+    request form as the training self-play judge (``moshi_family/rl/rewards/selfplay_reward.py``). Guard:
     ``tests/job_env/check_json_constraint.py``."""
     return {"response_format": {"type": "json_schema", "json_schema": {"name": name, "schema": schema}}}
 

@@ -1,4 +1,4 @@
-"""Guard: base-Moshi knowledge GRPO (``rl.moshi_policy``) samples like the benchmark and scores what it sampled.
+"""Guard: base-Moshi knowledge GRPO (``rl.rollouts.moshi_policy``) samples like the benchmark, scores what it sampled.
 
 Knowledge GRPO on base Moshi records what the streaming engine fed the
 backbone and computes pi_old / pi_theta / pi_ref by ONE teacher-forced ``forward_text`` over that recording. Two
@@ -34,9 +34,9 @@ import torch
 
 from moshi_family.models import loaders
 from moshi_family.models.lm import LMModel
-from moshi_family.rl import moshi_policy
-from moshi_family.rl.moshi_policy import MoshiRolloutGenerator
-from moshi_family.rl.ppx_policy import TARGET_ROW
+from moshi_family.rl.rollouts import moshi_policy
+from moshi_family.rl.rollouts.moshi_policy import MoshiRolloutGenerator
+from moshi_family.rl.rollouts.ppx_policy import TARGET_ROW
 from moshi_family.rl.rollout import AXIS_KNOWLEDGE, Segment
 from moshi_family.run_inference import InferenceState
 from moshi_family.train_data_common import TEXT_PADDING_ID

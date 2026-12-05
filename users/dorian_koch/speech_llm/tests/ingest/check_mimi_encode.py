@@ -107,7 +107,7 @@ def _old_silence_tail_codes(self, state):
 def _tail_vs_pcm_path(tail_fn, g=4, capture_s=12.0):
     from types import SimpleNamespace
 
-    from moshi_family.rl.generator import RolloutGenerator
+    from moshi_family.rl.rollouts.generator import RolloutGenerator
 
     mimi = ml.CheckpointInfo.from_hf_repo("kyutai/moshiko-pytorch-bf16").get_mimi(device="cpu")
     mimi.set_num_codebooks(8)

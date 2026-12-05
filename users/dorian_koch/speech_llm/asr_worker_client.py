@@ -1,5 +1,5 @@
 """The client side of the ``asr_worker`` protocol (8-byte little-endian length + pickle on stdin / stdout, first message
-``{"ready": True}``): a worker process (``moshi_family/rl/parakeet_worker.py`` in the NeMo venv,
+``{"ready": True}``): a worker process (``moshi_family/rl/asr/parakeet_worker.py`` in the NeMo venv,
 ``speech_annotate_worker.py`` in the annotate venv, ...) driven from another interpreter, and the call slicing that
 keeps every forward batch the same however a clip list is cut into calls.
 

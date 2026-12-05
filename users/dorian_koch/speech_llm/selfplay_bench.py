@@ -779,7 +779,7 @@ Answer with JSON only. Each reason is one sentence of at most 30 words:
 
 #: ``sp_reward_v3_timing`` (2026-10-26: the grader is told about long silences, speaking rate,
 #: whether the model was cut off, and the segment's total duration): ``sp_reward_v2`` plus a TIMING
-#: block the reward fills per conversation (``moshi_family.rl.selfplay_reward.timing_facts``: planned length, early
+#: block the reward fills per conversation (``moshi_family.rl.rewards.selfplay_reward.timing_facts``: planned length, early
 #: stop, last speech, joint silences >= 3 s, words/s per side, cut off at the end, overlaps) and one paragraph on using
 #: it. Why: the 1000-step multi-task run learned to say goodbye early and leave the rest of the slot silent, and the v2
 #: judge, which sees only the transcript, scored those conversations higher. "About 4 words per second" is my choice,
@@ -810,7 +810,7 @@ SP_REWARD_RUBRICS["sp_reward_v3_timing"] = {
 #: conversations, 1,250 of them with responsiveness <= 2), so it paid for ignoring the partner and its only signal
 #: punished repeating a detail back. Now 3 = nothing wrong but nothing taken up, 5 = proves it understood (several
 #: of the partner's specific details or questions taken up correctly); 4, 2 and 1 are my choice in between.
-#: ``moshi_family.rl.selfplay_reward.UPTAKE_MARKER`` is a phrase of this text: the start-up selftest then also
+#: ``moshi_family.rl.rewards.selfplay_reward.UPTAKE_MARKER`` is a phrase of this text: the start-up selftest then also
 #: requires the ``parallel`` conversation's understanding <= 3.
 _UPTAKE_UNDERSTANDING = """understanding_a: does A show that it understood what B said? Look at what A takes up from B -- repeats back, answers or builds on -- of the specific things B said (a name, number, date, place, item, request or question), and at every mistake in it: a misheard or misremembered detail (calling B by a wrong name, repeating a wrong number, date, place or item, confirming something B never said), or answering a question B did not ask. A mistake counts even when B corrects it afterwards.
 understanding_b: the same for B: does B show that it understood what A said?
@@ -854,7 +854,7 @@ def _clarified_text(base: str) -> str:
     return base.replace(_SILENT, _CLARIFIED_RULES).replace(_REASON_CAP, _REASON_SHORT)
 
 
-#: ``*_timed`` (2026-11-10): the rubric for the ``timed_turns_v1`` transcript (``moshi_family.rl.selfplay_reward.
+#: ``*_timed`` (2026-11-10): the rubric for the ``timed_turns_v1`` transcript (``moshi_family.rl.rewards.selfplay_reward.
 #: timed_turns_transcript``: lines with start and end time, not cut where both talk, the talk-over totals on top) plus a rule that long talking at the same time is a serious failure. Why: MT v4 late
 #: self-play talks over itself for ~half its speaking time (Open Yap human conversations: median 7%, p90 21%), and the
 #: ``turns_v1`` text alternated the overlapping speech in 4-word chunks, which reads as quick turn-taking. The
@@ -1996,7 +1996,7 @@ class SelfPlayScenarioGen(Job):
 
 
 class SelfPlayTrainScenarioSet(Job):
-    """The self-play GRPO TRAINING input (``moshi_family.rl.ppx_selfplay.SelfPlayScenarioSource``): one row per
+    """The self-play GRPO TRAINING input (``moshi_family.rl.rollouts.ppx_selfplay.SelfPlayScenarioSource``): one row per
     ``SelfPlayScenarioGen`` scenario (ids ``sptr:<category>:<name>``), the Minimal line prepended as in spj2, and a
     seeded voice pair per scenario drawn from ``voices`` (two distinct clips; clips are reused across scenarios)."""
 

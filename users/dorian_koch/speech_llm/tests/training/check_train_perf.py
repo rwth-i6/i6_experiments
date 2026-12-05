@@ -816,7 +816,7 @@ reset_flags()
 
 # ---------------------------------------------------------------------------------------------
 print("[10] RL: text-only log-prob forward")
-from moshi_family.rl import generator as rl_gen  # noqa: E402
+from moshi_family.rl.rollouts import generator as rl_gen  # noqa: E402
 
 _g = torch.Generator().manual_seed(6)
 RL_CODES = torch.randint(0, 50, (3, 17, 30), generator=_g)

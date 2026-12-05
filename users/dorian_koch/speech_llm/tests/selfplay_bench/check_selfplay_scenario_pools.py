@@ -984,7 +984,7 @@ print(
 
 # [8e] v1 set + every listener row once, read through the RL source ---------------------------------------------------
 sys.path.insert(0, os.path.join(SETUP_DIR, "recipe", "speech_llm", "full_duplex"))
-from moshi_family.rl.ppx_selfplay import SelfPlayScenarioSource  # noqa: E402
+from moshi_family.rl.rollouts.ppx_selfplay import SelfPlayScenarioSource  # noqa: E402
 
 v1d = os.path.join(lt, "v1")
 os.makedirs(v1d)

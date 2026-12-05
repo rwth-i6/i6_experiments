@@ -24,7 +24,7 @@ def parakeet_worker_path() -> str:
     """``speech_llm``'s Parakeet worker script (run by another interpreter; nothing is imported here)."""
     assert _SPEECH_LLM_SPEC is not None, "speech_llm was not importable when tts was imported"
     root = _SPEECH_LLM_SPEC.submodule_search_locations[0]
-    worker = os.path.join(root, "full_duplex", "moshi_family", "rl", "parakeet_worker.py")
+    worker = os.path.join(root, "full_duplex", "moshi_family", "rl", "asr", "parakeet_worker.py")
     assert os.path.exists(worker), worker
     return worker
 

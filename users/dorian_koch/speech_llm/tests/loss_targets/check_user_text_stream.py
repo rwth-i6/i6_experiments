@@ -340,7 +340,7 @@ def part_oracle_tokens():
 
 
 def part_refusal():
-    from moshi_family.rl.ppx_rollout import Recorder
+    from moshi_family.rl.rollouts.ppx_rollout import Recorder
 
     lm = tiny_lm()
     gen = LMGen(lm, device="cpu", use_sampling=True, user_stream=stream_for(lm))
