@@ -92,6 +92,35 @@ def _text_trace():
     return mod
 
 
+def _iwslt_tasks():
+    """``iwslt_tasks.py`` (stdlib only, ``full_duplex/``) loaded by path, like :func:`_text_trace`."""
+    import importlib.util
+
+    from .common import moshi_family_lib_parent
+
+    spec = importlib.util.spec_from_file_location(
+        "_mcif_iwslt_tasks", os.path.join(moshi_family_lib_parent(), "iwslt_tasks.py")
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def canonical_hyp(item: dict, hyp: str, source: str) -> str:
+    """The hypothesis as the scorer wants it. MCIF's own tasks (ASR / TRANS / QA) pass through unchanged; a QE item (an
+    IWSLT27 set) becomes ``[ANSWER: A|B]`` when the reply names one choice in a spoken form, else stays as is
+    (the scorer then counts it wrong). The bare letter counts for the speech transcript only."""
+    if str(item["task"]).upper() != "QE":
+        return hyp
+    return _iwslt_tasks().qe_canonical(hyp, alone=source == "speech") or hyp
+
+
+def asr_backend(item: dict) -> str:
+    """The reply ASR of an item: ``ASR_BY_LANG`` of its language, except QE (the reply is English whatever the target
+    language of the pair: ``iwslt_tasks.reply_lang``)."""
+    return ASR_BY_LANG["en" if str(item["task"]).upper() == "QE" else item["lang"]]
+
+
 def hyp_tag(item: dict) -> str:
     """``McifEvalJob``'s sequence tag: it takes the MCIF sample id from field 1."""
     return f"mcif/{item['id']}/{item['task']}-{item['lang']}"
@@ -113,7 +142,7 @@ def transcribe_replies(clips, items: list[dict], parakeet_python: str, annotate_
 
     need = {}  # backend -> {clip: language}
     for it in items:
-        need.setdefault(ASR_BY_LANG[it["lang"]], {})[it["clip"]] = it["lang"]
+        need.setdefault(asr_backend(it), {})[it["clip"]] = "en" if str(it["task"]).upper() == "QE" else it["lang"]
     out = {str(c): {} for b in need.values() for c in b}
     for backend, by_clip in sorted(need.items()):
         keys = sorted(by_clip)
@@ -168,9 +197,10 @@ def build_hyps(items: list[dict], text: dict, transcripts: dict, langs=MCIF_LANG
     for lang in langs:
         mine = [it for it in items if it["lang"] == lang]
         for s in SOURCES:
-            asr = ASR_BY_LANG[lang]
             h = {
-                hyp_tag(it): text[it["clip"]] if s == "text" else transcripts[str(it["clip"])][asr].strip()
+                hyp_tag(it): canonical_hyp(
+                    it, text[it["clip"]] if s == "text" else transcripts[str(it["clip"])][asr_backend(it)].strip(), s
+                )
                 for it in mine
             }
             hyps[(s, lang)] = h

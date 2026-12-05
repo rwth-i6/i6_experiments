@@ -16,6 +16,7 @@ start three driver processes that exit before any model loads).
 [7] the real drivers: base Moshi refuses ``--clip_prompts`` (no text-prompt channel: argparse exit 2); PersonaPlex and
     Haru accept it and fail on a clip without a prompt BEFORE loading a model.
 [8] a worker error during transcription, or a failed start handshake, is raised and the worker process is shut down (never left on the GPU).
+[11] ``canonical_hyp``: QE items get ``[ANSWER: X]`` from spoken replies (both sources), MCIF's tasks pass through.
 [9] ``mcif_score`` builds the real ``McifEvalJob`` whose scorer (``<dir of python_exe>/mcif_eval``, as its ``run``
     derives it) is an executable file: passing the venv's Variable put it at ``output/mcif_eval`` and every eval
     failed with FileNotFoundError (2026-12-01). Needs the built ``mcif_eval_venv``.
@@ -330,8 +331,44 @@ def c10():
           f"[10] the Parakeet worker is found from a job's work dir: {(r.stderr.strip().splitlines() or out or ['?'])[-1]}")
 
 
+def c11():
+    """QE items (an IWSLT27 set) are canonicalised to ``[ANSWER: X]``; MCIF's own tasks pass through untouched."""
+    from types import SimpleNamespace
+
+    qe = {"lang": "de", "id": "9", "task": "QE", "clip": 0}
+    replies = ("The answer is B.", "Translation B is better.", "I'd say B.", "A or B", "no idea", "[ANSWER: B]")
+    got = [md.canonical_hyp(qe, r, "text") for r in replies]
+    want = ["[ANSWER: B]"] * 3 + ["A or B", "no idea", "[ANSWER: B]"]
+    check(got == want, f"[11] QE text stream canonicalised: {got}")
+    check(md.canonical_hyp(qe, "B.", "speech") == "[ANSWER: B]" and md.canonical_hyp(qe, "B.", "text") == "B.",
+          "[11] the bare letter counts for the transcript only")  # fmt: skip
+    for task in ("ASR", "TRANS", "QA"):
+        txt = "The answer is B. Option A is better, I'd say A."
+        check(md.canonical_hyp({**qe, "task": task}, txt, "text") == txt, f"[11] {task}: untouched")
+    items = [qe, {**qe, "id": "10", "task": "QA"}]
+    hyps, _ = md.build_hyps(items, {0: "Option B."}, {"0": {"parakeet": "Answer B."}}, langs=("de",))
+    check(hyps[("text", "de")] == {"mcif/9/QE-de": "[ANSWER: B]", "mcif/10/QA-de": "Option B."}
+          and hyps[("speech", "de")]["mcif/9/QE-de"] == "[ANSWER: B]",
+          f"[11] build_hyps applies the hook per task: {hyps}")  # fmt: skip
+    zq = {**qe, "lang": "zh"}  # QE replies are English whatever the pair language: Parakeet, not Qwen3-ASR
+    h, _ = md.build_hyps([zq], {0: "x"}, {"0": {"parakeet": "The answer is B."}}, langs=("zh",))
+    check(h[("speech", "zh")] == {"mcif/9/QE-zh": "[ANSWER: B]"}, f"[11] zh-pair QE uses the English ASR: {h}")
+    # mutant: the old bracket-only parser behind the same hook must fail the spoken replies above
+    import re
+
+    old = SimpleNamespace(qe_canonical=lambda t, alone=True: (
+        f"[ANSWER: {m.group(1).upper()}]" if (m := re.search(r"\[\s*ANSWER\s*:\s*([AB])\s*\]", t or "", re.I)) else None))
+    real = md._iwslt_tasks
+    md._iwslt_tasks = lambda: old
+    try:
+        mut = [md.canonical_hyp(qe, r, "text") for r in replies]
+    finally:
+        md._iwslt_tasks = real
+    check(mut != want, f"[11] mutant (old bracket-only parser) is caught: {mut}")
+
+
 if __name__ == "__main__":
-    checks = (c1, c2, c3, c4, c5, c6, c7, c8, c9, c10)
+    checks = (c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11)
     only = sys.argv[1:]  # e.g. ``c9``: run just these checks
     unknown = set(only) - {c.__name__ for c in checks}
     if unknown:
