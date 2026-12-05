@@ -18,32 +18,20 @@ Models are read from the shared HF cache only (jobs run offline).
 
 import json
 import os
-import pickle
-import struct
 import sys
 
 import numpy as np
+
+try:  # imported as part of the package (tests)
+    from .worker_io import read_msg as read, write_msg as write
+except ImportError:  # run as a script under its job venv: the sibling file
+    from worker_io import read_msg as read, write_msg as write
 
 #: language ids (ISO 639-1, as ``--language``) -> the names Qwen3-ASR / -ForcedAligner take
 LANG_NAMES = {"zh": "Chinese", "en": "English", "de": "German", "fr": "French", "es": "Spanish", "it": "Italian",
               "pt": "Portuguese", "ru": "Russian", "ja": "Japanese", "ko": "Korean", "yue": "Cantonese"}  # fmt: skip
 #: what Qwen3-ForcedAligner aligns (its model card); Qwen3-ASR covers more
 ALIGNER_LANGS = frozenset(LANG_NAMES)
-
-
-def read(f):
-    head = f.read(8)
-    if len(head) < 8:
-        return None
-    (n,) = struct.unpack("<Q", head)
-    return pickle.loads(f.read(n))
-
-
-def write(f, obj) -> None:
-    b = pickle.dumps(obj, protocol=5)
-    f.write(struct.pack("<Q", len(b)))
-    f.write(b)
-    f.flush()
 
 
 def _text_norm():

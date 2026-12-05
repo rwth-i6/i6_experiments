@@ -148,7 +148,8 @@ def synthesize(model, items, slots=64):
 def check_worker(tmp):
     wd = Path(tmp) / "w"
     wd.mkdir()
-    shutil.copy(HERE / "qwen3_tts_worker.py", wd / "qwen3_tts_worker.py")
+    for sibling in ("qwen3_tts_worker.py", "worker_io.py", "clip_codec.py"):  # the worker imports worker_io
+        shutil.copy(HERE / sibling, wd / sibling)
     (wd / "qwen3_tts_fast.py").write_text(FAKE_Q3)
     v1, v2 = Path(tmp) / "a.wav", Path(tmp) / "b.wav"
     v1.write_bytes(b"")

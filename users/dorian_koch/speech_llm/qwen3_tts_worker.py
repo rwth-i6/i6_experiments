@@ -19,27 +19,16 @@ autograd on, so each call's KV cache stayed allocated; fixed there.)
 import gc
 import json
 import os
-import pickle
-import struct
 import sys
+
+try:  # imported as part of the package (tests)
+    from .worker_io import read_msg as read, write_msg as write
+except ImportError:  # run as a script under its job venv: the sibling file
+    from worker_io import read_msg as read, write_msg as write
 
 SR = 24000  # the rate the inference script renders at (``Tts.sr``)
 LANG = {"en": "English", "de": "German", "zh": "Chinese", "ru": "Russian", "fr": "French", "es": "Spanish",
         "it": "Italian", "pt": "Portuguese", "ja": "Japanese", "ko": "Korean", "auto": "Auto"}  # fmt: skip
-
-
-def read(f):
-    head = f.read(8)
-    if len(head) < 8:
-        return None
-    (n,) = struct.unpack("<Q", head)
-    return pickle.loads(f.read(n))
-
-
-def write(f, obj) -> None:
-    b = pickle.dumps(obj, protocol=5)
-    f.write(struct.pack("<Q", len(b)) + b)
-    f.flush()
 
 
 def ref_text(voice: str) -> str:

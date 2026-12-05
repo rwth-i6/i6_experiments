@@ -48,6 +48,7 @@ from sisyphus import Job, Task, tk
 from . import knowledge_benchmark as kb
 from . import selfplay_bench as sb
 from .common import worker_env
+from .worker_io import last_speech
 from .label_free_hash import label_free_hash, values_canon
 
 NEMOTRON_OMNI = "nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16"
@@ -139,16 +140,6 @@ def parse_audio_sp_reply(raw: str) -> dict:
             raise ValueError(f"{m}: empty reason")
         out[m] = {"score": s, "reason": reason[:SPJ2_REASON_CHARS]}
     return out
-
-
-def last_speech(y, sr, hop=0.02) -> float:
-    import numpy as np
-
-    n = int(sr * hop)
-    m = len(y) // n
-    db = 20 * np.log10(np.sqrt(np.mean(y[: m * n].reshape(m, n) ** 2, axis=1) + 1e-12))
-    act = np.flatnonzero(db > max(-45.0, np.percentile(db, 95) - 30.0))
-    return (act[-1] + 1) * hop if len(act) else 0.0
 
 
 def kappa(a, b) -> float:
