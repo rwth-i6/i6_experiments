@@ -712,6 +712,7 @@ def run_worker_script_per_gpu(
     n = len(gpus)
     if max_gpus is not None:
         n = min(n, max_gpus)
+    clear_progress_markers()  # a retry (maybe with another GPU count) starts its progress from zero
     if n <= 1:
         run_worker_script(
             python_exe,
@@ -1004,6 +1005,117 @@ def map_concurrent(fn, items, *, concurrency: int, progress_path: str | None = N
     return out
 
 
+def start_ticks(total: int, path: str = "progress.json") -> None:
+    """Worker-side: begin a run counted with :func:`tick_progress`: the {done: 0, total} marker at ``path`` and no
+    ticks of an earlier attempt. For loops that run in several processes (``datasets.map(num_proc=...)``), where one
+    counter cannot be shared. Failure-tolerant: progress is a display, never a reason to fail the job."""
+    import os
+
+    try:
+        path = os.path.abspath(path)
+        ticks = os.path.splitext(path)[0] + ".ticks"
+        if os.path.exists(ticks):
+            os.remove(ticks)
+        write_progress(0, total, path)
+    except OSError:
+        pass
+
+
+def clear_progress_markers(work: "str | None" = None, top_only: bool = False) -> None:
+    """Remove an earlier attempt's markers from the work dir (default: cwd): ``progress.json``, ``progress.ticks`` and,
+    unless ``top_only``, every per-GPU ``gpu<k>/progress.json`` (a retry with another GPU count would otherwise add the
+    dead attempt's shards to its own). Failure-tolerant."""
+    import glob
+    import os
+
+    work = work or os.getcwd()
+    names = ["progress.json", "progress.ticks"] + ([] if top_only else ["gpu*/progress.json"])
+    for name in names:
+        for p in glob.glob(os.path.join(work, name)):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+
+def tick_progress(path: str = "progress.ticks") -> None:
+    """Worker-side, any process: one item done = one byte appended to ``path`` (``O_APPEND`` is atomic across
+    processes). :func:`job_progress_fraction` reads the size of the ``.ticks`` file beside a ``progress.json`` as the
+    done count; the total comes from :func:`start_ticks`. ``path`` is absolute when the caller may have changed cwd."""
+    import os
+
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT)
+        try:
+            os.write(fd, b".")
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
+def ticked(fn, path: "str | None"):
+    """``fn`` that ticks :func:`tick_progress` at ``path`` after every call, success or not (an item that failed
+    still ends); ``fn`` itself when ``path`` is None. Thread- and process-safe."""
+    if not path:
+        return fn
+
+    def wrapped(*a, **kw):
+        try:
+            return fn(*a, **kw)
+        finally:
+            tick_progress(path)
+
+    return wrapped
+
+
+def progress_watcher(count, path: str = "progress.json", every: float = 20.0):
+    """Context manager for a worker whose items finish out of reach of ``write_progress`` (a subprocess that writes
+    files into node-local scratch): a daemon thread calls ``count() -> (done, total) | None`` every ``every`` seconds
+    and writes the marker when it changed. An exception in ``count`` or in the write is swallowed (progress is a
+    display); the thread stops, with a last write, on exit. Known limit: a poll blocked on the filesystem holds the lock
+    the last write needs, so leaving the block waits for it."""
+    import contextlib
+    import os
+    import threading
+
+    path = os.path.abspath(path)  # the worker may chdir
+
+    @contextlib.contextmanager
+    def cm():
+        stop, last, lock = threading.Event(), [None], threading.Lock()
+
+        def tick(final=False):
+            with lock:  # a poll that was in flight at the stop must not write after the final one
+                if stop.is_set() and not final:
+                    return
+                try:
+                    cur = count()
+                    if cur is not None and cur != last[0]:
+                        write_progress(cur[0], cur[1], path)
+                        last[0] = cur
+                except Exception:  # noqa: BLE001 -- see the docstring
+                    pass
+
+        def loop():
+            while not stop.wait(every):
+                tick()
+
+        for stale in (path, os.path.splitext(path)[0] + ".ticks"):  # an earlier attempt's marker is not this one's
+            with contextlib.suppress(OSError):
+                os.remove(stale)
+        t = threading.Thread(target=loop, daemon=True)
+        t.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            t.join(5)
+            tick(final=True)
+
+    return cm()
+
+
 def job_progress_fraction(
     job,
     names: "tuple[str, ...]" = ("progress.json", "gpu*/progress.json"),
@@ -1027,6 +1139,8 @@ def job_progress_fraction(
     work = root or job._sis_path(gs.JOB_WORK_DIR)
     # One progress.json for a single worker; under the per-GPU fan-out each worker writes its own
     # in gpu<k>/, and the job's progress is their sum.
+    # known limit: a shard that has not written its first marker (still loading) is missing from the sum, so the
+    # fraction can read high until every worker has started
     paths = [p for name in names for p in sorted(glob.glob(os.path.join(work, name)))]
     done = total = 0
     for path in paths:
@@ -1035,7 +1149,12 @@ def job_progress_fraction(
                 d = json.load(f)
         except (OSError, ValueError):
             continue
-        done += int(d.get("done", 0) or 0)
+        n_done = int(d.get("done", 0) or 0)
+        try:  # ticks from several processes (tick_progress) beside the marker
+            n_done = max(n_done, os.path.getsize(os.path.splitext(path)[0] + ".ticks"))
+        except OSError:
+            pass
+        done += n_done
         t = int(d.get("total", 0) or 0)
         total = max(total, t) if shared_total else total + t
     if total <= 0:

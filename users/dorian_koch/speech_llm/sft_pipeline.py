@@ -172,7 +172,8 @@ def voice_text_problem(text: str, lang: str) -> str | None:
 
 
 def write_voice_texts(personas: list[dict], langs: list[str], n: int, seed: int, url: str, model: str,
-                      temperature: float = 1.0, workers: int = 64, max_tries: int = 5) -> tuple[list[dict], dict]:  # fmt: skip
+                      temperature: float = 1.0, workers: int = 64, max_tries: int = 5,
+                      ticks: str | None = None) -> tuple[list[dict], dict]:  # fmt: skip
     """``n`` texts per language, each for a random persona (``k``-th: ``Random(f"vt/{lang}/{seed}/{k}")``) in a
     random native locale; a text failing :func:`voice_text_problem` is asked again (up to ``max_tries``; a wrong
     length with its count, :func:`voice_text_retry`). ``stats``: rejections by reason, up to 5 examples each."""
@@ -180,7 +181,7 @@ def write_voice_texts(personas: list[dict], langs: list[str], n: int, seed: int,
 
     from openai import OpenAI
 
-    from .common import json_schema_format
+    from .common import json_schema_format, ticked
 
     client = OpenAI(api_key=os.getenv("OPENAI_API_KEY", "nothing"), base_url=url, timeout=600)
     stats = {"asked": 0, "kept": 0, "reasons": {}, "examples": {}}
@@ -218,7 +219,7 @@ def write_voice_texts(personas: list[dict], langs: list[str], n: int, seed: int,
     items = [(lg, k) for lg in langs for k in range(n)]
     stats["asked"] = len(items)
     with ThreadPoolExecutor(workers) as ex:
-        res = list(ex.map(one, items))
+        res = list(ex.map(ticked(one, ticks), items))
     rows, seen = [], set()
     for r in res:
         if r is not None and (r["lang"], r["text"]) not in seen:
@@ -251,14 +252,21 @@ class SftVoiceTexts(Job):
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
 
+    def completed_fraction(self):
+        """Texts asked for / ``n`` per language: ``progress.json`` + the ``.ticks`` of the request threads."""
+        from .common import job_progress_fraction
+
+        return job_progress_fraction(self, ("progress.json",))
+
     def run(self):
-        from .common import vllm_server
+        from .common import start_ticks, vllm_server
 
         with open(self.personas.get(), encoding="utf-8") as f:
             personas = [json.loads(x) for x in f]
+        start_ticks(len(self.langs) * self.n)
         with vllm_server(self.model, max_model_len=8192, extra_args=self.vllm_args) as url:
             rows, stats = write_voice_texts(personas, self.langs, self.n, self.seed, url, self.model,
-                                            self.temperature)  # fmt: skip
+                                            self.temperature, ticks=os.path.abspath("progress.ticks"))  # fmt: skip
         with open(self.out_stats.get(), "w") as f:
             json.dump(stats, f, ensure_ascii=False, indent=1)
         short = {lg: k for lg, k in stats["kept_by_lang"].items() if k < 0.9 * self.n}
@@ -488,13 +496,14 @@ def tag_row(row: dict, lang: str, answer: dict | None) -> dict:
             "flags": {f: bool(answer["flags"][f]) for f in TAG_FLAGS}}  # fmt: skip
 
 
-def tag_requests(rows: list[dict], lang: str, url: str, model: str, workers: int = 192) -> tuple[list[dict], dict]:
+def tag_requests(rows: list[dict], lang: str, url: str, model: str, workers: int = 192,
+                 ticks: str | None = None) -> tuple[list[dict], dict]:
     """Every row tagged (temperature 0, JSON schema, up to 3 tries; an unparseable answer stays ``error``), in order."""
     from concurrent.futures import ThreadPoolExecutor
 
     from openai import OpenAI
 
-    from .common import json_schema_format
+    from .common import json_schema_format, ticked
 
     client = OpenAI(api_key=os.getenv("OPENAI_API_KEY", "nothing"), base_url=url, timeout=600)
 
@@ -515,7 +524,7 @@ def tag_requests(rows: list[dict], lang: str, url: str, model: str, workers: int
 
     t0 = time.time()
     with ThreadPoolExecutor(workers) as ex:
-        out = list(ex.map(one, rows))
+        out = list(ex.map(ticked(one, ticks), rows))
     ok = [r for r in out if not r.get("error")]
     stats = {"rows": len(out), "errors": len(out) - len(ok), "wall_s": round(time.time() - t0, 1),
              "by_source": dict(Counter(str(r.get("source")) for r in out)),
@@ -560,14 +569,21 @@ class SftTagRequests(Job):
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
 
+    def completed_fraction(self):
+        """Rows tagged / rows of the shard: ``progress.json`` + the ``.ticks`` of the request threads."""
+        from .common import job_progress_fraction
+
+        return job_progress_fraction(self, ("progress.json",))
+
     def run(self):
-        from .common import vllm_server
+        from .common import start_ticks, vllm_server
 
         k, n = self.shard
         paths = self.rows if isinstance(self.rows, list) else [self.rows]
         rows = load_request_rows([p.get() for p in paths])[k::n]
+        start_ticks(len(rows))
         with vllm_server(self.model, max_model_len=8192, extra_args=self.vllm_args) as url:
-            out, stats = tag_requests(rows, self.lang, url, self.model)
+            out, stats = tag_requests(rows, self.lang, url, self.model, ticks=os.path.abspath("progress.ticks"))
         with open(self.out_stats.get(), "w") as f:
             json.dump(stats, f, indent=1)
         if stats["errors"] > 0.02 * max(1, stats["rows"]):

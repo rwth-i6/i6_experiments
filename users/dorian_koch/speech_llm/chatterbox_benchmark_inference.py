@@ -16,6 +16,11 @@ import torchaudio
 from chatterbox.tts_turbo import ChatterboxTurboTTS
 from datasets import Dataset, load_from_disk
 
+try:  # the marker writer of the other chatterbox worker (same venv)
+    from .worker_io import write_progress
+except ImportError:  # run as a script under the job venv: the sibling file
+    from worker_io import write_progress
+
 # NOTE: deliberately duplicated from speech_llm/clip_store.py -- see the note in
 # chatterbox_inference.py. This runs under the chatterbox job venv, which has neither sisyphus nor
 # i6_experiments importable (clip_store is fine on its own, but lives next to common.py whose first
@@ -213,6 +218,8 @@ def main():
     # out of. Clips are spooled to disk as they are produced (see ClipSpool) rather than held, so
     # this scales to a corpus without scaling rqmt["mem"].
     spool = ClipSpool(args.out_dir.rstrip("/") + ".spool") if args.storage == "hf" else None
+    n_done = 0
+    write_progress(0, n_mine)
     with torch.inference_mode():
         for i, example in enumerate(ds):
             if not mine(i):
@@ -234,6 +241,9 @@ def main():
             else:
                 torchaudio.save(os.path.join(args.out_dir, f"{i}.wav"), wav.cpu(), model.sr)
             del wav
+            n_done += 1
+            if n_done % 5 == 0 or n_done == n_mine:
+                write_progress(n_done, n_mine)
             if (i + 1) % 100 == 0:
                 gc.collect()
                 torch.cuda.empty_cache()

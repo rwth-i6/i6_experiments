@@ -327,6 +327,12 @@ class ChatterboxSingleSpeakerInference(Job):
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
 
+    def completed_fraction(self):
+        """Clips done / clips, summed over the per-GPU workers (their ``progress.json``)."""
+        from .common import job_progress_fraction
+
+        return job_progress_fraction(self)
+
     def run(self):
         script_path = Path(__file__).resolve().parent / "chatterbox_benchmark_inference.py"
         args = [
@@ -549,6 +555,12 @@ class WhisperTranscription(Job):
 
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
+
+    def completed_fraction(self):
+        """Clips done / clips, summed over the per-GPU workers (their ``progress.json``)."""
+        from .common import job_progress_fraction
+
+        return job_progress_fraction(self)
 
     def run(self):
         parakeet = getattr(self, "asr", None) is not None
@@ -893,12 +905,18 @@ class LLMGrading(Job):
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
 
+    def completed_fraction(self):
+        """Rows done / rows: ``progress.json`` + the ``.ticks`` of the ``datasets.map`` workers (``common.tick_progress``)."""
+        from .common import job_progress_fraction
+
+        return job_progress_fraction(self, ("progress.json",))
+
     def run(self):
         """Judge every transcription row (vLLM server, 64 workers, retries); a judge failure is kept as a wrong
         answer and counted in ``judge_errors``. Rows keep the reference ``index`` (``eval_result_row``)."""
         from datasets import Dataset
 
-        from .common import vllm_server
+        from .common import start_ticks, tick_progress, vllm_server
         from openai import OpenAI
 
         results = []
@@ -907,6 +925,8 @@ class LLMGrading(Job):
                 results.append(json.loads(line))
         if not results:
             raise RuntimeError(f"{self.in_json.get()} is empty: a broken input, not accuracy 0")
+        start_ticks(len(results))
+        ticks = os.path.abspath("progress.ticks")
 
         # Both numbers are MEASURED, and they trade against each other -- pick them together
         # (JUDGE_MAX_MODEL_LEN / JUDGE_GPU_MEM_UTIL, module level; run()-side, so no hash moves).
@@ -992,6 +1012,7 @@ class LLMGrading(Job):
                         "quality": 1,
                         "reasoning": f"LLM request/parse error after {JUDGE_MAX_ATTEMPTS} attempts -- {last_err}",
                     }
+                tick_progress(ticks)
                 return {
                     "binary_correct": grade["binary"],
                     "quality_score": grade.get("quality", 1),

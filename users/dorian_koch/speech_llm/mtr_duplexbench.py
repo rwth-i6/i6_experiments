@@ -570,13 +570,20 @@ class MTRJudge(Job):
         else:
             yield Task("run", rqmt=self.rqmt)
 
+    def completed_fraction(self):
+        """``map_concurrent``'s progress.json in the work dir: rows judged / rows."""
+        from .common import job_progress_fraction
+
+        return job_progress_fraction(self, ("progress.json",))
+
     def run(self):
         from openai import OpenAI
 
-        from .common import map_concurrent
+        from .common import map_concurrent, write_progress
 
         with open(self.asr_results.get_path()) as f:
             rows = json.load(f)
+        write_progress(0, len(rows))  # also clears an earlier attempt's marker
 
         # which row fields identify a row (vary by dimension); the rest is judge input text.
         _id_keys = ("dialogue_id", "round_num", "scenario", "audio_id", "turn_id", "seg_start", "seg_end")
@@ -590,6 +597,7 @@ class MTRJudge(Job):
                 lambda r: _judge_row(client, model, self.dimension, r, self.code_version),
                 rows,
                 concurrency=MTR_JUDGE_CONCURRENCY if self.judge == "vllm" else 1,
+                progress_path=os.path.abspath("progress.json"),
             )
             scores, per_round = [], []
             for r, s in zip(rows, row_scores):

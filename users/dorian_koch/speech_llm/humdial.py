@@ -164,6 +164,12 @@ class HumDialInference(BackendInferenceMixin, Job):
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
 
+    def completed_fraction(self):
+        """Replies written / clips (``progress_watcher`` over the node-local scratch, in ``progress.json``)."""
+        from .common import job_progress_fraction
+
+        return job_progress_fraction(self, ("progress.json",))
+
     def _python_exe(self):
         return self.venv_python_path.get()
 
@@ -181,6 +187,8 @@ class HumDialInference(BackendInferenceMixin, Job):
 
     def _run(self, lay, scratch: Path):
         """Unzip the language, run the driver on the selected clips, fit each reply to its input, pack the replies."""
+        from .common import progress_watcher
+
         data = extract_lang(self.data_zip.get_path(), self.lang, scratch / "data", self.categories)
         replies = scratch / "replies"
         names = self.categories or tuple(c.name for c in lay.CATEGORIES)
@@ -191,7 +199,9 @@ class HumDialInference(BackendInferenceMixin, Job):
         ]
         print(f"[humdial] {self.lang}: {len(items)} clips in {len(names)} categories", flush=True)
         manifest = write_pair_manifest(items)
-        self._offline(python_exe=self._python_exe(), manifest=manifest, batch_size=self.batch_size)
+        # the driver writes each reply into node-local scratch; the manager can only read the marker
+        with progress_watcher(lambda: (sum(1 for _, o in items if o.exists()), len(items))):
+            self._offline(python_exe=self._python_exe(), manifest=manifest, batch_size=self.batch_size)
         stats = [lay.fit_to_input(i, o) for i, o in items]
         fit = {
             "clips": len(stats),
@@ -206,6 +216,15 @@ class HumDialInference(BackendInferenceMixin, Job):
         Path(self.out_fit.get_path()).write_text(json.dumps(fit, indent=2))
         n = pack_tree(replies, self.out_dir.get_path())
         print(f"[humdial] packed {n} replies", flush=True)
+
+
+def transcribe_counts(work: Path, categories: list[str]) -> tuple[int, int] | None:
+    """``humdial.transcribe``'s ASR stage as (wavs with a ``<stem>.json`` beside them, wavs) over the category dirs of
+    ``work``, as its own ``missing`` test counts them; None until the dirs are laid out."""
+    wavs = [w for c in categories for w in (work / c).glob("*.wav")]
+    if not wavs:
+        return None
+    return sum(1 for w in wavs if w.with_suffix(".json").exists()), len(wavs)
 
 
 def _fresh_scratch(p: Path) -> Path:
@@ -254,6 +273,12 @@ class HumDialTranscribe(Job):
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
 
+    def completed_fraction(self):
+        """Clips transcribed / clips (``progress_watcher`` over the node-local scratch, in ``progress.json``)."""
+        from .common import job_progress_fraction
+
+        return job_progress_fraction(self, ("progress.json",))
+
     def run(self):
         from .common import worker_env
         from .speech_inference import SpeechInference
@@ -266,6 +291,8 @@ class HumDialTranscribe(Job):
 
     def _run(self, scratch: Path, worker_env):
         """``humdial.transcribe`` on the unpacked inputs and replies; every json it wrote is packed for the judge."""
+        from .common import progress_watcher
+
         data = extract_lang(self.data_zip.get_path(), self.lang, scratch / "data", self.categories)
         replies = materialise_tree(self.replies.get_path(), scratch / "replies")
         work = scratch / "work"
@@ -276,9 +303,10 @@ class HumDialTranscribe(Job):
         if self.categories:
             cmd += ["--categories", ",".join(self.categories)]
         print("[humdial]", " ".join(cmd), flush=True)
-        subprocess.run(cmd, env=worker_env(offline=True, pythonpath="lib"), check=True)
-        keep = scratch / "transcripts"
         lay = _humdial_lib().layout
+        with progress_watcher(lambda: transcribe_counts(work, [c.name for c in lay.CATEGORIES])):
+            subprocess.run(cmd, env=worker_env(offline=True, pythonpath="lib"), check=True)
+        keep = scratch / "transcripts"
         dirs = [c.name for c in lay.CATEGORIES] + ["talk_to_others_for_eval", "timing"]
         for d in dirs:
             for f in (work / d).rglob("*.json") if (work / d).is_dir() else ():

@@ -17,9 +17,9 @@ import torch
 from datasets import load_from_disk
 
 try:
-    from .worker_io import load_audio, open_clips
+    from .worker_io import load_audio, open_clips, write_progress
 except ImportError:  # run as a script under the job venv: the sibling file
-    from worker_io import load_audio, open_clips
+    from worker_io import load_audio, open_clips, write_progress
 
 
 TARGET_SR = 16000
@@ -83,12 +83,15 @@ def main():
     texts = {i: "" for i, _ in valid}
     audio_s = sum(sizes[i] for i in todo) / TARGET_SR
     t1 = time.time()
+    base = len(valid) - len(todo)  # clips under 10 ms are done at once: empty hypotheses
+    write_progress(base, len(valid))
     for k in range(0, len(todo), args.batch_size):
         chunk = todo[k : k + args.batch_size]
         with torch.inference_mode():
             hyps = model.transcribe([load_audio(clips[i]) for i in chunk], batch_size=args.batch_size, verbose=False)
         for i, h in zip(chunk, hyps):
             texts[i] = (h.text if hasattr(h, "text") else str(h)).strip()
+        write_progress(base + min(k + args.batch_size, len(todo)), len(valid))
         if (k // args.batch_size) % 10 == 0:
             print(f"Transcribed {min(k + args.batch_size, len(todo))}/{len(todo)} clips", flush=True)
     dt = time.time() - t1

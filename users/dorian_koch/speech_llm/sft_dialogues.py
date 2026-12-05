@@ -2165,7 +2165,8 @@ def _note_rejection(stats: dict, seed: dict, k: int, why: str, obj, rc: str, thi
 def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float, max_tries: int,
                     workers: int = 64, thinking: bool = False, max_tokens: int = 12288,
                     reasoning_effort: str | None = None, review: int = 0,
-                    review_until_clean: bool = False, identities: IdentityCap | None = None) -> tuple[list[dict], dict]:  # fmt: skip
+                    review_until_clean: bool = False, identities: IdentityCap | None = None,
+                    ticks: str | None = None) -> tuple[list[dict], dict]:  # fmt: skip
     """The writer over ``seeds`` against an OpenAI-compatible server at ``url``: rows (``SftWriteDialogues``' columns)
     and stats (kept, dropped, failures per reason with examples, reasoning length). ``thinking``: the model reasons
     before the JSON (``enable_thinking`` per request: our Qwen3.8 server defaults to off; the JSON schema constrains
@@ -2179,7 +2180,7 @@ def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float,
 
     from openai import OpenAI
 
-    from .common import json_schema_format
+    from .common import json_schema_format, ticked
 
     client = OpenAI(api_key=os.getenv("OPENAI_API_KEY", "nothing"), base_url=url, timeout=1800)
     identities = identities if identities is not None else IdentityCap(seeds=len(seeds))  # shared: a job's shards
@@ -2241,7 +2242,7 @@ def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float,
 
     t0 = time.time()
     with ThreadPoolExecutor(workers) as ex:
-        res = list(ex.map(one, seeds))
+        res = list(ex.map(ticked(one, ticks), seeds))  # ticks: one per seed written, for completed_fraction
     rows = []
     for seed, (obj, tries) in zip(seeds, res):
         if obj is None:
@@ -2642,10 +2643,16 @@ class SftWriteDialogues(Job):
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
 
+    def completed_fraction(self):
+        """Seeds written (kept or dropped) / seeds: ``progress.json`` + the ``.ticks`` of the writer threads."""
+        from .common import job_progress_fraction
+
+        return job_progress_fraction(self, ("progress.json",))
+
     def run(self):
         from datasets import Dataset
 
-        from .common import vllm_server
+        from .common import start_ticks, vllm_server
 
         if self.per_input:
             return self._run_per_input()
@@ -2653,11 +2660,13 @@ class SftWriteDialogues(Job):
         if self.seed_slice is not None:
             k, n = self.seed_slice
             seeds = seeds[k::n]
+        start_ticks(len(seeds))
         with vllm_server(self.model, max_model_len=self.max_model_len, extra_args=self.vllm_args) as url:
             rows, stats = write_dialogues(seeds, url, self.model, self.temperature, self.max_tries,
                                           workers=self.workers, thinking=self.thinking, max_tokens=self.max_tokens,
                                           reasoning_effort=self.reasoning_effort, review=self.review,
-                                          review_until_clean=self.review_until_clean)  # fmt: skip  (one cap: one call)
+                                          review_until_clean=self.review_until_clean,
+                                          ticks=os.path.abspath("progress.ticks"))  # fmt: skip  (one cap: one call)
         Dataset.from_list(rows).save_to_disk(self.out_hf.get())
         with open(self.out_stats.get(), "w", encoding="utf-8") as f:
             json.dump(stats, f, ensure_ascii=False, indent=1)
@@ -2666,9 +2675,11 @@ class SftWriteDialogues(Job):
     def _run_per_input(self):
         from datasets import Dataset
 
-        from .common import vllm_server
+        from .common import start_ticks, vllm_server
 
         lists = [_read_jsonl(p.get()) for p in self.seeds]
+        start_ticks(sum(len(x) for x in lists))
+        ticks = os.path.abspath("progress.ticks")  # every group's writer ticks the one file
         t0 = time.time()
         identities = IdentityCap(seeds=sum(len(x) for x in lists))  # counts over the whole job, across its shards
         with vllm_server(self.model, max_model_len=self.max_model_len, extra_args=self.vllm_args) as url:
@@ -2677,7 +2688,7 @@ class SftWriteDialogues(Job):
                 return write_dialogues(seeds, url, self.model, self.temperature, self.max_tries, workers=workers,
                                        thinking=self.thinking, max_tokens=self.max_tokens,
                                        reasoning_effort=self.reasoning_effort, review=self.review,
-                                       review_until_clean=self.review_until_clean, identities=identities)  # fmt: skip
+                                       review_until_clean=self.review_until_clean, identities=identities, ticks=ticks)  # fmt: skip
 
             res = write_groups(lists, one, self.workers)
         for (rows, stats), hf, st in zip(res, self.out_hfs, self.out_stats_parts):

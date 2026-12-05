@@ -157,6 +157,12 @@ class VoiceBenchResponses(Job):
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
 
+    def completed_fraction(self):
+        """Replies done / replies, summed over the per-GPU workers (their ``progress.json``)."""
+        from .common import job_progress_fraction
+
+        return job_progress_fraction(self)
+
     def run(self):
         script_path = Path(__file__).resolve().parent / "voicebench_responses.py"
         out_jsonl = self.out_jsonl.get()

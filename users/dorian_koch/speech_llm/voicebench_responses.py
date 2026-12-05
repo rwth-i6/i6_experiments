@@ -15,9 +15,9 @@ from datasets import load_from_disk
 from faster_whisper import BatchedInferencePipeline, WhisperModel
 
 try:
-    from .worker_io import TARGET_SR, load_audio
+    from .worker_io import TARGET_SR, load_audio, write_progress
 except ImportError:  # run as a script under the job venv: the sibling file
-    from worker_io import TARGET_SR, load_audio
+    from worker_io import TARGET_SR, load_audio, write_progress
 
 
 def main():
@@ -46,6 +46,7 @@ def main():
     print(f"Transcribing {len(valid)}/{len(ref_ds)} replies", flush=True)
 
     n = 0
+    write_progress(0, len(valid))
     # The .idx sidecar carries each record's clip index in file order so the job can merge per-GPU
     # parts back into clip order without touching the record schema.
     with open(args.out_jsonl, "w") as f, open(args.out_jsonl + ".idx", "w") as idx:
@@ -69,6 +70,8 @@ def main():
             record = {**example, "response": text}  # example already excludes audio
             f.write(json.dumps(record, default=str) + "\n")
             n += 1
+            if n % 10 == 0 or n == len(valid):
+                write_progress(n, len(valid))
             if n % 100 == 0:
                 print(f"Transcribed {n}/{len(valid)}", flush=True)
     print(f"Done. Wrote {n} responses to {args.out_jsonl}", flush=True)

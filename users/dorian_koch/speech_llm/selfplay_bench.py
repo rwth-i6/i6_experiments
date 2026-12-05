@@ -495,6 +495,12 @@ class RlVoicePool(Job):
     def tasks(self):
         yield Task("run", rqmt={"gpu": 1, "cpu": 8, "mem": 48, "time": 3})
 
+    def completed_fraction(self):
+        """Candidates embedded / candidates (+ 1 for the rest): the worker's ``progress.json`` in the work dir."""
+        from .common import job_progress_fraction
+
+        return job_progress_fraction(self, ("progress.json",))
+
     def run(self):
         g = lambda p: p.get_path()  # noqa: E731
         spec = {"new": {k: g(v) for k, v in self.new.items()}, "train_only": {k: g(v) for k, v in self.train_only.items()},
