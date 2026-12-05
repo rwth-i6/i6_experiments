@@ -62,7 +62,7 @@ check(
 print("[2] the real sizing call, at JRE scale")
 #: 7,386 episode-hours, summed from the staged feed's own itunes:duration over all 2,753 items
 #: (2026-09-19). Was 5,500 from a ~2 h/episode guess.
-TRACK = (SETUP / "recipe/speech_llm/full_duplex/sis_recipe/doriank/track_podcast.py").read_text()
+TRACK = (SETUP / "recipe/speech_llm/full_duplex/sis_recipe/doriank/tracks/data/track_podcast.py").read_text()
 
 
 def _recipe_const(name):

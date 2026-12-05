@@ -204,7 +204,7 @@ print(f"[ok] {len(ADAPTERS)} adapters have unique names and complete fields")
 #    renders every key, with the right types, and adds nothing else.
 # --------------------------------------------------------------------------------------------
 from i6_experiments.users.dorian_koch.speech_llm.finetune import PERSONAPLEX_FAST_HPARAMS  # noqa: E402
-from speech_llm.full_duplex.sis_recipe.doriank.track_persona import (  # noqa: E402
+from speech_llm.full_duplex.sis_recipe.doriank.tracks.persona.track_persona import (  # noqa: E402
     P2_HPARAMS,
     P2_TRAINED_HPARAMS,
 )
@@ -261,7 +261,7 @@ from i6_experiments.users.dorian_koch.speech_llm.finetune import (  # noqa: E402
     LAUNCHER_FIX_PRESETS,
     PERSONAPLEX_FULL_FAST_HPARAMS,
 )
-from speech_llm.full_duplex.sis_recipe.doriank.track_persona import P5_HPARAMS  # noqa: E402
+from speech_llm.full_duplex.sis_recipe.doriank.tracks.persona.track_persona import P5_HPARAMS  # noqa: E402
 
 full = PERSONAPLEX_LIB_FULL_ADAPTER
 hp5 = {**P5_HPARAMS, **PERSONAPLEX_FULL_FAST_HPARAMS, **LAUNCHER_FIX_PRESETS["personaplex_lib_full"]}

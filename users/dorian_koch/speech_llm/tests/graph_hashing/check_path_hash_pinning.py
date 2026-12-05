@@ -95,7 +95,7 @@ print("[ok] decoupling works    a moved-but-pinned path keeps its hash; a moved 
 # The pinned helper is training_corpora.fisher_path (module level since the two-sided Fisher corpus, which
 # track_rl_v2.py builds from the same four paths); every Fisher path in either file goes through it.
 DOR = RECIPE / "speech_llm/full_duplex/sis_recipe/doriank"
-FISHER_FILES = ("training_corpora.py", "track_rl_v2.py")
+FISHER_FILES = ("training_corpora.py", "tracks/rl/track_rl_v2.py")
 MUTANTS = {
     # the helper's pin dropped: a relocation re-hashes every Fisher job
     "unpinned_helper": ("training_corpora.py", ', hash_overwrite=f"{_FISHER_HASH_ROOT}/{rel}"', ""),
@@ -106,7 +106,11 @@ MUTANTS = {
         '_FISHER_HASH_ROOT = "/hpcwork/tt201262/data/fisher"',
     ),
     # a new call site that bypasses the helper
-    "raw_path_call_site": ("track_rl_v2.py", 'fisher_path("LDC2004S13")', 'tk.Path(f"{_FISHER_ROOT}/LDC2004S13")'),
+    "raw_path_call_site": (
+        "tracks/rl/track_rl_v2.py",
+        'fisher_path("LDC2004S13")',
+        'tk.Path(f"{_FISHER_ROOT}/LDC2004S13")',
+    ),
 }
 
 

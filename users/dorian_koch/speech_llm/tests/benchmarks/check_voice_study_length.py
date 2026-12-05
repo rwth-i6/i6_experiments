@@ -138,7 +138,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # 2. real data + recipe
     from i6_experiments.users.dorian_koch.speech_llm.persona_knowledge import KnowledgeDialogueCodes
     from i6_experiments.users.dorian_koch.speech_llm.persona_prompts import VoicePromptCodes
-    from speech_llm.full_duplex.sis_recipe.doriank import track_persona_voice as tpv
+    from speech_llm.full_duplex.sis_recipe.doriank.tracks.persona import track_persona_voice as tpv
 
     defaults = {
         c.__name__: inspect.signature(c.__init__).parameters["voice_sec"].default

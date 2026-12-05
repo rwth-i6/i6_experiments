@@ -211,7 +211,7 @@ def _check_worker_venv_jobs() -> int:
     from i6_experiments.users.dorian_koch.speech_llm.common import TorchcodecWorker
 
     from sisyphus import gs
-    from speech_llm.full_duplex.sis_recipe.doriank import track_mcif
+    from speech_llm.full_duplex.sis_recipe.doriank.tracks.benchmarks import track_mcif
 
     jobs = [j for j in tk.sis_graph.jobs() if type(j).__name__ in WORKER_VENV_JOBS]
     if not track_mcif.MCIF:

@@ -146,7 +146,7 @@ def main():
     assert offline_cli.lora_config(a1).scaling_override
     print("  ok   [3] --allow_scaling_override reaches LoraConfig.scaling_override (default off)")
 
-    from speech_llm.full_duplex.sis_recipe.doriank import track_persona_interp as interp
+    from speech_llm.full_duplex.sis_recipe.doriank.tracks.persona import track_persona_interp as interp
 
     with tempfile.TemporaryDirectory() as t:
         trained = _adapter(Path(t) / "arm", interp.TRAIN_LORA_SCALING)

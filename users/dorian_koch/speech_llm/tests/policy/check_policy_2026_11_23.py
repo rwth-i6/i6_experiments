@@ -28,7 +28,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 logging.disable(logging.WARNING)
 
 from speech_llm.full_duplex.sis_recipe.doriank import policies as P  # noqa: E402
-from speech_llm.full_duplex.sis_recipe.doriank import track_haru_isft as T  # noqa: E402
+from speech_llm.full_duplex.sis_recipe.doriank.tracks.models import track_haru_isft as T  # noqa: E402
 
 RUNNING = "00rxZEWj15xl"
 fails = []

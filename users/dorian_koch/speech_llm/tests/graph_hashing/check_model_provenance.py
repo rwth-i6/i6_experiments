@@ -12,7 +12,8 @@ from i6_experiments.users.dorian_koch.speech_llm.fdb import FDB_MODEL_ORIGIN, _o
 # _origin_map is fed FDB eval-log labels, i.e. the tags passed to fdb_benchmark_py. Since the stage split the calls
 # live across the stage modules, so scan all of them; f-string tags are invisible here and surface only at plot time.
 src = "\n".join(
-    pathlib.Path(f).read_text() for f in sorted(glob.glob("recipe/speech_llm/full_duplex/sis_recipe/doriank/*.py"))
+    pathlib.Path(f).read_text()
+    for f in sorted(glob.glob("recipe/speech_llm/full_duplex/sis_recipe/doriank/**/*.py", recursive=True))
 )
 fdb_tags = set(re.findall(r'fdb_benchmark_py\((?:[^()]|\([^()]*\))*?tag="([^"]+)"', src))
 assert len(fdb_tags) >= 10, f"the scan found only {sorted(fdb_tags)}: it no longer sees the recipe's FDB calls"

@@ -151,8 +151,8 @@ max-statements = 80
 "**/full_duplex/sis_recipe/doriank/benchmarks.py" = ["PLR0915"]
 "**/full_duplex/sis_recipe/doriank/runs.py" = ["E402", "E501"]
 "**/full_duplex/sis_recipe/doriank/synthetic_train_data.py" = ["PLR0915"]
-"**/full_duplex/sis_recipe/doriank/track_persona.py" = ["C901", "PLR0912", "E501"]
-"**/full_duplex/sis_recipe/doriank/track_persona_rl_selfplay.py" = ["C901", "PLR0912", "E501"]
+"**/full_duplex/sis_recipe/doriank/tracks/persona/track_persona.py" = ["C901", "PLR0912", "E501"]
+"**/full_duplex/sis_recipe/doriank/tracks/rl/track_persona_rl_selfplay.py" = ["C901", "PLR0912", "E501"]
 "**/full_duplex/sis_recipe/doriank/training.py" = ["PLR0915"]
 "**/full_duplex/moshi_family/conditioners/base.py" = ["B011", "RUF012"]
 "**/full_duplex/moshi_family/models/lm.py" = ["C901", "PLR0912", "PLR0915", "E501"]
@@ -171,12 +171,12 @@ max-statements = 80
 # Fix a file's long lines, then delete its line; new files never get one. Files already listed above carry E501 in their list.
 # 95  **/dorian_koch/speech_llm/selfplay_bench.py (E501 added to its line above)
 "**/dorian_koch/speech_llm/tests/tts_sft_data/check_sft_writer_rules.py" = ["E501"]  # 46
-"**/full_duplex/sis_recipe/doriank/track_rl_v2.py" = ["E501"]  # 42
-"**/full_duplex/sis_recipe/doriank/track_persona_rl.py" = ["E501"]  # 36
+"**/full_duplex/sis_recipe/doriank/tracks/rl/track_rl_v2.py" = ["E501"]  # 42
+"**/full_duplex/sis_recipe/doriank/tracks/rl/track_persona_rl.py" = ["E501"]  # 36
 "**/dorian_koch/speech_llm/tests/selfplay_bench/check_selfplay_scenario_pools.py" = ["E501"]  # 30
 "**/full_duplex/sis_recipe/doriank/policies.py" = ["E501"]  # 27
 "**/dorian_koch/speech_llm/persona_prompts.py" = ["E501"]  # 25
-"**/full_duplex/sis_recipe/doriank/track_persona_usertext.py" = ["E501"]  # 23
+"**/full_duplex/sis_recipe/doriank/tracks/persona/track_persona_usertext.py" = ["E501"]  # 23
 "**/dorian_koch/speech_llm/tests/rl/check_ppx_selfplay_rl.py" = ["E501"]  # 22
 # 21  **/full_duplex/moshi_family/rl/trainer.py (E501 added to its line above)
 "**/full_duplex/moshi_family/personaplex/finetune_launcher.py" = ["E501"]  # 18
@@ -191,12 +191,12 @@ max-statements = 80
 # 13  **/full_duplex/moshi_family/rl/v2/launcher_v2.py (E501 added to its line above)
 "**/full_duplex/moshi_family/haru/tests/rl/check_haru_sft_anchor.py" = ["E501"]  # 12
 # 12  **/full_duplex/moshi_family/rl/selfplay_reward.py (E501 added to its line above)
-# 12  **/full_duplex/sis_recipe/doriank/track_persona.py (E501 added to its line above)
+# 12  **/full_duplex/sis_recipe/doriank/tracks/persona/track_persona.py (E501 added to its line above)
 "**/dorian_koch/speech_llm/finetune_adapters.py" = ["E501"]  # 11
 "**/dorian_koch/speech_llm/tts.py" = ["E501"]  # 11
 # 11  **/full_duplex/moshi_family/personaplex/train_data.py (E501 added to its line above)
 "**/full_duplex/moshi_family/rl/tests/asr/test_input_clip.py" = ["E501"]  # 11
-"**/full_duplex/sis_recipe/doriank/track_haru_isft.py" = ["E501"]  # 11
+"**/full_duplex/sis_recipe/doriank/tracks/models/track_haru_isft.py" = ["E501"]  # 11
 "**/dorian_koch/speech_llm/sft_pipeline.py" = ["E501"]  # 9
 "**/dorian_koch/speech_llm/tests/training/check_ppx_fsdp.py" = ["E501"]  # 10
 "**/dorian_koch/speech_llm/tests/loaders/check_review_train_knobs.py" = ["E501"]  # 10
@@ -204,13 +204,13 @@ max-statements = 80
 "**/dorian_koch/speech_llm/tests/tts_sft_data/check_sft_seed_draw.py" = ["E501"]  # 10
 # 10  **/dorian_koch/speech_llm/tests/data_rows/check_word_spans.py (E501 added to its line above)
 # 10  **/full_duplex/moshi_family/train_data_common.py (E501 added to its line above)
-"**/full_duplex/sis_recipe/doriank/track_asr_compare.py" = ["E501"]  # 10
-# 10  **/full_duplex/sis_recipe/doriank/track_persona_rl_selfplay.py (E501 added to its line above)
+"**/full_duplex/sis_recipe/doriank/tracks/benchmarks/track_asr_compare.py" = ["E501"]  # 10
+# 10  **/full_duplex/sis_recipe/doriank/tracks/rl/track_persona_rl_selfplay.py (E501 added to its line above)
 "**/dorian_koch/speech_llm/tests/ingest/check_mimi_silence_tail.py" = ["E501"]  # 9
 "**/full_duplex/moshi_family/haru/tests/sft/check_haru_sft_reader.py" = ["E501"]  # 9
 "**/full_duplex/moshi_family/rl/tests/rollouts/test_channel_overlap.py" = ["E501"]  # 9
 "**/full_duplex/moshi_family/rl/text_teacher.py" = ["E501"]  # 9
-"**/full_duplex/sis_recipe/doriank/track_persona_depth.py" = ["E501"]  # 9
+"**/full_duplex/sis_recipe/doriank/tracks/persona/track_persona_depth.py" = ["E501"]  # 9
 "**/dorian_koch/jobs/Text.py" = ["E501"]  # 8
 "**/dorian_koch/speech_llm/audio_judge.py" = ["E501"]  # 8
 # 8  **/dorian_koch/speech_llm/chatterbox_v2_inference.py (E501 added to its line above)
@@ -267,7 +267,7 @@ max-statements = 80
 "**/full_duplex/moshi_family/salad_teacher.py" = ["E501"]  # 5
 # 5  **/full_duplex/rl_spec/rules.py (E501 added to its line above)
 "**/full_duplex/rl_spec/tests/refs.py" = ["E501"]  # 5
-"**/full_duplex/sis_recipe/doriank/track_persona_ab2h.py" = ["E501"]  # 5
+"**/full_duplex/sis_recipe/doriank/tracks/persona/track_persona_ab2h.py" = ["E501"]  # 5
 "**/dorian_koch/speech_llm/chatterbox_v2_core.py" = ["E501"]  # 4
 "**/dorian_koch/speech_llm/interaction_bench.py" = ["E501"]  # 4
 "**/dorian_koch/speech_llm/mtr_duplexbench.py" = ["E501"]  # 4
@@ -302,9 +302,9 @@ max-statements = 80
 "**/full_duplex/moshi_family/rl/tests/judge/test_restate_reward.py" = ["E501"]  # 4
 "**/full_duplex/moshi_family/rl/tests/rollouts/test_rl_voice_pool.py" = ["E501"]  # 4
 "**/full_duplex/sis_recipe/doriank/mfdb_protocol.py" = ["E501"]  # 4
-"**/full_duplex/sis_recipe/doriank/track_openyap.py" = ["E501"]  # 4
-"**/full_duplex/sis_recipe/doriank/track_persona_knowledge.py" = ["E501"]  # 4
-"**/full_duplex/sis_recipe/doriank/track_rl_haru.py" = ["E501"]  # 4
+"**/full_duplex/sis_recipe/doriank/tracks/data/track_openyap.py" = ["E501"]  # 4
+"**/full_duplex/sis_recipe/doriank/tracks/persona/track_persona_knowledge.py" = ["E501"]  # 4
+"**/full_duplex/sis_recipe/doriank/tracks/rl/track_rl_haru.py" = ["E501"]  # 4
 "**/dorian_koch/e2024_10_11__denoising_lm/ctc.py" = ["E501"]  # 3
 # 3  **/dorian_koch/speech_llm/knowledge_benchmark.py (E501 added to its line above)
 # 3  **/dorian_koch/speech_llm/qwen3_tts_fast.py (E501 added to its line above)
@@ -352,10 +352,10 @@ max-statements = 80
 "**/full_duplex/moshi_family/rl/tests/asr/test_legibility.py" = ["E501"]  # 3
 "**/full_duplex/moshi_family/rl/tests/rollouts/test_task_balance.py" = ["E501"]  # 3
 "**/full_duplex/rl_metric_names.py" = ["E501"]  # 3
-"**/full_duplex/sis_recipe/doriank/track_persona_ab2.py" = ["E501"]  # 3
-"**/full_duplex/sis_recipe/doriank/track_persona_turntail.py" = ["E501"]  # 3
-"**/full_duplex/sis_recipe/doriank/track_rl_iwslt.py" = ["E501"]  # 3
-"**/full_duplex/sis_recipe/doriank/track_sft_data.py" = ["E501"]  # 3
+"**/full_duplex/sis_recipe/doriank/tracks/persona/track_persona_ab2.py" = ["E501"]  # 3
+"**/full_duplex/sis_recipe/doriank/tracks/persona/track_persona_turntail.py" = ["E501"]  # 3
+"**/full_duplex/sis_recipe/doriank/tracks/rl/track_rl_iwslt.py" = ["E501"]  # 3
+"**/full_duplex/sis_recipe/doriank/tracks/data/track_sft_data.py" = ["E501"]  # 3
 "**/full_duplex/sis_recipe/doriank/venvs.py" = ["E501"]  # 3
 "**/dorian_koch/e2026_09_16__fzj_dlm/dlm_on_winner.py" = ["E501"]  # 2
 "**/dorian_koch/misc/extract_vals.py" = ["E501"]  # 2
@@ -445,10 +445,10 @@ max-statements = 80
 "**/full_duplex/rl_spec/iwslt.py" = ["E501"]  # 2
 # 2  **/full_duplex/rl_spec/native.py (E501 added to its line above)
 "**/full_duplex/sis_recipe/doriank/pipelines.py" = ["E501"]  # 2
-"**/full_duplex/sis_recipe/doriank/track_mcif.py" = ["E501"]  # 2
-"**/full_duplex/sis_recipe/doriank/track_persona_en_sft.py" = ["E501"]  # 2
-"**/full_duplex/sis_recipe/doriank/track_persona_heldout.py" = ["E501"]  # 2
-"**/full_duplex/sis_recipe/doriank/track_persona_p6.py" = ["E501"]  # 2
+"**/full_duplex/sis_recipe/doriank/tracks/benchmarks/track_mcif.py" = ["E501"]  # 2
+"**/full_duplex/sis_recipe/doriank/tracks/persona/track_persona_en_sft.py" = ["E501"]  # 2
+"**/full_duplex/sis_recipe/doriank/tracks/persona/track_persona_heldout.py" = ["E501"]  # 2
+"**/full_duplex/sis_recipe/doriank/tracks/persona/track_persona_p6.py" = ["E501"]  # 2
 # 1  **/dorian_koch/e2026_09_16__fzj_dlm/fzj_dlm.py (E501 added to its line above)
 "**/dorian_koch/e2026_09_16__fzj_dlm/phone_tables/map_arpa.py" = ["E501"]  # 1
 "**/dorian_koch/e2026_09_16__fzj_dlm/phone_tables/remap.py" = ["E501"]  # 1
@@ -667,12 +667,12 @@ max-statements = 80
 "**/full_duplex/rl_spec/lower.py" = ["E501"]  # 1
 "**/full_duplex/rl_spec/tests/check_rlv2_v1_parity.py" = ["E501"]  # 1
 # 1  **/full_duplex/sis_recipe/doriank/runs.py (E501 added to its line above)
-"**/full_duplex/sis_recipe/doriank/track_lychee.py" = ["E501"]  # 1
-"**/full_duplex/sis_recipe/doriank/track_mrqa.py" = ["E501"]  # 1
-"**/full_duplex/sis_recipe/doriank/track_persona_interp.py" = ["E501"]  # 1
-"**/full_duplex/sis_recipe/doriank/track_persona_known.py" = ["E501"]  # 1
-"**/full_duplex/sis_recipe/doriank/track_persona_knowonly.py" = ["E501"]  # 1
-"**/full_duplex/sis_recipe/doriank/track_persona_spjudge.py" = ["E501"]  # 1
-"**/full_duplex/sis_recipe/doriank/track_persona_voice.py" = ["E501"]  # 1
+"**/full_duplex/sis_recipe/doriank/tracks/models/track_lychee.py" = ["E501"]  # 1
+"**/full_duplex/sis_recipe/doriank/tracks/benchmarks/track_mrqa.py" = ["E501"]  # 1
+"**/full_duplex/sis_recipe/doriank/tracks/persona/track_persona_interp.py" = ["E501"]  # 1
+"**/full_duplex/sis_recipe/doriank/tracks/persona/track_persona_known.py" = ["E501"]  # 1
+"**/full_duplex/sis_recipe/doriank/tracks/persona/track_persona_knowonly.py" = ["E501"]  # 1
+"**/full_duplex/sis_recipe/doriank/tracks/persona/track_persona_spjudge.py" = ["E501"]  # 1
+"**/full_duplex/sis_recipe/doriank/tracks/persona/track_persona_voice.py" = ["E501"]  # 1
 "**/full_duplex/sis_recipe/doriank/train_config.py" = ["E501"]  # 1
 "**/full_duplex/text_scoring.py" = ["E501"]  # 1

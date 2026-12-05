@@ -45,7 +45,8 @@ import yaml  # noqa: E402
 from sisyphus import tk  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm import audex_finetune, finetune, rl_finetune  # noqa: E402
-from speech_llm.full_duplex.sis_recipe.doriank import runs, track_persona  # noqa: E402
+from speech_llm.full_duplex.sis_recipe.doriank import runs  # noqa: E402
+from speech_llm.full_duplex.sis_recipe.doriank.tracks.persona import track_persona  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.doriank.train_config import (  # noqa: E402
     MOSHI_LIB,
     MOSHI_LIB_FULL,
@@ -149,7 +150,7 @@ def run_checks(fix_hparams):
     patched = patch_everywhere("launcher_fix_hparams", REAL_FIX_HPARAMS, fix_hparams)
     assert {
         "speech_llm.full_duplex.sis_recipe.doriank.runs",
-        "speech_llm.full_duplex.sis_recipe.doriank.track_persona",
+        "speech_llm.full_duplex.sis_recipe.doriank.tracks.persona.track_persona",
     } <= {m.__name__ for m in patched}, [m.__name__ for m in patched]
     n0 = len(FAILURES)
     try:

@@ -54,7 +54,7 @@ import torch  # noqa: E402
 from datasets import Dataset, load_from_disk  # noqa: E402
 
 from speech_llm.full_duplex.rl_spec.components import SftAnchor  # noqa: E402
-from speech_llm.full_duplex.sis_recipe.doriank import track_rl_v2 as m  # noqa: E402
+from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl import track_rl_v2 as m  # noqa: E402
 
 from moshi_family.sft_dialogue_codes import select_rows  # noqa: E402
 from moshi_family.train_data_common import decode_codes_row  # noqa: E402

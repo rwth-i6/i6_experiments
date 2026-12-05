@@ -42,7 +42,7 @@ def build(mutant: str | None = None) -> dict:
         Train,
     )
     from speech_llm.full_duplex.rl_spec.policy import RL2_POLICY_2026_11_06
-    from speech_llm.full_duplex.sis_recipe.doriank import track_rl_iwslt as ti
+    from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl import track_rl_iwslt as ti
 
     from speech_llm.prefix_lm.sis_recipe.exp2026_09_09_iwslt26_if import data as d
 
@@ -54,12 +54,12 @@ def build(mutant: str | None = None) -> dict:
 
     data_fn = ti.iwslt_data
     if mutant == "teammates":
-        from speech_llm.full_duplex.sis_recipe.doriank.track_mcif import use_cluster_ffmpeg
+        from speech_llm.full_duplex.sis_recipe.doriank.tracks.benchmarks.track_mcif import use_cluster_ffmpeg
 
         use_cluster_ffmpeg()  # their getters do not set it (the arm's data does): fail on concurrent=, not on ffmpeg
         ti.iwslt_data = old
     if mutant == "no_torchcodec":  # the data jobs' workers left in the manager .venv
-        from speech_llm.full_duplex.sis_recipe.doriank import track_mcif
+        from speech_llm.full_duplex.sis_recipe.doriank.tracks.benchmarks import track_mcif
 
         track_mcif.torchcodec_worker = lambda job: None
     if mutant == "qe_wiring":  # QE loses CoVoST2 (Europarl-ST twice): same job kinds, same dataset count

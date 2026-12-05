@@ -214,7 +214,7 @@ def check_rl_probe(dirs):
 
 def build(dirs, shards, cols=None):
     from speech_llm.full_duplex.iwslt import sft_jobs as J
-    from speech_llm.full_duplex.sis_recipe.doriank.track_rl_iwslt import iwslt_instructions
+    from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl.track_rl_iwslt import iwslt_instructions
 
     cfg = {"seed": 0, "wordings": iwslt_instructions(), "rl_probe": J.RL_PROBE, "shards": shards,
            "qe_bracket_share": 0.3}  # fmt: skip

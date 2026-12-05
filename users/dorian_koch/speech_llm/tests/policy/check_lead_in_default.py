@@ -52,7 +52,7 @@ KNOWLEDGE_SITES = {
     "speech_llm/full_duplex/moshi_family/rl/ppx_policy.py::PpxRolloutGenerator.__init__",
     "speech_llm/full_duplex/moshi_family/rl/moshi_policy.py::MoshiRolloutGenerator.__init__",
     "speech_llm/full_duplex/flmaudio/offline_inference.py::--lead_in_s",
-    "speech_llm/full_duplex/sis_recipe/doriank/track_persona_depth.py::BASE_LEAD_IN_S",
+    "speech_llm/full_duplex/sis_recipe/doriank/tracks/persona/track_persona_depth.py::BASE_LEAD_IN_S",
     "i6_experiments/users/dorian_koch/speech_llm/speech_inference.py::DEFAULT_LEAD_IN_S",
     "i6_experiments/users/dorian_koch/speech_llm/speech_inference.py::SpeechInference.__init__",
     "i6_experiments/users/dorian_koch/moshi_offline_inference.py::--lead_in_s",

@@ -180,7 +180,7 @@ def checks(tmp) -> None:
         nltk.data.path[:] = saved_path
 
     print("[5] MT v9 declaration", flush=True)
-    from speech_llm.full_duplex.sis_recipe.doriank import track_rl_v2 as m
+    from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl import track_rl_v2 as m
 
     made = []
     orig = b.ComprehensionScenarioPool

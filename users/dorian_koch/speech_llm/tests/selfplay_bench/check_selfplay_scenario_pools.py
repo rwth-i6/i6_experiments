@@ -1055,7 +1055,7 @@ print(f"[8e] v1 + listener: {st8e['rows']} rows = {len(v1_scen)} v1 (as the v1 s
       f"{st8e['rows'] - len(v1_scen)} listener (as written, grader notes); mutants (prefix, no base) fail")  # fmt: skip
 
 # [7] ---------------------------------------------------------------------------------------------------------------
-from speech_llm.full_duplex.sis_recipe.doriank import track_persona_rl_selfplay as rs  # noqa: E402
+from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl import track_persona_rl_selfplay as rs  # noqa: E402
 
 v1 = rs.selfplay_train_scenarios()
 assert v1.creator._sis_id().endswith("SelfPlayTrainScenarioSet.3HPo2by9EG3X"), v1.creator._sis_id()

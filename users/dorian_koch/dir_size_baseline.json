@@ -3,7 +3,6 @@
  "dirs": {
   "recipe/i6_experiments/users/dorian_koch/speech_llm": 109,
   "recipe/speech_llm/full_duplex/moshi_family": 51,
-  "recipe/speech_llm/full_duplex/moshi_family/rl": 53,
-  "recipe/speech_llm/full_duplex/sis_recipe/doriank": 57
+  "recipe/speech_llm/full_duplex/moshi_family/rl": 53
  }
 }

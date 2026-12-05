@@ -43,14 +43,14 @@ DORIANK = "speech_llm.full_duplex.sis_recipe.doriank"
 PREFIX = "zzguard_renamed"
 #: (module, attribute) of every arm name declared from 2026-10-13 on that the guard renames (value: its new name).
 RENAME = {
-    ("track_persona_usertext", "USERTEXT_KN_ARM"): f"{PREFIX}_kn",
-    ("track_persona_usertext", "USERTEXT_MID_ARM"): f"{PREFIX}_mid",
-    ("track_persona_usertext", "USERTEXT_CTC_ARM"): f"{PREFIX}_ctc",
-    ("track_persona_usertext", "USERTEXT_KN_W005_ARM"): f"{PREFIX}_w005",
-    ("track_persona_ab2h", "AB2_CONSTLR_ARM"): f"{PREFIX}_constlr",
-    ("track_persona_rl", "RL_T1_ARM"): f"{PREFIX}_rl_t1",
-    ("track_persona_depth", "QCTX_SUFFIX"): f"_{PREFIX}_qctx",
-    ("track_persona_depth", "ECHO_SUFFIX"): f"_{PREFIX}_echo",
+    ("tracks.persona.track_persona_usertext", "USERTEXT_KN_ARM"): f"{PREFIX}_kn",
+    ("tracks.persona.track_persona_usertext", "USERTEXT_MID_ARM"): f"{PREFIX}_mid",
+    ("tracks.persona.track_persona_usertext", "USERTEXT_CTC_ARM"): f"{PREFIX}_ctc",
+    ("tracks.persona.track_persona_usertext", "USERTEXT_KN_W005_ARM"): f"{PREFIX}_w005",
+    ("tracks.persona.track_persona_ab2h", "AB2_CONSTLR_ARM"): f"{PREFIX}_constlr",
+    ("tracks.rl.track_persona_rl", "RL_T1_ARM"): f"{PREFIX}_rl_t1",
+    ("tracks.persona.track_persona_depth", "QCTX_SUFFIX"): f"_{PREFIX}_qctx",
+    ("tracks.persona.track_persona_depth", "ECHO_SUFFIX"): f"_{PREFIX}_echo",
 }
 FAILURES = []
 

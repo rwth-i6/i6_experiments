@@ -122,7 +122,11 @@ except ValueError:
 
 print("[5] renderer + launcher")
 from i6_experiments.users.dorian_koch.speech_llm.finetune import PERSONAPLEX_LIB_LORA_ADAPTER as ppx  # noqa: E402
-from speech_llm.full_duplex.sis_recipe.doriank.track_persona import AB_ARMS, AB_HPARAMS, P2_HPARAMS  # noqa: E402
+from speech_llm.full_duplex.sis_recipe.doriank.tracks.persona.track_persona import (  # noqa: E402
+    AB_ARMS,
+    AB_HPARAMS,
+    P2_HPARAMS,
+)
 
 
 class _P:

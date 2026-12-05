@@ -36,7 +36,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 import sisyphus.job  # noqa: E402, F401  (sisyphus before the recipe)
 
 from speech_llm.full_duplex.rl_spec.components import AnchorMix, SftAnchor  # noqa: E402
-from speech_llm.full_duplex.sis_recipe.doriank import track_rl_v2 as m  # noqa: E402
+from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl import track_rl_v2 as m  # noqa: E402
 
 fails = []
 
@@ -137,7 +137,7 @@ ck(not sft.swap_channels and sft.rows is None and sft.row_weights is None and sf
 conv = sft.data.creator
 from i6_experiments.users.dorian_koch.speech_llm.persona_knowledge import SftDialogueCodes  # noqa: E402
 
-from speech_llm.full_duplex.sis_recipe.doriank.track_haru_isft import isft_v1_corpus  # noqa: E402
+from speech_llm.full_duplex.sis_recipe.doriank.tracks.models.track_haru_isft import isft_v1_corpus  # noqa: E402
 
 want_cells = sorted((f"{sc}_{lg}", p) for (sc, lg), p in isft_v1_corpus().cells.items() if lg == "en")
 ck(isinstance(conv, SftDialogueCodes) and sft.data == conv.out_dir, "SFT part reads the SftDialogueCodes output")

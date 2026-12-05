@@ -335,7 +335,7 @@ from moshi_family.personaplex.models.lm import SINE_TOKENS  # noqa: E402
 
 V6C = os.path.realpath("output/persona_knowledge/v6_codes")
 V6_NAMES = sorted(json.loads(Path("output/persona_knowledge/v6_codes_summary.json").read_text())["by_source"])
-RECIPE = os.path.join(LIB, "sis_recipe", "doriank", "track_persona_knowledge.py")
+RECIPE = os.path.join(LIB, "sis_recipe", "doriank", "tracks", "persona", "track_persona_knowledge.py")
 SCHEME = next(
     ast.literal_eval(node.value)
     for node in ast.parse(Path(RECIPE).read_text()).body
@@ -575,7 +575,7 @@ ck(bad_m > 0, "the mutant fails the text check", f"{bad_m} of {n_m} frames diffe
 print("  [6f] barge variants (ab2_know30_concat_nobarge / _barge): position rule, old default unchanged")
 import hashlib  # noqa: E402
 
-AB2 = os.path.join(LIB, "sis_recipe", "doriank", "track_persona_ab2.py")
+AB2 = os.path.join(LIB, "sis_recipe", "doriank", "tracks", "persona", "track_persona_ab2.py")
 VARIANTS = next(
     ast.literal_eval(node.value)
     for node in ast.parse(Path(AB2).read_text()).body

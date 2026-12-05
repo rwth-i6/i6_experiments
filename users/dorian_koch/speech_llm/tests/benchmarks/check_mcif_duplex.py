@@ -289,7 +289,7 @@ def c8():
 def c9():
     from sisyphus import tk
 
-    from speech_llm.full_duplex.sis_recipe.doriank.track_mcif import use_cluster_ffmpeg
+    from speech_llm.full_duplex.sis_recipe.doriank.tracks.benchmarks.track_mcif import use_cluster_ffmpeg
 
     use_cluster_ffmpeg()  # the MCIF data job reads ffmpeg at construction
     rep = md.mcif_score({"de": tk.Path("/dev/null")}, prefix="probe/check_mcif_duplex")["de"]

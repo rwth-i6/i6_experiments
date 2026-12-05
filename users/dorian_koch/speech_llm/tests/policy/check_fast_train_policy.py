@@ -44,7 +44,8 @@ import yaml  # noqa: E402
 from sisyphus import tk  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm import audex_finetune, finetune, finetune_adapters, rl_finetune  # noqa: E402
-from speech_llm.full_duplex.sis_recipe.doriank import runs, track_persona  # noqa: E402
+from speech_llm.full_duplex.sis_recipe.doriank import runs  # noqa: E402
+from speech_llm.full_duplex.sis_recipe.doriank.tracks.persona import track_persona  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.doriank.train_config import (  # noqa: E402
     MOSHI_LIB,
     MOSHI_LIB_FULL,

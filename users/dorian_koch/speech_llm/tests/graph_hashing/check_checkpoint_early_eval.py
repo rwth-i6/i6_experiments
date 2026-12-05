@@ -143,7 +143,7 @@ def check_full_finetune(tmp):
 
 def check_selfplay_overlay(tmp):
     """The self-play evals' checkpoint (``_selfplay`` -> ``_lora_overlay``) on an RL run that is still training."""
-    from speech_llm.full_duplex.sis_recipe.doriank import track_persona as tp
+    from speech_llm.full_duplex.sis_recipe.doriank.tracks.persona import track_persona as tp
 
     def rl(name, policy):
         run = _RL.make(os.path.join(tmp, name), outputs=True)
