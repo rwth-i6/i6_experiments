@@ -44,6 +44,7 @@ logging.disable(logging.WARNING)
 import yaml  # noqa: E402
 from sisyphus import tk  # noqa: E402
 from sisyphus.loader import config_manager  # noqa: E402
+from _guardlib import raises  # noqa: E402
 
 config_manager.load_configs(["recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"])
 
@@ -62,14 +63,6 @@ def check(ok, what):
     print(("  ok   " if ok else "  FAIL ") + what, flush=True)
     if not ok:
         FAILURES.append(what)
-
-
-def raises(fn, exc=(ValueError, AssertionError, RuntimeError)):
-    try:
-        fn()
-    except exc as e:
-        return str(e)[:120]
-    return None
 
 
 def creator(p):

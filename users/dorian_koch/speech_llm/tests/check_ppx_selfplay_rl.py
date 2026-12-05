@@ -72,6 +72,7 @@ from moshi_family.rl.selfplay_reward import (  # noqa: E402
     two_sided_transcript,
 )
 from moshi_family.train_data_common import TEXT_PADDING_ID  # noqa: E402
+from _guardlib import source_mutant  # noqa: E402
 
 torch.set_default_dtype(torch.float64)
 SR, FR = 24000, 12.5
@@ -864,24 +865,6 @@ def check_overlap():
         (_o, _f, q1) = run(True)
     bad = torch.equal(q1.pcm[:, : steps * FS], p0.pcm[:, FS : (steps + 1) * FS])
     check("overlap can fail: mutant audio stored at the step it was heard", not bad)
-
-
-@contextlib.contextmanager
-def source_mutant(cls, name, old, new):
-    """``cls.name`` recompiled from its own source with ``old`` (exactly once) replaced by ``new``, restored after."""
-    import inspect
-    import textwrap
-
-    fn = cls.__dict__[name]
-    src = textwrap.dedent(inspect.getsource(fn))
-    assert src.count(old) == 1, (name, old)
-    ns: dict = {}
-    exec(compile(src.replace(old, new), f"<mutant {name}>", "exec"), sys.modules[fn.__module__].__dict__, ns)
-    setattr(cls, name, ns[name])
-    try:
-        yield
-    finally:
-        setattr(cls, name, fn)
 
 
 def main():

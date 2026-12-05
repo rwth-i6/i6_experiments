@@ -1,0 +1,161 @@
+"""``_guardlib`` fails when it should: each helper is run against the case it exists to catch (nothing raised, the
+wrong message, a mutant that is not applied, an attribute left patched after an exception).
+
+    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_guardlib.py
+"""
+
+import os
+import sys
+import tempfile
+import types
+
+sys.path[:0] = ["recipe", "recipe/sisyphus"]
+from _guardlib import expect_fail, patched, raises, run_job, source_mutant  # noqa: E402
+
+FAILS = []
+
+
+def check(ok, what):
+    print(("PASS " if ok else "FAIL ") + what, flush=True)
+    if not ok:
+        FAILS.append(what)
+
+
+def fails(fn, exc=AssertionError):
+    """True iff ``fn()`` raises ``exc`` (the guard-of-the-guard)."""
+    try:
+        fn()
+    except exc:
+        return True
+    return False
+
+
+def boom(exc, msg=""):
+    def f():
+        raise exc(msg)
+
+    return f
+
+
+# ---- raises
+check(raises(lambda: None) is None, "raises: nothing raised -> None (the guard's check fails)")
+check(raises(boom(ValueError, "bad x")) == "bad x", "raises: a refusal -> its message")
+check(bool(raises(boom(RuntimeError))), "raises: an empty message is still truthy")
+check(
+    fails(lambda: raises(boom(TypeError, "x")), TypeError), "raises: a TypeError (a bug) propagates, is not a refusal"
+)
+check(
+    fails(lambda: raises(boom(ValueError, "x"), exc=RuntimeError), ValueError),
+    "raises: a wrong exception type propagates",
+)
+check(raises(boom(ValueError, "a b c"), ValueError, match="b c") == "a b c", "raises: match found -> message")
+check(
+    fails(lambda: raises(boom(ValueError, "other"), ValueError, match="b c")), "raises: wrong message -> AssertionError"
+)
+check(raises(boom(KeyboardInterrupt, "k"), KeyboardInterrupt) == "k", "raises: exc may be a BaseException")
+
+
+# ---- patched
+class Base:
+    def f(self):
+        return "base"
+
+    @staticmethod
+    def s():
+        return "static"
+
+
+class Sub(Base):
+    pass
+
+
+mod = types.SimpleNamespace(v=1)
+with patched(mod, "v", 2):
+    inside = mod.v
+check((inside, mod.v) == (2, 1), "patched: value inside, restored after")
+try:
+    with patched(mod, "v", 3):
+        raise KeyError
+except KeyError:
+    pass
+check(mod.v == 1, "patched: restored when the block raises")
+try:
+    with patched(Sub, "f", lambda self: "mutant"):
+        inside = Sub().f()
+        raise KeyError
+except KeyError:
+    pass
+check(
+    inside == "mutant" and "f" not in vars(Sub) and Sub().f() == "base",
+    "patched: an inherited attribute is removed again",
+)
+with patched(Base, "s", staticmethod(lambda: "mutant")):
+    inside = Base.s()
+check(
+    inside == "mutant" and Base.s() == "static" and isinstance(vars(Base)["s"], staticmethod),
+    "patched: a staticmethod is restored as itself",
+)
+check(fails(lambda: patched(mod, "typo", 1).__enter__(), AttributeError), "patched: a missing attribute is refused")
+
+
+# ---- source_mutant
+class Calc:
+    def total(self, a, b):
+        return a + b
+
+
+with source_mutant(Calc, "total", "a + b", "a - b"):
+    inside = Calc().total(5, 3)
+check(inside == 2 and Calc().total(5, 3) == 8, "source_mutant: the mutated source runs, the original is restored")
+try:
+    with source_mutant(Calc, "total", "a + b", "a * b"):
+        raise KeyError
+except KeyError:
+    pass
+check(Calc().total(5, 3) == 8, "source_mutant: restored when the block raises")
+check(
+    fails(lambda: source_mutant(Calc, "total", "a - b", "x").__enter__()),
+    "source_mutant: an `old` that is absent is refused",
+)
+check(
+    fails(lambda: source_mutant(Calc, "total", "a", "x").__enter__()),
+    "source_mutant: an `old` that occurs twice is refused",
+)
+check(Calc().total(5, 3) == 8, "source_mutant: a refused mutant leaves the class untouched")
+
+
+# ---- expect_fail
+expect_fail(boom(ValueError, "the reason"), "reason")
+check(fails(lambda: expect_fail(lambda: None, "reason")), "expect_fail: nothing raised -> AssertionError")
+check(
+    fails(lambda: expect_fail(boom(ValueError, "another"), "reason")), "expect_fail: another message -> AssertionError"
+)
+
+
+def wrapped():
+    try:
+        raise ValueError("inner reason")
+    except ValueError as e:
+        raise RuntimeError("generator failed") from e
+
+
+expect_fail(wrapped, "inner reason")
+check(True, "expect_fail: the text may sit in the cause chain")
+
+# ---- run_job
+with tempfile.TemporaryDirectory() as tmp:
+    from datasets import Dataset
+
+    cwd = os.getcwd()
+    job = types.SimpleNamespace()
+    job.run = lambda: Dataset.from_dict({"a": [1, 2]}).save_to_disk(job.out_dir.get_path())
+    ds = run_job(job, "sub", tmp)
+    check(len(ds) == 2 and os.getcwd() == cwd, "run_job: the saved dataset comes back, cwd restored")
+    job.run = boom(RuntimeError, "job died")
+    check(
+        fails(lambda: run_job(job, "sub2", tmp), RuntimeError) and os.getcwd() == cwd,
+        "run_job: a failing job propagates and cwd is restored",
+    )
+
+print(f"\n{'ALL OK' if not FAILS else 'FAILED: ' + str(FAILS)}")
+sys.exit(1 if FAILS else 0)

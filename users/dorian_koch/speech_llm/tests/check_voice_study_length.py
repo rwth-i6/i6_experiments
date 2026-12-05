@@ -22,7 +22,6 @@ Setup .venv, CPU, ~1 min (from the setup root):
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_voice_study_length.py
 """
 
-import contextlib
 import copy
 import inspect
 import json
@@ -43,6 +42,7 @@ from datasets import Dataset  # noqa: E402
 from moshi_family.personaplex import selfplay, voice_embeddings  # noqa: E402
 from moshi_family.personaplex.models import loaders  # noqa: E402
 from moshi_family.personaplex.models.lm import LMGen, LMModel  # noqa: E402
+from _guardlib import patched  # noqa: E402
 
 V6_CODES = os.path.join(ROOT, "output", "persona_knowledge", "v6_codes")
 V6_SUMMARY = os.path.join(ROOT, "output", "persona_knowledge", "v6_codes_summary.json")
@@ -125,16 +125,6 @@ def worker_check(tmp, tag=""):
     except RuntimeError:
         raised = True
     return rep["frames"], same, raised
-
-
-@contextlib.contextmanager
-def patched(mod, name, fn):
-    old = getattr(mod, name)
-    setattr(mod, name, fn)
-    try:
-        yield
-    finally:
-        setattr(mod, name, old)
 
 
 with tempfile.TemporaryDirectory() as tmp:

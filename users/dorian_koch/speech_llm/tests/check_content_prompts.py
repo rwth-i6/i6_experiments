@@ -48,35 +48,15 @@ from datasets import Dataset, Features, Sequence, Value, load_from_disk  # noqa:
 from sisyphus import Job, tk  # noqa: E402
 
 import i6_experiments.users.dorian_koch.speech_llm.persona_prompts as pp  # noqa: E402
+from _guardlib import expect_fail, run_job  # noqa: E402
 
 tmp = tempfile.mkdtemp(prefix="check_content_prompts_")
 OP = pp.PERSONA_MINIMAL
 CH, FH = "content_chunk600_v1", "content_firsthalf_v1"
 
 
-def expect_fail(fn, text):
-    try:
-        fn()
-    except Exception as e:  # noqa: BLE001
-        chain, x = [], e
-        while x is not None:
-            chain.append(str(x))
-            x = x.__cause__ or x.__context__
-        assert any(text in m for m in chain), chain
-        return
-    raise AssertionError(f"expected a failure containing {text!r}")
-
-
 def run(job, sub):
-    job.out_dir = tk.Path(os.path.join(tmp, sub))
-    job.out_summary = tk.Path(os.path.join(tmp, sub + "_summary.json"))
-    cwd = os.getcwd()
-    os.chdir(tmp)
-    try:
-        job.run()
-    finally:
-        os.chdir(cwd)
-    return load_from_disk(os.path.join(tmp, sub))
+    return run_job(job, sub, tmp)
 
 
 # ---- 1 ----

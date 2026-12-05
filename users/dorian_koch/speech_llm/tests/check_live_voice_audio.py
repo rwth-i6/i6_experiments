@@ -45,6 +45,7 @@ from moshi_family.personaplex import live as pl
 from moshi_family.personaplex import selfplay as sp
 from moshi_family.personaplex.duplex import PersonaPlexDuplex
 from moshi_family.rl.tests import check_ppx_rollout_parity as tiny
+from _guardlib import patched  # noqa: E402
 
 POOL = "output/rl_selfplay/voices"
 FAILS: list[str] = []
@@ -79,16 +80,6 @@ class RecMimi(tiny.StubMimi):
 
     def streaming_forever(self, b):
         self._streaming_state = types.SimpleNamespace(batch_size=b)
-
-
-@contextlib.contextmanager
-def patched(obj, name, value):
-    saved = getattr(obj, name)
-    setattr(obj, name, value)
-    try:
-        yield
-    finally:
-        setattr(obj, name, saved)
 
 
 #: the adapter's voice Mimi (``PersonaPlexDuplex.voice_mimi``, a real Mimi in production)

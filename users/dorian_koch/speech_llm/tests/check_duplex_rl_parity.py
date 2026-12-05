@@ -52,6 +52,7 @@ from moshi_family.rl.ppx_rollout import TARGET_ROW  # noqa: E402
 from moshi_family.rl.rollout import AXES, AXIS_KNOWLEDGE, Segment  # noqa: E402
 from moshi_family.rl.tests import check_ppx_rollout_parity as kg  # noqa: E402
 from moshi_family.train_data_common import TEXT_PADDING_ID  # noqa: E402
+from _guardlib import patched  # noqa: E402
 
 torch.set_default_dtype(torch.float64)
 G = 4
@@ -62,16 +63,6 @@ def check(name, ok, detail=""):
     print(f"[{'ok' if ok else 'FAIL'}] {name} {detail}".rstrip(), flush=True)
     if not ok:
         FAIL.append(name)
-
-
-@contextlib.contextmanager
-def patched(obj, name, value):
-    saved = getattr(obj, name)
-    setattr(obj, name, value)
-    try:
-        yield
-    finally:
-        setattr(obj, name, saved)
 
 
 def late_targets(trace_of):

@@ -34,6 +34,7 @@ sys.path.insert(0, LIB)
 sys.path.insert(0, os.path.join(LIB, "analysis_tools"))
 
 import torch  # noqa: E402
+from _guardlib import raises  # noqa: E402
 
 fails = []
 
@@ -42,14 +43,6 @@ def check(name, cond, detail=""):
     print(f"  {'ok  ' if cond else 'FAIL'} {name}" + (f"  ({detail})" if detail and not cond else ""))
     if not cond:
         fails.append(name)
-
-
-def raises(fn, exc=Exception) -> bool:
-    try:
-        fn()
-    except exc:
-        return True
-    return False
 
 
 print("[1] resume world size")

@@ -33,6 +33,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 logging.disable(logging.WARNING)
 
 from sisyphus.loader import config_manager  # noqa: E402
+from _guardlib import raises  # noqa: E402
 
 config_manager.load_configs(["recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"])
 
@@ -56,14 +57,6 @@ def check(ok, what):
     print(("  ok   " if ok else "  FAIL ") + what, flush=True)
     if not ok:
         FAILURES.append(what)
-
-
-def raises(fn, exc=(ValueError, AssertionError, RuntimeError)):
-    try:
-        fn()
-    except exc as e:
-        return str(e)[:120]
-    return None
 
 
 C, B = runs.POLICY_2026_09_25C, runs.POLICY_2026_09_25B

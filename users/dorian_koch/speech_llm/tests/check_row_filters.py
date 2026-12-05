@@ -52,6 +52,7 @@ from types import SimpleNamespace
 
 import numpy as np
 from _launcher_readers import function_named
+from _guardlib import raises  # noqa: E402
 
 SETUP = os.path.abspath(__file__).rsplit("/recipe/", 1)[0]  # the setup or worktree view running this file
 os.chdir(SETUP)
@@ -69,14 +70,6 @@ def ck(ok, label, extra=""):
     print(("PASS " if ok else "FAIL ") + label + (f"  {extra}" if extra else ""), flush=True)
     if not ok:
         FAILED.append(label)
-
-
-def raises(fn):
-    try:
-        fn()
-    except (RuntimeError, ValueError, AssertionError) as e:
-        return str(e)[:100]
-    return None
 
 
 def p4_slices():

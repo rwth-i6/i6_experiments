@@ -51,6 +51,7 @@ import yaml  # noqa: E402
 
 import moshi_family.train_data_common as tdc  # noqa: E402
 import moshi_family.train_loop as TL  # noqa: E402
+from _guardlib import raises  # noqa: E402
 
 FAILS: list = []
 
@@ -59,14 +60,6 @@ def check(ok: bool, what: str) -> None:
     print(("PASS " if ok else "FAIL ") + what, flush=True)
     if not ok:
         FAILS.append(what)
-
-
-def raises(fn, exc=Exception) -> bool:
-    try:
-        fn()
-    except exc:
-        return True
-    return False
 
 
 # ---- 1. A1 ddp_no_sync ---------------------------------------------------------------------------------------------
@@ -462,7 +455,7 @@ def section_6():
                                    eval_iter=batches(), fixed_batches=None, is_main=True, log=lambda m: None)  # fmt: skip
             sm = MFL._make_sample_fn(knobs, None, core=Boom(), device="cpu", dep_q=8, text_epad_id=None,
                                      last={"b": next(batches())}, is_main=True, log=lambda m: None)  # fmt: skip
-            res[full] = (raises(lambda: ev(5), RuntimeError), raises(lambda: sm(5), RuntimeError))
+            res[full] = (bool(raises(lambda: ev(5), RuntimeError)), bool(raises(lambda: sm(5), RuntimeError)))
     check(res[False] == (False, False), f"6a LoRA: a failing eval / sample probe is non-fatal (old): {res[False]}")
     check(res[True] == (True, True), f"6b full finetuning: it re-raises (collective callbacks): {res[True]}")
 
