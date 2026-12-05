@@ -1,28 +1,32 @@
-"""Guard: helpers deliberately COPIED between standalone worker scripts stay identical.
+"""Guard: the standalone podcast / Open Yap workers share their helpers, or keep pinned copies identical.
 
-Why (duplication audit item 8, 2026-10-12): ``podcast_episode_main.py`` (episode diarisation, DuplexChat venv) and ``podcast_ingest_main.py`` run as
-standalone scripts in a foreign venv (torch 2.11) that must not import the ``moshi_family`` package, so they cannot
-share a module and each carries its own ``next_part_index`` / ``xcorr``. ``xcorr`` is the only check that
-separation happened. (Until 2026-12 a third copy, ``podcast_duplex_main.py``, also carried ``ffmpeg_to_wav`` and
-``download``; that worker was deleted with ``PodcastDuplexIngest``, so those pairs are gone.)
+Why (duplication audit item 8, 2026-10-12): ``podcast_episode_main.py`` (episode diarisation, DuplexChat venv) runs as a
+standalone script in a foreign venv (torch 2.11) that must not import the ``moshi_family`` package. Since 2026-12-05
+it loads ``openyap_common.py`` (``exclusive_spans``, the reference-clip rule) and ``podcast_ingest_main.py``
+(``next_part_index``) BY PATH from its own directory instead of carrying copies. (Until 2026-12 a third worker,
+``podcast_duplex_main.py``, also carried ``ffmpeg_to_wav`` and ``download``; it was deleted with ``PodcastDuplexIngest``.)
 
-Open Yap (``openyap_ingest_main.py``, ``openyap_common.py``) copies the JRE reference-clip rule: the exclusive-span
-cut, the clip-length constants and the zero-lag ``xcorr``. Both write ``speaker_ref_meta_json`` that
-``VoicePromptCodes`` reads as one rule, so those copies are pinned here too.
+Open Yap (``openyap_ingest_main.py``) still copies the zero-lag ``xcorr`` and the clip-length constants (that file
+waits for its pending conversion). Both ingests write ``speaker_ref_meta_json`` that ``VoicePromptCodes`` reads as one
+rule, so those copies are pinned here. ``xcorr`` is the only check that separation happened.
 
-  [1] each AST pair is identical (docstrings, names and annotations aside);
+  [1] the episode worker defines none of the shared helpers itself and binds each from its sibling file;
+      loaded by path (as the job runs it), each is the sibling's function and answers like it;
   [2] each numeric pair agrees on random and edge inputs (constant channel, different lengths, a scaled copy);
   [3] the reference-clip constants have the same values.
 
-CAN FAIL: the self-test changes one ffmpeg flag in one copy (``-ar`` -> ``-r``) and drops the mean subtraction from
-one ``xcorr``; both must be flagged.
+CAN FAIL: the self-test re-adds a local ``exclusive_spans`` / ``next_part_index`` to the episode worker, drops the
+mean subtraction from either ``xcorr`` and changes a clip constant; each must be flagged.
 
 Run from the setup root, no GPU, ~1 s:
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_worker_copies.py
 """
 
 import ast
+import importlib.util
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -33,11 +37,11 @@ B = "podcast_episode_main.py"
 OY, OC = "openyap_ingest_main.py", "openyap_common.py"
 PI = "podcast_ingest_main.py"
 FILES = (B, OY, OC, PI)
-#: (file a, function in a, file b, function in b)
-AST_PAIRS = [
-    (B, "_exclusive_spans", OC, "exclusive_spans"),
-    (PI, "next_part_index", B, "next_part_index"),
-]
+#: name in the episode worker -> (sibling module, its function)
+SHARED = {
+    "exclusive_spans": ("openyap_common", "exclusive_spans"),
+    "next_part_index": ("podcast_ingest_main", "next_part_index"),
+}
 NUMERIC_PAIRS = [(B, "xcorr", OY, "zero_lag_xcorr")]
 CONST_PAIRS = [(B, OY, "SPEAKER_REF_SEC"), (B, OY, "SPEAKER_REF_MIN_EXCLUSIVE_SEC")]
 
@@ -47,15 +51,6 @@ def _fn(src: str, name: str) -> ast.FunctionDef:
     if fn.body and isinstance(fn.body[0], ast.Expr) and isinstance(fn.body[0].value, ast.Constant):
         fn.body = fn.body[1:]
     return fn
-
-
-def _shape(src: str, name: str) -> str:
-    """The function's AST without its name, docstring and annotations: what the copy computes."""
-    fn = _fn(src, name)
-    fn.name, fn.returns = "f", None
-    for a in fn.args.args + fn.args.kwonlyargs:
-        a.annotation = None
-    return ast.dump(fn)
 
 
 def _const(src: str, name: str):
@@ -83,11 +78,27 @@ def _inputs():
     yield np.zeros(10, np.float32), np.zeros(10, np.float32)
 
 
+def _bound_from_sibling(tree: ast.Module, name: str, sibling: str, attr: str) -> bool:
+    """``name = _sibling("<sibling>").<attr>`` at module level."""
+    for n in tree.body:
+        if (
+            isinstance(n, ast.Assign)
+            and [ast.unparse(t) for t in n.targets] == [name]
+            and ast.unparse(n.value) == f"_sibling({sibling!r}).{attr}"
+        ):
+            return True
+    return False
+
+
 def check(srcs: dict[str, str]) -> list[str]:
     bad = []
-    for a, na, b, nb in AST_PAIRS:
-        if _shape(srcs[a], na) != _shape(srcs[b], nb):
-            bad.append(f"{nb}: {a}:{na} and {b}:{nb} differ -- the copies must stay identical")
+    tree = ast.parse(srcs[B])
+    local = {n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    for name, (sib, attr) in SHARED.items():
+        if local & {name, f"_{name}"}:
+            bad.append(f"{name}: {B} defines its own copy again (load it from {sib}.py)")
+        if not _bound_from_sibling(tree, name, sib, attr):
+            bad.append(f"{name}: {B} no longer binds it as _sibling({sib!r}).{attr}")
     for a, na, b, nb in NUMERIC_PAIRS:
         fa, fb = _load(srcs[a], na), _load(srcs[b], nb)
         for k, (x, y) in enumerate(_inputs()):
@@ -101,27 +112,58 @@ def check(srcs: dict[str, str]) -> list[str]:
     return bad
 
 
+def check_loaded() -> list[str]:
+    """[1] at run time: the worker loaded by path, as the job starts it, binds the siblings' functions."""
+    spec = importlib.util.spec_from_file_location("pem", MF / B)
+    pem = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pem)
+    bad = []
+    for name, (sib, _attr) in SHARED.items():
+        got = getattr(pem, name).__code__.co_filename
+        if os.path.basename(got) != f"{sib}.py":
+            bad.append(f"{name}: comes from {got}, not {sib}.py")
+    turns = [
+        {"speaker": "A", "start": 0.0, "end": 10.0},
+        {"speaker": "B", "start": 2.0, "end": 3.0},
+        {"speaker": "B", "start": 9.0, "end": 12.0},
+    ]
+    if pem.exclusive_spans(turns, "A") != [(3.0, 9.0), (0.0, 2.0)]:
+        bad.append(f"exclusive_spans: {pem.exclusive_spans(turns, 'A')!r}")
+    with tempfile.TemporaryDirectory() as d:
+        for n in ("part_0", "part_3.tmp", "other"):
+            os.mkdir(os.path.join(d, n))
+        if pem.next_part_index(d) != 4:
+            bad.append(f"next_part_index: {pem.next_part_index(d)} (want 4)")
+    return bad
+
+
 MUTATIONS = [
     (B, "    a -= a.mean()\n", "", "the episode worker xcorr drops the mean subtraction", "zero_lag_xcorr: input"),
     (OY, "    a -= a.mean()\n", "", "the Open Yap xcorr drops the mean subtraction", "zero_lag_xcorr: input"),
-    (
-        OC,
-        "                if cs < u:\n",
-        "                if cs <= u:\n",
-        "the Open Yap span cut changes",
-        "exclusive_spans",
-    ),
     (OY, "SPEAKER_REF_SEC = 30.0\n", "SPEAKER_REF_SEC = 20.0\n", "the Open Yap clip length changes", "SPEAKER_REF_SEC"),
-    (B, "max(taken, default=-1) + 1", "len(taken)", "one part numbering counts parts", "next_part_index"),
+    (
+        B,
+        "\n\ndef xcorr(",
+        "\n\ndef _exclusive_spans(turns, speaker):\n    return []\n\n\ndef xcorr(",
+        "the episode worker re-adds a span-cut copy",
+        "exclusive_spans: ",
+    ),
+    (
+        B,
+        'next_part_index = _sibling("podcast_ingest_main").next_part_index\n',
+        "\n\ndef next_part_index(parts_dir):\n    return len(os.listdir(parts_dir))\n",
+        "the episode worker re-adds a part counter",
+        "next_part_index: ",
+    ),
 ]
 
 
 def main():
     srcs = {f: (MF / f).read_text() for f in FILES}
-    bad = check(srcs)
+    bad = check(srcs) + check_loaded()
     failed = bool(bad)
     print(
-        f"[{'ok' if not bad else 'FAIL'}] {len(AST_PAIRS)} AST pairs identical, {len(NUMERIC_PAIRS)} numeric pair(s) "
+        f"[{'ok' if not bad else 'FAIL'}] {len(SHARED)} helpers shared by path, {len(NUMERIC_PAIRS)} numeric pair(s) "
         f"agree, {len(CONST_PAIRS)} constant(s) equal"
     )
     for b in bad:
@@ -133,7 +175,7 @@ def main():
         print(f"[{'ok' if got else 'FAIL'}] can fail: {what:44s} -> {(got or ['NOT flagged'])[0][:90]}")
     if failed:
         sys.exit(1)
-    print("\nthe standalone workers' copied helpers agree")
+    print("\nthe standalone workers share their helpers; the pinned copies agree")
 
 
 if __name__ == "__main__":
