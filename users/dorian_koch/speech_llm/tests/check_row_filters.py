@@ -123,7 +123,9 @@ def job_part():
             n_bad += not ok
         return n_bad, n_win, n_cut
 
-    real = lambda turns, a, b: rf.longest_stretch(rf.merged_runs(turns), a, b)  # noqa: E731
+    def real(turns, a, b):
+        return rf.longest_stretch(rf.merged_runs(turns), a, b)
+
     n_bad, n_win, n_cut = contradictions(real)
     ck(n_bad == 0 and n_cut >= 20, "[1] longest_stretch == select_windows' stretch (cap 20 vs 30 tilings)",
        f"300 rows, {n_win} windows, {n_cut} rows with a > 20 s window")  # fmt: skip

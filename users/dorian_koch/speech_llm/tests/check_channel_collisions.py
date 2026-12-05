@@ -46,7 +46,10 @@ def channel_of(label, other, turns, words):
     """words on each channel ('a','b') inside label's turns and outside other's turns."""
     mine = [(t["start"], t["end"]) for t in turns if t["speaker"] == label]
     theirs = [(t["start"], t["end"]) for t in turns if t["speaker"] == other]
-    inside = lambda m, spans: any(s <= m <= e for s, e in spans)  # noqa: E731
+
+    def inside(m, spans):
+        return any(s <= m <= e for s, e in spans)
+
     c = Counter()
     for ch, ws in words.items():
         for w in ws:

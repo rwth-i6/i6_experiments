@@ -890,8 +890,13 @@ for _b in ("You are Marcos, a baker.", "Your name is Zorro. Hi.", "You are marco
     assert not _un(_b, "Marco"), _b
 assert "starts with exactly" not in sb.LISTENER_WRITE and "A is called {name}" in sb.LISTENER_WRITE
 assert "not the usual graphic designer or software developer" in " ".join(sb.LISTENER_WRITE.split())
+
+
 # p0 above kept the OPENVARY brief verbatim; the old opening-only check would have dropped "You are X, a ..."
-_old = lambda b, n: re.match(rf"\s*Your name is {re.escape(n)}\b", b) is not None  # noqa: E731
+def _old(b, n):
+    return re.match(rf"\s*Your name is {re.escape(n)}\b", b) is not None
+
+
 assert not _old("You are Marco, a teacher.", "Marco"), "the old check should drop it (CAN FAIL)"
 print("[8b2] A's name: kept in any wording or position, another or a longer name dropped, brief kept as written")
 

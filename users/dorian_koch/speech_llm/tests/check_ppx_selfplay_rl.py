@@ -231,8 +231,12 @@ def parity(players_fn, label, mutant=None):
 
 
 def check_parity():
-    shared = lambda: [make_model()]  # noqa: E731
-    two = lambda: [make_model(), make_model()]  # noqa: E731
+    def shared():
+        return [make_model()]
+
+    def two():
+        return [make_model(), make_model()]
+
     for label, fn in (("shared", shared), ("two players", two)):
         a, t = parity(fn, label)
         check(f"reference parity ({label}): audio", a)

@@ -255,7 +255,10 @@ def stage_graph(mutant, tmp):
     w_on, _ = f_on._plan_windows()
     w_off, _ = f_off._plan_windows()
     row = f_on._build_row(w_on[0])
-    texts = lambda al: [a["text"] for a in al]  # noqa: E731
+
+    def texts(al):
+        return [a["text"] for a in al]
+
     # the annotate stage's environment = MoshiAnnotate.run's env_hook for a real annotate job (FFmpeg + NPP + libpython
     # for torchcodec, which a datasets Audio() column needs) and that job's venv
     real_job = next(j for j in graph if type(j).__name__ == "MoshiAnnotate" and j.env_ffmpeg_path is not None)
@@ -374,7 +377,10 @@ def stage_annotate(mutant, tmp):
     finally:
         os.chdir(cwd)
     on, off = load_from_disk(out_on).data.table, load_from_disk(out_off).data.table
-    texts = lambda al: [a["text"] for a in al]  # noqa: E731
+
+    def texts(al):
+        return [a["text"] for a in al]
+
     check(
         "a1 annotate_user: alignments_other + other_ok columns (the JRE layout)",
         {"alignments_other", "other_ok"} <= set(on.column_names)
@@ -472,7 +478,10 @@ def stage_codes(mutant, tmp):
 
     on = build(os.path.join(tmp, "codes_on"), ann_on, True)
     plain = build(os.path.join(tmp, "codes_plain"), ann_on, False)
-    texts = lambda al: [a["text"] for a in al]  # noqa: E731
+
+    def texts(al):
+        return [a["text"] for a in al]
+
     same = all(
         on.column(c).to_pylist() == plain.column(c).to_pylist()
         for c in ("id", "codes_assistant", "codes_user", "alignments")

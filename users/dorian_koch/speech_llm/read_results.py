@@ -322,7 +322,9 @@ def main(argv=None) -> int:
 
     records = load(args.log)
     filters = with_old_names(args.filters)
-    keep = lambda t: not filters or any(f in t for f in filters)  # noqa: E731
+    def keep(t):
+        return not filters or any(f in t for f in filters)
+
     sel = {t: r for t, r in records.items() if keep(t)}
     if not sel:
         print("no matching results", file=sys.stderr)

@@ -38,7 +38,12 @@ L = logits.expand(N, 1, 1, V).contiguous()
 out = two_stage_sample(L, temp=T, top_k=K).reshape(-1)
 check(out.shape == (N,), "shape [*] like sample_token", str(out.shape))
 p1 = torch.softmax(logits, -1)
-f = lambda i: float((out == i).float().mean())  # noqa: E731
+
+
+def f(i):
+    return float((out == i).float().mean())
+
+
 print("[1] class frequencies = the full softmax at T=1")
 for name, i in (("EPAD", TEXT_EPAD_ID), ("PAD", TEXT_PAD_ID)):
     check(abs(f(i) - float(p1[i])) < 0.005, f"P({name}) {f(i):.4f} vs softmax {float(p1[i]):.4f}")

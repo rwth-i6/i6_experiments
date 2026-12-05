@@ -344,7 +344,10 @@ def s3gen_batch(
             noise[j, :, : 2 * toks[i].numel()] = torch.randn(1, 80, 2 * toks[i].numel(), dtype=dt, device=dev,
                                                            generator=gen)  # fmt: skip
         ref = [conds[i].gen for i in idx]
-        cat = lambda k: torch.cat([r[k].to(dev) for r in ref], dim=0)  # noqa: E731
+
+        def cat(k):
+            return torch.cat([r[k].to(dev) for r in ref], dim=0)
+
         amp = torch.autocast("cuda", dtype=flow_autocast) if flow_autocast is not None else nullcontext()
         with amp:
             feat, _ = s3.flow.inference(

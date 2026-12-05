@@ -238,8 +238,12 @@ def main():
         )
 
         # self-test: each mutation must be flagged
-        replace = lambda prefix, existing: prefix  # noqa: E731
-        append = lambda prefix, existing: (existing + os.pathsep if existing else "") + prefix  # noqa: E731
+        def replace(prefix, existing):
+            return prefix
+
+        def append(prefix, existing):
+            return (existing + os.pathsep if existing else "") + prefix
+
         for what, impl in (
             ("a prepend that REPLACES the inherited value", replace),
             ("a prepend that APPENDS", append),

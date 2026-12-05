@@ -175,7 +175,12 @@ for t_name, rows in sorted(by_t.items()):
 print("   ", json.dumps(status))
 ck(decode_ok, "every located span decodes to the matched answer phrase")
 ck(assistant_ok, "every matched phrase is said in an assistant turn")
-frac = lambda t, k: status.get(t, {}).get(k, 0) / 12  # noqa: E731
+
+
+def frac(t, k):
+    return status.get(t, {}).get(k, 0) / 12
+
+
 ck(
     frac("socratic", "user_says_first") + frac("qa_user_guesses", "user_says_first") >= 1.0,
     "socratic / qa_user_guesses: mostly user_says_first",

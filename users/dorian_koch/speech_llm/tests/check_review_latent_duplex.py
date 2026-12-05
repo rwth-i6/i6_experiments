@@ -237,8 +237,10 @@ def check_d9(mutant):
         return {"bytes": b.getvalue(), "path": ""}
 
     x = (0.1 * np.random.default_rng(1).standard_normal(4800)).astype(np.float32)
-    row = lambda sr_u: {"audio_assistant": [wav(x, 24000)], "audio_user": [wav(x[::-1].copy(), sr_u)],  # noqa: E731
-                        "alignments": [[]]}  # fmt: skip
+
+    def row(sr_u):
+        return {"audio_assistant": [wav(x, 24000)], "audio_user": [wav(x[::-1].copy(), sr_u)], "alignments": [[]]}
+
     a, u, sr, _ = tdc.decode_duplex_row(pa.table(row(24000)), 0)
     st = np.stack([x, x[::-1]], axis=1)
     b = io.BytesIO()

@@ -253,7 +253,12 @@ check(
 )
 
 print("[1b] CAN FAIL: mutants of the shared functions differ from the old copies")
-mut_wilson = lambda k, n, z=1.96: tuple(x + 1e-9 for x in TS.wilson_bounds(k, n, z))  # noqa: E731
+
+
+def mut_wilson(k, n, z=1.96):
+    return tuple(x + 1e-9 for x in TS.wilson_bounds(k, n, z))
+
+
 check(any(not same(mut_wilson(k, n), OLD_wilson_fc(k, n)) for k, n in KN if n), "wilson_bounds off by 1e-9")
 check(
     any(re.findall(r"[A-Za-z0-9]+", t or "") != OLD_WORD.findall(t or "") for t in TEXTS),

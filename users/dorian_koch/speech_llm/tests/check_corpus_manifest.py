@@ -132,7 +132,10 @@ def check_epoch_arithmetic_is_per_corpus():
     with tempfile.TemporaryDirectory() as tmp:
         big = _corpus(tmp, "big", [160.0] * 20, True)  # 0.889 h
         small = _corpus(tmp, "small", [20.0] * 20, True)  # 0.111 h
-        P = lambda s: SimpleNamespace(get=lambda: s)  # noqa: E731
+
+        def P(s):
+            return SimpleNamespace(get=lambda: s)
+
         out_j, out_t = os.path.join(tmp, "m.json"), os.path.join(tmp, "m.txt")
         job = SimpleNamespace(
             tag="t",
@@ -172,7 +175,10 @@ def check_epoch_arithmetic_is_per_corpus():
 def check_no_slack_rows_are_counted():
     with tempfile.TemporaryDirectory() as tmp:
         path = _corpus(tmp, "tight", [60.0, 60.0, 90.0], True)
-        P = lambda s: SimpleNamespace(get=lambda: s)  # noqa: E731
+
+        def P(s):
+            return SimpleNamespace(get=lambda: s)
+
         out_j = os.path.join(tmp, "m.json")
         CorpusManifest.run(
             SimpleNamespace(

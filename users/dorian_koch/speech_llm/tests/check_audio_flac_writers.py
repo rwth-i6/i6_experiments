@@ -119,7 +119,10 @@ def main():
         old.save_to_disk(f"{tmp}/a_old")
         new.save_to_disk(f"{tmp}/a_new")
         old, new = load_from_disk(f"{tmp}/a_old"), load_from_disk(f"{tmp}/a_new")
-        g = lambda r: [r["audio_assistant"]]  # noqa: E731
+
+        def g(r):
+            return [r["audio_assistant"]]
+
         for (x, rx), (y, ry) in zip(decoded(old, g), decoded(new, g)):
             assert rx == ry and x.shape == y.shape and np.array_equal(x, y), "MoshiAnnotate: FLAC decodes differently"
         so = stored(old, lambda r: r["audio_assistant"])
@@ -154,7 +157,10 @@ def main():
         Dataset.from_generator(rows(lambda p: p), features=F).save_to_disk(f"{tmp}/t_old")
         Dataset.from_generator(rows(ns2["_audio_value"]), features=F).save_to_disk(f"{tmp}/t_new")
         old, new = load_from_disk(f"{tmp}/t_old"), load_from_disk(f"{tmp}/t_new")
-        g = lambda r: r["speaker_audio"]["audio"]  # noqa: E731
+
+        def g(r):
+            return r["speaker_audio"]["audio"]
+
         do, dn = decoded(old, g), decoded(new, g)
         assert len(do) == len(dn) == 2
         for (x, rx), (y, ry) in zip(do, dn):

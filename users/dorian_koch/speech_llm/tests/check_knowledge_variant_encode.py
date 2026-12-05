@@ -385,7 +385,9 @@ def stage_enc(mutant, _tmp):
         recs = [{"gain_db": float(v)} for v in range(V)]
         nf = int(np.ceil(n / FRAME))
         tag = f"n={n}"
-        pad = lambda x: np.pad(x, (0, nf * FRAME - x.shape[0]))  # noqa: E731
+
+        def pad(x):
+            return np.pad(x, (0, nf * FRAME - x.shape[0]))
 
         def codes_of(arrs):  # the fake's codes for a batch, computed independently of the code under test
             return FakeMimi().encode(torch.from_numpy(np.stack([pad(x) for x in arrs])[:, None])).numpy()
@@ -409,7 +411,10 @@ def stage_enc(mutant, _tmp):
         )
 
         m_b, c_b = run(True)
-        n_a = lambda m: sum(int(np.array_equal(r, pad(a))) for call in m.calls for r in call)  # noqa: E731
+
+        def n_a(m):
+            return sum(int(np.array_equal(r, pad(a))) for call in m.calls for r in call)
+
         check(
             f"e3a batched: ONE variant encode call of {V} rows (after main's clean pair) [{tag}]",
             len(m_b.calls) == 2 and len(m_b.calls[1]) == V,
