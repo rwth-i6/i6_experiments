@@ -3,7 +3,8 @@
 Rule: at most ``MAX_FILES`` ``.py`` files directly in one directory (``__init__.py`` not counted);
 a bigger directory is split into topic subpackages.
 Directories over the limit when the rule came in sit in ``dir_size_baseline.json`` with their count,
-which may only go down. Vendored upstream trees and other users' dirs (``ROOTS``) and ``__pycache__`` are not counted.
+which may only go down (checked against the file at the merge base with ``main``:
+no raised or new entry). Vendored upstream trees and other users' dirs (``ROOTS``) and ``__pycache__`` are not counted.
 
     python3 recipe/i6_experiments/users/dorian_koch/dir_size.py check     # exit 1 on a failure
     python3 recipe/i6_experiments/users/dorian_koch/dir_size.py baseline  # lower shrunk baseline entries
@@ -16,9 +17,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
+import tempfile
 
-__all__ = ["MAX_FILES", "ROOTS", "check_sizes", "dir_sizes", "lower_baseline"]
+__all__ = ["MAX_FILES", "ROOTS", "base_baseline", "check_sizes", "dir_sizes", "lower_baseline"]
 
 MAX_FILES = 20
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -57,11 +60,18 @@ def _exempt(rel: str, exempt: tuple) -> bool:
 
 def dir_sizes(root: str, exempt: tuple) -> dict:
     """Relative dir -> number of .py files directly in it (``__init__.py`` excluded), non-exempt dirs only."""
+    # caches and environments, not code; every other directory, dot-prefixed or not, is counted
+    skip = {"__pycache__", ".git", ".venv", ".mypy_cache", ".pytest_cache", ".ruff_cache"}
     out = {}
-    for d, dirs, files in os.walk(root):
-        dirs[:] = sorted(x for x in dirs if x != "__pycache__" and not x.startswith("."))
+
+    def fail(err: OSError) -> None:  # os.walk skips unreadable dirs silently: they would count as absent
+        raise RuntimeError(f"dir_size: cannot read {err.filename}: {err.strerror}")
+
+    for d, dirs, files in os.walk(root, onerror=fail):
         rel = os.path.relpath(d, root).replace(os.sep, "/")
         rel = "" if rel == "." else rel
+        # exempt subtrees are not entered: their contents (readable or not) are not ours
+        dirs[:] = sorted(x for x in dirs if x not in skip and not _exempt(f"{rel}/{x}".lstrip("/"), exempt))
         if not _exempt(rel, exempt):
             out[rel] = sum(f.endswith(".py") and f != "__init__.py" for f in files)
     return out
@@ -71,12 +81,20 @@ def _key(root: str, rel: str) -> str:
     return f"{root}/{rel}".rstrip("/")
 
 
-def check_sizes(setup_root: str, roots: dict, baseline: dict) -> list:
+def check_sizes(setup_root: str, roots: dict, baseline: dict, base: dict | None = None) -> list:
     """Failure messages of the size ratchet (empty = pass).
 
     ``baseline`` maps "<root>/<dir>" to the count allowed; a dir may only shrink, and a shrunk entry must be lowered
-    (else the slack is refilled unnoticed)."""
+    (else the slack is refilled unnoticed). ``base`` is the baseline at the merge base (``base_baseline``): when given,
+    no entry may be new or higher than there, so editing the baseline file cannot make a growing dir pass."""
     fails = []
+    for k, v in sorted(baseline.items()):
+        if base is None:
+            break
+        if k not in base:
+            fails.append(f"baseline entry {k}: new (not in the merge base's baseline): group the dir instead")
+        elif v > base[k]:
+            fails.append(f"baseline entry {k}: raised to {v} (merge base {base[k]}): entries may only go down")
     seen = set()
     for root, exempt in roots.items():
         absroot = os.path.join(setup_root, root)
@@ -124,18 +142,41 @@ def load_baseline(path: str = BASELINE) -> dict:
         return json.load(f)["dirs"]
 
 
+def base_baseline(path: str = BASELINE, ref: str = "main") -> dict:
+    """The committed baseline at the merge base of HEAD and ``ref`` (the file's own repo)."""
+    cwd = os.path.dirname(os.path.abspath(path))
+
+    def git(*args: str) -> str:
+        r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=False)
+        if r.returncode:
+            raise RuntimeError(f"dir_size: `git {' '.join(args)}` failed: {r.stderr.strip()}")
+        return r.stdout
+
+    base = git("merge-base", "HEAD", ref).strip()
+    if base == git("rev-parse", "HEAD").strip():  # HEAD is on ``ref``: its parent is what a new commit changed
+        base = "HEAD~1"
+    return json.loads(git("show", f"{base}:./{os.path.basename(path)}"))["dirs"]
+
+
 def save_baseline(dirs: dict, path: str = BASELINE) -> None:
     note = (
         "Directories over the size limit (dir_size.py) and the count each may not exceed; only ever lowered "
         "(`dir_size.py baseline`), never raised or extended."
     )
-    with open(path, "w") as f:
-        json.dump({"note": note, "dirs": dict(sorted(dirs.items()))}, f, indent=1)
-        f.write("\n")
+    # write beside, then replace: a failed write must not destroy the old baseline (unique name: concurrent writers)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump({"note": note, "dirs": dict(sorted(dirs.items()))}, f, indent=1)
+            f.write("\n")
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def find_setup_root(start: str = HERE) -> str:
-    d = start
+    d = os.path.abspath(start)
     while d != "/":
         if os.path.isdir(os.path.join(d, "recipe")) and os.path.exists(os.path.join(d, "settings.py")):
             return d
@@ -156,7 +197,7 @@ def main(argv=None) -> int:
             if old[k] != new.get(k):
                 print(f"{k}: {old[k]} -> {new.get(k, 'dropped')}")
         return 0
-    fails = check_sizes(setup, ROOTS, load_baseline())
+    fails = check_sizes(setup, ROOTS, load_baseline(), base_baseline())
     for f in fails:
         print("FAIL", f)
     if not fails:
