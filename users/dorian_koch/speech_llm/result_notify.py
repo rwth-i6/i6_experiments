@@ -259,6 +259,7 @@ NOT_SINK_KINDS = {
     "KnowledgeAttachUserWords": "data prep / legacy training: its summary describes data, not a result",
     "KnowledgeConcatMeta": "data prep / legacy training: its summary describes data, not a result",
     "KnowledgeDialogueCodes": "data prep / legacy training: its summary describes data, not a result",
+    "SftDialogueCodes": "data prep: SFT dialogues as a PersonaPlex codes corpus; its summary describes data, not a result",
     "KnowledgeKnownScore": "data prep / legacy training: its summary describes data, not a result",
     "KnowledgeVoiceConvert": "data prep / legacy training: its summary describes data, not a result",
     "KnowledgeVoicePool": "data prep / legacy training: its summary describes data, not a result",
