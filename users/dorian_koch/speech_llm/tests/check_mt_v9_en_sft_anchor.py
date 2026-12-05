@@ -7,7 +7,7 @@ the ablation does not follow (or the other way round) trips here.
 
   1. GRAPH: the whole recipe (``synthetic_train_data.py``) is loaded with ``RL_MT_V9`` and ``RL_MT_V9_EN_SFT_ANCHOR``
      switched on in this process only (both are False in the module: checked first); the two ``RLFinetuneV2`` jobs
-     are taken from the real registration functions' return values.
+     are taken from the real ``register_mt``'s return values.
   2. CONFIG DIFF: ``config_dict()`` of both, flattened (``out_dir`` dropped): every differing leaf is under
      ``train.sft_anchor``; the other hashed job arguments are equal. CAN FAIL: the same diff of MT v9 against a
      mutant ablation that also changes the learning rate flags ``train.lr``.
@@ -80,21 +80,20 @@ def kwargs_diff(a, b) -> list[str]:
 # ---- 1. the real graph with both switches on ------------------------------------------------------------------------
 print("[1] graph")
 ck(m.RL_MT_V9 is False and m.RL_MT_V9_EN_SFT_ANCHOR is False, "both switches are off in the recipe")
-captured = {}
+captured = {}  # {"v9" | "ablation": (the registered jobs, the MtArm)}
+real_register = m.register_mt
 
 
-def capture(fn, key):
-    def wrapped(v5_tasks, pol, model, c_train, schedule):
-        out = fn(v5_tasks, pol, model, c_train, schedule)
-        captured[key] = (out, (v5_tasks, pol, model, c_train, schedule))
-        return out
-
-    return wrapped
+def capture(arm, **kw):
+    out = real_register(arm, **kw)
+    key = {m.RL_MT_V9_ARM: "v9", m.RL_MT_V9_EN_SFT_ANCHOR_ARM: "ablation"}.get(arm.name)
+    if key and arm.name in out:
+        captured[key] = (out, arm)
+    return out
 
 
 m.RL_MT_V9 = m.RL_MT_V9_EN_SFT_ANCHOR = True
-m.register_mt_v9 = capture(m.register_mt_v9, "v9")
-m.register_mt_v9_en_sft_anchor = capture(m.register_mt_v9_en_sft_anchor, "ablation")
+m.register_mt = capture
 logging.disable(logging.WARNING)
 os.chdir(SETUP)
 from sisyphus.loader import config_manager  # noqa: E402
@@ -105,7 +104,7 @@ if fails:
     raise SystemExit(f"FAILED: {fails}")
 v9 = captured["v9"][0][m.RL_MT_V9_ARM]
 ab = captured["ablation"][0][m.RL_MT_V9_EN_SFT_ANCHOR_ARM]
-v5_tasks, pol, model, c_train, schedule = captured["ablation"][1]
+ab_arm = captured["ablation"][1]
 
 # ---- 2. the config diff -------------------------------------------------------------------------------------------
 print("[2] config diff")
@@ -114,11 +113,8 @@ outside = [k for k in diff if not k.startswith("train.sft_anchor")]
 ck(diff and not outside, f"{len(diff)} differing leaves, all under train.sft_anchor", outside[:10])
 ck(not kwargs_diff(v9, ab), "the other hashed job arguments are equal", kwargs_diff(v9, ab))
 ck(v9.train.replace(sft_anchor=None) == ab.train.replace(sft_anchor=None), "Train equal outside the anchor")
-mutant = m.mt_lean_run(
-    m.mt_v9_tasks(v5_tasks, c_train.sft_anchor), m.mt_v9_policy(pol), m.mt_v9_model(model),  # the arms' label (unhashed)
-    m.mt_v9_train(c_train).replace(sft_anchor=m.mt_v9_en_sft_anchor(c_train.sft_anchor), lr=2 * v9.train.lr), schedule,
-    card=None,
-)  # fmt: skip
+mutant = m.RLFinetuneV2(venv_python_path=v9.venv_python_path,
+                        **{**ab_arm.run, "train": ab_arm.run["train"].replace(lr=2 * v9.train.lr)})  # fmt: skip
 mdiff = [k for k in config_diff(v9, mutant) if not k.startswith("train.sft_anchor")]
 ck(mdiff == ["train.lr"], "can fail: a mutant ablation that also changes lr is flagged", mdiff)
 
