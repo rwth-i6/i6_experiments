@@ -1441,6 +1441,9 @@
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/check_text_sampler.py": {
   "env": "module"
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/check_rollout_stable_logq.py": {
+  "env": "module"
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/check_forced_choice.py": {
   "env": "module"
  },
