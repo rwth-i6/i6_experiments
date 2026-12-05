@@ -13,10 +13,14 @@ temp dir, the events written to a temp ``STEWARD_ROOT``. What would go wrong wit
     never hears of the second finish; or the cleanup to finished.tar.gz (or the upgrade from the bare "finished" key)
     announces old finishes again
   * the event names the wrong log: an array job's task 10 fails and the event points at log.run.9 (a lexicographic
-    sort), or at the last task's log instead of the failing task's
+    sort), or at the last task's log instead of the failing task's, or (the failing task wrote no log) at a sibling
+    task's log instead of none
   * a test's stand-in job reaches the LIVE events dir: a wrapper imported ``steward_events`` before this file set
     ``STEWARD_ROOT`` (ROOT is read at import), so this guard's events went into the live setup (2026-12-05). This
     guard pins ``se.ROOT`` to its temp root after the import, and the writer refuses a job outside ``<root>/work``
+  * a write cut short by the kernel leaves a truncated JSON line while the dedupe state is saved -> the event is lost
+  * a write that fails midway leaves part of a line, and the next event is appended after it (one unparseable line);
+    likewise a fragment of a writer killed mid-line
 
 Mutants (``--mutant``): ``no_dedupe`` (key changes every call), ``no_mtime`` (errors keyed by state only),
 ``no_finish_mtime`` (finishes keyed by state only), ``no_work_check`` (a job outside ``<root>/work`` is recorded),
@@ -187,6 +191,14 @@ def main():
     ev = [e for e in lines() if e["job"] == arr3._id]
     check("a failure in another task (write_config) -> its log, not null",
           bool(ev) and (ev[-1]["log"] or "").endswith("/log.write_config.1"), ev[-1:])  # fmt: skip
+    arr4 = FakeJob("i6_experiments/users/x/Array.yyyyyyABCDEF", work)
+    for i in (1, 3):
+        Path(arr4._dir, f"log.run.{i}").write_text("ok")
+    Path(arr4._dir, "error.run.2").write_text("x")  # task 2 failed before writing its log
+    call(gs.on_job_failure, arr4)
+    ev = [e for e in lines() if e["job"] == arr4._id]
+    check("the failing task 2 wrote no log -> the event names no log (not task 3's)",
+          bool(ev) and ev[-1]["log"] is None, ev[-1:])  # fmt: skip
     # the writer never raises: a root whose events dir cannot be made (a plain file in its place), the job in that
     # root's own work dir (so the write is attempted, not refused by the work-dir check)
     bad = tempfile.mkdtemp(prefix="steward_ev_bad_")
@@ -214,9 +226,75 @@ def main():
     check(
         "dedupe state holds one entry per job",
         # the probe job is cleaned up (finished.tar.gz), so the array jobs' writes pruned it
-        sorted(state) == sorted([legacy._id, arr._id, arr2._id, arr3._id]),
+        sorted(state) == sorted([legacy._id, arr._id, arr2._id, arr3._id, arr4._id]),
         list(state),
     )
+    # the kernel may write less than asked (a full disk, a signal): the writer must finish the line, not save the
+    # dedupe state over a truncated one. Last: on a regression the events file holds a broken line from here on.
+    os.environ["STEWARD_ROOT"] = ROOT
+    short = FakeJob("i6_experiments/users/x/Short.abcdefABCDEF", work)
+    Path(short._dir, "error.run.1").write_text("x")
+    Path(short._dir, "log.run.1").write_text("boom")
+    real_write = os.write
+    os.write = lambda fd, data: real_write(fd, bytes(data[:7]))  # at most 7 bytes per call
+    try:
+        call(gs.on_job_failure, short)
+    finally:
+        os.write = real_write
+    parsed = []
+    for p in sorted(Path(ROOT, "steward_events").glob("????-??-??.jsonl")):
+        for ln in p.read_text().splitlines():
+            try:
+                parsed.append(json.loads(ln))
+            except ValueError:
+                parsed.append(None)
+    check("writes cut short by the kernel still append one whole event line",
+          None not in parsed and [e["job"] for e in parsed].count(short._id) == 1,
+          f"{parsed.count(None)} broken lines")  # fmt: skip
+    # a write that fails midway (ENOSPC after part of the line): no partial line may stay to corrupt the next append
+    enospc = FakeJob("i6_experiments/users/x/Enospc.abcdefABCDEF", work)
+    Path(enospc._dir, "error.run.1").write_text("x")
+    Path(enospc._dir, "log.run.1").write_text("boom")
+    day = sorted(Path(ROOT, "steward_events").glob("????-??-??.jsonl"))[-1]
+    size0 = day.stat().st_size
+    calls = []
+
+    def failing(fd, data):
+        calls.append(len(data))
+        if len(calls) == 1:
+            return real_write(fd, bytes(data[:5]))
+        raise OSError(28, "No space left on device")
+
+    os.write = failing
+    try:
+        call(gs.on_job_failure, enospc)
+    finally:
+        os.write = real_write
+    check("a write failing midway leaves no partial line behind", day.stat().st_size == size0 and len(calls) == 2,
+          f"{day.stat().st_size - size0} bytes left, {len(calls)} writes")  # fmt: skip
+    se._seen.clear()
+    call(gs.on_job_failure, enospc)  # disk space back: the retry appends one whole, parseable line
+    tail = day.read_text().splitlines()[-1]
+    try:
+        got = json.loads(tail).get("job")
+    except ValueError:
+        got = None
+    check("...and the retry appends one whole event", got == enospc._id, tail[:120])
+    # a fragment left by a writer killed mid-line (no rollback ran): the next event must not be glued to it
+    with open(day, "ab") as f:
+        f.write(b'{"at": "2026-12-05T00:00:00", "job": "frag')
+    frag = FakeJob("i6_experiments/users/x/Frag.abcdefABCDEF", work)
+    Path(frag._dir, "error.run.1").write_text("x")
+    Path(frag._dir, "log.run.1").write_text("boom")
+    call(gs.on_job_failure, frag)
+    bad = []
+    for ln in day.read_text().splitlines():
+        try:
+            json.loads(ln)
+        except ValueError:
+            bad.append(ln[:80])
+    check("a killed writer's fragment is cut: every line of the events file parses, the new event included",
+          not bad and json.loads(day.read_text().splitlines()[-1])["job"] == frag._id, bad)  # fmt: skip
     print(f"\n{'ALL PASS' if not FAILS else f'{len(FAILS)} FAILED: {FAILS}'}  (events dir {ROOT})")
     return 1 if FAILS else 0
 

@@ -214,6 +214,8 @@ class LLMPreprocess(Job):
                 )
                 try:
                     data = json.loads(resp.choices[0].message.content)
+                    if not isinstance(data, dict):  # a JSON list / string / number: the source row, as for bad JSON
+                        raise ValueError(f"reply is not a JSON object: {type(data).__name__}")
                     if getattr(self, "gold_from_source", False):
                         data = {"question": data.get("question", example["question"])}
                     return {
@@ -222,7 +224,7 @@ class LLMPreprocess(Job):
                         "aliases": json.dumps(data.get("aliases", aliases)),
                         "category": example.get("category", "unknown"),
                     }
-                except (json.JSONDecodeError, KeyError):
+                except (ValueError, KeyError, TypeError):  # JSONDecodeError is a ValueError; TypeError: content None
                     return {
                         "question": example["question"],
                         "answer": example["answer"],
@@ -753,12 +755,19 @@ JUDGE_SEED = 42
 JUDGE_SAMPLING = {"temperature": 0.0, "seed": JUDGE_SEED}
 
 
-def parse_judge_reply(content: str) -> dict:
+def parse_judge_reply(content: str, *, numeric_quality: bool = False) -> dict:
     """The judge's JSON verdict, or ValueError -- never a silent default.
 
     ``binary`` must be the int 0 or 1 (bool, "1", 2, null and a missing key are all refused), so a
     malformed verdict is retried and, if it persists, counted in ``judge_errors`` instead of being
     scored as a wrong answer the way v1's unchecked ``.get`` with a 0 default did.
+
+    ``numeric_quality`` (``LLMGrading``): ``quality``, when present, must also be an int (not bool), as the rubric asks
+    and as every finished row holds (468,892 of 468,892, 2026-12-05). A string or null crashed the job in
+    ``avg_quality``, a float or bool already in the ``datasets.map`` merge (its shards' column types disagree; inf
+    would also write non-JSON ``Infinity``), all after every row was graded; now each is retried like any invalid
+    verdict. Its range is not checked (quality is a style statistic). Off for the other callers (the audio judge
+    stores the verdict without averaging it).
     """
     grade = json.loads(content)
     if not isinstance(grade, dict):
@@ -766,6 +775,9 @@ def parse_judge_reply(content: str) -> dict:
     b = grade.get("binary")
     if type(b) is not int or b not in (0, 1):
         raise ValueError(f"judge reply has invalid binary {b!r}")
+    q = grade.get("quality", 1)
+    if numeric_quality and (type(q) is not int or not -(2**63) <= q < 2**63):  # an int the int64 column can hold
+        raise ValueError(f"judge reply has a non-int quality {q!r}")
     return grade
 
 
@@ -1000,7 +1012,7 @@ class LLMGrading(Job):
                             **JUDGE_SAMPLING,
                         )
                         # raises on an invalid verdict -> retried, then counted (schema v2)
-                        grade = parse_judge_reply(resp.choices[0].message.content)
+                        grade = parse_judge_reply(resp.choices[0].message.content, numeric_quality=True)
                         break
                     except Exception as e:  # noqa: BLE001 -- any failure is retryable here
                         last_err = f"{type(e).__name__}: {e}"[:200]

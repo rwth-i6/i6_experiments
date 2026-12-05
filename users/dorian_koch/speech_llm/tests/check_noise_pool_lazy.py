@@ -12,9 +12,10 @@ draw and every augmented sample is unchanged, and it never waits for the copy.
     stale copy; a copy vanishing before its size check or open keeps the shared reads; a path replaced before the copy
     starts still stages the file the reader indexed; a reader closed during its copy opens nothing after; a failed copy
     leaves no partial file; a process exiting mid-copy leaves no partial file; discarded readers close their
-    descriptors; no scratch = no staging; [4] mutants, each must fail: synchronous staging, a size-only copy name, the
-    open unguarded, copy from the path, the switch ignoring close, no tmp cleanup, no exit cleanup, ``close`` a no-op,
-    the index shifted one sample, clip order swapped.
+    descriptors; a file that fails to index leaves no closed descriptor numbers behind; no scratch = no staging;
+    [4] mutants, each must fail: synchronous staging, a size-only copy name, the open unguarded, copy from the path,
+    the switch ignoring close, no tmp cleanup, no exit cleanup, ``close`` a no-op, the index shifted one sample, clip
+    order swapped.
 
 Run from the setup root (or a worktree view), no GPU:
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_noise_pool_lazy.py
@@ -437,6 +438,30 @@ def check_open_failures(src: str) -> None:
             tdc.LazyNoiseReader = cls
         return len(made) == 1 and made[0]._closed and made[0]._fds == []
 
+    def index_failure_forgets_fds() -> bool:
+        """A file that fails to index: the reader closes what it opened AND forgets the numbers, so its later
+        ``close()`` (``__del__``) cannot close a descriptor that reuses one of them (2026-12-05 review)."""
+        d = os.path.join(TMP, f"badindex_{time.time_ns()}")
+        os.makedirs(d)
+        good = sorted(glob.glob(os.path.join(src, "*.arrow")))[0]
+        bad = os.path.join(d, "b.arrow")
+        with open(bad, "wb") as f:
+            f.write(b"not an arrow file")
+        made = []
+        cls = tdc.LazyNoiseReader
+
+        class Rec(cls):
+            def __init__(self, *a, **k):
+                made.append(self)
+                super().__init__(*a, **k)
+
+        try:
+            Rec([good, bad], "badindex", stage=False)
+            return False
+        except Exception:  # noqa: BLE001 -- pyarrow's error for a non-arrow file
+            pass
+        return len(made) == 1 and made[0]._fds == []
+
     def wrong_type_refused() -> bool:
         d = os.path.join(TMP, f"large_{time.time_ns()}", "pool")
         os.makedirs(d)
@@ -460,6 +485,7 @@ def check_open_failures(src: str) -> None:
     gc.collect()
     cases = {"unwritable scratch: shared reads, no staging": unwritable,
              "a clip-count mismatch closes its descriptors": mismatch_closes,
+             "a file that fails to index: its closed descriptors are forgotten": index_failure_forgets_fds,
              "a large_list column is refused": wrong_type_refused}  # fmt: skip
     for k, fn in cases.items():
         ok(f"[3] {k}", fn())

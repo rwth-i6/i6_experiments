@@ -14,6 +14,7 @@ graph is loaded from a worktree view (its ``settings.py`` is a symlink to the ma
 
 from __future__ import annotations
 
+import contextlib
 import datetime as _dt
 import fcntl
 import glob
@@ -62,8 +63,9 @@ def _task_ids(job_dir: str, prefix: str) -> dict[int, str]:
 
 def _log_of(job_dir: str, state: str, log_task: str) -> str | None:
     """The log to point the owner at: for an error, the log of the task whose error file is newest, of any task name
-    (``error.write_config.1`` -> ``log.write_config.1``); else (or if that task has no log) the highest ``log_task``
-    id's. Task ids compare as numbers (log.run.10 after log.run.9)."""
+    (``error.write_config.1`` -> ``log.write_config.1``), or None if that task wrote no log (another task's log would
+    point the owner at the wrong failure); else (a finish, or an error with no ``error.<task>.<id>`` file) the highest
+    ``log_task`` id's. Task ids compare as numbers (log.run.10 after log.run.9)."""
     if state == "error":
         errs = []
         for p in glob.glob(os.path.join(job_dir, "error.*.*")):
@@ -73,8 +75,7 @@ def _log_of(job_dir: str, state: str, log_task: str) -> str | None:
         if errs:
             _, tid, task = max(errs)
             log = os.path.join(job_dir, f"log.{task}.{tid}")
-            if os.path.isfile(log):
-                return log
+            return log if os.path.isfile(log) else None
     logs = _task_ids(job_dir, f"log.{log_task}")
     return logs[max(logs)] if logs else None
 
@@ -107,6 +108,9 @@ def record(job, state: str, *, root: str | None = None, log_task: str = "run") -
 
 
 def _record(job, state: str, *, root: str, log_task: str) -> bool:
+    """:func:`record` without the exception guard. Under the state lock: skip a key already stored, else append the
+    event line whole (a failed write is cut back to where it began), then save the key; the line before the state, so
+    a crash in between repeats the event once instead of losing it."""
     jid = job._sis_id()
     job_dir = job._sis_path()
     key = _key(job_dir, state)
@@ -140,9 +144,27 @@ def _record(job, state: str, *, root: str, log_task: str) -> bool:
         }
         day = _dt.date.today().isoformat()
         line = (json.dumps(ev) + "\n").encode()
-        fd = os.open(os.path.join(ev_dir, f"{day}.jsonl"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o640)
+        fd = os.open(os.path.join(ev_dir, f"{day}.jsonl"), os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o640)
         try:
-            os.write(fd, line)  # one write per line: concurrent appenders never interleave
+            # whole line or raise (the state is saved only after it): every appender holds the state lock, so a write
+            # cut short by the kernel is continued, never interleaved with another process's line; a write that fails
+            # midway is cut back to where the line began, so a retry never appends after a partial line
+            start = os.fstat(fd).st_size
+            if start and os.pread(fd, 1, start - 1) != b"\n":
+                # a fragment left by a writer killed mid-line (no rollback ran): cut it, so this event starts a line
+                start = _last_line_end(fd, start)
+                os.ftruncate(fd, start)
+            rest = memoryview(line)
+            try:
+                while rest:
+                    n = os.write(fd, rest)
+                    if n <= 0:
+                        raise OSError(f"short write to the steward events file ({len(rest)} bytes left)")
+                    rest = rest[n:]
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.ftruncate(fd, start)
+                raise
         finally:
             os.close(fd)
         st = _prune(st, _work_dir(job_dir, jid), now)
@@ -162,6 +184,19 @@ def _in_work(job_dir: str, root: str) -> bool:
     work dir. Both happened on 2026-12-05."""
     work = os.path.realpath(os.path.join(root, "work"))
     return os.path.realpath(job_dir).startswith(work + os.sep)
+
+
+def _last_line_end(fd: int, size: int) -> int:
+    """The offset just after the last newline before ``size`` in ``fd`` (0 if none)."""
+    pos = size
+    while pos > 0:
+        n = min(65536, pos)
+        chunk = os.pread(fd, n, pos - n)
+        k = chunk.rfind(b"\n")
+        if k >= 0:
+            return pos - n + k + 1
+        pos -= n
+    return 0
 
 
 def _work_dir(job_dir: str, jid: str) -> str:

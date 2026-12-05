@@ -85,11 +85,13 @@ class LazyArrowClips:
 
 def last_speech(y, sr, hop=0.02) -> float:
     """End (s) of the last ``hop`` frame within 30 dB of the clip's loud level (95th percentile, at least -45 dBFS);
-    0.0 for a silent clip."""
+    0.0 for a silent clip or one shorter than a ``hop`` (no whole frame: the percentile of nothing raised)."""
     import numpy as np
 
     n = int(sr * hop)
     m = len(y) // n
+    if m == 0:
+        return 0.0
     db = 20 * np.log10(np.sqrt(np.mean(y[: m * n].reshape(m, n) ** 2, axis=1) + 1e-12))
     act = np.flatnonzero(db > max(-45.0, np.percentile(db, 95) - 30.0))
     return (act[-1] + 1) * hop if len(act) else 0.0

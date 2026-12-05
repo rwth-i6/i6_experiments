@@ -14,8 +14,34 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 
 from sisyphus import Job, Task
+
+
+def _redacted(url: str) -> str:
+    """``url`` without its path and query: a vendor download URL carries its access token there, and a job log is
+    no place for it (scheme and host are enough to tell which server failed)."""
+    from urllib.parse import urlsplit
+
+    try:
+        s = urlsplit(url)
+        host = s.hostname or ""
+    except ValueError:  # e.g. an unmatched "[": curl rejects it too, and the redaction must not raise
+        return "<redacted url>"
+    return f"{s.scheme}://{host}/<redacted>" if s.scheme else "<redacted url>"
+
+
+def _scrubbed(text: str, url: str) -> str:
+    """``text`` (curl's stderr) with ``url`` and every path segment / query piece of it (8+ characters: where a token
+    sits) replaced: curl prints the whole URL for some errors (a malformed URL, exit 3), possibly re-wrapped or with
+    its line breaks normalised, so the pieces are scrubbed one by one, not only the URL as a whole."""
+    import re
+
+    pieces = sorted({url, *(p for p in re.split(r"[/?&=#;\s]+", url) if len(p) >= 8)}, key=len, reverse=True)
+    for part in pieces:
+        text = text.replace(part, "<redacted>")
+    return text
 
 
 class DownloadArchive(Job):
@@ -90,25 +116,33 @@ class DownloadArchive(Job):
         if os.path.exists(final):
             print(f"[download] {final} already present, verifying", flush=True)
         else:
-            complete_checked = False
+            checked_size = None  # the .part size whose checksum the 416 shortcut already computed this run
             for attempt in range(1, self.attempts + 1):
                 have = os.path.getsize(part) if os.path.exists(part) else 0
                 print(
                     f"[download] attempt {attempt}/{self.attempts}, {have / 1e9:.2f} GB on disk",
                     flush=True,
                 )
-                rc = subprocess.run(  # --no-progress-meter: curl's default meter writes a line a second into log.run.N, which for a
+                r = subprocess.run(  # --no-progress-meter: curl's default meter writes a line a second into log.run.N, which for a
                     # multi-hour transfer buries everything else in it.
                     ["curl", "-fL", "-C", "-", "--retry", "3", "--no-progress-meter", "-o", part, self.url],
                     check=False,
-                ).returncode
+                    stderr=subprocess.PIPE,  # into the log only after the URL is scrubbed from it
+                    text=True,
+                    errors="replace",
+                )
+                if r.stderr:
+                    print(_scrubbed(r.stderr, self.url), end="", file=sys.stderr, flush=True)
+                rc = r.returncode
                 if rc == 0:
                     break
                 # A task preempted after the last byte arrived (before the move below) resumes with a complete .part:
                 # the server answers the range past its end with HTTP 416, which `curl -f` turns into exit 22 on every
-                # attempt. Nothing transferred + the checksum already matches = done (hashed once per run, not per try).
-                if rc == 22 and have > 0 and not complete_checked and os.path.getsize(part) == have:
-                    complete_checked = True
+                # attempt. Nothing transferred + the checksum already matches = done (hashed once per .part size, not
+                # per try: a .part that grows on a later attempt -- an earlier 22 was a transient refusal -- is checked
+                # again once it stops growing).
+                if rc == 22 and have > 0 and checked_size != have and os.path.getsize(part) == have:
+                    checked_size = have
                     if self._sha256(part) == self.sha256:
                         print("[download] .part is already complete (HTTP 416 on resume)", flush=True)
                         break
@@ -117,7 +151,7 @@ class DownloadArchive(Job):
 
                 time.sleep(self.retry_sleep_sec)
             else:
-                raise RuntimeError(f"download failed after {self.attempts} attempts: {self.url}")
+                raise RuntimeError(f"download failed after {self.attempts} attempts: {_redacted(self.url)}")
 
             got = self._sha256(part)
             if got != self.sha256:

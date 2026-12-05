@@ -6,9 +6,13 @@
   [2] ``get_surgered_winner_checkpoint`` keeps a ``tk.Path`` argument a ``tk.Path``. Before: ``getattr(x, "path", x)``
       unwrapped it to tk.Path's plain relative ``.path`` str (no dependency edge, a torch.load relative to the work
       dir). A PtCheckpoint over the same path still gives the SAME job (hash unchanged for every existing caller).
+      The fixture is a real job's output (a creator), so a regression that keeps the type but drops the creator
+      (``tk.Path(x.get_path())``) fails too (2026-12-05 re-review: a creator-less fixture passed it).
   [3] No ``extra_config_updates=`` in this recipe carries ``cleanup_old_models``: it lives in post_config, so
       ReturnnConfig raises at graph build ("would overwrite existing entry in config"). Before: ``train_german_arm_c
       (keep_epochs=...)`` did exactly that.
+  [4] ``SuppressRecog`` (sweep arms build no recog) refuses a block that reached only ONE of its two patched recog
+      paths: before, one count covered both, so a sweep whose headline recog escaped the patch still passed.
 
 Imports the recipe module on RZ: the setup venv lacks ``dm-tree`` (returnn.frontend imports ``tree`` at module
 level), so a stub module stands in; nothing here calls into it. Run from the setup root, CPU, seconds:
@@ -97,13 +101,16 @@ def main():
 
     from i6_core.returnn.training import PtCheckpoint
 
-    p = tk.Path("/dev/null/winner/epoch.038.pt", hash_overwrite="fzj_gx_guard_winner")
+    from i6_core.text.processing import WriteToTextFileJob
+
+    p = WriteToTextFileJob(content="fzj_gx_guard_winner").out_file  # a job output: it has a creator
     job_p = gx.get_surgered_winner_checkpoint(p).creator
     job_c = gx.get_surgered_winner_checkpoint(PtCheckpoint(p)).creator
     ck = job_p.checkpoint  # sisyphus keeps a copy of the argument, not the object
-    check("[2] a tk.Path checkpoint stays a tk.Path (dependency edge kept)",
-          isinstance(ck, tk.Path) and ck.get_path() == p.get_path(),
-          f"got {type(job_p.checkpoint).__name__} {job_p.checkpoint!r}")  # fmt: skip
+    check("[2] a tk.Path checkpoint stays a tk.Path with its creator (dependency edge kept)",
+          isinstance(ck, tk.Path) and ck.get_path() == p.get_path() and ck.creator is not None
+          and ck.creator._sis_id() == p.creator._sis_id(),
+          f"got {type(job_p.checkpoint).__name__} {job_p.checkpoint!r}, creator {getattr(ck, 'creator', None)}")  # fmt: skip
     check("[2] ...and a PtCheckpoint over it gives the same job (no existing hash moves)",
           job_p._sis_id() == job_c._sis_id(), f"{job_p._sis_id()} vs {job_c._sis_id()}")  # fmt: skip
 
@@ -119,6 +126,25 @@ def main():
                     if isinstance(k, ast.Constant) and k.value == "cleanup_old_models"
                 ]
     check("[3] no extra_config_updates carries cleanup_old_models (a post_config key)", not bad, bad)
+
+    from i6_experiments.users.zeyer import recog_batched as rb
+    from i6_experiments.users.zeyer.experiments.exp2024_04_23_baselines.recog_ext import aed_ctc_batched as actc
+
+    def suppress(*paths):
+        """Run a SuppressRecog block that calls these patched paths (as `_train_asr_base_multigpu` does) -> the error."""
+        try:
+            with gx.SuppressRecog():
+                for name in paths:
+                    {"exp": rb.recog_training_exp_batched,
+                     "headline": actc.aed_ctc_timesync_recog_recomb_auto_scale_batched}[name]("x", task=None)  # fmt: skip
+            return None
+        except AssertionError as e:
+            return e
+
+    check("[4] SuppressRecog: both recog paths reached -> the block passes", suppress("exp", "headline") is None)
+    check("[4] SuppressRecog: only the per-epoch recog reached -> refused (the headline recog escaped)",
+          suppress("exp", "exp") is not None)  # fmt: skip
+    check("[4] SuppressRecog: only the headline recog reached -> refused", suppress("headline") is not None)
     print(f"\n{'ALL PASS' if not FAILS else f'{len(FAILS)} FAILED: {FAILS}'}")
     return 1 if FAILS else 0
 

@@ -20,14 +20,17 @@ for any other batch size (as the real one is batch-shape dependent), recording e
      default on the fake: the option really is not bit-identical, so e1/e2 are not vacuous).
   e5 ``encode_offline`` and ``encode_offline_channels([a, b])`` == the pre-change ``encode_offline`` (copied verbatim
      below) on a fake that depends on the window's length, one and several windows (the lead-in matters).
-  e6 ``main()`` hands ``args.batch_variants`` to ``user_variant_columns`` (source check).
+  e6 the REAL ``main()`` (CLI parsed, the model / data / noise-pool loaders, ``prepare_row`` and the clean pair encode
+     stubbed) hands ``user_variant_columns`` ``batched=True`` iff ``--batch_variants`` is given. Behavioural since
+     2026-12-05: the source check it replaced passed a ``main()`` that discarded the parsed flag at run time.
   g1 (setup .venv, real graph) ``KnowledgeDialogueCodes``: a NEW declaration gets ``batch_variants=True`` (the default,
      like ``user_words``), every job already in the graph is pinned False (both finished v6 / v7 jobs keep their ids),
      False re-hashes, no ``user_augment`` stores False; g2 ``run()`` passes ``--batch_variants`` iff True; the option
      needs ``user_augment``.
-``--selftest``: mutants (the default flipped off, the pins on the existing call sites dropped, the default flipped to batched, the batched path still pairing, variants reversed, each variant
-encoded alone, the windows' lead-in dropped, ``main()`` dropping the flag, the hash always carrying the flag, ``run()``
-dropping the flag) must each fail.
+``--selftest``: mutants (the default flipped off, the pins on the existing call sites dropped, the default flipped to
+batched, the batched path still pairing, variants reversed, each variant encoded alone, the windows' lead-in dropped,
+``main()`` dropping the parsed flag, the hash always carrying the flag, ``run()`` dropping the flag) must each fail
+the check it targets (``EXPECT``): a graph that fails to load (g1a0) catches nothing by itself.
 
 Setup root (graph stage in the setup .venv, encode stage in moshi_family_venv; ~2 min):
     CUDA_HOME=/usr HF_HUB_OFFLINE=1 .venv/bin/python \\
@@ -35,11 +38,11 @@ Setup root (graph stage in the setup .venv, encode stage in moshi_family_venv; ~
 """
 
 import argparse
+import ast
 import contextlib
 import json
 import logging
 import os
-import pathlib
 import re
 import subprocess
 import sys
@@ -63,6 +66,22 @@ MUTANTS = {
         "main_drops_flag",
     ],
 }
+#: the check each mutant must fail (``--selftest``): a mutant caught only by another check -- e.g. a crash during the
+#: graph load, reported as g1a0 -- does not count (2026-12-05 review: a load crash used to count as caught)
+EXPECT = {
+    "default_off": "g1b",
+    "unpinned_site": "g1a ",
+    "hash_always": "g1a ",
+    "run_no_flag": "g2",
+    "default_batched": "e1",
+    "batched_pairs": "e3a",
+    "batched_reversed": "e4a",
+    "batched_singles": "e3a",
+    "variant_row0": "e1",
+    "lead_dropped": "e5",
+    "main_drops_flag": "e6",
+}
+assert sorted(EXPECT) == sorted(m for ms in MUTANTS.values() for m in ms)
 FINISHED = ("KnowledgeDialogueCodes.DMgw9Srb4bmg", "KnowledgeDialogueCodes.uNaVPOSTXVly")  # v6 / v7, finished
 FAILS = []
 FRAME = 1920
@@ -103,13 +122,22 @@ def stage_graph(mutant, _tmp):
         from sisyphus import Job
 
         cls.hash = classmethod(lambda c, parsed_args: Job.hash.__func__(c, dict(parsed_args)))
+    loaded = None
     try:
         config_manager.load_configs(["recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"])
-    except AssertionError as e:  # a recipe site that looks up an existing job by its id (a re-hashed one is gone)
-        check("g1a the recipe graph loads: every existing declaration keeps its id", False, repr(e)[:200])
-        return
+    except AssertionError as e:  # e.g. a recipe site that looks up an existing job by its id (a re-hashed one is gone)
+        loaded = e
+    check("g1a0 the recipe graph loads", loaded is None, repr(loaded)[:200])
+    # the id checks run on whatever was declared, also after a failed load: a mutant must be caught HERE, not by the
+    # load failing (the knowledge-codes jobs are declared before the benchmarks whose asserts a re-hash trips)
     ids = {f"{type(j).__name__}.{j._sis_id().split('.')[-1]}" for j in tk.sis_graph.jobs()}
-    check("g1a both finished knowledge-codes jobs keep their ids in the graph", set(FINISHED) <= ids, str(FINISHED))
+    codes = sorted(i for i in ids if i.startswith("KnowledgeDialogueCodes."))
+    # g1a judges ids only once the declarations were reached (as many knowledge-codes jobs as finished ones): a load
+    # that failed before them is g1a1, so absent jobs can never pass for moved ids (2026-12-05 review)
+    reached = len(codes) >= len(FINISHED)
+    check("g1a1 the knowledge-codes declarations were reached", reached, str(codes))
+    check("g1a both finished knowledge-codes jobs keep their ids in the graph", not reached or set(FINISHED) <= ids,
+          str(codes))  # fmt: skip
     in_graph = [j for j in tk.sis_graph.jobs() if f"{type(j).__name__}.{j._sis_id().split('.')[-1]}" in FINISHED]
     check(
         "g1d the finished v6 / v7 jobs are pinned batch_variants=False",
@@ -227,19 +255,70 @@ def old_encode_offline(mimi, a, b, *, device, window_sec, lead_sec):
     return torch.cat(parts, dim=-1)[:, :, :n_frames].to(torch.int16).numpy()
 
 
-def main_passes_flag(src):
-    """``main()`` hands ``args.batch_variants`` to ``user_variant_columns`` (the graph stage sees the CLI flag, the
-    encode stage calls the function directly: neither sees main() drop it)."""
-    import ast
+class _Reached(Exception):
+    """Raised by the stubbed ``user_variant_columns``: main() got that far; nothing after it is under test."""
 
-    for fn in ast.parse(src).body:
-        if isinstance(fn, ast.FunctionDef) and fn.name == "main":
-            for call in ast.walk(fn):
-                if isinstance(call, ast.Call) and getattr(call.func, "id", "") == "user_variant_columns":
-                    return any(
-                        k.arg == "batched" and ast.unparse(k.value) == "args.batch_variants" for k in call.keywords
-                    )
-    return False
+
+def main_hands_flag(tmp, flag, drop_flag=False):
+    """The ``batched`` the REAL ``knowledge_codes.main()`` hands ``user_variant_columns`` for one row, with or without
+    ``--batch_variants`` (the graph stage sees the CLI flag, the encode stage calls the function directly: neither
+    sees what main() does with it). Everything main() loads is stubbed; ``drop_flag``: the mutant that discards the
+    parsed flag at run time (``args.batch_variants = False`` after parsing)."""
+    import argparse
+    import types
+    from unittest import mock
+
+    import datasets
+    import huggingface_hub
+    import pyarrow as pa
+    import soundfile as sf
+
+    from moshi_family import knowledge_codes as kc
+    from moshi_family import persona_voice_codes, podcast_ingest_main, podcast_mimi_encode
+    from moshi_family.personaplex.models import loaders
+
+    wav = os.path.join(tmp, "voice.wav")
+    sf.write(wav, np.zeros(5 * 24000, np.float32), 24000)
+    n = FRAME * 5
+    seen = []
+
+    def uvc(mimi, a, waves, recs, aug_cfg, n_frames, device, *, batched=False):
+        seen.append(batched)
+        raise _Reached
+
+    def row(*_a, **_k):
+        z = np.zeros(n, np.float32)
+        return z, z, [], {"aug": ([z] * V, [{}] * V)}
+
+    real_parse = argparse.ArgumentParser.parse_args
+
+    def parse_dropping(self, *a, **k):
+        args = real_parse(self, *a, **k)
+        args.batch_variants = False
+        return args
+
+    aug = {"variants": V, "seed": 0, "augment": {"gain_prob": 0.5}}
+    argv = ["knowledge_codes", "--out", os.path.join(tmp, "out"), "--voice_wav", wav, "--user_augment", json.dumps(aug),
+            "--system_prompt", "x", "--loudness_norm", "{}", "--device", "cpu", "--workers", "1",
+            *(["--batch_variants"] if flag else []), "a=/nonexistent/corpus"]  # fmt: skip
+    table = types.SimpleNamespace(data=types.SimpleNamespace(table=pa.table({"id": ["r0"]})))
+    with contextlib.ExitStack() as st:
+        st.enter_context(mock.patch.object(sys, "argv", argv))
+        st.enter_context(mock.patch.object(huggingface_hub, "hf_hub_download", lambda *a, **k: "mimi.safetensors"))
+        st.enter_context(mock.patch.object(loaders, "get_mimi", lambda *a, **k: FakeMimi()))
+        st.enter_context(
+            mock.patch.object(persona_voice_codes, "encode_voice_prompt", lambda *a, **k: np.zeros((8, 3)))
+        )
+        st.enter_context(mock.patch.object(podcast_mimi_encode, "open_noise_pool", lambda *a, **k: None))
+        st.enter_context(mock.patch.object(datasets, "load_from_disk", lambda *a, **k: table))
+        st.enter_context(mock.patch.object(podcast_ingest_main, "encode_pair", lambda *a, **k: np.zeros((2, 8, 5))))
+        st.enter_context(mock.patch.object(kc, "prepare_row", row))
+        st.enter_context(mock.patch.object(kc, "user_variant_columns", uvc))
+        if drop_flag:
+            st.enter_context(mock.patch.object(argparse.ArgumentParser, "parse_args", parse_dropping))
+        with contextlib.suppress(Exception):  # _Reached, possibly wrapped by the dataset writer
+            kc.main()
+    return seen[0] if seen else None
 
 
 def old_user_variant_columns(mimi, a, waves, recs, aug_cfg, n_frames, device):
@@ -369,10 +448,10 @@ def stage_enc(mutant, _tmp):
                 np.array_equal(r1, want5) and np.array_equal(r2, want5) and r1.shape == (2, 8, nf),
             )
 
-    src = pathlib.Path(SETUP, "recipe", "speech_llm", "full_duplex", "moshi_family", "knowledge_codes.py").read_text()
-    if mutant == "main_drops_flag":
-        src = src.replace("batched=args.batch_variants", "batched=False")
-    check("e6 main() passes args.batch_variants to user_variant_columns", main_passes_flag(src))
+    drop = mutant == "main_drops_flag"
+    on, off = main_hands_flag(_tmp, True, drop), main_hands_flag(_tmp, False, drop)
+    check("e6 the real main() hands user_variant_columns batched=True iff --batch_variants", on is True and off is False,
+          f"(with the flag {on}, without {off})")  # fmt: skip
 
 
 def run_stage(stage, mutant, tmp):
@@ -383,8 +462,15 @@ def run_stage(stage, mutant, tmp):
     r = subprocess.run(cmd, env=env, capture_output=mutant is not None, text=True, cwd=SETUP, check=False)
     if mutant is None:
         return r.returncode
-    # a mutant counts as caught only by a failed CHECK ("N failed ['...']"), not by a crash before the checks ran
-    return r.returncode if re.search(r"\d+ failed \[[^\]]", r.stdout) else 0
+    # a mutant counts as caught only by a failed CHECK ("N failed ['...']"), not by a crash before the checks ran, and
+    # only by the check it targets (EXPECT): another check failing on the way (a graph-load crash) is not a catch
+    m = re.search(r"\d+ failed (\[.*\])\s*$", r.stdout, re.M)
+    failed = ast.literal_eval(m.group(1)) if m else []
+    hit = [f for f in failed if f.startswith(EXPECT[mutant])]
+    print(
+        f"    {stage}/{mutant}: failed {[f.split()[0] for f in failed]}, expected {EXPECT[mutant].strip()}", flush=True
+    )
+    return 1 if hit else 0
 
 
 def main():

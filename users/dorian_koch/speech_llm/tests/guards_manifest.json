@@ -1489,5 +1489,11 @@
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_testlib.py": {
   "env": "module"
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_knowledge_judge_replies.py": {
+  "env": "setup"
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_analysis_tools_import.py": {
+  "env": "setup"
  }
 }

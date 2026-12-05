@@ -10,8 +10,16 @@ Drives the REAL ``DownloadArchive.run`` (cwd = a temp "work" dir, the output a t
   [1] a fresh download lands, checksum OK
   [2] a half ``.part`` resumes to the full file
   [3] a complete ``.part`` (preempted before the move) finishes without a new transfer
-  [4] a ``.part`` with the right size but wrong bytes still fails and is NOT moved into the output (the 416
-      shortcut checks the checksum)
+  [4] a ``.part`` with the right size but wrong bytes still fails (``run()`` raises) and is NOT moved into the output
+      (the 416 shortcut checks the checksum)
+  [5] the shortcut's checksum is keyed on the ``.part`` size, not done once per run: a transient refusal (HTTP 403 ->
+      exit 22, nothing transferred) on a half ``.part``, then a transfer that delivers the rest but ends in a curl
+      error, then the 416 on the now complete ``.part`` -> done. Before (2026-12-05 re-review) the first 22 used up the
+      one check and every later 416 was retried until ``attempts`` ran out.
+  [6] the retry-exhaustion error names the server, never the URL's path / query (a vendor URL carries its token
+      there): the token is in no exception text and nothing the job prints (its stdout / stderr, curl's included).
+  [7] a URL that curl rejects itself (a ``[`` in it: exit 3, curl prints the whole URL): curl's stderr reaches the
+      log only with the URL scrubbed. [8] one that ``urlsplit`` cannot parse either: the scrubbing does not raise.
 
 Run from the setup root, CPU, seconds:
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_download_archive.py
@@ -38,11 +46,22 @@ from i6_experiments.users.dorian_koch.jobs.download import DownloadArchive  # no
 
 PAYLOAD = os.urandom(300_000)
 SHA = hashlib.sha256(PAYLOAD).hexdigest()
+TOKEN = "sekrit0token0" + os.urandom(4).hex()
 FAILS = []
+#: [5]: what the server does on the next requests ("403": refuse, "short": send the rest with a too-long
+#: Content-Length and close -> curl exit 18 after writing every byte); empty = honest
+SCRIPT = []
 
 
 class RangeHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802 -- http.server's API
+        if TOKEN in self.path:  # [6]: the token-carrying URL does not exist
+            self.send_error(404)
+            return
+        mode = SCRIPT.pop(0) if SCRIPT else ""
+        if mode == "403":
+            self.send_error(403)
+            return
         start = 0
         rng = self.headers.get("Range")
         if rng:
@@ -58,39 +77,66 @@ class RangeHandler(http.server.BaseHTTPRequestHandler):
         else:
             self.send_response(200)
         body = PAYLOAD[start:]
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(len(body) + (1000 if mode == "short" else 0)))
         self.end_headers()
         self.wfile.write(body)
+        if mode == "short":
+            self.close_connection = True
 
     def log_message(self, *a):
         pass
 
 
-def run_case(name, part_bytes, expect_ok, url):
+def run_job(url, part_bytes, attempts=3):
+    """The real ``run()`` in a temp work dir -> (exception or None, the output's bytes or None, what it printed: the
+    process's stdout + stderr at the fd level, so curl's own messages are in it too)."""
     tmp = Path(tempfile.mkdtemp(prefix="dl_guard_"))
     work, final = tmp / "work", tmp / "output" / "archive" / "f.bin"
     work.mkdir()
     if part_bytes is not None:
         (work / "f.bin.part").write_bytes(part_bytes)
-    job = DownloadArchive(url=url, sha256=SHA, filename="f.bin", attempts=3, retry_sleep_sec=0)
+    # a fresh job per case: url / attempts are not hashed, so without its own hash Sisyphus hands back the FIRST
+    # case's job object (its url and attempts)
+    job = DownloadArchive(url=url, sha256=SHA, filename="f.bin", attempts=attempts, retry_sleep_sec=0,
+                          hash_overwrite=f"dl_guard_{os.urandom(6).hex()}")  # fmt: skip
     job.out_file = tk.Path(str(final))
     cwd = os.getcwd()
     os.chdir(work)
-    try:
-        job.run()
-        err = None
-    except RuntimeError as e:
-        err = e
-    finally:
-        os.chdir(cwd)
-    ok = err is None and final.is_file() and final.read_bytes() == PAYLOAD
-    if not expect_ok and final.exists():  # a failure must not publish the bad bytes as the output
-        ok = True
+    sys.stdout.flush()
+    sys.stderr.flush()
+    saved = [os.dup(1), os.dup(2)]
+    with open(tmp / "printed", "w") as cap:
+        os.dup2(cap.fileno(), 1)
+        os.dup2(cap.fileno(), 2)
+        try:
+            job.run()
+            err = None
+        except RuntimeError as e:
+            err = e
+        finally:
+            sys.stdout.flush()
+            sys.stderr.flush()
+            for fd, keep in ((1, saved[0]), (2, saved[1])):
+                os.dup2(keep, fd)
+                os.close(keep)
+            os.chdir(cwd)
+    printed = (tmp / "printed").read_text(errors="replace")
+    got = final.read_bytes() if final.is_file() else None
     shutil.rmtree(tmp, ignore_errors=True)
-    good = ok == expect_ok
-    print(f"[{'ok' if good else 'FAIL'}] {name}{'' if good else f'  (run raised {err!r})'}", flush=True)
+    return err, got, printed
+
+
+def report(name, good, detail=""):
+    print(f"[{'ok' if good else 'FAIL'}] {name}{'' if good else f'  ({detail})'}", flush=True)
     if not good:
         FAILS.append(name)
+
+
+def run_case(name, part_bytes, expect_ok, url, attempts=3):
+    err, got, _ = run_job(url, part_bytes, attempts)
+    # a failure must raise AND must not publish the bad bytes as the output
+    good = (err is None and got == PAYLOAD) if expect_ok else (err is not None and got is None)
+    report(name, good, f"run raised {err!r}, output {'missing' if got is None else f'{len(got)} bytes'}")
 
 
 def main():
@@ -104,7 +150,42 @@ def main():
             "[3] a complete .part (preempted before the move) finishes: HTTP 416 is not a failure", PAYLOAD, True, url
         )
         bad = bytes(len(PAYLOAD))
-        run_case("[4] a full-size .part with wrong bytes still fails", bad, False, url)
+        run_case("[4] a full-size .part with wrong bytes still fails: run() raises, nothing published", bad, False, url)
+        SCRIPT[:] = ["403", "short"]
+        run_case(
+            "[5] 403 on a half .part, then the rest with a curl error, then 416: the grown .part is checked again",
+            PAYLOAD[: len(PAYLOAD) // 2],
+            True,
+            url,
+            attempts=4,
+        )
+        SCRIPT.clear()
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        err, got, printed = run_job(f"{base}/dl/{TOKEN}/f.bin?key={TOKEN}", None, attempts=2)
+        report(
+            "[6] a failed download names the server only: the URL's token is in no error text and nothing printed",
+            err is not None
+            and got is None
+            and TOKEN not in str(err)
+            and TOKEN not in printed
+            and "127.0.0.1" in str(err),
+            f"error {err!s:.200}; printed {printed[-300:]!r}",
+        )
+        err, got, printed = run_job(f"{base}/dl/{TOKEN}/f.bin?key={TOKEN}&name=[", None, attempts=1)
+        report(
+            "[7] a URL curl rejects itself (exit 3 prints it whole): the token is in nothing the job prints",
+            err is not None and got is None and TOKEN not in printed and "curl: (3)" in printed,
+            f"printed {printed[-300:]!r}",
+        )
+        try:
+            err, got, printed = run_job(f"http://[bad/dl/{TOKEN}/f.bin?key={TOKEN}", None, attempts=1)
+        except Exception as e:  # noqa: BLE001 -- the redaction itself raising (urlsplit on an unmatched "[")
+            err, got, printed = e, None, ""
+        report(
+            "[8] a URL Python cannot parse either: the job still fails with its own error, the token printed nowhere",
+            isinstance(err, RuntimeError) and TOKEN not in str(err) and TOKEN not in printed,
+            f"error {err!r:.200}; printed {printed[-300:]!r}",
+        )
     finally:
         srv.shutdown()
     print(f"\n{'ALL PASS' if not FAILS else f'{len(FAILS)} FAILED: {FAILS}'}")

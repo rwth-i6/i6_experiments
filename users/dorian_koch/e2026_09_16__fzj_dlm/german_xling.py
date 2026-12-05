@@ -2089,6 +2089,8 @@ class SuppressRecog:
 
     def __init__(self):
         self.count = 0
+        #: suppressed calls per path: each must be reached, one path's count must not cover for the other's miss
+        self.counts = {"recog_training_exp_batched": 0, "aed_ctc_timesync_recog_recomb_auto_scale_batched": 0}
         self._patches = []
 
     def __enter__(self):
@@ -2099,9 +2101,13 @@ class SuppressRecog:
             aed_ctc_batched as _actc,
         )
 
-        def _noop(*args, **kwargs):
-            self.count += 1
-            return None
+        def _noop_for(name):
+            def _noop(*args, **kwargs):
+                self.count += 1
+                self.counts[name] += 1
+                return None
+
+            return _noop
 
         # ⚠ TWO paths, not one -- the first version patched only the per-epoch recog and the sweep
         # still scheduled 80 jobs (20 per arm). `_train_asr_base_multigpu` ALSO calls
@@ -2109,8 +2115,12 @@ class SuppressRecog:
         # AED+CTC first-pass recog (sharded, tuned scales)", which is where the `ScaleTuningJob`s
         # come from. Both must be suppressed, and the graph diff is what proves it.
         self._patches = [
-            unittest.mock.patch.object(_rb, "recog_training_exp_batched", _noop),
-            unittest.mock.patch.object(_actc, "aed_ctc_timesync_recog_recomb_auto_scale_batched", _noop),
+            unittest.mock.patch.object(_rb, "recog_training_exp_batched", _noop_for("recog_training_exp_batched")),
+            unittest.mock.patch.object(
+                _actc,
+                "aed_ctc_timesync_recog_recomb_auto_scale_batched",
+                _noop_for("aed_ctc_timesync_recog_recomb_auto_scale_batched"),
+            ),
         ]
         for p in self._patches:
             p.start()
@@ -2122,7 +2132,10 @@ class SuppressRecog:
         if exc[0] is None:
             # A silent zero would mean the patch missed and the sweep quietly scheduled ~9 h of
             # decoding -- the exact cost this exists to avoid, and invisible until the queue fills.
-            assert self.count >= 1, "SuppressRecog was never reached -- the sweep would schedule full recogs"
+            # Per path: `_train_asr_base_multigpu` calls both unconditionally (train_exp's recog_training_func and
+            # the headline recog), so a zero on either means that path was NOT suppressed.
+            missed = [k for k, n in self.counts.items() if n < 1]
+            assert not missed, f"SuppressRecog never reached {missed} -- the sweep would schedule those recogs"
         return False
 
 

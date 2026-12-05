@@ -10,6 +10,9 @@ behaves byte-for-byte like the per-script copies it replaced (external-review re
   CAN FAIL: a copy re-added to a worker source is caught (mutants below).
 * WIRING: whisper / voicebench import as a top-level script (stubbed ``faster_whisper``) and resolve to the shared
   functions.
+* LAST SPEECH: ``last_speech`` (the audio judge's reply cut) == its verbatim pre-fix copy on clips of one hop and
+  longer, and 0.0 (not an IndexError from the percentile of no frames) on a clip shorter than one 20 ms hop (empty
+  included). CAN FAIL: the old copy raises on those.
 
     ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd <setup root> && python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_worker_io.py'
 """
@@ -319,12 +322,45 @@ def wiring():
     check(sys.modules["voicebench_responses"].TARGET_SR == 16000, "voicebench TARGET_SR == 16000")
 
 
+def OLD_last_speech(y, sr, hop=0.02):  # worker_io before 2026-12-05 (moved verbatim from audio_judge)
+    n = int(sr * hop)
+    m = len(y) // n
+    db = 20 * np.log10(np.sqrt(np.mean(y[: m * n].reshape(m, n) ** 2, axis=1) + 1e-12))
+    act = np.flatnonzero(db > max(-45.0, np.percentile(db, 95) - 30.0))
+    return (act[-1] + 1) * hop if len(act) else 0.0
+
+
+def last_speech_short_clips():
+    print("[6] last_speech: unchanged on clips of >= one hop, 0.0 on a shorter one")
+    rng = np.random.default_rng(5)
+    for sr in (16000, 24000):
+        n = int(sr * 0.02)
+        for length in (n, n + 7, 3 * n, sr):
+            y = np.zeros(length, dtype=np.float32)
+            y[: length // 2] = 0.3 * rng.standard_normal(length // 2)
+            check(worker_io.last_speech(y, sr) == OLD_last_speech(y, sr), f"sr {sr} len {length}: == the old copy")
+        check(worker_io.last_speech(np.zeros(sr, np.float32), sr) == 0.0, f"sr {sr}: silent clip -> 0.0")
+        for length in (0, 1, n - 1):
+            y = (0.3 * rng.standard_normal(length)).astype(np.float32)
+            try:
+                got = worker_io.last_speech(y, sr)
+            except Exception as e:  # noqa: BLE001 -- the old behaviour: IndexError from np.percentile([])
+                got = e
+            check(got == 0.0, f"sr {sr}: a {length}-sample clip (< one hop) -> 0.0", f"(got {got!r})")
+        try:
+            OLD_last_speech(np.zeros(n - 1, np.float32), sr)
+            check(False, "mutant: the old copy should raise on a clip < one hop")
+        except IndexError:
+            check(True, "mutant: the old copy raises on a clip < one hop (the case above can fail)")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         parity(tmp)
         progress_parity(tmp)
     single()
     wiring()
+    last_speech_short_clips()
     print()
     if FAILURES:
         print(f"FAILED ({len(FAILURES)}): {FAILURES[:5]}")

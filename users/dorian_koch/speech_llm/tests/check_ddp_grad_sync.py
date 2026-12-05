@@ -65,7 +65,29 @@ from pathlib import Path as _FsPath
 RECIPE = _FsPath(os.path.abspath(__file__)).parents[5]
 FULL_DUPLEX = RECIPE / "speech_llm/full_duplex"
 
-WORKER = r'''
+#: The worker's tolerance tests, NaN-safe: a NaN spread (a rank's gradient NaN) is neither "synchronised" nor "differs"
+#: (``nan > tol`` and ``nan < tol`` are both False, so the plain comparisons passed it). Exec'd into the worker and here.
+TOLERANCE = r'''
+def exceeds(x, tol):
+    """``x`` is not a number <= ``tol`` (NaN exceeds every tolerance)."""
+    return not (x <= tol)
+
+def below(x, tol):
+    """``x`` is not a number >= ``tol`` (NaN is below every tolerance)."""
+    return not (x >= tol)
+
+def worst_of(xs):
+    """The largest of ``xs``, NaN if any is NaN (``max`` keeps a finite value it met first and drops a later NaN)."""
+    xs = [float(x) for x in xs]
+    return float("nan") if any(x != x for x in xs) else max(xs)
+'''
+_TOL: dict = {}
+exec(TOLERANCE, _TOL)  # the same two functions here as in the worker
+exceeds, below, worst_of = _TOL["exceeds"], _TOL["below"], _TOL["worst_of"]
+
+WORKER = (
+    TOLERANCE
+    + r'''
 import os, sys
 import torch, torch.nn as nn
 import torch.distributed as dist
@@ -88,13 +110,13 @@ def spread(use_ddp_forward):
     g = next(m.parameters()).grad.detach().clone()
     got = [torch.zeros_like(g) for _ in range(world)]
     dist.all_gather(got, g)
-    return max(float((got[0] - o).abs().max()) for o in got[1:])
+    return worst_of(float((got[0] - o).abs().max()) for o in got[1:])
 
 def gather_spread(params):
     g = torch.cat([p.grad.detach().flatten() for p in params if p.grad is not None])
     got = [torch.zeros_like(g) for _ in range(world)]
     dist.all_gather(got, g)
-    return max(float((got[0] - o).abs().max()) for o in got[1:])
+    return worst_of(float((got[0] - o).abs().max()) for o in got[1:])
 
 sys.path.insert(0, os.environ["FULL_DUPLEX"])
 from moshi_family.build import LoraConfig, apply_lora_to
@@ -201,13 +223,13 @@ def ckpt_no_static_graph_spread():
         if "lora_B" in n:
             nn.init.normal_(p, std=0.1)
     ddp = nn.parallel.DistributedDataParallel(tr, static_graph=False)
-    worst = 0.0
+    spreads = []
     for _ in range(3):
         ddp(torch.randn(2, 10, 32) * (rank + 1)).pow(2).mean().backward()
-        worst = max(worst, gather_spread(tr.parameters()))
+        spreads.append(gather_spread(tr.parameters()))
         for p in tr.parameters():
             p.grad = None
-    return worst
+    return worst_of(spreads)
 
 wrapped = spread(True)
 bypassed = spread(False)
@@ -224,22 +246,22 @@ try:
 except Exception as e:  # the failure the Moshi launcher's comment predicts
     ckpt_nosg = f"{type(e).__name__}: {e}"
 fail = []
-if wrapped > 1e-9:
+if exceeds(wrapped, 1e-9):
     fail.append(f"ddp(x) left ranks disagreeing by {wrapped} -- DDP is not synchronising at all")
-if bypassed < 1e-6:
+if below(bypassed, 1e-6):
     fail.append(f"inner.forward(x) ALSO synchronised (spread {bypassed}) -- this check cannot "
                 f"detect the bypass on this build, so it proves nothing")
-if moshi_wrapped > 1e-6:
+if exceeds(moshi_wrapped, 1e-6):
     fail.append(f"base-Moshi LM under DDP (static_graph off) left ranks disagreeing by {moshi_wrapped}")
-if ppx_wrapped > 1e-6:
+if exceeds(ppx_wrapped, 1e-6):
     fail.append(f"PersonaPlex through _ForwardTrain+DDP left ranks disagreeing by {ppx_wrapped}")
-if ppx_bypassed < 1e-6:
+if below(ppx_bypassed, 1e-6):
     fail.append(f"PersonaPlex core.forward_train ALSO synchronised ({ppx_bypassed}) -- cannot detect bug 3")
-if ppx_fsdp_wrapped > 1e-5:
+if exceeds(ppx_fsdp_wrapped, 1e-5):
     fail.append(f"PersonaPlex full FT under FSDP2 through _ForwardTrain: gradient != rank mean by {ppx_fsdp_wrapped}")
-if ppx_fsdp_bypassed < 1e-6:
+if below(ppx_fsdp_bypassed, 1e-6):
     fail.append(f"PersonaPlex FSDP2 core.forward_train ALSO gives the synchronised gradient ({ppx_fsdp_bypassed})")
-if not isinstance(ckpt_nosg, float) or ckpt_nosg > 1e-6:
+if not isinstance(ckpt_nosg, float) or exceeds(ckpt_nosg, 1e-6):
     fail.append(f"LoRA + checkpointing under DDP without static_graph: {ckpt_nosg}")
 if rank == 0:
     print(f"WRAPPED {wrapped}")
@@ -255,6 +277,7 @@ if rank == 0:
 dist.destroy_process_group()
 sys.exit(1 if (rank == 0 and fail) else 0)
 '''
+)
 
 
 def worker_ok(returncode, out):
@@ -287,17 +310,35 @@ def ddp_names(tree):
     return names
 
 
+def free_port():
+    """A TCP port the OS just handed out (two guard runs at once, e.g. a full-suite run beside a manual one, used to
+    collide on a fixed port)."""
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
 def main():
-    worker = _FsPath(os.environ.get("TMPDIR", "/tmp")) / "_check_ddp_worker.py"
-    worker.write_text(WORKER)
-    proc = subprocess.run(
-        [sys.executable, "-m", "torch.distributed.run", "--nproc-per-node=2", "--master-port=29893", str(worker)],
-        env=dict(os.environ, CUDA_VISIBLE_DEVICES="", OMP_NUM_THREADS="1", FULL_DUPLEX=str(FULL_DUPLEX)),
-        capture_output=True,
-        text=True,
-        timeout=600,
-        check=False,
-    )
+    worker = _FsPath(os.environ.get("TMPDIR", "/tmp")) / f"_check_ddp_worker_{os.getpid()}.py"
+    worker.write_text(WORKER)  # per process: two runs at once must not truncate each other's worker file
+    try:
+        for _attempt in range(3):  # the port is free when picked, not reserved: another process may bind it first
+            cmd = [sys.executable, "-m", "torch.distributed.run", "--nproc-per-node=2", "--master-addr=127.0.0.1",
+                   f"--master-port={free_port()}", str(worker)]  # fmt: skip
+            proc = subprocess.run(
+                cmd,
+                env=dict(os.environ, CUDA_VISIBLE_DEVICES="", OMP_NUM_THREADS="1", FULL_DUPLEX=str(FULL_DUPLEX)),
+                capture_output=True,
+                text=True,
+                timeout=600,
+                check=False,
+            )
+            if "EADDRINUSE" not in proc.stdout + proc.stderr:
+                break
+    finally:
+        worker.unlink(missing_ok=True)  # this run's own temp file
     out = proc.stdout + proc.stderr
     if not worker_ok(proc.returncode, out):
         print(out[-3000:], file=sys.stderr)
@@ -496,6 +537,22 @@ def main():
     print("[ok] source can fail      DDP under an import alias / rebound name with static_graph=True is flagged")
     assert worker_ok(0, "WORKER OK") and not worker_ok(1, "x\nWORKER OK\n") and not worker_ok(0, "WORKER FAILED: x")
     print("[ok] worker verdict       a nonzero torchrun exit fails the check even after rank 0 printed WORKER OK")
+    nan = float("nan")
+    assert exceeds(nan, 1e-9) and below(nan, 1e-6) and not exceeds(0.0, 1e-9) and not below(1.0, 1e-6)
+    assert exceeds(1e-3, 1e-9) and below(0.0, 1e-6), "the tolerance tests lost their plain meaning"
+    assert worst_of([0.0, nan, 0.0]) != worst_of([0.0, nan, 0.0]) and worst_of([0.0, 2.0, 1.0]) == 2.0, (
+        "a NaN spread among finite ones must survive the reduction"
+    )
+    print("[ok] worker tolerances    a NaN spread fails both the 'synchronised' and the 'can detect' tests")
+    # Aliases are collected module-wide (any scope). That can only ADD names: every call by such a name is scanned
+    # (false positives at worst), and the wrapper exemption skips only a plain **kw forward whose callers are all
+    # scanned by that same name -- so a function-local alias cannot let a static_graph=True through:
+    assert flagged(
+        f"def build(m):\n    W = {d}\n    return W(m, static_graph=False)\n"
+        f"def W(m, **kw):\n    return {d}(m, **kw)\n"
+        "def other(m):\n    return W(m, static_graph=True)"
+    ), "a function-local alias exempted a wrapper whose caller passes static_graph=True"
+    print("[ok] alias scope          a function-local alias does not exempt a wrapper's static_graph=True caller")
 
     print("\nmulti-GPU runs synchronise gradients -- an N-GPU arm is one model, not N replicas")
 
