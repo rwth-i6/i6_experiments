@@ -34,6 +34,16 @@ PERSONAPLEX_QA_ROLE = (
 )
 
 
+MAX_BATCH_VARIANTS = 8  # the worker's limit (``knowledge_codes.MAX_BATCH_VARIANTS``)
+
+
+def _batches_variants(batch_variants, user_augment) -> bool:
+    """The option takes effect only with 1..``MAX_BATCH_VARIANTS`` ``user_augment`` variants (else False, as before)."""
+    return (
+        bool(batch_variants) and user_augment is not None and 1 <= int(user_augment["variants"]) <= MAX_BATCH_VARIANTS
+    )
+
+
 class KnowledgeDialogueCodes(Job):
     """TTS'd knowledge dialogues (``MoshiAnnotate`` waveform corpora) -> one PersonaPlex codes corpus.
 
@@ -60,6 +70,13 @@ class KnowledgeDialogueCodes(Job):
     annotated corpora's own ``alignments_other`` (``MoshiAnnotate(user_words=True)``: Whisper on the user channel),
     clamped and cut as the assistant's. Every input corpus must carry them (the worker refuses otherwise). Hashed only
     when True: ``user_words=False`` = the v6 / v7 jobs (declared before; those call sites pin it).
+
+    ``batch_variants`` (2026-12-05: ON for every new declaration; it has an effect only with ``user_augment`` of 1..8
+    variants, else it is stored False): encode a row's V user variants as ONE Mimi batch instead of V pairs (clean assistant, variant),
+    whose assistant half is discarded: V - 1 fewer encode calls per row and no second encode of the clean ``a``. NOT
+    bit-identical (Mimi's codes depend on the batch shape and row index: measured on 44 real rows, 0.22% of the
+    variants' tokens differ; accepted). Hashed only when True: ``batch_variants=False`` = the jobs declared before
+    (the v6 / v7 call sites pin it). ``moshi_family.knowledge_codes.user_variant_columns``.
     """
 
     def __init__(
@@ -78,7 +95,10 @@ class KnowledgeDialogueCodes(Job):
         user_augment: dict | None = None,
         noise_pool: tk.Path | None = None,
         user_words: bool = True,
+        batch_variants: bool = True,
     ):
+        """Arguments: see the class docstring. Asserts the opt-in combinations that make no sense (a voice pool
+        without the converted assistant audio, a noise pool without noise draws)."""
         names = [n for n, _ in corpora]
         assert len(set(names)) == len(names), f"corpus names must be unique: {names}"
         self.corpora = [(str(n), p) for n, p in corpora]
@@ -107,6 +127,7 @@ class KnowledgeDialogueCodes(Job):
             assert noise_pool is None, "noise_pool without user_augment"
         self.noise_pool = noise_pool
         self.user_words = bool(user_words)
+        self.batch_variants = _batches_variants(batch_variants, user_augment)
         self.out_dir = self.output_path("dataset", directory=True)
         self.out_summary = self.output_path("summary.json")
         # One GPU for the offline Mimi encode (~327 h of stereo audio for the v6 corpus); decode, loudness and the
@@ -122,6 +143,8 @@ class KnowledgeDialogueCodes(Job):
                 d.pop(k, None)  # v7's opt-ins: absent at the default, so the v6 corpus keeps its hash
         if not d.get("user_words"):
             d.pop("user_words", None)  # False = the v6 / v7 jobs (before 2026-10-12): their hashes are unchanged
+        if not _batches_variants(d.get("batch_variants"), d.get("user_augment")):
+            d.pop("batch_variants", None)  # False (every job before 2026-12-05) or nothing to batch: hashes unchanged
         return super().hash(d)
 
     def tasks(self):
@@ -135,6 +158,8 @@ class KnowledgeDialogueCodes(Job):
         return None if f is None else f"{100 * f:.1f}% of rows encoded"
 
     def run(self):
+        """Run the worker once over every corpus; each opt-in (``getattr``: jobs pickled before it existed lack the
+        attribute) adds its worker flag."""
         env = worker_env(offline=False)
         if getattr(self, "voice_pool", None) is not None:
             voice_args = ["--voice_pool", self.voice_pool.get_path()]
@@ -153,6 +178,8 @@ class KnowledgeDialogueCodes(Job):
             extra += ["--user_augment", json.dumps(aug, sort_keys=True)]
         if getattr(self, "user_words", False):
             extra += ["--user_words"]
+        if getattr(self, "batch_variants", False):
+            extra += ["--batch_variants"]
         cmd = [
             self.venv_python_path.get(),
             "-m",
