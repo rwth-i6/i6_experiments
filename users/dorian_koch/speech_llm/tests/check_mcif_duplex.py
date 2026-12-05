@@ -274,7 +274,7 @@ def c8():
             os.environ["MCIF_FAKE_PID"] = f"{d}/pid"
             clips = {0: (np.zeros(24000, np.float32), 24000)}
             try:
-                md.transcribe_replies(clips, [{"lang": "en", "clip": 0}], str(exe), str(exe))
+                md.transcribe_replies(clips, [{"lang": "en", "task": "ASR", "clip": 0}], str(exe), str(exe))
                 check(False, f"[8] {what} is raised")
             except RuntimeError as e:
                 pid = int(Path(d, "pid").read_text())
