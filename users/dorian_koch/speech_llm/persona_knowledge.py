@@ -214,11 +214,14 @@ class SftDialogueCodes(Job):
     there), so the PersonaPlex loader and the RL SFT anchor read it as they read Open Yap.
 
     ``cells``: ``[(name, cell dataset)]``; per cell, ``per_cell`` rows drawn (seeded by ``seed`` and the name) from Haru
-    instruction SFT's train split (1 in ``heldout_every`` held out by id hash, ``haru.sft_data.heldout``) whose system
-    prompt is in ``prompt_lang``. ``voice_dir``: the corpus's voice pool (``SftCorpus.pool.out_dir``); each row's voice
+    instruction SFT's ``split`` (``"train"``; ``"heldout"`` = the 1 in ``heldout_every`` held out by id hash,
+    ``haru.sft_data.heldout``, for evaluation sets) whose system prompt is in ``prompt_lang``. ``voice_dir``: the corpus's voice pool (``SftCorpus.pool.out_dir``); each row's voice
     prompt is its assistant voice clip, ``voice_sec`` long. ``loudness_norm`` / ``user_augment`` (+ ``noise_pool``):
     the ingest's dicts. Each dialogue is cut at ``max_sec``. Rows carry both sides' words and no other side's prompt:
     never swapped. Output ``out_dir`` (dataset) + ``out_summary``."""
+
+    #: ``split`` (2026-12-05) hashes only when it is not the train split every earlier build used
+    __sis_hash_exclude__: ClassVar[dict] = {"split": "train"}
 
     def __init__(
         self,
@@ -235,7 +238,9 @@ class SftDialogueCodes(Job):
         seed: int = 0,
         voice_sec: float = 4.0,
         max_sec: float = 60.0,
+        split: str = "train",
     ):
+        assert split in ("train", "heldout"), split
         names = [n for n, _ in cells]
         assert len(set(names)) == len(names), f"cell names must be unique: {names}"
         self.cells = [(str(n), p) for n, p in cells]
@@ -253,6 +258,7 @@ class SftDialogueCodes(Job):
         self.seed = int(seed)
         self.voice_sec = float(voice_sec)
         self.max_sec = float(max_sec)
+        self.split = str(split)
         self.out_dir = self.output_path("dataset", directory=True)
         self.out_summary = self.output_path("summary.json")
         # one GPU for the offline Mimi encode (1 + variants encodes per row; ~4 rows/s of 60 s expected from
@@ -284,6 +290,7 @@ class SftDialogueCodes(Job):
             "--per_cell", str(self.per_cell if per_cell is None else per_cell),
             "--prompt_lang", self.prompt_lang,
             "--heldout_every", str(self.heldout_every),
+            "--split", getattr(self, "split", "train"),  # a job pickled before split existed
             "--seed", str(self.seed),
             "--max_sec", str(self.max_sec),
             "--device", device,

@@ -9,7 +9,7 @@ existed before (``AB2H_PRE_INLOOP_EVAL``) at 09-23. Each way this could rot is a
 
   [1] every ``_ppx_arm`` (``tp.PPX_ARMS`` / ``tp.PPX_POLICY``): in-loop eval iff (policy >= the rule, 1 GPU, not
       opted out) -- then ``eval_data`` IS the shared held-out set and the hparams carry the cadence; else no eval
-      unless the arm passed its own ``eval_data``. p6 and ab2_accum4 have it; the LR sweep and the five earlier ab2_*
+      unless the arm is registered in ``tp.PPX_INLOOP_EVAL_OWN_SET`` (its own ``eval_data``, the same cadence). p6 and ab2_accum4 have it; the LR sweep and the five earlier ab2_*
       do not (their hashes: hash_snapshot, 0 moved).
   [2] ``ablation_2h``: every arm not in ``AB2H_PRE_INLOOP_EVAL`` is at ``AB2H_EVAL_POLICY`` and has the eval; the
       pinned set is exactly the arms that existed on 2026-09-25 (a new arm silently added there would lose it).
@@ -84,6 +84,8 @@ bad = []
 for tag, run in sorted(tp.PPX_ARMS.items()):
     if expected(tag, run):
         ok = str(run.eval_data) == HELD and all(run.hparams.get(k) == v for k, v in CAD.items())
+    elif tag in tp.PPX_INLOOP_EVAL_OWN_SET:
+        ok = has_eval(run) and str(run.eval_data) != HELD and all(run.hparams.get(k) == v for k, v in CAD.items())
     else:
         ok = not has_eval(run)
     if not ok:

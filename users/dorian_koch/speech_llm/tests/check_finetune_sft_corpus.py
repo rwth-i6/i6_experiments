@@ -13,6 +13,9 @@ On a tiny corpus written by the real row writer (``chatterbox_v2_inference.make_
      raises ``Column 'duration' doesn't exist``.
   3. The same at ``max_s`` 100: refused (half the rows longer than the read keeps).
   4. A corpus with a ``duration`` column is still read from it (``num_epochs`` sizing); one with neither is refused.
+  5. A PersonaPlex codes corpus (``knowledge_codes`` schema, ``SftDialogueCodes``: ``duration_sec`` + codes columns)
+     is read from its ``duration_sec`` and sized at PersonaPlex's 60 s read. CAN FAIL: the code before 2026-12-05
+     refused it ("not an SFT dialogue corpus"; the English-SFT PersonaPlex arm's smoke).
 
 Setup venv, CPU, a few seconds::
 
@@ -154,6 +157,18 @@ def main():
         check(False, "4b. a corpus without lengths refused")
     except ValueError as e:
         check("not an SFT dialogue corpus" in str(e), f"4b. a corpus without lengths refused: {str(e)[:90]}")
+
+    # 5. a PersonaPlex codes corpus: its duration_sec column
+    c = os.path.join(root, "codes")
+    Dataset.from_dict({"duration_sec": [60.0, 33.5, 60.0], "codes_assistant": [[1], [2], [3]],
+                       "codes_user": [[1], [2], [3]]}).save_to_disk(c)  # fmt: skip
+    try:
+        got = finetune.corpus_durations(c)
+        steps = finetune.resolve_max_steps(train_data=_P(c), duration_sec=60, num_epochs=1, max_steps=1, batch_size=2)
+        check(list(got) == [60.0, 33.5, 60.0] and steps == 2,
+              f"5. codes corpus read from duration_sec ({list(got)}; 1 epoch of 3 windows at batch 2 = 2 steps, got {steps})")  # fmt: skip
+    except ValueError as e:
+        check(False, f"5. codes corpus read from duration_sec: raised {str(e)[:90]}")
 
     print(f"tmp dir {root}")
     if FAILS:

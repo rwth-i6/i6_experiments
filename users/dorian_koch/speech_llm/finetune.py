@@ -73,13 +73,17 @@ def corpus_durations(path: str):
 
     A ``duration`` column if the corpus has one (the dialogue corpora); else, for an SFT dialogue corpus
     (``chatterbox_v2_inference`` rows: ``speaker_audio`` + ``turns``), the last turn's ``end_time``: its tracks end
-    there by construction (``chatterbox_v2_core.render``: track length = max turn start + length)."""
+    there by construction (``chatterbox_v2_core.render``: track length = max turn start + length); for a PersonaPlex
+    codes corpus (``moshi_family.knowledge_codes``' schema, e.g. ``SftDialogueCodes``), its ``duration_sec`` column (the
+    seconds its codes hold, after the build's own cut)."""
     import numpy as np
     from datasets import load_from_disk
 
     ds = load_from_disk(path)
     if "duration" in ds.column_names:
         return np.asarray(ds["duration"], dtype=float)
+    if {"duration_sec", "codes_assistant", "codes_user"} <= set(ds.column_names):
+        return np.asarray(ds["duration_sec"], dtype=float)
     if not {"turns", "speaker_audio"} <= set(ds.column_names):
         raise ValueError(f"{path}: no 'duration' column and not an SFT dialogue corpus (columns {ds.column_names})")
     col = ds.select_columns(["turns"]).with_format("arrow")[:].column("turns")

@@ -13,7 +13,8 @@ per-item seeds, and compares what each reader hands its architecture:
      fail to parse fails Haru's read AFTER its variant and latent-seed draws (the order the stream-rng anchor's later
      rows depend on).
   2. SFT DIALOGUE CORPUS. Haru's reader names (``haru.sft_data``) are the shared ones, and the PersonaPlex build's
-     row choice (``sft_dialogue_codes.select_rows``) never takes a row Haru's split holds out.
+     row choice (``sft_dialogue_codes.select_rows``) never takes a row Haru's split holds out, and its ``split="heldout"``
+     choice (the evaluation sets) is exactly those rows.
   CAN FAIL (``--mutant``, each a re-forked copy in one family): ``voice_unswapped`` (voice codes from the unswapped
   column), ``voice_early`` (Haru's voice read before its draws),
   ``coin_always`` (the swap coin drawn on rows without the other side),
@@ -250,6 +251,9 @@ def corpus_checks(td):
     chosen = select_rows(t, "cell", per_cell=10**6, prompt_lang="en", heldout_every=25, seed=0)
     check(len(held) > 0 and sorted(chosen) == sorted(int(i) for i in train),
           f"2b the PersonaPlex build takes exactly Haru's train split ({len(chosen)} rows, {len(held)} held out)")  # fmt: skip
+    ev = select_rows(t, "cell", per_cell=10**6, prompt_lang="en", heldout_every=25, seed=0, split="heldout")
+    check(sorted(ev) == sorted(int(i) for i in held) and not set(ev) & set(chosen),
+          f"2c its held-out build (evaluation sets) takes exactly Haru's held-out rows ({len(ev)}), none of the train rows")  # fmt: skip
 
 
 def main() -> int:
