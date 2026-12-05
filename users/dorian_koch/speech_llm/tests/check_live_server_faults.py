@@ -12,6 +12,10 @@ Each check drives the real code (fake model core, aiohttp test client, Opus via 
      audio underflow, Lychee's needed delay and position limit) reaches the record; before, a snapshot at the start.
   5. The patched web client's per-start temp copy (``/tmp/ppx_client_*``, 3 MB, never cleaned on a login node) is
      removed when the server exits.
+  6. The recorded OUTPUT is capped like the recorded input (30 min): both lists hold the same number of samples, so
+     the stereo recording has two channels of one length (out_pcm was uncapped: a long browser session grew it
+     without bound and the left channel went silent after 30 min while the right ran on). --mutant out_uncapped
+     (the cap removed from the real send_outs) fails 6a, 6b, 6c, 6d.
 
 moshi_family venv, CPU, ~10 s (``PYTHONPATH=recipe/speech_llm/full_duplex:recipe``; check 5 reads NVIDIA's ``dist.tgz``
 from the HF cache)::
@@ -20,13 +24,16 @@ from the HF cache)::
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_live_server_faults.py'
 """
 
+import argparse
 import asyncio
 import contextlib
 import glob
+import inspect
 import io
 import os
 import sys
 import tempfile
+import textwrap
 import time
 import types
 
@@ -239,7 +246,57 @@ def check_temp_client() -> None:
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+class SendWS:
+    async def send_bytes(self, data):
+        pass
+
+
+class NullWriter:
+    def append_pcm(self, pcm):
+        return b""
+
+
+def check_out_cap() -> None:
+    """The real send_outs + prep_input for far more audio than the cap: both recordings stop at it, together."""
+    with tempfile.TemporaryDirectory() as td:
+        server = ls.LiveServer(OkCore(), idle_min=5, max_hours=1, label="x", record_dir=td)
+        chat = ls._Chat(server, ws=SendWS())
+        chat.writer = NullWriter()
+        chat.frame_ms.append(0.0)
+        chat.fed_cap = 3 * 1920
+        x = np.full(1920, 0.1, np.float32)
+
+        async def go():
+            for _ in range(10):
+                chat.prep_input(x, True)
+                await chat.send_outs([(x, "t")])
+
+        asyncio.run(go())
+        n_fed, n_out = sum(len(a) for a in chat.fed), sum(len(a) for a in chat.out_pcm)
+        check(n_out == 3 * 1920, f"6a CAN FAIL: the recorded output stops at the cap ({n_out} samples, cap {3 * 1920})")
+        check(n_out == n_fed, f"6b CAN FAIL: output and input recordings are equally long ({n_out} vs {n_fed} samples)")
+        check(len(chat.out_text) == 3, f"6c CAN FAIL: no text piece past the recorded audio ({len(chat.out_text)} of 10 kept, cap 3)")
+        paths = ls._write_recording(td, time.time(), chat.fed, chat.out_pcm, chat.out_text, {}, SR, None)
+        import soundfile as sf
+
+        st, _sr = sf.read(paths["stereo"], dtype="int16")
+        check(
+            st.shape == (n_fed, 2) and bool((st[:, 0] != 0).all()) and bool((st[:, 1] != 0).all()),
+            f"6d the stereo file has both channels filled over its whole length ({st.shape})",
+        )
+
+
 def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mutant", choices=["out_uncapped"])
+    if ap.parse_args().mutant:  # the real send_outs without the output cap
+        src = textwrap.dedent(inspect.getsource(ls._Chat.send_outs))
+        old = "and self.out_n < self.fed_cap:"
+        assert src.count(old) == 1, old
+        ns = dict(ls.__dict__)
+        exec(compile(src.replace(old, "and True:"), "<mutant>", "exec"), ns)
+        ls._Chat.send_outs = ns["send_outs"]
+    check_out_cap()
     check_task_errors()
     check_fed_cap()
     check_clip_voice()
