@@ -1,0 +1,12 @@
+{
+ "note": "Directories over the size limit (dir_size.py) and the count each may not exceed; only ever lowered (`dir_size.py baseline`), never raised or extended.",
+ "dirs": {
+  "recipe/i6_experiments/users/dorian_koch/speech_llm": 109,
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests": 272,
+  "recipe/speech_llm/full_duplex/moshi_family": 51,
+  "recipe/speech_llm/full_duplex/moshi_family/haru/tests": 24,
+  "recipe/speech_llm/full_duplex/moshi_family/rl": 53,
+  "recipe/speech_llm/full_duplex/moshi_family/rl/tests": 108,
+  "recipe/speech_llm/full_duplex/sis_recipe/doriank": 57
+ }
+}

@@ -1505,5 +1505,8 @@
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_analysis_tools_import.py": {
   "env": "setup"
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_dir_size.py": {
+  "env": "login"
  }
 }
