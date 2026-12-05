@@ -48,14 +48,14 @@ import chatterbox_inference as v1
 import chatterbox_v2_core as core
 from clip_codec import wav_to_flac
 from asr_worker_client import (  # the worker-process client (shared with speech_llm.mcif_duplex)
-    ANN_CALL,  # noqa: F401 -- re-exported: the guards read it here
+    ANN_CALL as ANN_CALL,  # re-exported: the guards read it here
     ASR_BATCH,
-    MIN_CLIP_S,  # noqa: F401
-    PARAKEET_SR,  # noqa: F401
+    MIN_CLIP_S as MIN_CLIP_S,
+    PARAKEET_SR as PARAKEET_SR,
     WorkerProc,
     annotate_valid,
     call_sliced,
-    call_slices,  # noqa: F401
+    call_slices as call_slices,
     parakeet_valid,
 )
 

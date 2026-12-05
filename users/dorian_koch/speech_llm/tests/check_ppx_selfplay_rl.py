@@ -447,10 +447,10 @@ def check_dialogue_imports():
     one = reward_src.replace(handler[0], "    pass\n", 1)
     check("CAN FAIL: a handler binding only some of the names is caught", not _try_branches_cover(one, need_r))
     check("CAN FAIL: selfplay_judge importing only EMPTY_TRANSCRIPT is caught",
-          not _try_branches_cover(judge_src.replace("import EMPTY_TRANSCRIPT, two_sided_transcript", "import EMPTY_TRANSCRIPT"), need_j))  # fmt: skip
+          not _try_branches_cover(judge_src.replace("import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT, two_sided_transcript", "import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT"), need_j))  # fmt: skip
     check("CAN FAIL: selfplay_bench without the parser import is caught",
           not _try_branches_cover(bench_src.replace("import parse_judge_reply as parse_reply", "import EMPTY_TRANSCRIPT"), need_b))  # fmt: skip
-    dropped = judge_src.replace("import EMPTY_TRANSCRIPT, two_sided_transcript", "import EMPTY_TRANSCRIPT")
+    dropped = judge_src.replace("import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT, two_sided_transcript", "import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT")
     assert dropped != judge_src, "mutation anchor moved in selfplay_judge.py"
     try:
         _i6_namespace(judge_src=dropped)

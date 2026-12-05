@@ -47,7 +47,7 @@ from .common import json_schema_format, map_concurrent, prepend_pythonpath, vllm
 from .label_free_hash import hash_bytes, label_free_hash, values_canon
 from .podcast_ingest import _moshi_pythonpath
 from .row_filters import lexicon_digest, lexicon_hits, lexicon_patterns, norm_words
-from .selfplay_judge import EMPTY_TRANSCRIPT, two_sided_transcript  # noqa: F401  -- the v1 transcript builder
+from .selfplay_judge import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT, two_sided_transcript  # the v1 transcript builder
 
 # module level: a Sisyphus worker cannot import a recipe package lazily after its chdir (check_worker_lazy_imports)
 from speech_llm.full_duplex.comprehension_tasks import KINDS as COMPREHENSION_KINDS
@@ -504,7 +504,8 @@ class RlVoicePool(Job):
         return job_progress_fraction(self, ("progress.json",))
 
     def run(self):
-        g = lambda p: p.get_path()  # noqa: E731
+        def g(p):
+            return p.get_path()
         spec = {"new": {k: g(v) for k, v in self.new.items()}, "train_only": {k: g(v) for k, v in self.train_only.items()},
                 "real": g(self.real), "references": [g(p) for p in self.references],
                 "heldout_exclude": [g(p) for p in self.heldout_exclude], "lang": self.lang, "n_heldout": self.n_heldout,
@@ -1625,7 +1626,8 @@ def filter_train_scenarios(
     import re
     import unicodedata
 
-    norm = lambda x: re.sub(r"[^a-z0-9]+", "_", str(x).lower()).strip("_")  # noqa: E731
+    def norm(x):
+        return re.sub(r"[^a-z0-9]+", "_", str(x).lower()).strip("_")
     held_names = {norm(s[1]) for s in held_out}
     held_grams = [word_ngrams(s[2] + " " + s[3]) for s in held_out]
     kept, kept_grams, names, rej = [], {}, set(), {}
@@ -1740,7 +1742,8 @@ def generate_scenario_batches(
     effects exist for them too; an entry without its reply (or one that no longer parses) is requested again."""
     from openai import OpenAI
 
-    key = lambda c: hashlib.sha256(c["user"].encode()).hexdigest()[:16]  # noqa: E731
+    def key(c):
+        return hashlib.sha256(c["user"].encode()).hexdigest()[:16]
     cache = _CallCache(cache_path, [key(c) for c in calls])
     done = cache.done
     if reparse:
@@ -2016,7 +2019,8 @@ def follows_names(prompt_a: str, prompt_b: str, name_a: str, name_b: str) -> boo
     """Each side's instructions open with its assigned name."""
     import re
 
-    ok = lambda p, n: re.match(rf"\s*Your name is {re.escape(n)}\b", p) is not None  # noqa: E731
+    def ok(p, n):
+        return re.match(rf"\s*Your name is {re.escape(n)}\b", p) is not None
     return ok(prompt_a, name_a) and ok(prompt_b, name_b)
 
 
@@ -2156,7 +2160,8 @@ def v2_scene_reject(category: str, prompt_a: str, prompt_b: str) -> str:
     if re.search(_V2_VAGUE, both, re.I):
         return "vague_manner"
     if category == "teach_check":
-        body = lambda p: p.split(".", 1)[1] if "." in p else p  # noqa: E731
+        def body(p):
+            return p.split(".", 1)[1] if "." in p else p
         if len(word_ngrams(body(prompt_a), 4) & word_ngrams(body(prompt_b), 4)) >= 2:
             return "taught_in_learner"
     return ""
@@ -3091,7 +3096,8 @@ class SelfPlayPersonaIfScenes(Job):
         got = {int(x["request"]): x for x in reply["scenarios"]}
         if sorted(got) != list(range(1, len(call["scenarios"]) + 1)) or len(reply["scenarios"]) != len(got):
             raise ValueError(f"request numbers {sorted(got)} for {len(call['scenarios'])} requests")
-        clean = lambda t: " ".join(html.unescape(t).split())  # noqa: E731
+        def clean(t):
+            return " ".join(html.unescape(t).split())
         out, bad = [], []
         for j, s in enumerate(call["scenarios"]):
             g = got[j + 1]
@@ -3407,7 +3413,8 @@ def listener_details_ok(brief: str, details, min_n: int = 2) -> bool:
     """``min_n``+ details, each with >= 80% of its content words in A's brief."""
     import re
 
-    words = lambda t: set(re.findall(r"[a-z0-9]+", str(t).lower())) - _LISTENER_STOP  # noqa: E731
+    def words(t):
+        return set(re.findall(r"[a-z0-9]+", str(t).lower())) - _LISTENER_STOP
     aw = words(brief)
     return (
         isinstance(details, list)
@@ -3500,7 +3507,8 @@ def listener_seed_lists(ed: list[dict], esconv: list[dict], wow: list[dict], see
             if "__knowledge__" in k and "no_passages_used" not in k
         ]
 
-    sit = lambda r: r["situation"]  # noqa: E731
+    def sit(r):
+        return r["situation"]
     ed_k = keep(ed, "ed", "conv_id", sit, sit, ed_why)
     es_k = keep(esconv, "esconv", "id", sit, sit,
                 lambda r: "" if r["problem_type"] in LISTENER_ESCONV_PROBLEMS else "problem_type")  # fmt: skip
@@ -3926,7 +3934,8 @@ def merge_pool_dirs(dirs: list[str], out: str) -> dict:
 
     scen, names, grader, prov, rej, metas, part_stats = [], {}, {}, [], [], set(), []
     for d in dirs:
-        rd = lambda f, default: json.loads(Path(os.path.join(d, f)).read_text()) if os.path.exists(os.path.join(d, f)) else default  # noqa: E731
+        def rd(f, default):
+            return json.loads(Path(os.path.join(d, f)).read_text()) if os.path.exists(os.path.join(d, f)) else default
         scen += rd("scenarios.json", [])
         names.update(rd("names.json", {}))
         grader.update(rd("grader_info.json", {}))

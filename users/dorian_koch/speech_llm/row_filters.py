@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING
 from sisyphus import Job, Task, tk
 
 from .common import json_schema_format, map_concurrent, vllm_server, worker_env
-from .label_free_hash import hash_bytes, label_free_hash, values_canon  # noqa: F401
+from .label_free_hash import hash_bytes as hash_bytes, label_free_hash, values_canon
 
 if TYPE_CHECKING:
     import numpy as np

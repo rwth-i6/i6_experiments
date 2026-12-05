@@ -317,7 +317,8 @@ class ContinuousMtlT3:
     @torch.inference_mode()
     def run(self, conds: list, texts: list[torch.Tensor], seeds: list[int], on_done=None, harvest_every: int = 8):
         """Decode every utterance, longest text first; ``on_done(i, tokens)`` as each finishes (else returned)."""
-        cut = lambda row, hit: row[: int(hit[0]) + 1] if len(hit) else row[: self.max_gen]  # noqa: E731
+        def cut(row, hit):
+            return row[: int(hit[0]) + 1] if len(hit) else row[: self.max_gen]
         return cf.continuous_run(self, conds, texts, seeds, on_done, harvest_every, cut)
 
 

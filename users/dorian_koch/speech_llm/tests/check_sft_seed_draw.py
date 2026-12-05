@@ -182,7 +182,8 @@ def check_german_sources() -> list[str]:
         src = {s_["request"].get("source") for s_ in sd.make_seeds(sc, "de", 16, 3, rows) if s_.get("request")}
         if src != {"wildchat", "lmarena"}:
             bad.append(f"{sc}: a German cell drew requests from {src}, want WildChat and LMArena")
-    user = lambda t: {"role": "user", "content": [{"type": "text", "text": t, "image": None}]}  # noqa: E731
+    def user(t):
+        return {"role": "user", "content": [{"type": "text", "text": t, "image": None}]}
     ans = {"role": "assistant", "content": [{"type": "text", "text": "ANSWER TEXT"}]}
     first = "Was kann ich heute Abend mit Freunden kochen?"
     a140 = pd.DataFrame([

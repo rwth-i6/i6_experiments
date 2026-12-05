@@ -30,7 +30,7 @@ import os
 import time
 
 from sisyphus import Job, Task, tk
-from .label_free_hash import hash_bytes, label_free_hash, values_canon  # noqa: F401
+from .label_free_hash import hash_bytes as hash_bytes, label_free_hash, values_canon as values_canon
 
 
 class ResultNotify(Job):

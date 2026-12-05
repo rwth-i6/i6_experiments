@@ -25,7 +25,7 @@ from sisyphus import Job, Task, tk
 from .common import json_schema_format, map_concurrent, vllm_gpu_mem_gb, vllm_server
 from .label_free_hash import label_free_hash, values_canon
 
-from speech_llm.full_duplex.dialogue_text import EMPTY_TRANSCRIPT, two_sided_transcript  # noqa: F401  (re-exported; a mutation anchor of check_ppx_selfplay_rl)
+from speech_llm.full_duplex.dialogue_text import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT, two_sided_transcript  # re-exported; a mutation anchor of check_ppx_selfplay_rl
 
 #: Versioned rubrics. The CONTENT is hashed into every job (``rubric_digest``): editing one re-runs.
 COHERENCE_RUBRICS = {
