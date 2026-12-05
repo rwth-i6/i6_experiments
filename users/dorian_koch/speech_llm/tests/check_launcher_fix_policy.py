@@ -18,7 +18,8 @@ their config, hash and behaviour. Mirrors ``check_fast_train_policy.py``:
   [5] every preset key is read by its family's launcher, and ABSENT means the old behaviour: the
       ``cfg.get`` default equals the pre-fix value, and the preset value differs from it. Except
       ``resume_data_position`` (DEFAULT_CHANGED): since 2026-12-01 absent = the core's default, on
-  [6] the checks can fail: a rule firing for every epoch, and a renderer emitting unset keys, are caught
+  [6] the checks can fail: a rule firing for every epoch, and a renderer emitting unset keys, are caught, each by a
+      named [3] check (a mutant is patched into EVERY module that binds the function; a crash does not count)
 
 The hash side of "no existing arm moves" is ``hash_snapshot.py`` over the whole graph; this guard proves
 the mechanism. Run from the setup root, ~15 s:
@@ -104,12 +105,23 @@ def launcher_defaults(rel: str) -> dict:
 
 
 def mutated(module, name, old, new):
-    """Function ``name`` of ``module`` re-compiled from its real source with one line changed."""
-    src = textwrap.dedent(inspect.getsource(getattr(module, name)))
+    """Function ``name`` of ``module`` re-compiled from its real source with one line changed, in (a copy of) the
+    globals of the module that DEFINES it (``runs.launcher_fix_hparams`` lives in ``policies``)."""
+    fn = getattr(module, name)
+    src = textwrap.dedent(inspect.getsource(fn))
     assert old in src, f"mutation anchor not found in {name}: {old!r}"
-    g = dict(vars(module))
+    g = dict(fn.__globals__)
     exec(compile(src.replace(old, new), f"<mutated {name}>", "exec"), g)
     return g[name]
+
+
+def patch_everywhere(name, real, new) -> list:
+    """Rebind ``name`` from ``real`` to ``new`` in EVERY loaded module that binds it (a ``from x import name`` copies
+    the binding: patching one module leaves the others calling the real function); returns the patched modules."""
+    mods = [m for m in list(sys.modules.values()) if m is not None and getattr(m, name, None) is real]
+    for m in mods:
+        setattr(m, name, new)
+    return mods
 
 
 CORPUS = Corpus(mix=tk.Path("/dev/null/corpus", hash_overwrite="fix_policy_guard_corpus"), duration_sec=60)
@@ -127,9 +139,17 @@ def rendered(job) -> dict:
     return yaml.safe_load(job.adapter.render_config(job, job.adapter.batch_size, 100))
 
 
+RUN = [0]  # run_checks call count: unique PersonaPlex tags per run (_ppx_arm refuses a tag twice)
+REAL_FIX_HPARAMS = runs.launcher_fix_hparams
+
+
 def run_checks(fix_hparams):
-    saved = runs.launcher_fix_hparams
-    runs.launcher_fix_hparams = fix_hparams
+    RUN[0] += 1
+    patched = patch_everywhere("launcher_fix_hparams", REAL_FIX_HPARAMS, fix_hparams)
+    assert {
+        "speech_llm.full_duplex.sis_recipe.doriank.runs",
+        "speech_llm.full_duplex.sis_recipe.doriank.track_persona",
+    } <= {m.__name__ for m in patched}, [m.__name__ for m in patched]
     n0 = len(FAILURES)
     try:
         print("[1] epochs")
@@ -182,10 +202,14 @@ def run_checks(fix_hparams):
         data = tk.Path("/dev/null/ppx", hash_overwrite="fix_policy_guard_ppx")
         preset = fix_hparams(runs.POLICY_2026_09_23, "personaplex_lib_lora")
         sisyphus.job.created_jobs.clear()
-        new = track_persona._ppx_arm("fix_guard_new", data, hparams=track_persona.P2_HPARAMS, benchmark=False)
+        new = track_persona._ppx_arm(f"fix_guard_new{RUN[0]}", data, hparams=track_persona.P2_HPARAMS, benchmark=False)
         sisyphus.job.created_jobs.clear()
         old = track_persona._ppx_arm(
-            "fix_guard_old", data, hparams=track_persona.P2_HPARAMS, benchmark=False, policy=runs.POLICY_2026_09_22
+            f"fix_guard_old{RUN[0]}",
+            data,
+            hparams=track_persona.P2_HPARAMS,
+            benchmark=False,
+            policy=runs.POLICY_2026_09_22,
         )
         check({k: new.hparams.get(k) for k in preset} == preset, "new PersonaPlex arm carries the preset", str(preset))
         check(not set(preset) & set(old.hparams), "policy=2026-09-22 (p0..p3): none of it")
@@ -241,19 +265,21 @@ def run_checks(fix_hparams):
                     f"{fam}: {LAUNCHER_OF[fam]} reads {k!r}, default {defaults.get(k)!r} = old, preset {v!r}",
                 )
     finally:
-        runs.launcher_fix_hparams = saved
+        for m in patched:
+            m.launcher_fix_hparams = REAL_FIX_HPARAMS
     return len(FAILURES) - n0
 
 
 assert run_checks(runs.launcher_fix_hparams) == 0, FAILURES
 print("[6] the checks can fail (mutated real sources)")
-real = list(FAILURES)
 saved_render = finetune.render_launcher_fix_keys
-for label, fn, render in (
+for label, fn, render, must_fail in (
     (
         "a rule that fires for every epoch",
         mutated(runs, "launcher_fix_hparams", "if not _policy_applies(policy, RULE_LAUNCHER_FIXES):", "if False:"),
         saved_render,
+        # [3]: _ppx_arm (track_persona's own binding) must see the mutant too, not only runs.train in [2]
+        "policy=2026-09-22 (p0..p3): none of it",
     ),
     (
         "a renderer that emits keys the arm did not set",
@@ -262,17 +288,24 @@ for label, fn, render in (
             finetune,
             "render_launcher_fix_keys",
             "if k in supported and hp.get(k) is not None:",
-            "if k in supported:\n            hp.setdefault(k, OLD_BEHAVIOUR_FOR_MUTANT[k])",
+            # every unset key this launcher reads AND has a pre-fix value for is rendered at that value
+            "if k in supported and (hp.get(k) is not None or k in OLD_BEHAVIOUR_FOR_MUTANT):\n"
+            "            hp = {**hp, k: hp[k] if hp.get(k) is not None else OLD_BEHAVIOUR_FOR_MUTANT[k]}",
         ),
+        # [3]: the PersonaPlex renderer (finetune_adapters) must see the mutant too, not only Audex / RL in [4]
+        "...and not rendered for p0..p3",
     ),
 ):
     print(f"  -- mutant: {label}")
-    # the renderer is looked up by name inside each renderer module, so patch it where it is used
+    base = len(FAILURES)  # per mutant: an earlier mutant's verdict must survive this one's cleanup
+    # The renderer is looked up by name inside each renderer module, so patch it in EVERY module that binds it
+    # (finetune_adapters defines it and holds the base-Moshi / PersonaPlex / MoshiRAG renderers).
     finetune.OLD_BEHAVIOUR_FOR_MUTANT = OLD_BEHAVIOUR
     render.__globals__["OLD_BEHAVIOUR_FOR_MUTANT"] = OLD_BEHAVIOUR
-    patched = [m for m in (finetune, audex_finetune, rl_finetune) if hasattr(m, "render_launcher_fix_keys")]
-    for m in patched:
-        m.render_launcher_fix_keys = render
+    patched = patch_everywhere("render_launcher_fix_keys", saved_render, render)
+    assert {saved_render.__module__, "i6_experiments.users.dorian_koch.speech_llm.finetune"} <= {
+        m.__name__ for m in patched
+    }, [m.__name__ for m in patched]
     try:
         n = run_checks(fn)
     except Exception as e:  # a mutant may crash a check outright; that is a rejection too
@@ -281,8 +314,12 @@ for label, fn, render in (
     finally:
         for m in patched:
             m.render_launcher_fix_keys = saved_render
-    del FAILURES[len(real) :]
+    caught = FAILURES[base:]
+    del FAILURES[base:]
     check(n > 0, f"rejected: {label} ({n} checks failed)")
+    # A crash is not enough: the named check must have RUN and failed (a mutant that only crashed an unrelated
+    # check -- a NameError, a reused arm tag -- once passed this self-test with [3] never reached)
+    check(must_fail in caught, f"...including {must_fail!r}", str(caught))
 
 print()
 if FAILURES:

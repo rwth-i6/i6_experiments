@@ -1451,5 +1451,11 @@
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_noise_pool_lazy.py": {
   "env": "setup",
   "timeout": 900
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_download_archive.py": {
+  "env": "setup"
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_fzj_german_xling.py": {
+  "env": "setup"
  }
 }

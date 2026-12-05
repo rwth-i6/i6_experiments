@@ -1597,7 +1597,13 @@ def get_surgered_winner_checkpoint(winner_checkpoint, *, budget: str = "9h", pri
     table = _DE_TABLES[(budget, prior)][0]
     # `winner_checkpoint()` returns an i6_core PtCheckpoint; unwrap so the job's hashed input is the
     # tk.Path itself (PtCheckpoint hashes via the same path, so this does not change the hash meaning).
-    ckpt = getattr(winner_checkpoint, "path", winner_checkpoint)
+    # ⚠ Not `getattr(x, "path", x)`: a tk.Path HAS `.path`, a plain relative str -- the dependency edge would be lost
+    # and ExtendVocabCheckpointJob would torch.load a path relative to its work dir.
+    ckpt = (
+        winner_checkpoint
+        if isinstance(winner_checkpoint, tk.Path)
+        else getattr(winner_checkpoint, "path", winner_checkpoint)
+    )
     job = ExtendVocabCheckpointJob(checkpoint=ckpt, pseudo_enc_table=table)
     job.add_alias("german/winner-vocab-extended-aou")
     return job.out_checkpoint
@@ -1737,6 +1743,7 @@ class HfParquetToOggZipJob(Job):
         # `out.ogg.txt` holding a python-literal list of dicts, and `file` relative to that directory.
         stem = "out.ogg"
         entries = []
+        seen_ids = set()
         total_s = 0.0
         n_done = 0
 
@@ -1753,6 +1760,10 @@ class HfParquetToOggZipJob(Job):
                         arr = arr.mean(axis=1)
                     assert arr.size > 0, f"{u}: empty audio"
 
+                    # A repeated id would write a second zip member of the same name: the index would then pair
+                    # the first row's transcript with the LAST row's audio, and the row count would still match.
+                    assert str(u) not in seen_ids, f"{u}: duplicate utterance id in {parquet_path}"
+                    seen_ids.add(str(u))
                     buf = io.BytesIO()
                     sf.write(buf, arr, sr, format="OGG", subtype="VORBIS")
                     rel = f"{u}.ogg"
@@ -2202,7 +2213,6 @@ def train_german_arm_c(
     smoke: bool = False,
     peak_lr: Optional[float] = None,
     nep: Optional[int] = None,
-    keep_epochs: Optional[Sequence[int]] = None,
     enc_lr_mult: Optional[float] = None,
     no_recog: bool = False,
     prior: str = "selftrained",
@@ -2261,8 +2271,6 @@ def train_german_arm_c(
         name = f"german-deAudio-{budget}-nEp{_nep}"
         if peak_lr is not None:
             name += f"-lr{_peak_lr:g}"
-        if keep_epochs is not None:
-            name += "-keepall"
         if enc_lr_mult is not None:
             name += f"-encLr{enc_lr_mult:g}"
         if prior != "selftrained":
@@ -2290,10 +2298,12 @@ def train_german_arm_c(
                 "import_model_train_epoch1": de_ckpt,
                 # 🔴 Without an explicit `keep`, `default_returnn_keep_epochs(nep)` governs which
                 # checkpoints survive AND which epochs the recog scores -- for nep<=50 that is
-                # {5,10,20,nep} (`model_with_checkpoints.py:90-100`). Arm C's dev optimum is ~epoch 3,
-                # so the best checkpoint is DELETED and only overfit ones ever get scored.
-                # Pass `keep_epochs` to bracket the optimum.
-                **({"cleanup_old_models": {"keep_last_n": 5, "keep": list(keep_epochs)}} if keep_epochs else {}),
+                # {5,10,20,nep} (`model_with_checkpoints.py:90-100`). Arm C's dev optimum is ~epoch 3.
+                # There is NO keep knob here: `cleanup_old_models` lives in post_config, so putting it into
+                # these (config) updates raises at graph build ("would overwrite existing entry in config"),
+                # and `_train_asr_base_multigpu` exposes no post_config. A `keep_epochs=` argument that did
+                # exactly that was removed (never used by an arm); see fzj_dlm.ARM_C_SWEEP_NEP for why nep=10
+                # does not need one.
                 # Down-weight (or freeze, at 0.0) the ENCODER's learning rate. Arm C memorises
                 # 9 h in ~3 epochs, and lowering the *global* LR slows the output layer too -- which
                 # is the one part that genuinely must learn, since it carries three brand-new symbols.

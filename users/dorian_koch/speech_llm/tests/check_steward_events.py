@@ -12,6 +12,8 @@ temp dir, the events written to a temp ``STEWARD_ROOT``. What would go wrong wit
   * a job rerun with --finished that finishes again is NOT a new event (finish keyed by state only) -> its owner
     never hears of the second finish; or the cleanup to finished.tar.gz (or the upgrade from the bare "finished" key)
     announces old finishes again
+  * the event names the wrong log: an array job's task 10 fails and the event points at log.run.9 (a lexicographic
+    sort), or at the last task's log instead of the failing task's
 
 Mutants (``--mutant``): ``no_dedupe`` (key changes every call), ``no_mtime`` (errors keyed by state only),
 ``no_finish_mtime`` (finishes keyed by state only).
@@ -146,6 +148,32 @@ def main():
     call(gs.on_job_finished, legacy)
     st = [e["job"] for e in lines() if e["state"] == "finished"]
     check("a finish recorded under the old bare key is not announced again", legacy._id not in st, st)
+    # an array job: task 10 fails. Its log is log.run.10, not log.run.9 (a lexicographic sort), nor an older
+    # attempt's log.run.10.error.01 (sisyphus renames a retried task's log so)
+    arr = FakeJob("i6_experiments/users/x/Array.abcdefABCDEF", work)
+    for i in range(1, 11):
+        Path(arr._dir, f"log.run.{i}").write_text("ok")
+    Path(arr._dir, "log.run.10.error.01").write_text("older attempt")
+    Path(arr._dir, "error.run.10").write_text("x")
+    call(gs.on_job_failure, arr)
+    ev = [e for e in lines() if e["job"] == arr._id]
+    check("an array job's failing task 10 -> the event names log.run.10", bool(ev) and ev[-1]["log"].endswith("/log.run.10"),
+          ev[-1:])  # fmt: skip
+    arr2 = FakeJob("i6_experiments/users/x/Array.zzzzzzABCDEF", work)
+    for i in (1, 2, 3):
+        Path(arr2._dir, f"log.run.{i}").write_text("ok")
+    Path(arr2._dir, "error.run.2").write_text("x")
+    call(gs.on_job_failure, arr2)
+    ev = [e for e in lines() if e["job"] == arr2._id]
+    check("task 2 of 3 fails -> the event names log.run.2 (the failing task's log)",
+          bool(ev) and ev[-1]["log"].endswith("/log.run.2"), ev[-1:])  # fmt: skip
+    arr3 = FakeJob("i6_experiments/users/x/Cfg.zzzzzzABCDEF", work)
+    Path(arr3._dir, "log.write_config.1").write_text("boom")
+    Path(arr3._dir, "error.write_config.1").write_text("x")
+    call(gs.on_job_failure, arr3)
+    ev = [e for e in lines() if e["job"] == arr3._id]
+    check("a failure in another task (write_config) -> its log, not null",
+          bool(ev) and (ev[-1]["log"] or "").endswith("/log.write_config.1"), ev[-1:])  # fmt: skip
     # the writer never raises: an unwritable root
     os.environ["STEWARD_ROOT"] = "/proc/not_writable"
     err = None
@@ -158,7 +186,12 @@ def main():
         state = json.loads(Path(ROOT, "steward_events", "state.json").read_text())
     except OSError:
         state = {}
-    check("dedupe state holds one entry per job", sorted(state) == sorted([job._id, legacy._id]), list(state))
+    check(
+        "dedupe state holds one entry per job",
+        # the probe job is cleaned up (finished.tar.gz), so the array jobs' writes pruned it
+        sorted(state) == sorted([legacy._id, arr._id, arr2._id, arr3._id]),
+        list(state),
+    )
     print(f"\n{'ALL PASS' if not FAILS else f'{len(FAILS)} FAILED: {FAILS}'}  (events dir {ROOT})")
     return 1 if FAILS else 0
 

@@ -4,7 +4,8 @@
 (job, state, error mtime) is appended ONCE to ``<root>/steward_events/<YYYY-MM-DD>.jsonl``; the steward session reads
 those files and routes each event to the job's owning session. The manager calls ``on_job_failure`` for every errored
 job on every cycle (~10 s), so deduplication is the point: an in-process cache first, then a small state file
-(``steward_events/state.json``, shared by every process that loads the graph) under an exclusive lock.
+(``steward_events/state.json``, shared by every process that loads the graph) under an exclusive lock. At least once:
+the event is appended before the state is saved, so a crash in between repeats it once (the other order would lose it).
 
 Never raises: a broken event writer must not stop the manager. The root is the MAIN setup's realpath, also when the
 graph is loaded from a worktree view (its ``settings.py`` is a symlink to the main one).
@@ -46,6 +47,35 @@ def _key(job_dir: str, state: str) -> str:
             mt = 0.0
         return f"finished@{mt:.0f}"
     return state
+
+
+def _task_ids(job_dir: str, prefix: str) -> dict[int, str]:
+    """{task id: path} of ``<prefix>.<int>`` files (``log.run.10``; not a retried attempt's ``log.run.10.error.01``)."""
+    out = {}
+    for p in glob.glob(os.path.join(job_dir, f"{prefix}.*")):
+        tail = os.path.basename(p)[len(prefix) + 1 :]
+        if tail.isdigit():
+            out[int(tail)] = p
+    return out
+
+
+def _log_of(job_dir: str, state: str, log_task: str) -> str | None:
+    """The log to point the owner at: for an error, the log of the task whose error file is newest, of any task name
+    (``error.write_config.1`` -> ``log.write_config.1``); else (or if that task has no log) the highest ``log_task``
+    id's. Task ids compare as numbers (log.run.10 after log.run.9)."""
+    if state == "error":
+        errs = []
+        for p in glob.glob(os.path.join(job_dir, "error.*.*")):
+            task, _, tid = os.path.basename(p)[len("error.") :].rpartition(".")
+            if task and tid.isdigit():
+                errs.append((os.path.getmtime(p), int(tid), task))
+        if errs:
+            _, tid, task = max(errs)
+            log = os.path.join(job_dir, f"log.{task}.{tid}")
+            if os.path.isfile(log):
+                return log
+    logs = _task_ids(job_dir, f"log.{log_task}")
+    return logs[max(logs)] if logs else None
 
 
 def _same(old: str | None, key: str) -> bool:
@@ -95,14 +125,14 @@ def _record(job, state: str, *, root: str, log_task: str) -> bool:
         if _same(st.get(jid, {}).get("key"), key):
             _seen[jid] = key
             return False
-        logs = sorted(glob.glob(os.path.join(job_dir, f"log.{log_task}.*")))
+        log = _log_of(job_dir, state, log_task)
         ev = {
             "at": _dt.datetime.now().isoformat(timespec="seconds"),
             "job": jid,
             "aliases": sorted(job.get_aliases() or []),
             "state": state,
             "dir": os.path.realpath(job_dir),
-            "log": logs[-1] if logs else None,
+            "log": log,
             "host": socket.gethostname(),
         }
         day = _dt.date.today().isoformat()

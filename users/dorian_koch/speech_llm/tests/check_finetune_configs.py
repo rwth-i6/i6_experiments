@@ -313,4 +313,21 @@ for name, ad in (("moshi_lib", MOSHI_LIB_ADAPTER), ("moshi_lib_full", MOSHI_LIB_
     assert all(getattr(knobs0, f"aug_{k}") == 0.0 for k in AUG), f"{name}: unset augmentation not 0"
 print("[ok] moshi_lib(_full): every AudioAugment probability (telephone, codec incl.) reaches read_knobs; unset = 0")
 
+# --------------------------------------------------------------------------------------------
+# PersonaPlex LoRA: a user-text knob without user_text_loss_weight is refused, ALSO at 0 / 0.0. The orphan check
+# tested truthiness, so user_text_layer=0 (layer 0, 0-based) or user_text_delay_frames=0 passed silently: a hashed
+# knob that configured nothing (2026-12-05 review). Off-switches (False, head_warmup_steps=0) stay accepted.
+# --------------------------------------------------------------------------------------------
+ppx = ADAPTERS["personaplex_lib_lora"]
+for orphan in ({"user_text_layer": 0}, {"user_text_delay_frames": 0}, {"user_text_lr": 0.0}, {"user_text_input_lr": 0.0},
+               {"user_text_layer": 15}, {"user_text_delay_frames": 6}):  # fmt: skip
+    try:
+        ppx.render_config(_FakeJob(SINGLE, hparams=orphan, adapter=ppx), ppx.batch_size, 10)
+    except ValueError:
+        continue
+    raise SystemExit(f"personaplex_lib_lora: {orphan} without user_text_loss_weight rendered silently")
+for off in ({"knowledge_user_text": False}, {"user_text_input_stream": False}, {"user_text_head_warmup_steps": 0}):
+    ppx.render_config(_FakeJob(SINGLE, hparams=off, adapter=ppx), ppx.batch_size, 10)
+print("[ok] personaplex_lib_lora: a user-text knob without its loss weight is refused, also at 0; off-switches pass")
+
 print("\nALL CHECKS PASSED")

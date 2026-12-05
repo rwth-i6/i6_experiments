@@ -75,6 +75,9 @@ class DownloadArchive(Job):
         return h.hexdigest()
 
     def run(self):
+        """Fetch into ``<work>/<filename>.part`` with ``curl -C -`` until it exits 0 (or, after a preemption that
+        left a complete ``.part``, the server's HTTP 416 plus a matching checksum), verify, move into the output.
+        A checksum mismatch raises and keeps the ``.part`` for a later resume."""
         # Download into the WORK dir, not the output dir. A partial file sitting in output/ would be
         # indistinguishable from a finished one to anything downstream -- it only moves once the
         # checksum matches.
@@ -87,6 +90,7 @@ class DownloadArchive(Job):
         if os.path.exists(final):
             print(f"[download] {final} already present, verifying", flush=True)
         else:
+            complete_checked = False
             for attempt in range(1, self.attempts + 1):
                 have = os.path.getsize(part) if os.path.exists(part) else 0
                 print(
@@ -100,6 +104,14 @@ class DownloadArchive(Job):
                 ).returncode
                 if rc == 0:
                     break
+                # A task preempted after the last byte arrived (before the move below) resumes with a complete .part:
+                # the server answers the range past its end with HTTP 416, which `curl -f` turns into exit 22 on every
+                # attempt. Nothing transferred + the checksum already matches = done (hashed once per run, not per try).
+                if rc == 22 and have > 0 and not complete_checked and os.path.getsize(part) == have:
+                    complete_checked = True
+                    if self._sha256(part) == self.sha256:
+                        print("[download] .part is already complete (HTTP 416 on resume)", flush=True)
+                        break
                 print(f"[download] curl exit {rc}; retrying", flush=True)
                 import time
 

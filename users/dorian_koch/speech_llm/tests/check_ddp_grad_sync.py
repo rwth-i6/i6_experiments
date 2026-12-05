@@ -257,6 +257,36 @@ sys.exit(1 if (rank == 0 and fail) else 0)
 '''
 
 
+def worker_ok(returncode, out):
+    """The worker run passed: rank 0 printed WORKER OK AND every rank exited 0 (a rank that dies after rank 0's verdict,
+    e.g. in the process-group teardown, is a failed run too)."""
+    return returncode == 0 and "WORKER OK" in out
+
+
+def ddp_names(tree):
+    """The names a DDP wrapper is called by in this module: the defaults plus every import alias of
+    ``DistributedDataParallel`` (``from torch.nn.parallel import DistributedDataParallel as Wrap``) and any plain
+    rebinding of a DDP name (``Wrap = DDP``)."""
+    names = {"DistributedDataParallel", "DDP", "ddp_wrap"}  # ddp_wrap: finetune_core's helper (forwards **kw)
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom):
+            names.update(a.asname for a in n.names if a.asname and a.name in names)
+    changed = True
+    while changed:  # Wrap = DDP; W2 = Wrap; W3 = torch.nn.parallel.DistributedDataParallel
+        changed = False
+        for n in ast.walk(tree):
+            if (
+                isinstance(n, (ast.Assign, ast.AnnAssign))
+                and getattr(n.value, "attr", getattr(n.value, "id", None)) in names
+            ):
+                targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+                new = {t.id for t in targets if isinstance(t, ast.Name)} - names
+                if new:
+                    names |= new
+                    changed = True
+    return names
+
+
 def main():
     worker = _FsPath(os.environ.get("TMPDIR", "/tmp")) / "_check_ddp_worker.py"
     worker.write_text(WORKER)
@@ -269,8 +299,9 @@ def main():
         check=False,
     )
     out = proc.stdout + proc.stderr
-    if "WORKER OK" not in out:
+    if not worker_ok(proc.returncode, out):
         print(out[-3000:], file=sys.stderr)
+        print(f"FAILED: torch.distributed.run exit {proc.returncode}", file=sys.stderr)
         raise SystemExit(1)
     print("[ok] ddp synchronises   ddp(x) leaves ranks identical; inner.forward(x) does NOT")
     print("[ok] base Moshi / PersonaPlex LMs + LoRA + ckpt under DDP synchronise; core.forward_train does NOT")
@@ -292,13 +323,12 @@ def main():
     launchers = sorted(p for p in FULL_DUPLEX.glob("moshi_family/**/*launcher.py") if "__pycache__" not in p.parts)
     assert len(launchers) >= 5, f"expected >= 5 launchers under {FULL_DUPLEX}/moshi_family, got {launchers}"
 
-    DDP_NAMES = {"DistributedDataParallel", "DDP", "ddp_wrap"}  # ddp_wrap: finetune_core's helper (forwards **kw)
-
     def ddp_kwarg_offenders(name, tree):
         """DDP(...) calls whose ``static_graph`` is not a literal False, as a keyword OR inside a ``**{...}`` dict
         literal; and any ``**`` kwargs it cannot resolve statically (refused, fail loud). ``**kw`` that is the
         enclosing wrapper function's own ``**kw`` is fine: that wrapper is itself a DDP name, so its callers are scanned."""
         out = []
+        ddp_called = ddp_names(tree)
         parents = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
 
         def enclosing_fn(node):
@@ -312,7 +342,7 @@ def main():
             return not (isinstance(v, ast.Constant) and v.value is False)
 
         for c in ast.walk(tree):
-            if not (isinstance(c, ast.Call) and getattr(c.func, "attr", getattr(c.func, "id", "")) in DDP_NAMES):
+            if not (isinstance(c, ast.Call) and getattr(c.func, "attr", getattr(c.func, "id", "")) in ddp_called):
                 continue
             where = f"{name}:{c.lineno}: {ast.unparse(c.func)}"
             for k in c.keywords:
@@ -349,7 +379,7 @@ def main():
                             )
                             continue
                         if is_param:
-                            if fn.name in DDP_NAMES:
+                            if fn.name in ddp_called:
                                 continue  # forwarded by a wrapper whose own callers are scanned
                             out.append(f"{where}(**{v.id}): forwarded from {fn.name}(), not a known DDP wrapper")
                             continue
@@ -453,6 +483,19 @@ def main():
     mutated = offenders_in("moshi", moshi_src.replace("static_graph=False)", "**{'static_graph': True})", 1))
     assert any("static_graph" in o for o in mutated), "launcher mutation via **{...} not flagged"
     print("[ok] source can fail      static_graph=True via **{...} / unresolvable **kwargs to DDP is flagged")
+    assert flagged("from torch.nn.parallel import DistributedDataParallel as Wrap\nWrap(m, static_graph=True)"), (
+        "DDP imported under an alias, static_graph=True not flagged"
+    )
+    assert flagged(f"Wrap = {d}\nWrap(m, static_graph=True)"), (
+        "DDP rebound to another name, static_graph=True not flagged"
+    )
+    assert flagged(f"Wrap: type = {d}\nWrap(m, static_graph=True)"), (
+        "DDP rebound by an annotated assignment not flagged"
+    )
+    assert not flagged("from torch.nn.parallel import DistributedDataParallel as Wrap\nWrap(m, static_graph=False)")
+    print("[ok] source can fail      DDP under an import alias / rebound name with static_graph=True is flagged")
+    assert worker_ok(0, "WORKER OK") and not worker_ok(1, "x\nWORKER OK\n") and not worker_ok(0, "WORKER FAILED: x")
+    print("[ok] worker verdict       a nonzero torchrun exit fails the check even after rank 0 printed WORKER OK")
 
     print("\nmulti-GPU runs synchronise gradients -- an N-GPU arm is one model, not N replicas")
 

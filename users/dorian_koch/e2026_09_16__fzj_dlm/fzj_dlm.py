@@ -98,12 +98,13 @@ GERMAN_SMOKE_ARMC = False  # smoke PASSED 2026-09-19 19:09: ckpt loads, ogg zip 
 ARM_C_SWEEP_PEAK_LRS = (5e-4, 2e-4)
 ARM_C_SWEEP_ENC_MULTS = (None, 0.1)
 ARM_C_SWEEP_NEP = 10  # the useful window is epochs 2-5; 10 gives margin
-# ⚠ NO `keep_epochs` for the sweep, for two independent reasons:
+# ⚠ NO checkpoint-retention override for the sweep (train_german_arm_c has no keep knob), for two reasons:
 #  1. `learning_rates` records dev scores for **every** epoch regardless of which checkpoints are
 #     retained, and that curve is the whole selection signal here -- so retention is
 #     irrelevant to a sweep arm;
 #  2. `cleanup_old_models` lives in **post_config**, so passing it via `extra_config_updates` raises
-#     `AssertionError: cleanup_old_models in post_config would overwrite existing entry in config`.
+#     `AssertionError: cleanup_old_models in post_config would overwrite existing entry in config`
+#     (the old `keep_epochs=` argument did exactly that; removed 2026-12-05).
 # And at nep=10 the RETURNN default keep set is {4,5,8,10}, which already brackets the useful
 # window (epochs 2-5) -- so even the FINAL run does not need the override the 9 h memorisation trap seemed to
 # demand. The trap was specific to nep=40, where the default set starts at 5 and the optimum was 3.

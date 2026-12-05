@@ -358,17 +358,24 @@ _USER_TEXT_DEPENDENT_KEYS = (
     "user_text_input_stream",
     "user_text_input_lr",
 )
+#: Of those, the ones whose 0 / 0.0 is a real value (layer 0, no delay, an LR of 0): set = not None. The rest are
+#: switches whose falsy value means off.
+_USER_TEXT_VALUE_KEYS = frozenset({"user_text_delay_frames", "user_text_lr", "user_text_layer", "user_text_input_lr"})
 
 
 def _ppx_user_text_yaml(hp: dict, who: str, *, full: bool) -> str:
+    """The user-text head + input-stream YAML; "" without ``user_text_loss_weight``, where any dependent knob is
+    refused (a value knob also at 0: ``user_text_layer=0`` is layer 0, not unset)."""
     # The user-text head (2026-10-12, ablation ab2_usertext; ``train_data_common.user_text_loss``): its loss weight,
     # and optionally its target delay (frames) and LR. The launcher refuses the delay / LR without the weight.
     if hp.get("user_text_loss_weight") is None:
-        if any(hp.get(k) for k in _USER_TEXT_DEPENDENT_KEYS) or hp.get("user_text_loss_kind") not in (None, "ce"):
-            raise ValueError(
-                f"{who}: user_text_delay_frames / user_text_lr / user_text_head_warmup_steps / knowledge_user_text "
-                "without user_text_loss_weight"
-            )
+        orphans = [
+            k for k in _USER_TEXT_DEPENDENT_KEYS if (hp.get(k) is not None if k in _USER_TEXT_VALUE_KEYS else hp.get(k))
+        ]
+        if hp.get("user_text_loss_kind") not in (None, "ce"):
+            orphans.append("user_text_loss_kind")
+        if orphans:
+            raise ValueError(f"{who}: {', '.join(orphans)} without user_text_loss_weight")
         return ""
     if float(hp["user_text_loss_weight"]) <= 0:
         raise ValueError(f"{who}: user_text_loss_weight must be > 0, got {hp['user_text_loss_weight']!r}")
