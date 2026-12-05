@@ -20,7 +20,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 
 from sisyphus import global_settings as gs  # noqa: E402
 
-from i6_experiments.users.dorian_koch.speech_llm.speech_inference import CLIP_SCRATCH, SpeechInference  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.speech_inference import CLIP_SCRATCH, SpeechInference
 
 with tempfile.TemporaryDirectory() as job_dir:
     work = os.path.join(job_dir, gs.JOB_WORK_DIR)

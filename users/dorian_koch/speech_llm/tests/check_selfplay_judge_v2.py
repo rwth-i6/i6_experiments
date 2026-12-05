@@ -43,13 +43,13 @@ sys.path.insert(0, "recipe/sisyphus")
 sys.path.insert(0, "recipe/speech_llm/full_duplex")
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-import numpy as np  # noqa: E402
-from datasets import Dataset, load_from_disk  # noqa: E402
-from sisyphus import tk  # noqa: E402
+import numpy as np
+from datasets import Dataset, load_from_disk
+from sisyphus import tk
 
-import i6_experiments.users.dorian_koch.speech_llm.selfplay_bench as b  # noqa: E402
-import i6_experiments.users.dorian_koch.speech_llm.selfplay_copy as sc  # noqa: E402
-from i6_experiments.users.dorian_koch.speech_llm.persona_prompts import PERSONA_MINIMAL  # noqa: E402
+import i6_experiments.users.dorian_koch.speech_llm.selfplay_bench as b
+import i6_experiments.users.dorian_koch.speech_llm.selfplay_copy as sc
+from i6_experiments.users.dorian_koch.speech_llm.persona_prompts import PERSONA_MINIMAL
 
 FAILURES = []
 PINNED_DIGEST = "606e4c68091c63cb"

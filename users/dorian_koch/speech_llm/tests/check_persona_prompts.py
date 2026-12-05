@@ -29,11 +29,11 @@ sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-import numpy as np  # noqa: E402
-from datasets import Dataset, load_from_disk  # noqa: E402
-from sisyphus import tk  # noqa: E402
+import numpy as np
+from datasets import Dataset, load_from_disk
+from sisyphus import tk
 
-from i6_experiments.users.dorian_koch.speech_llm.persona_prompts import (  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.persona_prompts import (
     MAX_SHARED_NGRAM,
     PERSONA_MINIMAL,
     AttachPersonaPrompts,
@@ -41,7 +41,7 @@ from i6_experiments.users.dorian_koch.speech_llm.persona_prompts import (  # noq
     choose_level,
     max_shared_ngram,
 )
-from i6_experiments.users.dorian_koch.speech_llm.podcast_ingest import PodcastCodesTrainData  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.podcast_ingest import PodcastCodesTrainData
 
 # ---- 1 ----
 tr = "so I was driving down to the coast last weekend and the traffic was insane"

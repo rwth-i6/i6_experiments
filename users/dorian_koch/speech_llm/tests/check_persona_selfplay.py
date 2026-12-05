@@ -36,12 +36,12 @@ import types
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
+import numpy as np
+import torch
 
-from moshi_family.personaplex.models.lm import SILENCE_TOKENS, SINE_TOKENS, LMGen  # noqa: E402
-from moshi_family.personaplex.selfplay import converse, prime_from_codes  # noqa: E402
-from moshi_family.personaplex.train_data import system_prompt_prefix  # noqa: E402
+from moshi_family.personaplex.models.lm import SILENCE_TOKENS, SINE_TOKENS, LMGen
+from moshi_family.personaplex.selfplay import converse, prime_from_codes
+from moshi_family.personaplex.train_data import system_prompt_prefix
 
 N_Q, SIL = 16, 6
 rng = np.random.default_rng(0)

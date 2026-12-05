@@ -12,7 +12,7 @@ import numpy as np
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/speech_llm/full_duplex")
 
-from moshi_family.moshi_train_data import _Corpus  # noqa: E402
+from moshi_family.moshi_train_data import _Corpus
 
 QA = "output/moshi_annotate_triviaqa"
 FISHER = "output/fisher/train_windows"

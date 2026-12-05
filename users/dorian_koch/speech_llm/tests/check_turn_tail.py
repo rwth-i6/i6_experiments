@@ -46,18 +46,18 @@ from _launcher_readers import function_named
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
+import numpy as np
+import torch
 
-import moshi_family.train_data_common as tdc  # noqa: E402
-from moshi_family.personaplex import heldout_loss as HL  # noqa: E402
-from moshi_family.personaplex.train_data import (  # noqa: E402
+import moshi_family.train_data_common as tdc
+from moshi_family.personaplex import heldout_loss as HL
+from moshi_family.personaplex.train_data import (
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
     build_data_loader,
     personaplex_loss,
 )
-from moshi_family.train_data_common import (  # noqa: E402
+from moshi_family.train_data_common import (
     AUDIO_OFFSET,
     TEXT_EPAD_ID,
     TEXT_PADDING_ID,

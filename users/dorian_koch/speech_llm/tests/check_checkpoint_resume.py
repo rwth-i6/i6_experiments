@@ -22,9 +22,9 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import torch  # noqa: E402
+import torch
 
-from moshi_family.train_loop import (  # noqa: E402
+from moshi_family.train_loop import (
     LEGACY_STATE_NAME,
     TRAINER_STATE_NAME,
     find_latest_checkpoint,

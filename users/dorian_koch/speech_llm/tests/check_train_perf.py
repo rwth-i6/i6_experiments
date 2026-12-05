@@ -62,22 +62,22 @@ from _launcher_readers import CFG_READERS
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
+import numpy as np
+import torch
 
-from moshi_family import train_perf as tp_mod  # noqa: E402
-from moshi_family.build import LoraConfig, apply_lora_to  # noqa: E402
-from moshi_family.models import lm as base_lm  # noqa: E402
-from moshi_family.models import loaders as base_loaders  # noqa: E402
-from moshi_family.moshi_train_data import moshi_loss  # noqa: E402
-from moshi_family.modules import lora as lora_mod  # noqa: E402
-from moshi_family.modules import transformer as tr  # noqa: E402
-from moshi_family.personaplex.models import lm as ppx_lm  # noqa: E402
-from moshi_family.personaplex.models import loaders  # noqa: E402
-from moshi_family.personaplex.train_data import personaplex_loss  # noqa: E402
-from moshi_family.train_data_common import TEXT_EPAD_ID, batched_row_loader, collate_codes  # noqa: E402
-from moshi_family.train_loop import is_lora_param  # noqa: E402
-from moshi_family.train_perf import apply_train_perf  # noqa: E402
+from moshi_family import train_perf as tp_mod
+from moshi_family.build import LoraConfig, apply_lora_to
+from moshi_family.models import lm as base_lm
+from moshi_family.models import loaders as base_loaders
+from moshi_family.moshi_train_data import moshi_loss
+from moshi_family.modules import lora as lora_mod
+from moshi_family.modules import transformer as tr
+from moshi_family.personaplex.models import lm as ppx_lm
+from moshi_family.personaplex.models import loaders
+from moshi_family.personaplex.train_data import personaplex_loss
+from moshi_family.train_data_common import TEXT_EPAD_ID, batched_row_loader, collate_codes
+from moshi_family.train_loop import is_lora_param
+from moshi_family.train_perf import apply_train_perf
 
 fails = []
 

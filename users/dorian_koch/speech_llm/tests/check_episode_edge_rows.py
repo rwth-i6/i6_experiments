@@ -45,7 +45,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
-from _guardlib import raises  # noqa: E402
+from _guardlib import raises
 
 SETUP = os.path.abspath(__file__).rsplit("/recipe/", 1)[0]  # the setup or worktree view running this file
 os.chdir(SETUP)

@@ -21,11 +21,11 @@ sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-import numpy as np  # noqa: E402
-from datasets import Dataset, load_from_disk  # noqa: E402
-from sisyphus import tk  # noqa: E402
+import numpy as np
+from datasets import Dataset, load_from_disk
+from sisyphus import tk
 
-from i6_experiments.users.dorian_koch.speech_llm.podcast_ingest import (  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.podcast_ingest import (
     PodcastCodesTrainData,
     select_windows,
 )

@@ -50,9 +50,9 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import numpy as np  # noqa: E402
-import sphn  # noqa: E402
-import torch  # noqa: E402
+import numpy as np
+import sphn
+import torch
 
 torch.set_default_dtype(torch.float64)
 SR, FR = 24000, 12.5

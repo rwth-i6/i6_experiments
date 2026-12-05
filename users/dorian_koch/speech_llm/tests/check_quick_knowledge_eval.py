@@ -18,11 +18,11 @@ import sys
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
 
-from i6_experiments.users.dorian_koch.speech_llm.quick_knowledge_eval import (  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.quick_knowledge_eval import (
     alias_match,
     summarize,
 )
-from speech_llm.full_duplex.text_scoring import normalize_answer  # noqa: E402
+from speech_llm.full_duplex.text_scoring import normalize_answer
 
 # --- 1. scorer semantics ------------------------------------------------------------------------
 # Verbose reply that CONTAINS the answer -> correct (the common case; exact-match would miss it).

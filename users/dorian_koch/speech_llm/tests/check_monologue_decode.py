@@ -33,14 +33,14 @@ from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import numpy as np  # noqa: E402
-import sentencepiece as spm  # noqa: E402
-import sphn  # noqa: E402
-import torch  # noqa: E402
+import numpy as np
+import sentencepiece as spm
+import sphn
+import torch
 
-from moshi_family import moshi_duplex, moshi_engine  # noqa: E402
-from moshi_family.rl import ppx_selfplay  # noqa: E402
-from moshi_family.text_trace import TEXT_SPECIAL_IDS, decode_monologue  # noqa: E402
+from moshi_family import moshi_duplex, moshi_engine
+from moshi_family.rl import ppx_selfplay
+from moshi_family.text_trace import TEXT_SPECIAL_IDS, decode_monologue
 
 FAILURES: list[str] = []
 SR = 24000

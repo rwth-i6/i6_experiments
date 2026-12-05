@@ -48,14 +48,14 @@ sys.path.insert(0, "recipe/sisyphus")
 sys.path.insert(0, "recipe/speech_llm/full_duplex")
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-import torch  # noqa: E402
-import yaml  # noqa: E402
-from datasets import Dataset, load_from_disk  # noqa: E402
-from sisyphus import tk  # noqa: E402
+import torch
+import yaml
+from datasets import Dataset, load_from_disk
+from sisyphus import tk
 
-import i6_experiments.users.dorian_koch.speech_llm.persona_prompts as pp  # noqa: E402
-from i6_experiments.users.dorian_koch.speech_llm import finetune as ft  # noqa: E402
-from moshi_family.train_loop import TrainConfig, run_training  # noqa: E402
+import i6_experiments.users.dorian_koch.speech_llm.persona_prompts as pp
+from i6_experiments.users.dorian_koch.speech_llm import finetune as ft
+from moshi_family.train_loop import TrainConfig, run_training
 
 SETUP = Path(os.getcwd())
 FAILURES = []

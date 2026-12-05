@@ -22,9 +22,9 @@ import sys
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import numpy as np  # noqa: E402
+import numpy as np
 
-from moshi_family.live import server as ls  # noqa: E402
+from moshi_family.live import server as ls
 
 FAILS: list[str] = []
 FS = 1920

@@ -51,17 +51,17 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duple
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
-import yaml  # noqa: E402
+import numpy as np
+import torch
+import yaml
 
-from moshi_family.build import LoraConfig, apply_lora_to  # noqa: E402
-from moshi_family.personaplex import heldout_loss as HL  # noqa: E402
-from moshi_family.personaplex import heldout_set as HS  # noqa: E402
-from moshi_family.personaplex.models import lm as ppx_lm  # noqa: E402
-from moshi_family.personaplex.models import loaders  # noqa: E402
-from moshi_family.personaplex.train_data import build_data_loader, personaplex_loss  # noqa: E402
-from moshi_family.train_data_common import TEXT_EPAD_ID  # noqa: E402
+from moshi_family.build import LoraConfig, apply_lora_to
+from moshi_family.personaplex import heldout_loss as HL
+from moshi_family.personaplex import heldout_set as HS
+from moshi_family.personaplex.models import lm as ppx_lm
+from moshi_family.personaplex.models import loaders
+from moshi_family.personaplex.train_data import build_data_loader, personaplex_loss
+from moshi_family.train_data_common import TEXT_EPAD_ID
 
 SETUP = os.getcwd()
 LIB = os.path.join(SETUP, "recipe", "speech_llm", "full_duplex", "moshi_family")

@@ -26,12 +26,12 @@ import types
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))
 
-import datasets  # noqa: E402
-from datasets import Dataset, Features, Sequence, Value, concatenate_datasets, load_from_disk  # noqa: E402
+import datasets
+from datasets import Dataset, Features, Sequence, Value, concatenate_datasets, load_from_disk
 
-from i6_experiments.users.dorian_koch.jobs.hf import HfMergeShards  # noqa: E402
-from i6_experiments.users.dorian_koch.speech_llm.clip_store import merge_clip_datasets, write_clips  # noqa: E402
-from i6_experiments.users.dorian_koch.speech_llm.knowledge_benchmark import MergeMoshiOutputsViaSymlinks  # noqa: E402
+from i6_experiments.users.dorian_koch.jobs.hf import HfMergeShards
+from i6_experiments.users.dorian_koch.speech_llm.clip_store import merge_clip_datasets, write_clips
+from i6_experiments.users.dorian_koch.speech_llm.knowledge_benchmark import MergeMoshiOutputsViaSymlinks
 
 datasets.disable_progress_bars()
 

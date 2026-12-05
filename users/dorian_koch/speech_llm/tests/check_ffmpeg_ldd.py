@@ -20,7 +20,7 @@ import types
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
 os.environ.setdefault("CUDA_HOME", "/usr")  # settings.py refuses to load without it
-from i6_experiments.users.dorian_koch.speech_llm import tts  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm import tts
 
 FAILURES = []
 

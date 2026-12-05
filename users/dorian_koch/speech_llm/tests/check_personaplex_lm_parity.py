@@ -31,15 +31,15 @@ import sys
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import torch  # noqa: E402
+import torch
 
-from moshi_family.models.lm import LMModel as CanonicalLM  # noqa: E402
-from moshi_family.personaplex.models.lm import (  # noqa: E402
+from moshi_family.models.lm import LMModel as CanonicalLM
+from moshi_family.personaplex.models.lm import (
     AUDIO_TOKENS_PER_STREAM,
     LMGen,
     LMModel as PersonaPlexLM,
 )
-from moshi_family.personaplex.models import loaders  # noqa: E402
+from moshi_family.personaplex.models import loaders
 
 TOL = 1e-4
 DEP_Q = 16

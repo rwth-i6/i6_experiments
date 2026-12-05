@@ -33,16 +33,16 @@ sys.path.insert(0, "recipe/sisyphus")
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
-from datasets import Dataset, load_from_disk  # noqa: E402
-from sisyphus import tk  # noqa: E402
+import numpy as np
+import torch
+from datasets import Dataset, load_from_disk
+from sisyphus import tk
 
-import huggingface_hub  # noqa: E402
-import moshi_family.personaplex.selfplay_decode as spd  # noqa: E402
-from moshi_family.personaplex.models import loaders  # noqa: E402
+import huggingface_hub
+import moshi_family.personaplex.selfplay_decode as spd
+from moshi_family.personaplex.models import loaders
 
-import i6_experiments.users.dorian_koch.speech_llm.persona_selfplay as ps  # noqa: E402
+import i6_experiments.users.dorian_koch.speech_llm.persona_selfplay as ps
 
 SR, SEC = 24000, 4.0
 N_SAMPLES = int(SR * SEC)

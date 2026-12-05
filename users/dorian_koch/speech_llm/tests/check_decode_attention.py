@@ -29,12 +29,12 @@ import textwrap
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import torch  # noqa: E402
-import torch.nn.functional as F  # noqa: E402
+import torch
+import torch.nn.functional as F
 
-from moshi_family.modules import decode_attention as da  # noqa: E402
-from moshi_family.modules import transformer as tr  # noqa: E402
-from moshi_family.utils.compile import CUDAGraphed  # noqa: E402
+from moshi_family.modules import decode_attention as da
+from moshi_family.modules import transformer as tr
+from moshi_family.utils.compile import CUDAGraphed
 
 assert torch.cuda.is_available(), "check_decode_attention needs a GPU (Triton kernel)"
 DEV = "cuda"

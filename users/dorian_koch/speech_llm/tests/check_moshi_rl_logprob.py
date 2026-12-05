@@ -29,17 +29,17 @@ import types
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
+import numpy as np
+import torch
 
-from moshi_family.models import loaders  # noqa: E402
-from moshi_family.models.lm import LMModel  # noqa: E402
-from moshi_family.rl import moshi_policy  # noqa: E402
-from moshi_family.rl.moshi_policy import MoshiRolloutGenerator  # noqa: E402
-from moshi_family.rl.ppx_policy import TARGET_ROW  # noqa: E402
-from moshi_family.rl.rollout import AXIS_KNOWLEDGE, Segment  # noqa: E402
-from moshi_family.run_inference import InferenceState  # noqa: E402
-from moshi_family.train_data_common import TEXT_PADDING_ID  # noqa: E402
+from moshi_family.models import loaders
+from moshi_family.models.lm import LMModel
+from moshi_family.rl import moshi_policy
+from moshi_family.rl.moshi_policy import MoshiRolloutGenerator
+from moshi_family.rl.ppx_policy import TARGET_ROW
+from moshi_family.rl.rollout import AXIS_KNOWLEDGE, Segment
+from moshi_family.run_inference import InferenceState
+from moshi_family.train_data_common import TEXT_PADDING_ID
 
 torch.set_default_dtype(torch.float64)
 SR, FR = 24000, 12.5

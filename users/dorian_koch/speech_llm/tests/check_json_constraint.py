@@ -38,10 +38,10 @@ sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-from i6_experiments.users.dorian_koch.speech_llm import common  # noqa: E402
-from i6_experiments.users.dorian_koch.speech_llm import row_filters as rf  # noqa: E402
-from i6_experiments.users.dorian_koch.speech_llm import selfplay_bench as sb  # noqa: E402
-from i6_experiments.users.dorian_koch.speech_llm import selfplay_judge as sj  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm import common
+from i6_experiments.users.dorian_koch.speech_llm import row_filters as rf
+from i6_experiments.users.dorian_koch.speech_llm import selfplay_bench as sb
+from i6_experiments.users.dorian_koch.speech_llm import selfplay_judge as sj
 
 FAIL = []
 

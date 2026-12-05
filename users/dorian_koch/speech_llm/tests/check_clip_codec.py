@@ -28,12 +28,12 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))  # merge_clip_datasets(link=True) -> jobs.hf
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import datasets  # noqa: E402
-import numpy as np  # noqa: E402
-from datasets import Dataset, Features, Sequence, Value, load_from_disk  # noqa: E402
+import datasets
+import numpy as np
+from datasets import Dataset, Features, Sequence, Value, load_from_disk
 
-from i6_experiments.users.dorian_koch.speech_llm import clip_codec  # noqa: E402
-from i6_experiments.users.dorian_koch.speech_llm.clip_store import (  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm import clip_codec
+from i6_experiments.users.dorian_koch.speech_llm.clip_store import (
     materialise_clips,
     merge_clip_datasets,
     open_clips,

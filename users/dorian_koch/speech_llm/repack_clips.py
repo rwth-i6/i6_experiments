@@ -34,7 +34,7 @@ sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 os.environ.setdefault("HF_DATASETS_DISABLE_PROGRESS_BARS", "1")
 
-from i6_experiments.users.dorian_koch.speech_llm.clip_store import repack_wav_dir  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.clip_store import repack_wav_dir  # noqa: E402  (sys.path)
 
 WORK = SETUP / "work/i6_experiments/users/dorian_koch/speech_llm"
 

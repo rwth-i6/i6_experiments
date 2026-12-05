@@ -35,12 +35,12 @@ import tempfile
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import torch  # noqa: E402
+import torch
 
-from moshi_family.personaplex.models import loaders  # noqa: E402
-from moshi_family.personaplex.models.lm import AUDIO_TOKENS_PER_STREAM, LMGen, LMModel  # noqa: E402
-from moshi_family.train_data_common import TEXT_PADDING_ID, USER_TEXT_IGNORE  # noqa: E402
-from moshi_family.user_text_stream import USER_STREAM_NONE, UserTextStream, shift_one, user_stream_tokens  # noqa: E402
+from moshi_family.personaplex.models import loaders
+from moshi_family.personaplex.models.lm import AUDIO_TOKENS_PER_STREAM, LMGen, LMModel
+from moshi_family.train_data_common import TEXT_PADDING_ID, USER_TEXT_IGNORE
+from moshi_family.user_text_stream import USER_STREAM_NONE, UserTextStream, shift_one, user_stream_tokens
 
 torch.set_default_dtype(torch.float64)
 FAILS = []

@@ -30,7 +30,7 @@ from typing import ClassVar
 from sisyphus import Job, Task, tk
 
 from .common import worker_env
-from .label_free_hash import hash_bytes, label_free_hash, values_canon  # noqa: F401
+from .label_free_hash import hash_bytes, label_free_hash, values_canon
 from .persona_prompts import split_train_episodes
 from .speech_inference import assert_checkpoint_will_exist
 

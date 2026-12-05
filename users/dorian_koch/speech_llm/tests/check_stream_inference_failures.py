@@ -20,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
 
-from i6_experiments.users.dorian_koch.speech_llm.inference_harness import StreamOptions, stream_inference  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.inference_harness import StreamOptions, stream_inference
 
 FAILS = []
 

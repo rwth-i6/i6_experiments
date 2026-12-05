@@ -17,7 +17,7 @@ sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-from speech_llm.full_duplex.sis_recipe.doriank import venvs  # noqa: E402
+from speech_llm.full_duplex.sis_recipe.doriank import venvs
 
 #: venvs whose outputs are data or metrics (the "pin venvs whose output is data" rule)
 PINNED = (

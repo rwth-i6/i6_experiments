@@ -17,7 +17,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))
 
-from i6_experiments.users.dorian_koch.speech_llm.finetune import prepare_run_dir  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.finetune import prepare_run_dir
 
 with tempfile.TemporaryDirectory() as tmp:
     os.chdir(tmp)

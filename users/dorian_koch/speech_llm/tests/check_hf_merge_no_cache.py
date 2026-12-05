@@ -17,9 +17,9 @@ import types
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))
 
-from datasets import Dataset, load_from_disk  # noqa: E402
+from datasets import Dataset, load_from_disk
 
-from i6_experiments.users.dorian_koch.jobs.hf import HfMergeShards  # noqa: E402
+from i6_experiments.users.dorian_koch.jobs.hf import HfMergeShards
 
 
 class P:

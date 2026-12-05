@@ -34,14 +34,14 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import numpy as np  # noqa: E402
-import sphn  # noqa: E402
-import torch  # noqa: E402
+import numpy as np
+import sphn
+import torch
 
-from moshi_family.personaplex import engine  # noqa: E402
-from moshi_family.personaplex.models import loaders  # noqa: E402
-from moshi_family.personaplex.models.lm import LMGen, LMModel  # noqa: E402
-from moshi_family.personaplex.text_logits import TextLogitRecorder, decode_monologue  # noqa: E402
+from moshi_family.personaplex import engine
+from moshi_family.personaplex.models import loaders
+from moshi_family.personaplex.models.lm import LMGen, LMModel
+from moshi_family.personaplex.text_logits import TextLogitRecorder, decode_monologue
 
 torch.set_default_dtype(torch.float64)
 SR, FR = 24000, 12.5

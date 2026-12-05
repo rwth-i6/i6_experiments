@@ -29,14 +29,14 @@ import types
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
+import numpy as np
+import torch
 
-from moshi_family.personaplex.models import loaders  # noqa: E402
-from moshi_family.personaplex.models.lm import LMGen, LMModel  # noqa: E402
-from moshi_family.rl.ppx_policy import TARGET_ROW, PpxRolloutGenerator  # noqa: E402
-from moshi_family.rl.rollout import AXIS_KNOWLEDGE, Segment  # noqa: E402
-from moshi_family.train_data_common import TEXT_PADDING_ID  # noqa: E402
+from moshi_family.personaplex.models import loaders
+from moshi_family.personaplex.models.lm import LMGen, LMModel
+from moshi_family.rl.ppx_policy import TARGET_ROW, PpxRolloutGenerator
+from moshi_family.rl.rollout import AXIS_KNOWLEDGE, Segment
+from moshi_family.train_data_common import TEXT_PADDING_ID
 
 torch.set_default_dtype(torch.float64)
 SR, FR = 24000, 12.5

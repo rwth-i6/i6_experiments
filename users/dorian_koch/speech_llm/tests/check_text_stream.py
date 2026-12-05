@@ -19,10 +19,10 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/speech_llm/full_duplex")
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
+import numpy as np
+import torch
 
-from moshi_family.train_data_common import (  # noqa: E402
+from moshi_family.train_data_common import (
     TEXT_EPAD_ID,
     TEXT_PADDING_ID,
     DuplexTokenizerBase,

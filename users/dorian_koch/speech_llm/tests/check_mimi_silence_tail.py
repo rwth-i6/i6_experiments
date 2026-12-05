@@ -38,16 +38,16 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 # the real package, not recipe/sisyphus as a namespace
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
-from datasets import load_from_disk  # noqa: E402
+import numpy as np
+import torch
+from datasets import load_from_disk
 
-from moshi.models import loaders as ml  # noqa: E402
-from moshi_family.rl import seamless_encode_main  # noqa: E402
-from moshi_family.rl.generator import RolloutGenerator  # noqa: E402
-from moshi_family.rl.rollout import Segment  # noqa: E402
-from moshi_family.rl.seamless_encode_main import encode_span_with_tail  # noqa: E402
-from moshi_family.rl.segments import CodesSegmentSource  # noqa: E402
+from moshi.models import loaders as ml
+from moshi_family.rl import seamless_encode_main
+from moshi_family.rl.generator import RolloutGenerator
+from moshi_family.rl.rollout import Segment
+from moshi_family.rl.seamless_encode_main import encode_span_with_tail
+from moshi_family.rl.segments import CodesSegmentSource
 
 FS = 1920
 TAIL_S = 12.0

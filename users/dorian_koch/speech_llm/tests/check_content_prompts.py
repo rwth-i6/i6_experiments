@@ -44,11 +44,11 @@ sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-from datasets import Dataset, Features, Sequence, Value, load_from_disk  # noqa: E402
-from sisyphus import Job, tk  # noqa: E402
+from datasets import Dataset, Features, Sequence, Value, load_from_disk
+from sisyphus import Job, tk
 
-import i6_experiments.users.dorian_koch.speech_llm.persona_prompts as pp  # noqa: E402
-from _guardlib import expect_fail, run_job  # noqa: E402
+import i6_experiments.users.dorian_koch.speech_llm.persona_prompts as pp
+from _guardlib import expect_fail, run_job
 
 tmp = tempfile.mkdtemp(prefix="check_content_prompts_")
 OP = pp.PERSONA_MINIMAL

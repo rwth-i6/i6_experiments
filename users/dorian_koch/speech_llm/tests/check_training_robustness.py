@@ -23,13 +23,13 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
+import numpy as np
+import torch
 
-from moshi_family import train_data_common as tdc  # noqa: E402
-from moshi_family.personaplex import censor_words  # noqa: E402
-from moshi_family.personaplex.finetune_launcher import _HeadsCheckpoints  # noqa: E402
-from moshi_family.train_loop import TRAINER_STATE_NAME, prune_optimizer_state  # noqa: E402
+from moshi_family import train_data_common as tdc
+from moshi_family.personaplex import censor_words
+from moshi_family.personaplex.finetune_launcher import _HeadsCheckpoints
+from moshi_family.train_loop import TRAINER_STATE_NAME, prune_optimizer_state
 
 TMP = Path(tempfile.mkdtemp(prefix="check-training-robustness-"))
 atexit.register(shutil.rmtree, TMP, ignore_errors=True)  # also after a failed assertion

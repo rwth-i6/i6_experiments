@@ -85,7 +85,7 @@ def apply_mutant(cls_name):
 
         def leaky(cls, parsed_args, canon, base_hash, labels, _orig=orig):
             if cls.__name__ == cls_name:
-                canon = dict  # noqa: E731 -- identity view: the labels stay in the hash
+                canon = dict  # identity view: the labels stay in the hash
             return _orig(cls, parsed_args, canon=canon, base_hash=base_hash, labels=labels)
 
         m.label_free_hash = leaky

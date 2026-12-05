@@ -37,9 +37,9 @@ import textwrap
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import torch  # noqa: E402
+import torch
 
-from moshi_family.modules.transformer import (  # noqa: E402
+from moshi_family.modules.transformer import (
     RingKVCache,
     StreamingTransformer,
 )

@@ -45,7 +45,7 @@ from moshi_family.personaplex import live as pl
 from moshi_family.personaplex import selfplay as sp
 from moshi_family.personaplex.duplex import PersonaPlexDuplex
 from moshi_family.rl.tests import check_ppx_rollout_parity as tiny
-from _guardlib import patched  # noqa: E402
+from _guardlib import patched
 
 POOL = "output/rl_selfplay/voices"
 FAILS: list[str] = []

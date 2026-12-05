@@ -18,7 +18,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-import awaited  # noqa: E402
+import awaited
 
 
 def run(*argv, rc=0) -> str:

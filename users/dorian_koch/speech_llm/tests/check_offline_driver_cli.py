@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-from moshi_family.offline_cli import build_parser  # noqa: E402
+from moshi_family.offline_cli import build_parser
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 HARNESS = SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/inference_harness.py"

@@ -28,12 +28,12 @@ import time
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
-from datasets import load_from_disk  # noqa: E402
+import numpy as np
+import torch
+from datasets import load_from_disk
 
-from moshi.models import loaders as ml  # noqa: E402
-from moshi_family.podcast_ingest_main import MIMI_FRAME, encode_pair  # noqa: E402
+from moshi.models import loaders as ml
+from moshi_family.podcast_ingest_main import MIMI_FRAME, encode_pair
 
 K = ml.CheckpointInfo.from_hf_repo("kyutai/moshiko-pytorch-bf16").get_mimi(device="cpu")
 K.set_num_codebooks(8)

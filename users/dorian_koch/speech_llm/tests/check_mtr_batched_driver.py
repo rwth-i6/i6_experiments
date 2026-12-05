@@ -28,7 +28,7 @@ import soundfile as sf
 
 sys.path.insert(0, "recipe/speech_llm/full_duplex")
 
-from mtr import driver  # noqa: E402
+from mtr import driver
 
 SR = 24000
 RNG = np.random.default_rng(0)

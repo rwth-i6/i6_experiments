@@ -12,7 +12,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", ".."))
 sys.path.insert(0, "recipe/sisyphus")
 
-from i6_experiments.users.dorian_koch.speech_llm.instruct_prompts import oasst_first_turns, rule_drop  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.instruct_prompts import oasst_first_turns, rule_drop
 
 
 def _m(mid, parent, role, text, lang="en", rank=None, deleted=False, review=True):

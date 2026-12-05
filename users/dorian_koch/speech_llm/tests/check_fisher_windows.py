@@ -39,7 +39,7 @@ import soundfile as sf
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
 
-import i6_experiments.users.dorian_koch.speech_llm.fisher_prep as fisher_prep  # noqa: E402
+import i6_experiments.users.dorian_koch.speech_llm.fisher_prep as fisher_prep
 
 JOB_DIR = "work/i6_experiments/users/dorian_koch/speech_llm/fisher_prep/FisherToMoshiTrainData.E6HnLS4wyaba"
 N_SAMPLE = 12

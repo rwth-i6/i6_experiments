@@ -32,22 +32,22 @@ import tempfile
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
-import numpy as np  # noqa: E402
-import pyarrow as pa  # noqa: E402
-import torch  # noqa: E402
-from datasets import Dataset, Sequence, load_from_disk  # noqa: E402
+import numpy as np
+import pyarrow as pa
+import torch
+from datasets import Dataset, Sequence, load_from_disk
 
-from moshi.models import loaders as ml  # noqa: E402
-from moshi_family.podcast_ingest_main import encode_pair  # noqa: E402
-from moshi_family.podcast_mimi_encode import part_features, user_stream_variants  # noqa: E402
-from moshi_family.personaplex.train_data import (  # noqa: E402
+from moshi.models import loaders as ml
+from moshi_family.podcast_ingest_main import encode_pair
+from moshi_family.podcast_mimi_encode import part_features, user_stream_variants
+from moshi_family.personaplex.train_data import (
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
     build_data_loader,
     system_prompt_prefix,
 )
-from moshi_family.podcast_slice_main import slice_codes  # noqa: E402
-from moshi_family.train_data_common import (  # noqa: E402
+from moshi_family.podcast_slice_main import slice_codes
+from moshi_family.train_data_common import (
     NoisePool,
     UserAugmentCfg,
     build_noise_track,

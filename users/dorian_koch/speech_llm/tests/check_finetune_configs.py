@@ -22,9 +22,9 @@ import sys
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))  # `sisyphus` package lives here
 
-import yaml  # noqa: E402
+import yaml
 
-from i6_experiments.users.dorian_koch.speech_llm.finetune import (  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.finetune import (
     MOSHI_ADAPTER,
     MOSHI_LIB_ADAPTER,
     MOSHI_LIB_FULL_ADAPTER,

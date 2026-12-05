@@ -23,12 +23,12 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duple
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "moshi_finetune"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))  # kyutai `moshi`, which the reference imports
 
-import sentencepiece  # noqa: E402
-import torch  # noqa: E402
-from huggingface_hub import hf_hub_download  # noqa: E402
+import sentencepiece
+import torch
+from huggingface_hub import hf_hub_download
 
-from finetune.data.interleaver import Interleaver  # noqa: E402  (the reference)
-from moshi_family.train_data_common import TEXT_EPAD_ID, TEXT_PADDING_ID, DuplexTokenizerBase  # noqa: E402
+from finetune.data.interleaver import Interleaver  # the reference
+from moshi_family.train_data_common import TEXT_EPAD_ID, TEXT_PADDING_ID, DuplexTokenizerBase
 
 sp = sentencepiece.SentencePieceProcessor(hf_hub_download("kyutai/moshiko-pytorch-bf16", "tokenizer_spm_32k_3.model"))
 FR = 12.5

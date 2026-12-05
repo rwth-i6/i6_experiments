@@ -14,7 +14,7 @@ import sys
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
 
-from speech_llm.full_duplex.sis_recipe.doriank.train_config import (  # noqa: E402
+from speech_llm.full_duplex.sis_recipe.doriank.train_config import (
     geometric_save_steps,
     projected_checkpoint_mb,
     LORA_R128_ADAPTER_MB,

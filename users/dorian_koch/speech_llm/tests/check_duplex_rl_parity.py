@@ -36,23 +36,23 @@ import types
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
+import numpy as np
+import torch
 
-import check_moshi_rl_logprob as mg  # noqa: E402
-import check_ppx_selfplay_rl as sg  # noqa: E402
-from moshi_family import moshi_duplex as md  # noqa: E402
-from moshi_family.duplex.rollouts import DuplexRolloutGenerator  # noqa: E402
-from moshi_family.duplex.selfplay import selfplay_native  # noqa: E402
-from moshi_family.personaplex import duplex as pd  # noqa: E402
-from moshi_family.personaplex.duplex import PersonaPlexDuplex  # noqa: E402
-from moshi_family.rl import ppx_rollout as pr  # noqa: E402
-from moshi_family.rl.moshi_policy import MoshiRolloutGenerator  # noqa: E402
-from moshi_family.rl.ppx_rollout import TARGET_ROW  # noqa: E402
-from moshi_family.rl.rollout import AXES, AXIS_KNOWLEDGE, Segment  # noqa: E402
-from moshi_family.rl.tests import check_ppx_rollout_parity as kg  # noqa: E402
-from moshi_family.train_data_common import TEXT_PADDING_ID  # noqa: E402
-from _guardlib import patched  # noqa: E402
+import check_moshi_rl_logprob as mg
+import check_ppx_selfplay_rl as sg
+from moshi_family import moshi_duplex as md
+from moshi_family.duplex.rollouts import DuplexRolloutGenerator
+from moshi_family.duplex.selfplay import selfplay_native
+from moshi_family.personaplex import duplex as pd
+from moshi_family.personaplex.duplex import PersonaPlexDuplex
+from moshi_family.rl import ppx_rollout as pr
+from moshi_family.rl.moshi_policy import MoshiRolloutGenerator
+from moshi_family.rl.ppx_rollout import TARGET_ROW
+from moshi_family.rl.rollout import AXES, AXIS_KNOWLEDGE, Segment
+from moshi_family.rl.tests import check_ppx_rollout_parity as kg
+from moshi_family.train_data_common import TEXT_PADDING_ID
+from _guardlib import patched
 
 torch.set_default_dtype(torch.float64)
 G = 4

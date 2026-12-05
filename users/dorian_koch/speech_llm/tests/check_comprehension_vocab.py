@@ -37,9 +37,9 @@ sys.path.insert(0, "recipe/sisyphus")
 sys.path.insert(0, "recipe/speech_llm/full_duplex")
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-from sisyphus import tk  # noqa: E402
+from sisyphus import tk
 
-import i6_experiments.users.dorian_koch.speech_llm.selfplay_bench as b  # noqa: E402
+import i6_experiments.users.dorian_koch.speech_llm.selfplay_bench as b
 
 FAILURES = []
 FILTER = "common_words_v1"

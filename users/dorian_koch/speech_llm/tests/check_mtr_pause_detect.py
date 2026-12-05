@@ -22,8 +22,8 @@ import soundfile as sf
 
 sys.path.insert(0, "recipe/speech_llm/full_duplex")
 
-from mtr import eval_runner  # noqa: E402
-from mtr.conventions import TimelineConfig, _detect_pause  # noqa: E402
+from mtr import eval_runner
+from mtr.conventions import TimelineConfig, _detect_pause
 
 FAILS = []
 

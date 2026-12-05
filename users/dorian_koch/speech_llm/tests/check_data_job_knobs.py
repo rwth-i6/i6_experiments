@@ -18,10 +18,10 @@ sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-from sisyphus import tk  # noqa: E402
+from sisyphus import tk
 
-from i6_experiments.users.dorian_koch.speech_llm.hf_to_dialogue import HfToDialogue  # noqa: E402
-from i6_experiments.users.dorian_koch.speech_llm.seamless_jobs import SeamlessSegmentEncodeJob  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.hf_to_dialogue import HfToDialogue
+from i6_experiments.users.dorian_koch.speech_llm.seamless_jobs import SeamlessSegmentEncodeJob
 
 p = tk.Path("/dev/null/knob_guard", hash_overwrite="knob_guard")
 kw = dict(dataset_split_path=p, llm_name="m", shard=1, num_shards=4, seed_offset=1)

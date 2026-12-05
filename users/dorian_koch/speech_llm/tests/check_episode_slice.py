@@ -144,7 +144,7 @@ if not _clones:
     check("DuplexChat clone available for the behavioural half", False, "no clone found")
 else:
     sys.path.insert(0, _clones[0])
-    from duplexchat_pipe.dialogue import extract_valid_dialogues  # noqa: E402
+    from duplexchat_pipe.dialogue import extract_valid_dialogues
 
     # Two speakers talking, with a THIRD speaker's segment overlapping the run's span -- the exact
     # shape that diarization overlap produces and that a time-range query cannot tell apart.

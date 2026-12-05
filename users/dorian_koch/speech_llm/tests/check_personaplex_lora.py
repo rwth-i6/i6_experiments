@@ -25,12 +25,12 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import torch  # noqa: E402
+import torch
 
-from moshi_family.build import LoraConfig, apply_lora_to, overlay_state_dict  # noqa: E402
-from moshi_family.personaplex.models import loaders  # noqa: E402
-from moshi_family.personaplex.models.lm import LMModel  # noqa: E402
-from moshi_family.train_loop import is_lora_param, save_trained_params  # noqa: E402
+from moshi_family.build import LoraConfig, apply_lora_to, overlay_state_dict
+from moshi_family.personaplex.models import loaders
+from moshi_family.personaplex.models.lm import LMModel
+from moshi_family.train_loop import is_lora_param, save_trained_params
 
 torch.manual_seed(0)
 kw = dict(loaders._lm_kwargs)

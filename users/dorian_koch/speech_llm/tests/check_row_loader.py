@@ -24,9 +24,9 @@ from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import torch  # noqa: E402
+import torch
 
-from moshi_family.train_data_common import (  # noqa: E402
+from moshi_family.train_data_common import (
     batched_row_loader,
     prefetch_batches,
     shard_rng,

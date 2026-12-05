@@ -25,11 +25,11 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import numpy as np  # noqa: E402
-import soundfile as sf  # noqa: E402
-from datasets import Dataset, Features, Sequence, Value, load_from_disk  # noqa: E402
+import numpy as np
+import soundfile as sf
+from datasets import Dataset, Features, Sequence, Value, load_from_disk
 
-from moshi_family import offline_cli  # noqa: E402
+from moshi_family import offline_cli
 
 FAILURES: list[str] = []
 

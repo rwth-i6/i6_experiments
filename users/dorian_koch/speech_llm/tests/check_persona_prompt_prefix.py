@@ -34,11 +34,11 @@ import types
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
+import numpy as np
+import torch
 
-from moshi_family.personaplex.models.lm import LMGen  # noqa: E402
-from moshi_family.personaplex.train_data import (  # noqa: E402
+from moshi_family.personaplex.models.lm import LMGen
+from moshi_family.personaplex.train_data import (
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
     build_data_loader,

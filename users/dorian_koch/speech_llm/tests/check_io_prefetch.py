@@ -27,10 +27,10 @@ import tempfile
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import torch  # noqa: E402
-from safetensors.torch import load_file, save_file  # noqa: E402
+import torch
+from safetensors.torch import load_file, save_file
 
-import moshi_family.io_prefetch as iop  # noqa: E402
+import moshi_family.io_prefetch as iop
 
 CHUNK = 1 << 20
 

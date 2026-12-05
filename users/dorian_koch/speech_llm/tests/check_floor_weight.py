@@ -34,17 +34,17 @@ import tempfile
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
-from datasets import Dataset, load_from_disk  # noqa: E402
+import numpy as np
+import torch
+from datasets import Dataset, load_from_disk
 
-import moshi_family.personaplex.train_data as ptd  # noqa: E402
-from moshi_family.personaplex.train_data import (  # noqa: E402
+import moshi_family.personaplex.train_data as ptd
+from moshi_family.personaplex.train_data import (
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
     build_data_loader,
 )
-from moshi_family.train_data_common import (  # noqa: E402
+from moshi_family.train_data_common import (
     TEXT_EPAD_ID,
     TEXT_PADDING_ID,
     TEXT_ROW,

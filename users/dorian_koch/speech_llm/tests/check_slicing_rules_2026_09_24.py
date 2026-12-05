@@ -50,17 +50,17 @@ sys.path.insert(0, "recipe/sisyphus")
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-import numpy as np  # noqa: E402
-from datasets import Dataset, Sequence, load_from_disk  # noqa: E402
-from sisyphus import tk  # noqa: E402
+import numpy as np
+from datasets import Dataset, Sequence, load_from_disk
+from sisyphus import tk
 
-from i6_experiments.users.dorian_koch.speech_llm.podcast_ingest import (  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.podcast_ingest import (
     WINDOW_SELECT_KEYS,
     PodcastCodesTrainData,
     select_windows,
 )
-from moshi_family.podcast_mimi_encode import part_features  # noqa: E402
-from moshi_family.podcast_slice_main import PRE_ROLL_MARGIN_SEC, drop_short_intruders, pre_roll_start  # noqa: E402
+from moshi_family.podcast_mimi_encode import part_features
+from moshi_family.podcast_slice_main import PRE_ROLL_MARGIN_SEC, drop_short_intruders, pre_roll_start
 
 (DUPLEXCHAT,) = sorted(glob.glob("work/i6_core/tools/git/CloneGitRepositoryJob.*/output/DuplexChat/src"))[:1]
 sys.path.insert(0, DUPLEXCHAT)

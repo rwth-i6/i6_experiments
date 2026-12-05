@@ -25,12 +25,12 @@ import types
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
+import numpy as np
+import torch
 
-from moshi_family.personaplex.models import loaders  # noqa: E402
-from moshi_family.personaplex.models.lm import LMGen, LMModel  # noqa: E402
-import moshi_family.personaplex.selfplay as sp  # noqa: E402
+from moshi_family.personaplex.models import loaders
+from moshi_family.personaplex.models.lm import LMGen, LMModel
+import moshi_family.personaplex.selfplay as sp
 
 torch.manual_seed(0)
 torch.set_default_dtype(torch.float64)

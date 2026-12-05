@@ -20,10 +20,10 @@ import sys
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
+import numpy as np
+import torch
 
-from moshi_family.train_data_common import (  # noqa: E402
+from moshi_family.train_data_common import (
     AUDIO_OFFSET,
     TEXT_PADDING_ID,
     TEXT_ROW,

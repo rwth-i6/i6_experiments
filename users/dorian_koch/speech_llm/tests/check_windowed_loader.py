@@ -14,7 +14,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, "recipe/speech_llm/full_duplex")
-from moshi_family.train_data_common import slice_random_window  # noqa: E402
+from moshi_family.train_data_common import slice_random_window
 
 SR = 8000
 FULL = 120.0

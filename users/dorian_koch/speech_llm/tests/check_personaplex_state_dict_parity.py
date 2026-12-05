@@ -25,11 +25,11 @@ import sys
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import torch  # noqa: E402
-from safetensors import safe_open  # noqa: E402
+import torch
+from safetensors import safe_open
 
-from moshi_family.personaplex.models import loaders  # noqa: E402
-from moshi_family.personaplex.models.lm import LMModel  # noqa: E402
+from moshi_family.personaplex.models import loaders
+from moshi_family.personaplex.models.lm import LMModel
 
 #: The shared hub cache; the checkpoint is resolved as the engines resolve it (the current snapshot), so an upstream
 #: re-upload is the file this reads.

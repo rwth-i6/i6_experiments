@@ -35,11 +35,11 @@ import sys
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import numpy as np  # noqa: E402
-import pyloudnorm  # noqa: E402
+import numpy as np
+import pyloudnorm
 
-from moshi_family import podcast_mimi_encode as pme  # noqa: E402
-from moshi_family.podcast_mimi_encode import (  # noqa: E402
+from moshi_family import podcast_mimi_encode as pme
+from moshi_family.podcast_mimi_encode import (
     LOUDNESS_PEAK_CAP,
     MIMI_SR,
     apply_loudness_norm,

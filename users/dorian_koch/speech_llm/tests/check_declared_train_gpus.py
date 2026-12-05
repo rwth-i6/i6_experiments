@@ -20,10 +20,10 @@ import types
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))
 
-from sisyphus import tk  # noqa: E402
+from sisyphus import tk
 
-from i6_experiments.users.dorian_koch.speech_llm.finetune import declared_train_gpus  # noqa: E402
-from i6_experiments.users.dorian_koch.speech_llm.rl_finetune import RLFinetune  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.finetune import declared_train_gpus
+from i6_experiments.users.dorian_koch.speech_llm.rl_finetune import RLFinetune
 
 
 def main():

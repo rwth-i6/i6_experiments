@@ -54,25 +54,25 @@ import types
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
+import numpy as np
+import torch
 
-from moshi_family.personaplex import selfplay as sp  # noqa: E402
-from moshi_family.personaplex.components import encode_system_prompt  # noqa: E402
-from moshi_family.personaplex.models import loaders  # noqa: E402
-from moshi_family.personaplex.models.lm import LMGen, LMModel  # noqa: E402
-from moshi_family.rl import ppx_selfplay as ps  # noqa: E402
-from moshi_family.rl import selfplay_rollouts as spr  # noqa: E402
-from moshi_family.rl.ppx_policy import TARGET_ROW  # noqa: E402
-from moshi_family.rl.rollout import AXIS_SELFPLAY, Segment  # noqa: E402
-from moshi_family.rl.selfplay_reward import (  # noqa: E402
+from moshi_family.personaplex import selfplay as sp
+from moshi_family.personaplex.components import encode_system_prompt
+from moshi_family.personaplex.models import loaders
+from moshi_family.personaplex.models.lm import LMGen, LMModel
+from moshi_family.rl import ppx_selfplay as ps
+from moshi_family.rl import selfplay_rollouts as spr
+from moshi_family.rl.ppx_policy import TARGET_ROW
+from moshi_family.rl.rollout import AXIS_SELFPLAY, Segment
+from moshi_family.rl.selfplay_reward import (
     SelfPlayJudgeReward,
     parse_reply,
     render_message,
     two_sided_transcript,
 )
-from moshi_family.train_data_common import TEXT_PADDING_ID  # noqa: E402
-from _guardlib import source_mutant  # noqa: E402
+from moshi_family.train_data_common import TEXT_PADDING_ID
+from _guardlib import source_mutant
 
 torch.set_default_dtype(torch.float64)
 SR, FR = 24000, 12.5

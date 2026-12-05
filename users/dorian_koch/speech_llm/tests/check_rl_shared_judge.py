@@ -26,11 +26,11 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-from sisyphus import tk  # noqa: E402
+from sisyphus import tk
 
-from i6_experiments.users.dorian_koch.speech_llm import common, rl_finetune  # noqa: E402
-from i6_experiments.users.dorian_koch.speech_llm.finetune import declared_train_gpus  # noqa: E402
-from i6_experiments.users.dorian_koch.speech_llm.rl_finetune import RLFinetune  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm import common, rl_finetune
+from i6_experiments.users.dorian_koch.speech_llm.finetune import declared_train_gpus
+from i6_experiments.users.dorian_koch.speech_llm.rl_finetune import RLFinetune
 
 GEMMA, OSS = "google/gemma-4-31B-it", "openai/gpt-oss-120b"
 ENV_KEYS = ("CUDA_VISIBLE_DEVICES", "RL_ASR_DEVICE", "RL_JUDGE_BASE_URL", "RL_SP_JUDGE_BASE_URL")

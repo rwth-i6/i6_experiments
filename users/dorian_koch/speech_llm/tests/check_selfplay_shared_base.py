@@ -30,16 +30,16 @@ import types
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
-import numpy as np  # noqa: E402
-import torch  # noqa: E402
-from safetensors.torch import save_file  # noqa: E402
+import numpy as np
+import torch
+from safetensors.torch import save_file
 
-import moshi_family.personaplex.selfplay as sp  # noqa: E402
-from moshi_family.build import LoraConfig, apply_lora_to  # noqa: E402
-from moshi_family.personaplex import engine  # noqa: E402
-from moshi_family.personaplex.models import loaders  # noqa: E402
-from moshi_family.personaplex.models.lm import LMGen, LMModel  # noqa: E402
-from moshi_family.train_loop import is_lora_param  # noqa: E402
+import moshi_family.personaplex.selfplay as sp
+from moshi_family.build import LoraConfig, apply_lora_to
+from moshi_family.personaplex import engine
+from moshi_family.personaplex.models import loaders
+from moshi_family.personaplex.models.lm import LMGen, LMModel
+from moshi_family.train_loop import is_lora_param
 
 TINY = dict(
     dim=64,
