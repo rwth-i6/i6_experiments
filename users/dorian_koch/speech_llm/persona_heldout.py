@@ -71,6 +71,14 @@ def _progress(job) -> dict | None:
         return None
 
 
+def _progress_fraction(job) -> float | None:
+    d = _progress(job)
+    try:
+        return min(d["done"] / d["total"], 1.0)
+    except (TypeError, KeyError, ZeroDivisionError):
+        return None
+
+
 class PersonaHeldoutSet(Job):
     """A fixed PersonaPlex evaluation window set (``heldout_set``'s docstring). ``mode="heldout"``: ``n`` seeded
     windows of the pool (``windows`` table rows whose id is in no ``exclude_ids`` table and whose episode is in no
@@ -196,11 +204,7 @@ class PersonaHeldoutLoss(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def completed_fraction(self):
-        d = _progress(self)
-        try:
-            return min(d["done"] / d["total"], 1.0)
-        except (TypeError, KeyError, ZeroDivisionError):
-            return None
+        return _progress_fraction(self)
 
     def info(self):
         d = _progress(self)
@@ -277,11 +281,7 @@ class PersonaHeldoutTurnPos(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def completed_fraction(self):
-        d = _progress(self)
-        try:
-            return min(d["done"] / d["total"], 1.0)
-        except (TypeError, KeyError, ZeroDivisionError):
-            return None
+        return _progress_fraction(self)
 
     def info(self):
         d = _progress(self)

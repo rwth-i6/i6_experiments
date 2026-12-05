@@ -565,10 +565,9 @@ class MTRJudge(Job):
         self.out_file = self.output_path("scores.json")
 
     def tasks(self):
-        if self.rqmt is None:
-            yield Task("run", mini_task=True)
-        else:
-            yield Task("run", rqmt=self.rqmt)
+        from .common import run_task
+
+        yield run_task(self.rqmt)
 
     def completed_fraction(self):
         """``map_concurrent``'s progress.json in the work dir: rows judged / rows."""

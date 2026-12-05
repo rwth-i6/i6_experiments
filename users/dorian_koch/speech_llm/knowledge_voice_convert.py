@@ -41,15 +41,13 @@ import zlib
 
 import numpy as np
 
+try:  # imported as part of the package (tests)
+    from .worker_io import write_progress
+except ImportError:  # run as a script under the chatterbox venv: the sibling file
+    from worker_io import write_progress
+
 SR = 24000  # S3GEN_SR, and the annotated corpus's rate
 S3_SR = 16000
-
-
-def write_progress(done: int, total: int, path: str) -> None:
-    tmp = f"{path}.tmp"
-    with open(tmp, "w") as f:
-        json.dump({"done": int(done), "total": int(total)}, f)
-    os.replace(tmp, path)
 
 
 def assign_voices(n_rows: int, n_voices: int, seed: int, name: str) -> np.ndarray:

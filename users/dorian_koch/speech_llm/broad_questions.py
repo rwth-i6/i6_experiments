@@ -27,9 +27,9 @@ from __future__ import annotations
 import json
 import re
 
-from sisyphus import Job, Task, tk
+from sisyphus import Job, Task
 
-from .common import map_concurrent, vllm_gpu_mem_gb
+from .common import VllmRowJob, map_concurrent
 
 BROAD_SOURCES = {"nq_open": "search", "arc": "science"}
 _WORD = re.compile(r"[a-z0-9']+")
@@ -178,21 +178,11 @@ VERIFY_INSTRUCTIONS = (
 )
 
 
-class VerifyBroadQuestions(Job):
+class VerifyBroadQuestions(VllmRowJob):
     """One LLM call per row (``VERIFY_INSTRUCTIONS``): keep / drop with a reason. ``stats.json``: kept/dropped, top drop
     reasons (verbatim LLM strings); ``examples.jsonl``: 30 kept and 30 dropped rows, verbatim."""
 
-    def __init__(self, *, in_hf: tk.Path, llm_name: str = "google/gemma-4-31B-it", prompt_version: int = 1):
-        self.in_hf = in_hf
-        self.llm_name = llm_name
-        self.prompt_version = prompt_version
-        self.out_hf = self.output_path("out_hf", directory=True)
-        self.out_stats = self.output_path("stats.json")
-        self.out_examples = self.output_path("examples.jsonl")
-        self.rqmt = {"gpu": 1, "cpu": 8, "mem": 32, "time": 3, "gpu_mem_gb": vllm_gpu_mem_gb(llm_name)}
-
-    def tasks(self):
-        yield Task("run", rqmt=self.rqmt)
+    time_h = 3
 
     def run(self):
         import time

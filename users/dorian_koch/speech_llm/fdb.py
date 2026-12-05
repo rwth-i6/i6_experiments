@@ -5,7 +5,7 @@ from sisyphus import Job, Task, tk
 import os
 import sys
 import subprocess
-from .common import vllm_gpu_mem_gb, vllm_server
+from .common import run_task, vllm_gpu_mem_gb, vllm_server
 from .file_tree_store import tree_root
 from .speech_inference import SpeechInference
 from .inference_harness import FDB_TASK_MAP
@@ -231,10 +231,7 @@ class FullDuplexBenchEval_Evaluation(Job):
         return super().hash(d)
 
     def tasks(self):
-        if self.rqmt is None:
-            yield Task("run", mini_task=True)
-        else:
-            yield Task("run", rqmt=self.rqmt)
+        yield run_task(self.rqmt)
 
     def run(self):
         # The inference output is a packed tree since 2026-10-14 (file_tree_store); the evaluator walks files, so it

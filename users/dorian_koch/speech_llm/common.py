@@ -1,4 +1,4 @@
-from sisyphus import tk
+from sisyphus import Job, Task, tk
 import json
 import os
 import signal
@@ -181,6 +181,30 @@ VLLM_MIN_GPU_MEM_GB: dict[str, int] = {
 def vllm_gpu_mem_gb(hf_model: str, default: int = 0) -> int:
     """The ``gpu_mem_gb`` rqmt for a job that serves ``hf_model`` with :func:`vllm_server`."""
     return max(int(default), VLLM_MIN_GPU_MEM_GB.get(hf_model, 0))
+
+
+class VllmRowJob(Job):
+    """Base of the jobs that make one vLLM call per row of ``in_hf``: ``out_hf``, ``stats.json``, ``examples.jsonl``.
+    A subclass sets ``time_h`` (its SLURM hours) and writes ``run``."""
+
+    time_h = 6
+
+    def __init__(self, *, in_hf: tk.Path, llm_name: str = "google/gemma-4-31B-it", prompt_version: int = 1):
+        self.in_hf = in_hf
+        self.llm_name = llm_name
+        self.prompt_version = prompt_version
+        self.out_hf = self.output_path("out_hf", directory=True)
+        self.out_stats = self.output_path("stats.json")
+        self.out_examples = self.output_path("examples.jsonl")
+        self.rqmt = {"gpu": 1, "cpu": 8, "mem": 32, "time": self.time_h, "gpu_mem_gb": vllm_gpu_mem_gb(llm_name)}
+
+    def tasks(self):
+        yield Task("run", rqmt=self.rqmt)
+
+
+def run_task(rqmt: dict | None) -> Task:
+    """A job's single ``run`` task: a mini task when it has no ``rqmt``."""
+    return Task("run", mini_task=True) if rqmt is None else Task("run", rqmt=rqmt)
 
 
 _VLLM_MODEL_ARGS: dict[str, list[str]] = {

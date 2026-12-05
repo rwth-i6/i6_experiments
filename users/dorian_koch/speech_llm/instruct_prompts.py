@@ -28,11 +28,11 @@ from __future__ import annotations
 import json
 import re
 
-from sisyphus import Job, Task, tk
+from sisyphus import Job, Task
 
 from speech_llm.full_duplex.text_scoring import count_words
 
-from .common import map_concurrent, vllm_gpu_mem_gb
+from .common import VllmRowJob, map_concurrent
 
 DOLLY_KEEP = ("open_qa", "general_qa", "brainstorming", "creative_writing", "classification")
 INSTRUCT_SOURCES = ("dolly15k", "oasst2_en")
@@ -155,23 +155,11 @@ PREP_INSTRUCTIONS = (
 )
 
 
-class InstructPromptPrep(Job):
+class InstructPromptPrep(VllmRowJob):
     """One LLM call per ``LoadInstructPrompts`` row (``PREP_INSTRUCTIONS``): keep/drop with a reason, the spoken
     request (``question``) and the spoken-length reference (``answer``). The originals stay in ``orig_question`` /
     ``orig_answer``. ``stats.json``: kept/dropped per source and category, drop reasons (LLM ``reason`` strings,
     counted verbatim); ``examples.jsonl``: up to 25 kept and 25 dropped rows per source, verbatim."""
-
-    def __init__(self, *, in_hf: tk.Path, llm_name: str = "google/gemma-4-31B-it", prompt_version: int = 1):
-        self.in_hf = in_hf
-        self.llm_name = llm_name
-        self.prompt_version = prompt_version
-        self.out_hf = self.output_path("out_hf", directory=True)
-        self.out_stats = self.output_path("stats.json")
-        self.out_examples = self.output_path("examples.jsonl")
-        self.rqmt = {"gpu": 1, "cpu": 8, "mem": 32, "time": 6, "gpu_mem_gb": vllm_gpu_mem_gb(llm_name)}
-
-    def tasks(self):
-        yield Task("run", rqmt=self.rqmt)
 
     def run(self):
         import time
@@ -382,23 +370,11 @@ THREAD_PREP_INSTRUCTIONS = (
 )
 
 
-class InstructThreadPrep(Job):
+class InstructThreadPrep(VllmRowJob):
     """One LLM call per thread of ``LoadInstructThreads`` (``THREAD_PREP_INSTRUCTIONS``): keep/drop with a reason and
     every turn's spoken request + spoken-length reference. Output: the kept threads flattened as the input (turns
     consecutive, ``orig_question`` / ``orig_answer`` kept). ``stats.json``: threads in/kept by turn count, drop
     reasons verbatim (counted); ``examples.jsonl``: up to 40 kept and 40 dropped threads, verbatim."""
-
-    def __init__(self, *, in_hf: tk.Path, llm_name: str = "google/gemma-4-31B-it", prompt_version: int = 1):
-        self.in_hf = in_hf
-        self.llm_name = llm_name
-        self.prompt_version = prompt_version
-        self.out_hf = self.output_path("out_hf", directory=True)
-        self.out_stats = self.output_path("stats.json")
-        self.out_examples = self.output_path("examples.jsonl")
-        self.rqmt = {"gpu": 1, "cpu": 8, "mem": 32, "time": 6, "gpu_mem_gb": vllm_gpu_mem_gb(llm_name)}
-
-    def tasks(self):
-        yield Task("run", rqmt=self.rqmt)
 
     def run(self):
         import time
