@@ -933,8 +933,7 @@ class LLMGrading(Job):
 
         results = []
         with open(str(self.in_json.get())) as f:
-            for line in f:
-                results.append(json.loads(line))
+            results.extend(json.loads(line) for line in f)
         if not results:
             raise RuntimeError(f"{self.in_json.get()} is empty: a broken input, not accuracy 0")
         start_ticks(len(results))

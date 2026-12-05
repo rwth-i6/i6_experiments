@@ -216,9 +216,11 @@ def check_german_sources() -> list[str]:
 
 def check_retired() -> list[str]:
     bad = []
-    for name in ("SERVICE_DOMAINS", "CHITCHAT_TOPICS", "LONG_TASKS", "INTERESTS", "_clean_request"):
-        if hasattr(sd, name):
-            bad.append(f"sft_dialogues.{name} still exists")
+    bad.extend(
+        f"sft_dialogues.{name} still exists"
+        for name in ("SERVICE_DOMAINS", "CHITCHAT_TOPICS", "LONG_TASKS", "INTERESTS", "_clean_request")
+        if hasattr(sd, name)
+    )
     old = ["a table reservation", "plans for the weekend", "planning a three-day city trip", "birdwatching",
            "a restaurant's reservation"]  # fmt: skip
     rows = _rows()

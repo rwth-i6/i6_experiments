@@ -127,9 +127,7 @@ class TrainMetricsPlot(Job):
         the curve and the summary stats. Taking the first (or averaging) would report numbers from
         a discarded branch of training.
         """
-        by_step = {}
-        for s, v in zip(steps, vals):
-            by_step[s] = v
+        by_step = dict(zip(steps, vals))
         ordered = sorted(by_step)
         return ordered, [by_step[s] for s in ordered]
 

@@ -43,9 +43,7 @@ def codes_features_keys() -> list[str]:
     keys: list[str] = []
     for node in ast.walk(fn):
         if isinstance(node, ast.Dict):
-            for k in node.keys:
-                if isinstance(k, ast.Constant) and isinstance(k.value, str):
-                    keys.append(k.value)
+            keys.extend(k.value for k in node.keys if isinstance(k, ast.Constant) and isinstance(k.value, str))
     return keys
 
 

@@ -69,13 +69,9 @@ def removed_keys(src: str) -> list:
     out = []
     for node in ast.walk(ast.parse(src)):
         if isinstance(node, ast.Dict):
-            for k in node.keys:
-                if isinstance(k, ast.Constant) and k.value in REMOVED:
-                    out.append((k.lineno, k.value))
+            out.extend((k.lineno, k.value) for k in node.keys if isinstance(k, ast.Constant) and k.value in REMOVED)
         elif isinstance(node, ast.Call):
-            for kw in node.keywords:
-                if kw.arg in REMOVED:
-                    out.append((kw.value.lineno, kw.arg))
+            out.extend((kw.value.lineno, kw.arg) for kw in node.keywords if kw.arg in REMOVED)
     return out
 
 

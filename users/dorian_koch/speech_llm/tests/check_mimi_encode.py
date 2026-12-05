@@ -152,13 +152,15 @@ for _d, _, _fs in os.walk(_root):
     for _f in _fs:
         if _f.endswith(".py") and "/models" not in _d:
             _p = os.path.join(_d, _f)
-            for _n in ast.walk(ast.parse(Path(_p).read_text())):
+            _bare.extend(
+                f"{os.path.relpath(_p, _root)}:{_n.lineno}"
+                for _n in ast.walk(ast.parse(Path(_p).read_text()))
                 if (
                     isinstance(_n, ast.Call)
                     and getattr(_n.func, "id", getattr(_n.func, "attr", None)) == "encode_pair"
                     and not any(k.arg == "mode" for k in _n.keywords)
-                ):
-                    _bare.append(f"{os.path.relpath(_p, _root)}:{_n.lineno}")
+                )
+            )
 assert not _bare, f"encode_pair called without mode=: {_bare}"
 print("[7] encode_pair has no default mode and every call site passes one")
 print("OK")

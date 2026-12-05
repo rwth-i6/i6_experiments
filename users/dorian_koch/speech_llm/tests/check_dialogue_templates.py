@@ -147,11 +147,11 @@ for name, para in _SELF_SOURCED_PARAGRAPHS.items():
     with_extras = _build_user_message(spec, tpl, extras)
     without_extras = _build_user_message(spec, tpl)
 
-    for needle in ("Q2?", "A2", "Do not think up a further question of your own"):
-        if needle not in with_extras:
-            failures.append(
-                f"{name}: prompt with extras is missing {needle!r} -- supplied facts do not reach the model"
-            )
+    failures.extend(
+        f"{name}: prompt with extras is missing {needle!r} -- supplied facts do not reach the model"
+        for needle in ("Q2?", "A2", "Do not think up a further question of your own")
+        if needle not in with_extras
+    )
     # The instruction to source one itself must be GONE, not merely overridden later.
     if para in with_extras:
         failures.append(
@@ -253,9 +253,11 @@ if _unreachable:
 _probe = "__never_declared_template__"
 assert _probe not in _weighted and f'"{_probe}"' not in _recipe_src, "probe name must be absent"
 
-for uid in ["42", "hello", ""]:
-    if _pick_template(uid)[1] not in _weighted:
-        failures.append("_pick_template returned a name outside its own reachable set")
+failures.extend(
+    "_pick_template returned a name outside its own reachable set"
+    for uid in ["42", "hello", ""]
+    if _pick_template(uid)[1] not in _weighted
+)
 
 print(
     f"[ok] template selection deterministic; all {n_templates} reachable "

@@ -129,12 +129,14 @@ if cleaned_97.startswith("is the Supreme"):
 print("[ok] dropped-word cut    fires mid-reply and at the reply start")
 
 # False positives: an abbreviation or a numbered noun must not read as a sentence boundary.
-for text in (
-    "Muhammad Ali was stripped of his titles in April 1967 after refusing induction into the U.S. Army.",
-    "She is the mother of the current world No. 1, Sabalenka, and the brother of tennis player Kamil.",
-):
-    if clean_monologue(text, strip_greeting=False) != text:
-        failures.append(f"dropped-word cut tripped on an abbreviation/number: {text!r}")
+failures.extend(
+    f"dropped-word cut tripped on an abbreviation/number: {text!r}"
+    for text in (
+        "Muhammad Ali was stripped of his titles in April 1967 after refusing induction into the U.S. Army.",
+        "She is the mother of the current world No. 1, Sabalenka, and the brother of tennis player Kamil.",
+    )
+    if clean_monologue(text, strip_greeting=False) != text
+)
 print('[ok] no false positives  "U.S. Army" and "No. 1, Sabalenka" survive intact')
 
 

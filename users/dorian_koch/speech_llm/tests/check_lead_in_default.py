@@ -119,9 +119,9 @@ class Module:
 
     def sites(self) -> dict[str, ast.AST | None]:
         out: dict[str, ast.AST | None] = {}
-        for name, v in self.consts.items():
-            if name == "LEAD_IN_S" or name.endswith("_LEAD_IN_S"):
-                out[name] = v
+        out.update(
+            {name: v for name, v in self.consts.items() if name == "LEAD_IN_S" or name.endswith("_LEAD_IN_S")}
+        )
 
         def visit(node, prefix):
             for ch in ast.iter_child_nodes(node):
@@ -205,8 +205,10 @@ def check(overrides: dict[str, str] | None = None) -> tuple[list[str], int]:
                     f"{key}: lead-in default {val} is neither clip mode (0 / None) nor a registered knowledge site "
                     f"-- if it is the knowledge lead-in, reference DEFAULT_LEAD_IN_S and add it to KNOWLEDGE_SITES"
                 )
-    for key in sorted(KNOWLEDGE_SITES - seen):
-        problems.append(f"{key}: registered site not found (renamed or moved? update KNOWLEDGE_SITES)")
+    problems.extend(
+        f"{key}: registered site not found (renamed or moved? update KNOWLEDGE_SITES)"
+        for key in sorted(KNOWLEDGE_SITES - seen)
+    )
     return problems, len(seen)
 
 

@@ -3776,8 +3776,10 @@ class SelfPlayListenerPool(Job):
             user = LISTENER_RATE.format(b=LISTENER_B_HINT[self.kind], cat=self.kind, kind=LISTENER_KINDS[self.kind],
                                         A=w["A"], details=json.dumps(w.get("details"), ensure_ascii=False),
                                         check=w.get("check"), level=lv, lo=lo, hi=hi, holds=holds)  # fmt: skip
-            for k in (0, 1):
-                out.append({"user": user, "seed": int(rng.integers(2**31)), "reasoning_effort": "high", "ref": [i, k]})
+            out.extend(
+                {"user": user, "seed": int(rng.integers(2**31)), "reasoning_effort": "high", "ref": [i, k]}
+                for k in (0, 1)
+            )
         for i in range(len(chunk), len(wcalls)):
             for j, p in enumerate((wouts[i][0].get("personas") or []) if wouts[i] else []):
                 if isinstance(p, str):

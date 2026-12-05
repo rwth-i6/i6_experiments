@@ -80,18 +80,23 @@ def worker_problems(src: str) -> list[str]:
     calls = {
         getattr(n.func, "id", None) or getattr(n.func, "attr", None) for n in ast.walk(main) if isinstance(n, ast.Call)
     }
-    for need in ("process_dialogues_batched", "speed_s3gen"):
-        if need not in calls:
-            bad.append(f"main() never calls {need}")
+    bad.extend(
+        f"main() never calls {need}"
+        for need in ("process_dialogues_batched", "speed_s3gen")
+        if need not in calls
+    )
     for name in ("process_dialogues_batched", "_plan_dialogue", "_render"):
         f = funcs.get(name)
         if f is None:
             bad.append(f"no {name}()")
             continue
-        for n in ast.walk(f):
-            if isinstance(n, ast.Call) and (getattr(n.func, "attr", None) or getattr(n.func, "id", None)) in (
-                "generate", "gen_conversation", "process_dialogue"):  # fmt: skip
-                bad.append(f"{name}() line {n.lineno} calls the per-utterance path")
+        bad.extend(
+            f"{name}() line {n.lineno} calls the per-utterance path"
+            for n in ast.walk(f)
+            if isinstance(n, ast.Call)
+            and (getattr(n.func, "attr", None) or getattr(n.func, "id", None))
+            in ("generate", "gen_conversation", "process_dialogue")
+        )
     return bad
 
 
@@ -138,8 +143,7 @@ def job_argv(*, drop_attr: bool = False, **kw) -> tuple[list[str], str]:
 def main():
     fails = []
     src = (K / "chatterbox_inference.py").read_text()
-    for p in worker_problems(src):
-        fails.append(f"worker: {p}")
+    fails.extend(f"worker: {p}" for p in worker_problems(src))
     mutated = src.replace("            batch.append((i, dialogue, passthrough))",
                           "            process_dialogue(model, dialogue, device, args.speaker_directory, "
                           "silence_length_sampler, args.out_dir, i)\n            batch.append((i, dialogue, passthrough))", 1)  # fmt: skip
@@ -148,8 +152,7 @@ def main():
     elif not worker_problems(mutated):
         fails.append("the source check passed a worker that calls process_dialogue unguarded")
     for name in ("chatterbox_fast.py", "chatterbox_fast_mtl.py"):
-        for p in fast_module_problems((K / name).read_text()):
-            fails.append(p.replace("chatterbox_fast.py", name))
+        fails.extend(p.replace("chatterbox_fast.py", name) for p in fast_module_problems((K / name).read_text()))
 
     argv_default, id_default = job_argv()
     argv_legacy, id_legacy = job_argv(legacy_per_utterance=True)

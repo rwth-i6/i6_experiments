@@ -309,11 +309,10 @@ def check_job() -> list[str]:
     except AssertionError:
         pass
     here = Path(tts.__file__).resolve().parent
-    for f in ("chatterbox_v2_inference.py", "speech_annotate_worker.py", "speech_text_norm.py", "chatterbox_v2_core.py",
-              "chatterbox_inference.py", "chatterbox_fast.py", "chatterbox_fast_mtl.py", "qwen3_tts_worker.py",
-              "qwen3_tts_fast.py"):  # fmt: skip
-        if not (here / f).exists():
-            bad.append(f"worker file {f} missing beside tts.py")
+    worker_files = ("chatterbox_v2_inference.py", "speech_annotate_worker.py", "speech_text_norm.py",
+                    "chatterbox_v2_core.py", "chatterbox_inference.py", "chatterbox_fast.py",
+                    "chatterbox_fast_mtl.py", "qwen3_tts_worker.py", "qwen3_tts_fast.py")  # fmt: skip
+    bad.extend(f"worker file {f} missing beside tts.py" for f in worker_files if not (here / f).exists())
     return bad
 
 

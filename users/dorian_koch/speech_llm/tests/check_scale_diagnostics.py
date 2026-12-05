@@ -209,9 +209,11 @@ def problems_moshi():
         return [f"{len(recs)} records, expected 3"]
     for r in recs:
         exp = refs[r["step"]]
-        for k in KEYS:
-            if not close(r.get(k), exp[k]):
-                out.append(f"step {r['step']} {k}: logged {r.get(k)} reference {exp[k]}")
+        out.extend(
+            f"step {r['step']} {k}: logged {r.get(k)} reference {exp[k]}"
+            for k in KEYS
+            if not close(r.get(k), exp[k])
+        )
     return out
 
 

@@ -76,13 +76,11 @@ def _rich(step, loss, *, rms=None, numel=None, raw=None, rel=None, clipped=False
 def check_resumed_run():
     """A run preempted at 40 and resumed from 20, exactly the a8_fast shape."""
     rows = []
-    for s in range(10, 50, 10):  # 10, 20, 30, 40
-        rows.append(_loss(s, 1.0 - s / 100.0))
+    rows.extend(_loss(s, 1.0 - s / 100.0) for s in range(10, 50, 10))
     rows.append(_probe(20, 0.20))
     rows.append(_probe(40, 0.40))
     # --- preemption: restart from the step-20 checkpoint, replay 30 and 40 with DIFFERENT values
-    for s in (30, 40, 50):
-        rows.append(_loss(s, 0.5 - s / 100.0))
+    rows.extend(_loss(s, 0.5 - s / 100.0) for s in (30, 40, 50))
     rows.append(_probe(40, 0.04))
     path = _write(rows)
     try:
@@ -291,12 +289,18 @@ def check_rebased_weight_delta_is_not_drawn_as_one_line():
     computed and discarded -- which is what the first version of this fix did.
     """
     rows = []
-    for st in range(10, 60, 10):  # origin 0
-        rows.append({"kind": "train", "step": st, "loss": 2.0, "weight_delta_baseline_step": 0,
-                     "weight_delta_rel_by_module": {"temporal": 0.02 + st / 10000}})
-    for st in range(60, 90, 10):  # origin 60 -- a resume, tiny numbers, different scale
-        rows.append({"kind": "train", "step": st, "loss": 2.0, "weight_delta_baseline_step": 60,
-                     "weight_delta_rel_by_module": {"temporal": 0.0001 + st / 1000000}})
+    # origin 0
+    rows.extend(
+        {"kind": "train", "step": st, "loss": 2.0, "weight_delta_baseline_step": 0,
+         "weight_delta_rel_by_module": {"temporal": 0.02 + st / 10000}}
+        for st in range(10, 60, 10)
+    )  # fmt: skip
+    # origin 60 -- a resume, tiny numbers, different scale
+    rows.extend(
+        {"kind": "train", "step": st, "loss": 2.0, "weight_delta_baseline_step": 60,
+         "weight_delta_rel_by_module": {"temporal": 0.0001 + st / 1000000}}
+        for st in range(60, 90, 10)
+    )  # fmt: skip
     path = _write(rows)
     try:
         s = TrainMetricsPlot._parse(path)

@@ -196,9 +196,11 @@ def run_checks(mod, corpus: dict) -> list[str]:
             except Exception as e:  # noqa: BLE001 -- a mutant may raise; that is a failure, not a crash
                 slice_bad.append((row["id"], repr(e)[:80]))
                 continue
-        for col in ("audio_assistant", "audio_user"):
-            if built[col]["bytes"] != row[col]["bytes"]:
-                slice_bad.append((row["id"], col))
+        slice_bad.extend(
+            (row["id"], col)
+            for col in ("audio_assistant", "audio_user")
+            if built[col]["bytes"] != row[col]["bytes"]
+        )
         if built["id"] != row["id"]:
             slice_bad.append((row["id"], built["id"]))
     check(not slice_bad, f"[5] _build_row reproduces the stored bytes on {len(corpus['rows'])} rows {slice_bad[:3]}")
