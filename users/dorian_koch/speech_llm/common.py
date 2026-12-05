@@ -1226,3 +1226,50 @@ def last_jsonl_value(path: str, field: str):
         if field in obj:
             return obj[field]
     return None
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# JSON files
+
+
+def read_jsonl(path: str) -> list[dict]:
+    """The rows of a JSON-lines file."""
+    with open(path, encoding="utf-8") as f:
+        return [json.loads(x) for x in f]
+
+
+def resume_json(path: str, build):
+    """A job's manifest: the one at ``path`` when it is complete (present and parseable: ``ensure_json`` writes it
+    atomically, so parseable = complete), else ``build()`` written there by ``ensure_json``. A retry resumes from it
+    without re-reading the inputs ``build`` reads; a cut or missing file is rebuilt, never reused."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):  # missing, truncated (pre-atomic writers) or not JSON
+        pass
+    obj = build()
+    ensure_json(path, obj)
+    return obj
+
+
+def ensure_json(path: str, obj) -> bool:
+    """``path`` holds exactly ``obj`` as JSON afterwards: kept when it already does, else written atomically (a temp
+    file renamed over it), so an interrupted write never leaves a truncated file a retry would reuse. -> rewritten."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            if json.load(f) == json.loads(json.dumps(obj)):
+                return False
+    except (OSError, ValueError):  # missing, truncated or not JSON
+        pass
+    tmp = f"{path}.tmp.{os.getpid()}"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:  # a kill mid-write: the final name keeps what it had, the temp goes
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+    return True

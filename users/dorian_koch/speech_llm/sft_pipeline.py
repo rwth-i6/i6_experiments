@@ -11,7 +11,7 @@ independent chain per (scenario, language) cell, sharded, a shared voice stage, 
   corpus:           SftDataReport (bounds -> flags, duplicates, voice reuse, the mix); ``mix_train_data``: the
                     training mix, ``[(cell dataset, weight)]`` from a scenario and a language weight
 
-Seed ``k`` of a cell depends only on (scenario, language, seed, k) (``sft_dialogues.make_seeds``), so shard ``k`` is
+Seed ``k`` of a cell depends only on (scenario, language, seed, k) (``sft.seeds.make_seeds``), so shard ``k`` is
 the same job whatever the cell's size: a bigger cell adds shards. Changing one scenario (its
 ``SCENARIO_VERSIONS`` entry) or one cell's size re-hashes only that cell's jobs (its groups'); a weight reaches only
 the report and the mix. Global inputs re-hash every cell on purpose: the writer (``WRITER_VERSION``, its settings), the TTS
@@ -33,7 +33,14 @@ from dataclasses import dataclass, field
 
 from sisyphus import Job, Task, tk
 
-from . import sft_dialogues as sd
+from .common import resume_json
+from .sft.checks.text import _SCRIPT, _foreign_ok, _script_ok
+from .sft.langs import LANGS, LOCALES
+from .sft.requests import SCENARIO_SMOOTHING, request_eligible
+from .sft.scenarios import SCENARIO_SOURCES, SCENARIOS
+from .sft.sources import _NSFW, _persona_text_clean
+from .sft.voices import voice_prompt_texts
+from .sft_dialogues import SftDesignVoices, SftSeeds, SftWriteDialogues
 
 __all__ = [
     "SftCastVoices",
@@ -166,7 +173,7 @@ def voice_text_problem(text: str, lang: str) -> str | None:
         return "length"
     if lang in ("zh", "ru") and re.search(r"[A-Za-z]", text):
         return "Latin letters"
-    if not sd._foreign_ok(text, lang) or not sd._script_ok(text, lang):
+    if not _foreign_ok(text, lang) or not _script_ok(text, lang):
         return "script"
     return None
 
@@ -192,8 +199,8 @@ def write_voice_texts(personas: list[dict], langs: list[str], n: int, seed: int,
         per = personas[rng.randrange(len(personas))]
         lo, hi = VT_ASK["zh" if lang == "zh" else "*"]
         length = f"{lo} to {hi} Chinese characters" if lang == "zh" else f"{lo} to {hi} words"
-        msg = VT_PROMPT.format(language=sd.LANGS[lang], place=rng.choice(sd.LOCALES[lang]),
-                               persona=sd._persona_text_clean(per["text"]), length=length)  # fmt: skip
+        msg = VT_PROMPT.format(language=LANGS[lang], place=rng.choice(LOCALES[lang]),
+                               persona=_persona_text_clean(per["text"]), length=length)  # fmt: skip
         why = None
         messages = [{"role": "system", "content": VT_SYSTEM}, {"role": "user", "content": msg}]
         for t in range(max_tries):
@@ -351,8 +358,8 @@ class SftParlerVoices(Job):
 
         w, here = self.out_work.get(), os.path.dirname(os.path.abspath(__file__))
         # a retry resumes from a complete manifest without re-reading the texts; a cut one is rebuilt
-        sd.resume_json(f"{w}/jobs.json", lambda: parler_jobs(
-            sd.voice_prompt_texts(self.texts.get(), ["en"])["en"], self.n_per_gender, self.seed))  # fmt: skip
+        resume_json(f"{w}/jobs.json", lambda: parler_jobs(
+            voice_prompt_texts(self.texts.get(), ["en"])["en"], self.n_per_gender, self.seed))  # fmt: skip
         subprocess.run([self.parler_python.get(), f"{here}/sft_parler_voices.py", w], check=True)
         subprocess.run([self.annotate_python.get(), f"{here}/sft_voice_design.py", "check", w, self.asr_model],
                        check=True)  # fmt: skip
@@ -408,7 +415,7 @@ def build_voice_pool(*, personas: tk.Path, env: dict, langs: list[str], n_assist
     n_texts = 2 * (n_assistant + n_user + n_parler)
     texts = SftVoiceTexts(personas=personas, langs=langs, n=n_texts, seed=seed, model=writer_model,
                           vllm_args=vllm_args)  # fmt: skip
-    design = sd.SftDesignVoices(tts_python=env["qwen3_tts"], annotate_python=env["annotate"], texts=texts.out_texts,
+    design = SftDesignVoices(tts_python=env["qwen3_tts"], annotate_python=env["annotate"], texts=texts.out_texts,
                                 langs=langs, n_assistant=n_assistant, n_user=n_user, seed=seed, region=region)  # fmt: skip
     sources = [design.out_dir]
     if n_parler:
@@ -482,7 +489,7 @@ TAG_SCHEMA = {
 
 def tag_messages(text: str, lang: str) -> list[dict]:
     return [{"role": "system", "content": TAG_SYSTEM},
-            {"role": "user", "content": f"MESSAGE ({sd.LANGS[lang]}):\n{text}"}]  # fmt: skip
+            {"role": "user", "content": f"MESSAGE ({LANGS[lang]}):\n{text}"}]  # fmt: skip
 
 
 def tag_row(row: dict, lang: str, answer: dict | None) -> dict:
@@ -508,7 +515,7 @@ def tag_requests(rows: list[dict], lang: str, url: str, model: str, workers: int
     client = OpenAI(api_key=os.getenv("OPENAI_API_KEY", "nothing"), base_url=url, timeout=600)
 
     def one(row):
-        if sd._NSFW.search(row["text"]):
+        if _NSFW.search(row["text"]):
             return tag_row(row, lang, None)
         err = None
         for t in range(3):
@@ -528,9 +535,9 @@ def tag_requests(rows: list[dict], lang: str, url: str, model: str, workers: int
     ok = [r for r in out if not r.get("error")]
     stats = {"rows": len(out), "errors": len(out) - len(ok), "wall_s": round(time.time() - t0, 1),
              "by_source": dict(Counter(str(r.get("source")) for r in out)),
-             "eligible": sum(sd.request_eligible(r) for r in ok),
-             "share_w_ge_05": {k: round(sum(r["weights"][k] >= 0.5 for r in ok if sd.request_eligible(r))
-                                        / max(1, sum(sd.request_eligible(r) for r in ok)), 3) for k in TAG_TYPES},
+             "eligible": sum(request_eligible(r) for r in ok),
+             "share_w_ge_05": {k: round(sum(r["weights"][k] >= 0.5 for r in ok if request_eligible(r))
+                                        / max(1, sum(request_eligible(r) for r in ok)), 3) for k in TAG_TYPES},
              "flags": {f: sum(r["flags"][f] for r in ok) for f in TAG_FLAGS}}  # fmt: skip
     return out, stats
 
@@ -599,7 +606,7 @@ class SftTagRequests(Job):
 
 
 def cast_voices(rows: list[dict], index: dict, parler_share: float) -> list[dict]:
-    """Each written dialogue's ``voices`` (``<lang>/<role>/<gender>/rng_v``, ``sft_dialogues.to_tts_dialogue``) made
+    """Each written dialogue's ``voices`` (``<lang>/<role>/<gender>/rng_v``, ``sft.write.to_tts_dialogue``) made
     concrete from the pool ``index`` (``SftVoicePool``): per dialogue and role its own random stream (dialogue id +
     role), so a draw depends on nothing else; a pool with Parler voices (English users) takes one with probability
     ``parler_share``. Adds ``sft_id`` (the writer's id; the TTS names rows itself)."""
@@ -698,8 +705,8 @@ def dialogue_stats(row: dict, max_err: dict) -> tuple[dict, list[str]]:
         if sp in voice and voice[sp].split("/")[0] != lg:
             timbre_s += s
         letters = [c for c in txt if c.isalpha()]
-        if len(letters) >= 3 and lg in sd._SCRIPT:
-            script_bad += sum(bool(sd._SCRIPT[lg].match(c)) for c in letters) < 0.8 * len(letters)
+        if len(letters) >= 3 and lg in _SCRIPT:
+            script_bad += sum(bool(_SCRIPT[lg].match(c)) for c in letters) < 0.8 * len(letters)
         e = segs["err"][k]
         if e is not None and not math.isnan(e):
             errs.append(float(e))
@@ -823,7 +830,7 @@ def _cell_row(lg: str, c: dict) -> dict:
         "silent_turns": sum(x["silent_turns"] for x in d), "empty_turns": sum(x["empty_turns"] for x in d),
         "own_lang_share": round(own, 3) if single else None,
         "timbre_share": round(sum(x["timbre_s"] for x in d) / tot_s, 3),
-        "lang_share": {k: round(sum(x["lang_s"].get(k, 0.0) for x in d) / tot_s, 3) for k in sd.LANGS},
+        "lang_share": {k: round(sum(x["lang_s"].get(k, 0.0) for x in d) / tot_s, 3) for k in LANGS},
         "dup_opening": round(1 - len(set(openings)) / max(1, len(openings)), 3),
     }  # fmt: skip
     return r
@@ -1030,56 +1037,86 @@ def persona_rows(rows: dict, lang: str):
     return rows.get(("personas", lang), rows[("personas", "en")])
 
 
-def build_sft_corpus(*, name: str, rows: dict, env: dict, cell_seeds: int, shard_seeds: int, seed: int,
-                     writer: dict, tts: dict, voices: dict, scenario_weights: dict, lang_weights: dict,
-                     tagger: dict, fallback: dict | None = None, scenario_smoothing: float = sd.SCENARIO_SMOOTHING,
-                     group: str = "cell", shards_per_job: int = 1,
-                     job_hours: dict | None = None,
-                     cell_sizes: dict | None = None,
-                     scenarios: list[str] | None = None, langs: list[str] | None = None) -> SftCorpus:  # fmt: skip
-    """Every (scenario, language) cell: ``cell_seeds`` seeds (``cell_sizes`` overrides per ``(scenario, lang)``) in
-    shards of ``shard_seeds``, each its own seeds -> cast -> stats chain, written and spoken in GPU jobs over
-    :func:`job_groups` (``group``, ``shards_per_job``; one output per shard; ``job_hours``: their SLURM time,
-    ``{"write", "tts"}``, not hashed: a short request backfills); the shared voice pool (``voices``:
-    :func:`build_voice_pool`'s arguments + ``parler_share``); the report and the mix from the weights.
+def _cell_sources(sc: str, lg: str, rows: dict, seed_sources: dict, tags: dict, fallback: dict | None) -> dict:
+    """The sources of one cell's seeds: its language's tagged requests (and the fallback language's), its personas,
+    and each of ``seed_sources`` its scenario reads (a cell never gets one it does not read).
 
-    ``rows``: ``{(source, lang): SftSourceRows.out_rows}`` (:func:`request_rows`: a language's request pool;
-    :func:`persona_rows`: its personas, else the English ones; the voice texts read the English personas);
-    ``env``: interpreters ``chatterbox``, ``annotate``, ``parakeet``, ``qwen3_tts``, ``parler`` and ``ffmpeg``;
-    ``writer`` / ``tts``: ``SftWriteDialogues`` / ``ChatterboxInferenceV2`` settings; ``tagger``: ``SftTagRequests``
-    settings (one job per language over its request pool); ``fallback``: ``{lang: other lang}``, a cell's request draw
-    continues into the other language's pool (German: its usable pool is small); ``scenario_smoothing``: the uniform
-    share mixed into each request's scenario distribution (``sft_dialogues.request_prob``)."""
+    :param rows: ``{(source, lang): SftSourceRows.out_rows}``.
+    :param seed_sources: ``{SftSeeds source key: rows source name}``.
+    :param tags: ``{lang: SftTagRequests}``.
+    :param fallback: ``{lang: other lang}`` whose tagged requests the cell draws after its own.
+    :return: ``SftSeeds``' ``sources``: ``{"tagged", "personas", <seed_sources keys>, "tagged_fallback"?: path}``.
+    """
+    src = {"tagged": tags[lg].out_tags, "personas": persona_rows(rows, lg)}
+    for key, source in seed_sources.items():
+        if key in SCENARIO_SOURCES[sc] and (r := rows.get((source, lg))) is not None:
+            src[key] = r
+    if (fallback or {}).get(lg):
+        src["tagged_fallback"] = tags[fallback[lg]].out_tags
+    return src
+
+
+def build_sft_corpus(*, name: str, rows: dict, seed_sources: dict | None = None, env: dict, cell_seeds: int,
+                     shard_seeds: int, seed: int, writer: dict, tts: dict, voices: dict, scenario_weights: dict,
+                     lang_weights: dict, tagger: dict, fallback: dict | None = None,
+                     scenario_smoothing: float = SCENARIO_SMOOTHING, group: str = "cell", shards_per_job: int = 1,
+                     job_hours: dict | None = None,
+                     cell_sizes: dict | None = None, scenarios: list[str] | None = None,
+                     langs: list[str] | None = None) -> SftCorpus:  # fmt: skip
+    """Build the SFT dialogue corpus: per (scenario, language) cell, shards of seeds -> writer -> voice cast -> TTS ->
+    stats; the shared voice pool; the cells' datasets, the training mix and the report.
+
+    :param rows: ``{(source, lang): SftSourceRows.out_rows}``: a language's request pool (``request_rows``) and
+        personas (``persona_rows``: its own, else the English ones, which the voice texts read too).
+    :param seed_sources: the seeds' other sources, ``{SftSeeds source key: rows source}`` (e.g. ``{"wikipedia":
+        "wikipedia", "risky": "wildchat_risky"}``); a cell gets one only if its scenario reads it. None: none.
+    :param env: interpreters ``chatterbox``, ``annotate``, ``parakeet``, ``qwen3_tts``, ``parler`` and ``ffmpeg``.
+    :param cell_seeds: seeds per cell (``cell_sizes``: per ``(scenario, lang)`` overrides), in shards of
+        ``shard_seeds``.
+    :param writer: ``SftWriteDialogues`` settings; ``tts``: ``ChatterboxInferenceV2`` settings (+ ``max_err``).
+    :param voices: :func:`build_voice_pool`'s arguments + ``parler_share``.
+    :param tagger: ``SftTagRequests`` settings (one job per language over its request pool).
+    :param fallback: ``{lang: other lang}``: a cell's request draw continues into the other language's pool (German:
+        its usable pool is small).
+    :param scenario_smoothing: the uniform share mixed into each request's scenario distribution
+        (``sft.requests.request_prob``).
+    :param group: with ``shards_per_job``, which shards one GPU job writes and speaks (:func:`job_groups`; one output
+        per shard).
+    :param job_hours: SLURM hours of the ``tag`` / ``write`` / ``tts`` jobs (not hashed: a short request backfills).
+    :return: the jobs and outputs (``SftCorpus``).
+    """
     from ..jobs.hf import HfMergeShards
     from .tts import ChatterboxInferenceV2
 
-    scenarios, langs = list(scenarios or sd.SCENARIOS), list(langs or sd.LANGS)
+    scenarios, langs = list(scenarios or SCENARIOS), list(langs or LANGS)
+    seed_sources = dict(seed_sources or {})
+    assert not set(seed_sources) & {"tagged", "personas", "tagged_fallback"}, f"seed_sources {seed_sources}: built here"
     assert set(scenarios) <= set(scenario_weights) and set(langs) <= set(lang_weights), "a cell without a weight"
     pool = build_voice_pool(personas=rows[("personas", "en")], env=env, langs=langs, **voices)
     out = SftCorpus(pool=pool)
-    max_err = dict(tts.get("max_err") or {"*": 0.1})
+
+    # the request tagger: one job per language a cell draws from
     tag_langs = sorted(set(langs) | set((fallback or {}).values()))
-    tags = {lg: SftTagRequests(rows=request_rows(rows, lg), lang=lg, **tagger) for lg in tag_langs}
+    out.tags = {lg: SftTagRequests(rows=request_rows(rows, lg), lang=lg, **tagger) for lg in tag_langs}
     if job_hours and "tag" in job_hours:
-        for t in tags.values():
+        for t in out.tags.values():
             t.rqmt = {**t.rqmt, "time": job_hours["tag"]}
+
+    # the seeds: one SftSeeds job per shard of each cell
     seeds = {}  # (scenario, lang, k) -> SftSeeds
     for sc in scenarios:
         for lg in langs:
-            src = {"tagged": tags[lg].out_tags, "personas": persona_rows(rows, lg)}
-            if (s_w := rows.get(("wikipedia", lg))) is not None:
-                src["wikipedia"] = s_w
-            if "risky" in sd.SCENARIO_SOURCES[sc] and (s_r := rows.get(("wildchat_risky", lg))) is not None:
-                src["risky"] = s_r  # only where read: the other cells' hashes stay
-            if (fallback or {}).get(lg):
-                src["tagged_fallback"] = tags[fallback[lg]].out_tags
+            src = _cell_sources(sc, lg, rows, seed_sources, out.tags, fallback)
             for start, n in shard_ranges((cell_sizes or {}).get((sc, lg), cell_seeds), shard_seeds):
-                seeds[(sc, lg, start // shard_seeds)] = sd.SftSeeds(scenario=sc, lang=lg, n=n, start=start, seed=seed,
-                                                                    sources=src, scenario_smoothing=scenario_smoothing)  # fmt: skip
-    out.tags = tags
+                seeds[(sc, lg, start // shard_seeds)] = SftSeeds(scenario=sc, lang=lg, n=n, start=start, seed=seed,
+                                                                 sources=src,
+                                                                 scenario_smoothing=scenario_smoothing)  # fmt: skip
+
+    # per job group: one writer and one TTS job over its shards, a voice cast and the stats per shard
+    max_err = dict(tts.get("max_err") or {"*": 0.1})
     shard_jobs = {}
     for grp in job_groups(list(seeds), group, shards_per_job):
-        write = sd.SftWriteDialogues(seeds=[seeds[s].out_seeds for s in grp], per_input=True, **writer)
+        write = SftWriteDialogues(seeds=[seeds[s].out_seeds for s in grp], per_input=True, **writer)
         casts = [SftCastVoices(written=write.out_hfs[i], pool=pool.out_index, parler_share=voices["parler_share"])
                  for i in range(len(grp))]  # fmt: skip
         speech = ChatterboxInferenceV2(venv_python_path=env["chatterbox"], annotate_python_path=env["annotate"],
@@ -1098,6 +1135,8 @@ def build_sft_corpus(*, name: str, rows: dict, env: dict, cell_seeds: int, shard
                                   max_err=max_err)  # fmt: skip
             shard_jobs[(sc, lg, k)] = {"seeds": seeds[(sc, lg, k)], "write": write, "cast": casts[i], "tts": speech,
                                        "part": i, "stats": stats}  # fmt: skip
+
+    # the cells' datasets (their shards linked), the training mix and the report
     for (sc, lg, _k), j in sorted(shard_jobs.items()):
         out.shards.setdefault((sc, lg), []).append(j)
     for c, js in out.shards.items():

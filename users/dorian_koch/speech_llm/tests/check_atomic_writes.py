@@ -4,7 +4,7 @@ A kill mid-write left a truncated file under its final name, and the resume then
 ``seamless_download_main`` (a half-written FLAC with a header-only duration flowed into the RL codes) and Fisher's
 ``FisherSphToWav`` (a short ``B.wav``, zero-padded later). Source check on both writers (2026-10-29); can fail: the
 pre-fix seamless writer is flagged. ``RlDesignVoices`` (2026-12-01) reused a ``jobs.json`` cut by a kill, so every
-retry failed: it now goes through ``sft_dialogues.ensure_json``, driven here on a truncated file (rewritten, valid)
+retry failed: it now goes through ``common.ensure_json``, driven here on a truncated file (rewritten, valid)
 and through a write killed midway (``_CrashJson``: no file, or the old one, under the final name, no temp left);
 can fail: the pre-fix "exists = done" rule keeps the truncated file, a direct write leaves a cut file
 (``--mutant direct_write`` puts it in place of the real function: the guard fails). ``resume_json`` (2026-12-02):
@@ -41,10 +41,12 @@ def missing(src: str, patterns) -> list:
 
 
 SFT_DIALOGUES = "recipe/i6_experiments/users/dorian_koch/speech_llm/sft_dialogues.py"
+#: where ``ensure_json`` / ``resume_json`` are defined (lifted from the source below)
+COMMON = "recipe/i6_experiments/users/dorian_koch/speech_llm/common.py"
 SITES[SFT_DIALOGUES] = [r'resume_json\(f"\{w\}/jobs\.json", build\)']
 #: ``SftParlerVoices`` (2026-12-02): its "exists = done" jobs.json was left 0-byte by a run that never finished
 SITES["recipe/i6_experiments/users/dorian_koch/speech_llm/sft_pipeline.py"] = [
-    r'sd\.resume_json\(\s*f"\{w\}/jobs\.json"'
+    r'resume_json\(\s*f"\{w\}/jobs\.json"'
 ]
 
 
@@ -57,18 +59,18 @@ def ensure_json(path, obj):
 
 
 def real_ensure_json(json_mod=json):
-    """``sft_dialogues.ensure_json`` itself, lifted from the source (the module imports sisyphus), its ``json`` being
+    """``common.ensure_json`` itself, lifted from the source (the module imports sisyphus), its ``json`` being
     ``json_mod``; ``--mutant direct_write``: a direct write to the final name instead."""
     ns = {"json": json_mod, "os": os}
     if MUTANT == "direct_write":
         exec(DIRECT_WRITE, ns)
         return ns["ensure_json"]
-    exec(compile(ast.Module(_lift("ensure_json"), []), SFT_DIALOGUES, "exec"), ns)
+    exec(compile(ast.Module(_lift("ensure_json"), []), COMMON, "exec"), ns)
     return ns["ensure_json"]
 
 
 def _lift(*names) -> list:
-    with open(SFT_DIALOGUES) as f:
+    with open(COMMON) as f:
         tree = ast.parse(f.read())
     return [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
 
@@ -82,10 +84,10 @@ def resume_json(path, build):
 
 
 def real_resume_json():
-    """``sft_dialogues.resume_json`` (with its ``ensure_json``) lifted from the source; ``--mutant always_rebuild``:
+    """``common.resume_json`` (with its ``ensure_json``) lifted from the source; ``--mutant always_rebuild``:
     the reviewed-out version that rebuilt the manifest on every retry."""
     ns = {"json": json, "os": os}
-    exec(compile(ast.Module(_lift("ensure_json", "resume_json"), []), SFT_DIALOGUES, "exec"), ns)
+    exec(compile(ast.Module(_lift("ensure_json", "resume_json"), []), COMMON, "exec"), ns)
     if MUTANT == "always_rebuild":
         exec(ALWAYS_REBUILD, ns)
     return ns["resume_json"]

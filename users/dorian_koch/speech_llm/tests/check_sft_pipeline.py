@@ -44,13 +44,15 @@ from sisyphus import tk  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm import sft_dialogues as sd  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm import sft_pipeline as sp  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.sft import langs, scenarios, seeds  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.sft import write as wr  # noqa: E402
 
-SC_W = {sc: 1.0 for sc in sd.SCENARIOS}
-LG_W = {lg: 1.0 for lg in sd.LANGS}
+SC_W = {sc: 1.0 for sc in scenarios.SCENARIOS}
+LG_W = {lg: 1.0 for lg in langs.LANGS}
 
 
 def _rows():
-    return {(s, lg): tk.Path(f"/tmp/sft_guard/{s}_{lg}.jsonl") for s in ("wikipedia", "wildchat", "wildchat_risky") for lg in sd.LANGS} | {
+    return {(s, lg): tk.Path(f"/tmp/sft_guard/{s}_{lg}.jsonl") for s in ("wikipedia", "wildchat", "wildchat_risky") for lg in langs.LANGS} | {
         ("personas", "en"): tk.Path("/tmp/sft_guard/personas_en.jsonl")}  # fmt: skip
 
 
@@ -62,6 +64,7 @@ VOICES = {"n_assistant": 4, "n_user": 6, "n_parler": 3, "parler_share": 0.3}
 
 def _build(**over):
     kw = {"name": "guard", "rows": _rows(), "env": ENV, "cell_seeds": 32, "shard_seeds": 16, "seed": 100,
+          "seed_sources": {"wikipedia": "wikipedia", "risky": "wildchat_risky"},
               "writer": {"model": "m", "review": 1}, "tts": {"tts_model": "qwen3", "code_switch": "segments"},
               "voices": VOICES, "scenario_weights": SC_W, "lang_weights": LG_W, "tagger": {"model": "m"},
               "fallback": {"de": "en"}}  # fmt: skip
@@ -103,17 +106,17 @@ def check_grouping() -> list[str]:
         mixed = {j: cs for j, cs in _cells_per_job(c).items() if len(cs) > 1}
         if mixed:
             bad.append(f"{name}: a GPU job holds several cells: {sorted(mixed.values(), key=str)[:2]}")
-    n = len({j for j, cs in _cells_per_job(lang).items() if len(cs) == len(sd.SCENARIOS)})
-    if n != 2 * len(sd.LANGS):  # one writer + one TTS job per language
-        bad.append(f"language grouping: {n} GPU jobs hold a whole language, want {2 * len(sd.LANGS)}")
+    n = len({j for j, cs in _cells_per_job(lang).items() if len(cs) == len(scenarios.SCENARIOS)})
+    if n != 2 * len(langs.LANGS):  # one writer + one TTS job per language
+        bad.append(f"language grouping: {n} GPU jobs hold a whole language, want {2 * len(langs.LANGS)}")
     # a grouped writer: each shard written from exactly its own seeds
     lists = [[{"id": f"s{i}_{k}"} for k in range(3 + i)] for i in range(3)]
 
     def fake(seeds, workers):
         return [{"id": x["id"], "text": x["id"][::-1]} for x in seeds], {"n": len(seeds)}
 
-    together = sd.write_groups(lists, fake, 64)
-    alone = [sd.write_groups([x], fake, 64)[0] for x in lists]
+    together = wr.write_groups(lists, fake, 64)
+    alone = [wr.write_groups([x], fake, 64)[0] for x in lists]
     if together != alone:
         bad.append("a grouped writer's shard output differs from the shard written alone")
     bad += _check_tts_groups()
@@ -167,7 +170,7 @@ def check_independence() -> list[str]:
     bad = []
     base = _build()
     a = _cell_ids(base)
-    if len(a) != len(sd.SCENARIOS) * len(sd.LANGS) or any(len(v) != 3 for v in a.values()):
+    if len(a) != len(scenarios.SCENARIOS) * len(langs.LANGS) or any(len(v) != 3 for v in a.values()):
         bad.append(f"expected 32 cells of 2 shards + merge, got {len(a)} cells")
     old = dict(sd.SCENARIO_VERSIONS)
     try:
@@ -186,7 +189,7 @@ def check_independence() -> list[str]:
     finally:
         sp.TAG_VERSION = tv
     moved = sorted(c for c in a if a[c] != t[c])
-    if moved != sorted(c for c in a if c[0] in sd.REQUEST_SCENARIOS):
+    if moved != sorted(c for c in a if c[0] in scenarios.REQUEST_SCENARIOS):
         bad.append(f"a TAG_VERSION bump moved {len(moved)} cells, want every request-drawing cell (not grounded)")
     g = _cell_ids(_build(cell_sizes={("tutor", "de"): 64}))
     moved = sorted(c for c in a if a[c] != g[c])
@@ -213,7 +216,8 @@ def check_sources() -> list[str]:
     ca, cb = _cell_ids(a), _cell_ids(b)
     moved = sorted(c for c in ca if ca[c] != cb[c])
     if moved != sorted(c for c in ca if c[1] == "de"):
-        bad.append(f"German sources moved {len(moved)} cells, want the {len(sd.SCENARIOS)} German ones: {moved[:4]}")
+        n = len(scenarios.SCENARIOS)
+        bad.append(f"German sources moved {len(moved)} cells, want the {n} German ones: {moved[:4]}")
     tags = sorted(lg for lg in a.tags if a.tags[lg]._sis_id() != b.tags[lg]._sis_id())
     if tags != ["de"]:
         bad.append(f"German sources moved the tag jobs of {tags}")
@@ -238,7 +242,7 @@ def _fake_rows():
     ]
     flags = {"needs_document": False, "needs_business_facts": False, "unsafe": False, "not_speakable": False}
     out = {"personas": per}
-    for lg in sd.LANGS:
+    for lg in langs.LANGS:
         out[f"wikipedia_{lg}"] = [{"id": f"w{i}", "title": f"T{i}", "text": f"passage {i} " * 30} for i in range(50)]
         out[f"tagged_{lg}"] = [{"id": f"c{lg}{i}", "lang": lg, "text": f"how do I cook rice number {rng.randrange(999)}",
                                 "gist": f"cooking rice {i}", "flags": flags,
@@ -253,12 +257,12 @@ def check_shards() -> list[str]:
     if sp.shard_ranges(64, 16)[:2] != sp.shard_ranges(32, 16) or sp.shard_ranges(40, 16)[-1] != (32, 8):
         bad.append(f"shard_ranges {sp.shard_ranges(64, 16)} / {sp.shard_ranges(40, 16)}")
     fr = _fake_rows()
-    for sc in sd.SCENARIOS:
+    for sc in scenarios.SCENARIOS:
         for lg in ("en", "zh"):
             rows = {"personas": fr["personas"], "wikipedia": fr[f"wikipedia_{lg}"], "tagged": fr[f"tagged_{lg}"],
                     "risky": fr[f"risky_{lg}"]}
-            whole = sd.make_seeds(sc, lg, 12, 100, rows)
-            parts = sd.make_seeds(sc, lg, 6, 100, rows) + sd.make_seeds(sc, lg, 6, 100, rows, start=6)
+            whole = seeds.make_seeds(sc, lg, 12, 100, rows)
+            parts = seeds.make_seeds(sc, lg, 6, 100, rows) + seeds.make_seeds(sc, lg, 6, 100, rows, start=6)
             if json.dumps(whole, sort_keys=True) != json.dumps(parts, sort_keys=True):
                 bad.append(f"{sc}/{lg}: seeds of two shards differ from the whole cell's")
                 break
@@ -269,12 +273,12 @@ def check_shards() -> list[str]:
 
 def check_mix() -> list[str]:
     bad = []
-    cells = [(sc, lg) for sc in sd.SCENARIOS for lg in sd.LANGS]
+    cells = [(sc, lg) for sc in scenarios.SCENARIOS for lg in langs.LANGS]
     w = sp.mix_weights(cells, SC_W, LG_W)
     if any(abs(v - 1 / len(cells)) > 1e-12 for v in w.values()) or len(w) != len(cells):
         bad.append(f"equal weights do not give 1/{len(cells)} each: {sorted(set(w.values()))}")
     w = sp.mix_weights(cells, {**SC_W, "tutor": 3.0, "help": 0.0}, {**LG_W, "zh": 2.0})
-    z = (len(sd.SCENARIOS) - 2 + 3) * (3 + 2)  # scenario sum (tutor 3, help 0, the rest 1) x language sum
+    z = (len(scenarios.SCENARIOS) - 2 + 3) * (3 + 2)  # scenario sum (tutor 3, help 0, the rest 1) x language sum
     if ("help", "en") in w or abs(w[("tutor", "zh")] - 6 / z) > 1e-12 or abs(w[("chitchat", "en")] - 1 / z) > 1e-12:
         bad.append(
             f"weights not scenario x language: tutor/zh {w.get(('tutor', 'zh'))}, help/en {w.get(('help', 'en'))}"
@@ -293,7 +297,7 @@ def check_mix() -> list[str]:
     return bad
 
 
-INDEX = {f"{lg}/{r}/{g}": {"vd": [f"vd_{lg}_{r}_{g}_{k}" for k in range(5)]} for lg in sd.LANGS
+INDEX = {f"{lg}/{r}/{g}": {"vd": [f"vd_{lg}_{r}_{g}_{k}" for k in range(5)]} for lg in langs.LANGS
          for r in ("assistant", "user") for g in ("female", "male")}  # fmt: skip
 for _g in ("female", "male"):
     INDEX[f"en/user/{_g}"]["parler"] = [f"parler_en_user_{_g}_{k}" for k in range(3)]
@@ -302,7 +306,7 @@ for _g in ("female", "male"):
 def _written(n):
     out = []
     for i in range(n):
-        lg = list(sd.LANGS)[i % 4]
+        lg = list(langs.LANGS)[i % 4]
         g = ("female", "male")[i % 2]
         d = {
             "lang": lg,
@@ -498,7 +502,7 @@ class _Patch:
             setattr(self.obj, k, v)
 
 
-_make_seeds = sd.make_seeds
+_make_seeds = seeds.make_seeds
 _cast = sp.cast_voices
 
 
@@ -545,7 +549,7 @@ def check_tts_mem() -> list[str]:
 
 
 MUTANTS = {
-    "seeds keyed by the shard's own index": (check_shards, sd,
+    "seeds keyed by the shard's own index": (check_shards, seeds,
                                              {"make_seeds": lambda sc, lg, n, seed, rows, start=0: _make_seeds(sc, lg, n, seed, rows)}),
     "one shard per cell": (check_independence, sp, {"shard_ranges": lambda n, size: [(0, n)]}),
     "one version for all scenarios": (check_independence, sd.SftSeeds, {"hash": classmethod(_global_version_hash)}),
@@ -553,7 +557,7 @@ MUTANTS = {
     "voices from one stream per shard": (check_cast, sp, {"cast_voices": _shared_stream_cast}),
     "cell grouping by language": (check_grouping, sp,
                                   {"job_groups": lambda sh, group="cell", per_job=1: _job_groups(sh, "language", per_job)}),
-    "every shard written from the group's seeds": (check_grouping, sd,
+    "every shard written from the group's seeds": (check_grouping, wr,
                                                    {"write_groups": lambda lists, fn, w: [fn([x for lst in lists for x in lst], w) for _ in lists]}),
     "TTS ids counted across the group": (check_grouping, __import__("i6_experiments.users.dorian_koch.speech_llm.tts",
                                                                     fromlist=["tts"]), {"split_group_output": _split_ids_across}),

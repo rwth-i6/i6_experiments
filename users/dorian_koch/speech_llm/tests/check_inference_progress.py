@@ -343,8 +343,7 @@ def _calls(fn, name: str, inside: str | None = None) -> bool:
     return any(isinstance(c, ast.Call) and getattr(c.func, "id", "") == name for s in scope for c in ast.walk(s))
 
 
-assert "ticks=" in _code(SftWriteDialogues.run), "SftWriteDialogues.run: no ticks"
-assert "ticks=ticks" in _code(SftWriteDialogues._run_per_input), "SftWriteDialogues per_input: no ticks"
+assert "ticks=ticks" in _code(SftWriteDialogues.run), "SftWriteDialogues.run: no ticks"
 assert "progress_watcher(" in _code(HumDialInference._run), "HumDialInference._run: no watcher"
 assert "progress_watcher(" in _code(HumDialTranscribe._run), "HumDialTranscribe._run: no watcher"
 assert _calls(LLMGrading.run, "tick_progress", inside="grade_fn"), "LLMGrading grade_fn never ticks"

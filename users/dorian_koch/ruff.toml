@@ -170,7 +170,6 @@ max-statements = 80
 # E501 LEGACY (shrinks only): files over 120 columns when E501 was enabled (2026-12-05); count = lines at that time.
 # Fix a file's long lines, then delete its line; new files never get one. Files already listed above carry E501 in their list.
 # 95  **/dorian_koch/speech_llm/selfplay_bench.py (E501 added to its line above)
-"**/dorian_koch/speech_llm/sft_dialogues.py" = ["E501"]  # 51
 "**/dorian_koch/speech_llm/tests/check_sft_writer_rules.py" = ["E501"]  # 46
 "**/full_duplex/sis_recipe/doriank/track_rl_v2.py" = ["E501"]  # 42
 "**/full_duplex/sis_recipe/doriank/track_persona_rl.py" = ["E501"]  # 36
@@ -198,7 +197,7 @@ max-statements = 80
 # 11  **/full_duplex/moshi_family/personaplex/train_data.py (E501 added to its line above)
 "**/full_duplex/moshi_family/rl/tests/test_input_clip.py" = ["E501"]  # 11
 "**/full_duplex/sis_recipe/doriank/track_haru_isft.py" = ["E501"]  # 11
-"**/dorian_koch/speech_llm/sft_pipeline.py" = ["E501"]  # 10
+"**/dorian_koch/speech_llm/sft_pipeline.py" = ["E501"]  # 9
 "**/dorian_koch/speech_llm/tests/check_ppx_fsdp.py" = ["E501"]  # 10
 "**/dorian_koch/speech_llm/tests/check_review_train_knobs.py" = ["E501"]  # 10
 "**/dorian_koch/speech_llm/tests/check_salad_distill.py" = ["E501"]  # 10
