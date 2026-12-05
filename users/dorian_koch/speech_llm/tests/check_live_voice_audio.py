@@ -1,4 +1,4 @@
-"""Guard: the live PersonaPlex core conditions on voice AUDIO by default (user decision 2026-12-01: voices from Mimi
+"""Guard: the live PersonaPlex core conditions on voice AUDIO by default (voices from Mimi
 codes of a clip, never PersonaPlex's stored ``.pt`` embeddings).
 
 Through the REAL ``personaplex.live.build_live_core`` (its ``PersonaPlexModel`` swapped for the tiny random LM of
@@ -11,7 +11,7 @@ Through the REAL ``personaplex.live.build_live_core`` (its ``PersonaPlexModel`` 
      encode (``persona_voice_codes.encode_voice_file`` on a fresh Mimi), no ``.pt`` embedding is loaded, and the
      session record says how many frames were encoded and the sha256 of the bytes encoded;
   3. the encode is single-pass and one frame per Mimi call (every ``encode`` call of the adapter's voice Mimi gets
-     ``[1, 1, frame]``): never the multi-frame streaming encode (CLAUDE.md trap); the model's own Mimi -- streaming
+     ``[1, 1, frame]``): never the multi-frame streaming encode (wrong for voices: use the offline encode); the model's own Mimi -- streaming
      at batch 2 here -- is not touched (a voice is encoded at batch 1 whatever the model streams at);
   4. the server resolves ``wav:`` (record: file + digest) and refuses a missing file; a missing DEFAULT clip fails
      the server at start-up (``_page_voice``), not every conversation;

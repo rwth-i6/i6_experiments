@@ -62,7 +62,7 @@ class DownloadArchive(Job):
 
     def tasks(self):
         # resume=: an interrupted transfer is rescheduled by Sisyphus itself and continues from the
-        # bytes already on disk. Per CLAUDE.md, do NOT clear this with `hpc-rerun --include-interrupted`.
+        # bytes already on disk. Do NOT clear this with `hpc-rerun --include-interrupted`.
         yield Task("run", resume="run", rqmt=self.rqmt)
 
     def _sha256(self, path: str) -> str:

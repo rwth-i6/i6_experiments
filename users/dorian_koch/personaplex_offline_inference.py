@@ -14,8 +14,7 @@ Two modes, matching how the benchmark jobs invoke it (same driver serves both):
 
 PersonaPlex inference is inherently single-stream (LMGen `streaming_forever(1)`), so the
 shared `--batch_size` is accepted-and-ignored. The model download (`nvidia/personaplex-7b-v1`
-+ voices.tgz) is gated on HF_TOKEN, which jobs inherit from the manager's environment; see
-`projects/2026-01-speech-llm/personaplex.md`.
++ voices.tgz) is gated on HF_TOKEN, which jobs inherit from the manager's environment.
 """
 
 import argparse

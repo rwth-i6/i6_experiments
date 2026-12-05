@@ -1,6 +1,6 @@
 """Guard: every training launcher implements -- or explicitly opts out of -- each common setup piece.
 
-Why (code-map §9, the 2026-09-23 code-sharing review): the five launchers (base Moshi, PersonaPlex,
+Why (a code-sharing review of the launchers): the five launchers (base Moshi, PersonaPlex,
 MoshiRAG, Audex, RL) share ``train_loop`` but each re-implements the SETUP around it, each with a
 different subset. A fix landed in one launcher and silently not in the others, four times over:
 

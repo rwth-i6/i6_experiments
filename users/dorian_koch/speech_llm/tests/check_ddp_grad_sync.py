@@ -22,7 +22,7 @@ Two halves, because either alone is weak:
    half proves the property of DDP; only this half proves *our* code still relies on it. They are
    different claims and the bug lived in the gap between them.
 
-Widened 2026-09-23 (code-map §9, bug 3): PersonaPlex's LM has no ``forward``, and its launcher wrapped
+Widened for a launcher-setup bug: PersonaPlex's LM has no ``forward``, and its launcher wrapped
 the LM in DDP and then called ``core.forward_train`` -- the same bypass, in a launcher the old
 ``moshi_family/*_launcher.py`` glob never scanned. Now:
 

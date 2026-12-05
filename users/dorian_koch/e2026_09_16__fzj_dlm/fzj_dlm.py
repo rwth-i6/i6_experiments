@@ -17,7 +17,6 @@ Import, from the setup root (loads the config, links finished jobs, submits noth
         -c 'import_albert_jobs("dryrun")' -c 'report()'
 
 (``"symlink"`` instead of ``"dryrun"`` to actually link.)
-Project notes: ``projects/2026-09-16-fzj-dlm.md`` in the local remote-setup repo.
 """
 
 from __future__ import annotations
@@ -45,7 +44,7 @@ WINNER_TRAIN_JOB = "i6_core/returnn/training/ReturnnTrainingJob.8iFbool3x3TU"
 #   "off"   -- not built
 #   "smoke" -- built; only the first 4-GPU hypothesis bundle is registered (verify GPU use + outputs first)
 #   "hyps"  -- all hypothesis bundles registered
-#   "train" -- all bundles + the paper-best DLM trained on them (4-GPU DDP), user decision 2026-09-16 22:20
+#   "train" -- all bundles + the paper-best DLM trained on them (4-GPU DDP)
 DLM_DATA_STAGE = "train"
 # TTS-free DLM data + n1024 training on it (dlm_on_winner.get_dlm_task_on_winner(tts_free=True), tts_free.py)
 DLM_TTS_FREE = True
@@ -57,7 +56,7 @@ PSEUDO0H_PILOTS = True
 #   deAudio              -- 9 h German paired audio only (the baseline)
 #   deText+enAudio       -- German text injection + English LS-960 audio (the claim)
 #   deText+deAudio       -- German text injection + 9 h German audio x4, no English audio
-#   deText+enAudio-enSpm -- first deText+enAudio run, INVALID: injection text used the English SPM (§104)
+#   deText+enAudio-enSpm -- first deText+enAudio run, INVALID: injection text used the English SPM
 #   deText-only          -- German text injection, no audio at all (dropped, RETURNN empty-stream bugs)
 # German cross-lingual arms (german_xling.py). "off" | "surgery" | "zeroshot" | "deText+enAudio-enSpm" | "deAudio".
 # ⚠ COMMA-SEPARATED, and treated as a SET -- "deText+enAudio-enSpm,deAudio" builds both. This is not cosmetic: the
@@ -77,36 +76,36 @@ PSEUDO0H_PILOTS = True
 # `aed_pseudo_enc_frontend_single_stream_train_step:6037` runs feature extraction over the audio
 # stream unconditionally, and under `ls_audio_subset=0` that stream is present but EMPTY.
 # The bound is vacuously true for an empty layout, so the fix short-circuits on the (static) shape.
-# ⚠ That patch is LOCAL to tools/returnn -- see backlog; it must survive a pull or deText-only breaks again.
-# deText-only DROPPED (user call, 2026-09-20): it needs three RETURNN fixes in three files and the third
+# ⚠ That patch is LOCAL to tools/returnn; it must survive a pull or deText-only breaks again.
+# deText-only DROPPED: it needs three RETURNN fixes in three files and the third
 # (device propagation through the empty source) is of unknown depth. deText+deAudio answers the same question
 # -- does the pseudo-encoder carry German once the English-audio language cue is gone -- with zero
-# framework work, and is the better system besides. deText+enAudio is arm B re-run with the German SPM (§104).
+# framework work, and is the better system besides. deText+enAudio is arm B re-run with the German SPM.
 GERMAN_STAGE = "deText+enAudio-enSpm,deText+enAudio,deText+deAudio,deText+deAudio-long,enarpa,deAudio"
 # Acoustic-prior budget for the German arms. ⚠ "9h" is the usable one: the 1 h duration table is
-# 21.8% floor-collapsed and its spectra are truncation-biased for affricates/stops (backlog 18, 21).
+# 21.8% floor-collapsed and its spectra are truncation-biased for affricates/stops.
 GERMAN_BUDGET = "9h"
 # Plan verification step 1: cap arm B at 1 h walltime first. `__time_rqmt` is not hashed, so this is
 # the SAME job as the full run -- it stops early and resumes when the cap is lifted.
 GERMAN_SMOKE = False
 # ⚠ SEPARATE from GERMAN_SMOKE, deliberately. Arm B is mid-run with an 11 h allocation; flipping the
 # shared flag would cap its NEXT resubmission at 1 h. Arm C has never run, and arm B's 1 h smoke
-# found FIVE distinct defects that graph-building cannot see (§69), so arm C gets the same treatment.
+# found FIVE distinct defects that graph-building cannot see, so arm C gets the same treatment.
 GERMAN_SMOKE_ARMC = False  # smoke PASSED 2026-09-19 19:09: ckpt loads, ogg zip reads, dev eval real, losses fall
-# Arm C sweep: give the BASELINE its best shot before claiming arm B beats it (backlog 82/90/92a).
+# Arm C sweep: give the BASELINE its best shot before claiming arm B beats it.
 # Empty either list to disable. 4 arms x ~50 min training, NO recog (selected on the dev curve).
 # `None` in the enc-mult list = encoder at full LR (the pilot's setting).
 ARM_C_SWEEP_PEAK_LRS = (5e-4, 2e-4)
 ARM_C_SWEEP_ENC_MULTS = (None, 0.1)
-ARM_C_SWEEP_NEP = 10  # the useful window is epochs 2-5 (backlog 85); 10 gives margin
+ARM_C_SWEEP_NEP = 10  # the useful window is epochs 2-5; 10 gives margin
 # ⚠ NO `keep_epochs` for the sweep, for two independent reasons:
 #  1. `learning_rates` records dev scores for **every** epoch regardless of which checkpoints are
-#     retained, and that curve is the whole selection signal here (§92a) -- so retention is
+#     retained, and that curve is the whole selection signal here -- so retention is
 #     irrelevant to a sweep arm;
 #  2. `cleanup_old_models` lives in **post_config**, so passing it via `extra_config_updates` raises
 #     `AssertionError: cleanup_old_models in post_config would overwrite existing entry in config`.
 # And at nep=10 the RETURNN default keep set is {4,5,8,10}, which already brackets the useful
-# window (epochs 2-5) -- so even the FINAL run does not need the override the §78 trap seemed to
+# window (epochs 2-5) -- so even the FINAL run does not need the override the 9 h memorisation trap seemed to
 # demand. The trap was specific to nep=40, where the default set starts at 5 and the optimum was 3.
 # Continue-train the winner with GlowTTS TTS audio added to its paired-audio branch (winner_plus_tts.py).
 WINNER_PLUS_TTS = True
@@ -116,7 +115,7 @@ WINNER_PLUS_TTS = True
 # 🔴 **The FINAL epoch must be in here.** It was `= 1` alone, so the winner+TTS finetune -- a ~12 h,
 # 10-epoch training -- would have run to completion with an eval wired only for its FIRST epoch, i.e.
 # no readable answer to the question it exists to ask (does adding TTS audio help?). Epoch 1 already
-# showed one sub-epoch of TTS audio HURTS (backlog 55); whether 10 epochs recovers is the actual
+# showed one sub-epoch of TTS audio HURTS; whether 10 epochs recovers is the actual
 # result, and nothing was going to measure it. Keeping 1 as well makes it a dose-response pair
 # rather than a single point.
 EVAL_FINETUNE_EPOCHS = (1, 10)
@@ -130,11 +129,11 @@ EVAL_FINETUNE_EPOCHS = (1, 10)
 FT_HYPS_WER = True
 FT_HYPS_EPOCH = 10
 # Bundle whose GlowTTS text is DISJOINT from the finetune's training audio (parts 1-100).
-# Bundle 03 = parts 143-222, read off its seq-list jobs' `info` files. See backlog 112.
+# Bundle 03 = parts 143-222, read off its seq-list jobs' `info` files.
 FT_HYPS_CLEAN_BUNDLE = 3
 
-# Continue the winner WITH its optimizer state, instead of importing its weights (user call).
-# Motivation (backlog): the +TTS finetune got WORSE than its own starting point for ~5 epochs before
+# Continue the winner WITH its optimizer state, instead of importing its weights.
+# Motivation: the +TTS finetune got WORSE than its own starting point for ~5 epochs before
 # recovering -- dev CE 0.1819 -> 0.1864 at epoch 5, same shape on devtrain, so not overfitting -- and
 # the worst epoch coincides exactly with the LR peak (breakpoints [4.5, 9.0, 10] on [1e-5, 5e-4, ...]).
 # A resumed run removes the cold-optimizer explanation AND, because the text partition is
@@ -145,7 +144,7 @@ WINNER_PLUS_TTS_RESUMED = True
 WINNER_PLUS_TTS_RESUMED_NEP = 48  # winner's 38 + 10 more, so the model scan finds epoch.038
 WINNER_PLUS_TTS_RESUMED_LR = 1e-5
 
-# 🔴 The ABLATION that makes the resumed +TTS arm interpretable (user call, 2026-09-20): continue the
+# 🔴 The ABLATION that makes the resumed +TTS arm interpretable: continue the
 # winner on its OWN data -- no TTS zips -- with the identical resume, identical flat LR and identical
 # epoch range. Without it "+TTS is better" is confounded with "trained 10 sub-epochs longer", and that
 # confound is NOT small here: the winner's OCLR had decayed to ~1e-6 by epoch 38, so resuming at a
@@ -195,7 +194,7 @@ DLM_N1280 = OUR_DLM_IMPORT_DIR + (
 )
 
 
-# 🔴 OUR OWN trained DLM (backlog 87). `train_paper_best_dlm_4gpu` deliberately wires no recog --
+# 🔴 OUR OWN trained DLM. `train_paper_best_dlm_4gpu` deliberately wires no recog --
 # "evaluate with the batched DLM-sum instead" (dlm_on_winner.py:252) -- and `fzj_dlm.py` DISCARDS its
 # return value, so nothing in the graph depended on this 50-epoch 4-GPU training. It would have
 # finished green and produced no number. Referenced as a RAW PATH (no creator), like
@@ -264,6 +263,7 @@ def _get_dlm(checkpoint: str, *, model_dim: int):
 
 
 def py():
+    """Sisyphus entry point: register the stages selected by the module-level flags (DLM_DATA_STAGE, German arms, ...)."""
     from i6_experiments.users.zeyer.utils.sis_setup import get_setup_prefix_for_module
 
     prefix = get_setup_prefix_for_module(__name__)
@@ -330,7 +330,7 @@ def py():
         )
 
     if "deText+enAudio" in _german_stages:
-        # 🔴 Arm B, RE-RUN CORRECTLY (backlog 104). Arm B as first run is INVALID: its
+        # 🔴 Arm B, RE-RUN CORRECTLY. Arm B as first run is INVALID: its
         # `glow_tts_text_spm_opts` pointed at the ENGLISH 10,240 SPM while its four other tokenizers
         # used the German 10,243, so the injection text went through a tokenizer that cannot encode
         # an umlaut -- 25,975 `<unk>` (2.710% of target positions, 53.7% of lines) and the umlaut ids
@@ -338,7 +338,7 @@ def py():
         # arm A. This is the arm the paper's claim rests on, so it has to be re-run, not patched up.
         #
         # ⚠ The tokenizer bug is NOT the whole 95.75 WER -- umlaut words are only 7.5% of test words,
-        # so it explains at most ~7.5 points (§104d retracts my first over-claim here). The rest is
+        # so it explains at most ~7.5 points. The rest is
         # the code-switching that deText-only/deText+enAudio-enSpm+C address. This arm isolates the tokenizer fix alone.
         from .german_xling import train_german_arm_b
 
@@ -352,7 +352,7 @@ def py():
         )
 
     if "deText+deAudio" in _german_stages:
-        # 🔴 Arm B+C (user call, 2026-09-20) -- the replacement for deText-only, and the plan's optional
+        # 🔴 Arm B+C -- the replacement for deText-only, and the plan's optional
         # 4th arm: German paired audio AND German text injection, from the surgered checkpoint.
         #
         # It answers deText-only's question without touching RETURNN. deText-only wanted to delete the English
@@ -364,7 +364,7 @@ def py():
         # It is also the better system and the natural "does injection add anything on top of the
         # audio we already have" ablation against arm C.
         #
-        # ⚠ Carries the §104 SPM fix, like deText+enAudio -- an arm that cannot emit an umlaut answers nothing.
+        # ⚠ Carries the German-SPM fix, like deText+enAudio -- an arm that cannot emit an umlaut answers nothing.
         from .german_xling import train_german_arm_b
 
         train_german_arm_b(
@@ -423,7 +423,7 @@ def py():
         train_german_arm_c(prefix=f"{prefix}/german", winner_model=winner_model, budget="1h", prior="enarpa")
 
     if "deText-only" in _german_stages:
-        # Arm B-zero (user call, 2026-09-20): **no paired audio at all** -- the pseudo-encoder alone.
+        # Arm B-zero: **no paired audio at all** -- the pseudo-encoder alone.
         #
         # Why: arm B scored 95.75 WER while demonstrably knowing German words, code-switching into
         # English on real German audio (`ALLES WAS ICH INSIDE AN IS DASS WHEN UNTER`). With the English
@@ -433,7 +433,7 @@ def py():
         # target language in training. The plan called the English branch "the real-audio anchor" and
         # rejected `ls_audio_subset == 0` without ever running it; this runs it.
         #
-        # Also carries the §104 tokenizer fix, without which the text branch would again feed German
+        # Also carries the German-tokenizer fix, without which the text branch would again feed German
         # through the ENGLISH SPM and never emit an umlaut. Two changes at once, deliberately: arm B as
         # it stands is broken, so reproducing its bug in a new arm would buy nothing.
         from .german_xling import train_german_arm_b
@@ -458,11 +458,11 @@ def py():
             prefix=f"{prefix}/german", winner_model=winner_model, budget=GERMAN_BUDGET, smoke=GERMAN_SMOKE_ARMC
         )
 
-        # Arm C sweep (backlog 82/90/92a). The baseline must get its BEST shot, or "arm B beats arm C"
-        # is an artefact of arm C's config rather than a result -- and §78 showed the pilot's config is
+        # Arm C sweep. The baseline must get its BEST shot, or "arm B beats arm C"
+        # is an artefact of arm C's config rather than a result -- and the pilot showed its config is
         # knowingly suboptimal (memorises by epoch 3; peak LR inherited from arm B, whose data stream
         # is ~100x larger).
-        # ⚠ `no_recog=True`: these arms are selected on the FREE `learning_rates` dev curve, which §92a
+        # ⚠ `no_recog=True`: these arms are selected on the FREE `learning_rates` dev curve, which an earlier check
         # proved ranks epochs exactly as WER does. Only the winner gets a real recog afterwards --
         # otherwise the sweep spends ~9 h of GPU decoding to choose between 50-minute trainings.
         # `enc_lr_mult` down-weights the ENCODER only: lowering the global LR would also slow the
@@ -525,7 +525,7 @@ def py():
             from .dlm_on_winner import train_paper_best_dlm_4gpu
 
             train_paper_best_dlm_4gpu(_dlm_task)
-            # Size-matched to the LM baseline (n32-d1024, ~422M): n1024 ~466M vs n1280 ~729M (user request 2026-09-22).
+            # Size-matched to the LM baseline (n32-d1024, ~422M): n1024 ~466M vs n1280 ~729M.
             _dlm_n1024 = train_paper_best_dlm_4gpu(_dlm_task, model_dim=1024)
             # Speed variant in parallel (packed + whole-step CUDA graph, same batches; dlm_on_winner.PACKED_GRAPHC_UPDATES),
             # validated against the faithful run's curves and by the 1-GPU TrainStepBenchmarkJob parity/speed check.
@@ -560,7 +560,7 @@ def py():
 
         register_pseudo0h_pilots(prefix=f"{prefix}/pseudo0h")
 
-    # Continue training the winner with TTS audio added (user request, 2026-09-17). Independent of the DLM
+    # Continue training the winner with TTS audio added. Independent of the DLM
     # line above: it only adds jobs, and it touches none of tts_data's module state, so the hypothesis
     # bundles now running keep their hashes.
     if WINNER_PLUS_TTS:
@@ -635,7 +635,7 @@ def py():
         # 🔴 Do NOT substitute the LS dev/test recog numbers for the "LS audio" cell. Those are
         # dev/test, unaugmented; this is a random 20k of LS-960 *train* decoded under
         # GetCtcHypsCfgV6's dropout/specaug/mixup. Different population -- conflating them is how the
-        # 2.01% misreading in backlog R1 happened.
+        # 2.01% misreading happened.
         #
         # Cost control: `get_dlm_task_on_winner` builds the whole 12-bundle DLM-data pass, but
         # Sisyphus only RUNS what a registered output needs, so registering bundle 01 alone leaves the
@@ -643,7 +643,7 @@ def py():
         # because it carries both code paths -- 2 LS-960 ogg-audio passes and 6 LM-text/GlowTTS shards
         # -- so one 4-GPU job yields both halves of the table. Each item is a FULL pass (LS 281,241
         # seqs; text 538,910), not a shard, so the seed-0 20k sample is a proper random sample of the
-        # population rather than a slice of one length-sorted shard (backlog R1 again).
+        # population rather than a slice of one length-sorted shard.
         import dataclasses as _dc
         from i6_core.returnn.training import PtCheckpoint as _PtCkpt
         from .dlm_on_winner import get_dlm_task_on_winner as _get_dlm_task
@@ -661,7 +661,7 @@ def py():
             extra_config=ctc_lm_kwargs.get("extra_config"),
             alias_prefix=f"{prefix}/dlm-data-ft",
         )
-        # 🔴 The UNCONTAMINATED re-measurement (backlog 112). Bundle 01's six GlowTTS shards are
+        # 🔴 The UNCONTAMINATED re-measurement. Bundle 01's six GlowTTS shards are
         # parts 3-62, and the finetune trained on the audio of parts 1-100 -- so its 7.42% GlowTTS
         # number was measured on text it had already heard spoken, while the winner (which saw no
         # TTS audio at all) was not. The confound runs in the direction that flatters our arm.
@@ -768,7 +768,7 @@ def py():
     with unittest.mock.patch.object(_fzj, "_get_imported_dlm", lambda: _get_dlm(DLM_N1280, model_dim=1280)):
         _train_winner(prefix + "/dlm-n1280")
 
-    # The same DLM-sum recogs against the DLM WE TRAINED here (backlog 87), so that training finally
+    # The same DLM-sum recogs against the DLM WE TRAINED here, so that training finally
     # has a consumer. Identical mechanism to the block above -- only the checkpoint differs -- which
     # also makes the two directly comparable: imported n1280 (LfAv45zfWLtF, nEp200) vs ours
     # (pMb0YjIfsID0) on the winner's own hypotheses.

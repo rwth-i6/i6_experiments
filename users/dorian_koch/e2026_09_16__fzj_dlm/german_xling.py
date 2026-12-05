@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 #
 # These were produced by hand on 2026-09-18 (MFA runs natively on RZ -- there is no linux-aarch64
 # `kalpy` build, so alignment happens there and the tables are built on FZJ against RETURNN's own
-# `log_mel_filterbank_from_raw`; see the project backlog S16).
+# `log_mel_filterbank_from_raw`).
 #
 # ⚠ Every path carries `hash_overwrite`, so the FZJ location never enters a Sisyphus hash. Without it,
 # moving these files would re-hash -- and therefore re-run -- everything downstream.
@@ -48,19 +48,19 @@ if TYPE_CHECKING:
 
 _STAGE = "/e/project1/spell/koch13"
 
-# Per-phone mean log-mel, float32 [57, 80], rows in `de_phoneme_vocab` order. Validated in backlog S17.
+# Per-phone mean log-mel, float32 [57, 80], rows in `de_phoneme_vocab` order. Validated in.
 DE_TABLE_1H = tk.Path(f"{_STAGE}/de_1h_table.npz", hash_overwrite="dorian/de/table/1h/v1")
 DE_TABLE_9H = tk.Path(f"{_STAGE}/de_9h_table.npz", hash_overwrite="dorian/de/table/9h/v1")
 
 # Per-phone median durations, in frames.
-# 🔴 The 1 h durations are UNUSABLE (backlog S18): 21.8% of phones sit at the 10 ms floor because MFA
+# 🔴 The 1 h durations are UNUSABLE: 21.8% of phones sit at the 10 ms floor because MFA
 # truncated its training schedule on the undersized corpus. The 9 h durations are fine (0.4%).
-# Worse, that collapse also biases the 1 h *spectra* for dynamic phones (S21) -- so the 1 h arm is the
+# Worse, that collapse also biases the 1 h *spectra* for dynamic phones -- so the 1 h arm is the
 # low point of a resource curve, not a drop-in equal of the 9 h arm. Do not quietly substitute one.
 DE_DURATIONS_1H = tk.Path(f"{_STAGE}/de_1h_table_durations.npz", hash_overwrite="dorian/de/dur/1h/v1")
 DE_DURATIONS_9H = tk.Path(f"{_STAGE}/de_9h_table_durations.npz", hash_overwrite="dorian/de/dur/9h/v1")
 
-# 🟢 "enarpa" phone prior (backlog, 2026-09-22): the SAME procedure for both budgets and no audio beyond
+# 🟢 "enarpa" phone prior: the SAME procedure for both budgets and no audio beyond
 # the pipeline's own. German words -> IPA (MFA german dict + G2P, text-only) -> ARPAbet by an AUTOMATIC
 # PanPhon feature-distance map (phone_tables/map_arpa.py) -> aligned with MFA `english_us_arpa`, which is
 # trained on LibriSpeech only (the English ASR's own corpus) -> German labels restored by position ->
@@ -111,10 +111,10 @@ ENGLISH_SPM_SIZE = 10240
 GERMAN_SPM_SIZE = ENGLISH_SPM_SIZE + len(("Ä", "Ö", "Ü"))  # 10243
 
 # G2P pronunciations for the 1,128,974 LM-text words absent from the MFA dictionary, generated with
-# the `german_mfa` G2P model (text-trained; the acoustic model stays excluded -- backlog §10).
+# the `german_mfa` G2P model (text-trained; the acoustic model stays excluded).
 # ⚠ ONE pronunciation per word. The raw output carried 2,299,424 lines because two Gutenberg
 # onomatopoeia ("kroolookrooo...", "riririri...") produced 194,688 and 113,742 variants each and
-# would have wrecked PhoneSeqGenerator's variant sampling (backlog §36).
+# would have wrecked PhoneSeqGenerator's variant sampling.
 # ⚠ 9,421 apostrophe words are ABSENT: mfa g2p drops them while reporting success. The residual-OOV
 # line filter below is what keeps that from raising mid-training.
 DE_G2P_DICT = tk.Path(f"{_STAGE}/de_lm_oov_g2p_1best.dict", hash_overwrite="dorian/de/g2p-lmoov-1best/v1")
@@ -220,7 +220,7 @@ def german_pseudo_enc_config(*, budget: str, prior: str = "selftrained") -> Dict
     :param budget: "1h" or "9h" -- the German audio budget the acoustic prior was measured from.
 
     ⚠ ``9h`` is the usable one. ``1h`` carries a duration table that is 21.8% floor-collapsed and
-    spectra that are truncation-biased for affricates/stops (backlog S18, S21); it is worth running as
+    spectra that are truncation-biased for affricates/stops; it is worth running as
     the low point of the resource curve, but it is not an equal-quality prior.
     """
     assert budget in ("1h", "9h"), f"unknown German audio budget {budget!r}"
@@ -271,7 +271,7 @@ class MfaDictToLexiconTextJob(Job):
         self.phoneme_vocab = phoneme_vocab
         # ⚠ Code-version knob. A Sisyphus hash covers constructor ARGUMENTS, not the body of `run()`,
         # so a fix inside run() leaves the finished job untouched and its stale output in place --
-        # which is exactly what happened when the special lemmas were added (§67): the lexicon, the
+        # which is exactly what happened when the special lemmas were added: the lexicon, the
         # filter and arm B all kept their hashes and arm B re-ran against the OLD lexicon.
         # Bump this when run() changes in a way that alters the output; it cascades downstream.
         #   v2 = emit the four special lemmas ([space]/[start]/[end]/[UNKNOWN])
@@ -537,11 +537,11 @@ class PatchAddGermanDevToTrain:
     Context manager: add an MLS-de **dev** set to the training config's ``eval_datasets``.
 
     🔴 **Why this is needed.** Arm B's in-training ``dev``/``devtrain`` are **English LibriSpeech**
-    (§96) -- its ASR branch is English, so the task's eval sets are too. Consequence (§104c): arm B
+    -- its ASR branch is English, so the task's eval sets are too. Consequence: arm B
     ran 11.7 h and produced a `learning_rates` curve that measures **English retention**, while the
     German side was never observed at all. When it came out at 95.75 WER we could not tell whether it
     was converging, diverging, or broken -- the question "was training too short?" was unanswerable
-    from anything recorded. Worse, §96: arm B's `dev_loss_ce` (0.186) sits next to arm C's (0.814) in
+    from anything recorded. Worse: arm B's `dev_loss_ce` (0.186) sits next to arm C's (0.814) in
     identically-named columns, inviting a 4x "win" that is really two different languages.
 
     **Added, not substituted.** The English ``dev`` stays and keeps driving `learning_rate_control`
@@ -622,7 +622,7 @@ class PatchAddGermanDevToTrain:
         if exc[0] is None:
             assert self.count == 1, (
                 f"expected to add the German dev to exactly 1 training config, did {self.count} --"
-                " the arm would again have only an ENGLISH dev curve (backlog 96/104c)"
+                " the arm would again have only an ENGLISH dev curve"
             )
         return False
 
@@ -692,7 +692,7 @@ class PatchAsrBranchToGerman:
     Context manager: replace the CombinedDataset's ``asr`` branch with **German** paired audio.
 
     This is arm **B+C** -- German audio *and* German text injection -- the plan's optional 4th arm,
-    and (user call, 2026-09-20) the replacement for deText-only after that hit a third RETURNN defect in
+    and the replacement for deText-only after that hit a third RETURNN defect in
     the empty-stream path.
 
     🔴 **What it buys over arm B.** In arm B the ASR branch is English LS-960, so **language is
@@ -716,7 +716,7 @@ class PatchAsrBranchToGerman:
       WER at ep5), so it is neither starved nor overfit relative to a known-good reference.
 
     **We take the second**, because arm C is our own measured baseline and LS-960's scale is an
-    accident of the borrowed recipe -- the CLAUDE.md rule that a borrowed baseline's corpus-scaled
+    accident of the borrowed recipe -- the rule that a borrowed baseline's corpus-scaled
     quantities must be recomputed. The factor is a named parameter so the other calibration is one
     argument away.
 
@@ -762,7 +762,7 @@ class PatchAsrBranchToGerman:
                 inner, outer = asr, None
             assert inner["class"] == "OggZipDataset", f"unexpected asr sub-dataset {inner['class']!r}"
             # tk.Path OBJECT, not .get_path() -- a string creates no dependency edge and the training
-            # would be runnable before the zip exists (the §66a fix; same reason as german_train_dataset).
+            # would be runnable before the zip exists (same reason as german_train_dataset).
             inner["path"] = [ogg]
             inner["repeat_epoch"] = self.repeat_epoch
             # The German zip has no `use_cache_manager` story on FZJ and it only ever logs
@@ -852,7 +852,7 @@ class ExtendVocabCheckpointJob(Job):
     `load_state_dict(..., strict=False)` and PyTorch raises on a **shape** mismatch regardless of
     `strict`, while `ignore_params` would drop the pretrained rows entirely.
 
-    🔴 **Read off the real checkpoint, because the plan's table was wrong three ways** (backlog 32):
+    🔴 **Read off the real checkpoint, because the plan's table was wrong three ways**:
 
     * ``enc_aux_logits_*.weight`` is ``(1024, 10241)`` — the vocab is on **axis 1**, not axis 0.
       Inserting rows on axis 0 would corrupt the encoder projection while keeping a plausible shape.
@@ -1033,7 +1033,7 @@ class FilterLinesByLexiconJob(Job):
     (`exp2026_05_28_tts_encoder_fzj.py:4324-4325`), so a single unpronounceable word would abort the
     training run — after the GPUs are allocated, at whatever epoch that line is first drawn.
 
-    Measured on the real corpus with the real normalisation and the merged lexicon (backlog §36):
+    Measured on the real corpus with the real normalisation and the merged lexicon:
     residual OOV is **0.0680% of tokens** in **0.878% of lines**, and the residue is **entirely
     English/French apostrophe contractions** (`DON'T`, `QU'IL`, `D'ENGLETERRE`, `I'M`, `CAN'T`) —
     `mfa g2p` silently refuses apostrophe words. So this drops <1% of lines and what it removes is
@@ -1121,7 +1121,7 @@ def get_german_injection_text_filtered(*, budget: str = "9h") -> tk.Path:
 
 
 # MLS-German evaluation parquet, staged on FZJ by `get_mls_de_fzj.py`.
-# ⚠ `dev` and `test` are EVALUATION data. The 10 h German-audio training budget (backlog §10) covers
+# ⚠ `dev` and `test` are EVALUATION data. The 10 h German-audio training budget covers
 # `1_hours`/`9_hours` only; `german/train` (1,966 h) stays excluded entirely.
 DE_TEST_PARQUET = tk.Path(f"{_STAGE}/mls_de/test.parquet", hash_overwrite="dorian/de/mls/test-parquet/v1")
 DE_DEV_PARQUET = tk.Path(f"{_STAGE}/mls_de/dev.parquet", hash_overwrite="dorian/de/mls/dev-parquet/v1")
@@ -1472,7 +1472,7 @@ def get_mls_de_task(*, extended_vocab: bool, train_dataset=None, train_epoch_spl
         dev_dataset=dev,
         # 🔴 dev MUST be in eval_datasets, not only in dev_dataset. `recog_training_exp_batched`
         # decodes `task.eval_datasets` and nothing else (recog_batched.py:282), so with only "test"
-        # here dev is NEVER decoded -- and then the best epoch can ONLY be chosen on test (§83).
+        # here dev is NEVER decoded -- and then the best epoch can ONLY be chosen on test.
         eval_datasets={"dev": dev, "test": test},
         main_measure_type=MeasureType(short_name="WER%"),
         main_measure_name="test",
@@ -1492,7 +1492,7 @@ def german_extended_spm_vocab():
     `_get_spm_vocab` constructs `SentencePieceModel(dim=..., model_file=..., unknown_label="<unk>",
     bos_idx=1, eos_idx=0)` (`librispeech.py:119-125`); the only differences here are `dim` (10,243)
     and the model file. 🟢 `bos_idx=1` / `eos_idx=0` stay valid because the three symbols were
-    **appended** at 10240-10242, leaving ids 0..10239 untouched (§34).
+    **appended** at 10240-10242, leaving ids 0..10239 untouched.
     """
     from i6_experiments.users.zeyer.datasets.utils.spm import SentencePieceModel
 
@@ -1525,7 +1525,7 @@ class PatchTaskEvalToGerman:
     🔴 **Open decision before this is used — the train-side vocab.** After the checkpoint surgery the
     model's output layer is **10,243** wide, so the *training* targets must come from
     `DE_SPM_EXTENDED` too, not the 10,240-piece SPM the English task builds. The extended SPM keeps
-    ids 0..10239 identical (verified §34), so English text tokenises to exactly the same ids — it is
+    ids 0..10239 identical (verified), so English text tokenises to exactly the same ids — it is
     safe, but it is not automatic: `get_librispeech_task_raw_v2(vocab=...)` takes a vocab *name*, not
     a model file. Resolve that before running arm B, or the arm trains a 10,243-wide head against
     10,240-wide targets.
@@ -1537,7 +1537,7 @@ class PatchTaskEvalToGerman:
             🔴 Required whenever the run starts from the surgered checkpoint. `_train_tts_encoder`
             derives `spm_dim` from the task's vocab (`:3894`) and builds the output layer that wide,
             so a 10,240 task against a 10,243 checkpoint fails to load. English text tokenises
-            **identically** under the extended SPM (ids 0..10239 unchanged, §34), so this changes the
+            **identically** under the extended SPM (ids 0..10239 unchanged), so this changes the
             vocabulary size and nothing else about the English data.
         """
         self.extended_vocab = extended_vocab
@@ -1592,7 +1592,7 @@ def get_surgered_winner_checkpoint(winner_checkpoint, *, budget: str = "9h", pri
 
     This is what arms B and C start from via ``import_model_train_epoch1``. The first 10,240 output
     rows are preserved bit-exactly and Ä/Ö/Ü are appended, matching `DE_SPM_EXTENDED` where the same
-    three pieces were appended at 10240-10242 (§34) -- so row *i* still means piece *i*.
+    three pieces were appended at 10240-10242 -- so row *i* still means piece *i*.
     """
     table = _DE_TABLES[(budget, prior)][0]
     # `winner_checkpoint()` returns an i6_core PtCheckpoint; unwrap so the job's hashed input is the
@@ -1691,7 +1691,7 @@ class HfParquetToOggZipJob(Job):
     """
 
     # `version` is a deliberate hash knob: this job's correctness lives entirely in `run()`, and a
-    # Sisyphus hash covers constructor ARGUMENTS, not the body (learned the expensive way in §68 --
+    # Sisyphus hash covers constructor ARGUMENTS, not the body (learned the expensive way --
     # a fix that "did not take effect" because the hash never moved).
     def __init__(self, *, parquet: tk.Path, sample_rate: int = 16_000, normalize: bool = True, version: int = 1):
         """
@@ -1712,6 +1712,7 @@ class HfParquetToOggZipJob(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def run(self):
+        """Write the ogg zip (one ogg per utterance) and the stats json from the parquet."""
         import io
         import json
         import zipfile
@@ -1721,7 +1722,7 @@ class HfParquetToOggZipJob(Job):
         import soundfile as sf
 
         # ⚠ Stream in row-group batches. Materialising the audio column cost 11.7 GB RSS on a 225 MB
-        # parquet (§39b); the 9 h split is larger than the test split that nearly broke it.
+        # parquet; the 9 h split is larger than the test split that nearly broke it.
         parquet_path = self.parquet.get_path()
         pf = pq.ParquetFile(parquet_path)
         cols = {c.lower(): c for c in pf.schema_arrow.names}
@@ -1802,11 +1803,11 @@ def german_train_oggzip(*, budget: str = "9h") -> tk.Path:
 def german_train_dataset(*, budget: str, spm_model: tk.Path, spm_size: int, partition_epoch: int = 1):
     """Arm C's training `DatasetConfig`: MLS-de paired audio, shaped like the English ASR branch.
 
-    ⚠ **The `tk.Path` is passed as an OBJECT, not `.get_path()`** -- this is the §66a fix, and it is
+    ⚠ **The `tk.Path` is passed as an OBJECT, not `.get_path()`** -- this is the fix, and it is
     the one place it actually matters. A string in `dataset_opts` creates **no Sisyphus dependency
     edge**, so the training would be considered runnable before its data exists. That is harmless for
     the eval sets (pre-staged files behind `hash_overwrite`) and wrong here, because this path is a
-    **job output**. Per §66a this is applied on the TRAIN path only: touching `german_eval_dataset`
+    **job output**. This is applied on the TRAIN path only: touching `german_eval_dataset`
     would re-hash the eval datasets and orphan arm B, which is in flight.
     """
     from returnn.tensor import Dim, batch_dim
@@ -1854,7 +1855,7 @@ def german_train_dataset(*, budget: str, spm_model: tk.Path, spm_size: int, part
     #
     # `dev` is the official MLS-de dev split, reusing `german_eval_dataset` **through its public
     # accessor** -- deliberately not by editing it, since that would re-hash the eval datasets and
-    # orphan arm B while it is in flight (§66a).
+    # orphan arm B while it is in flight.
     # ⚠ The two sets use DIFFERENT dataset classes (HuggingFaceDataset for dev, OggZipDataset for
     # devtrain). That is fine -- they are independent datasets -- and both yield the same
     # `extern_data` contract: data [B,T,1] raw waveform + sparse `classes`.
@@ -1869,7 +1870,7 @@ def german_train_dataset(*, budget: str, spm_model: tk.Path, spm_size: int, part
 
     # `devtrain` is a held-IN sample of the training data, the standard RETURNN pair: dev alone cannot
     # separate "not learning" from "not generalising", and the gap between the two is what made the
-    # DLM curve readable (§71).
+    # DLM curve readable.
     # ⚠ Built explicitly, NOT with `copy.deepcopy(train_dataset)`. `tk.Path.__deepcopy__`
     # deep-copies every attribute including **`creator`** (`job_path.py:250-258`), so a deepcopy of a
     # dict holding a job-output Path mints a DUPLICATE Job object outside Sisyphus's `JobSingleton`
@@ -1906,7 +1907,7 @@ class CaptureRegisteredOutputs:
     (`recog_batched.py:384-385`). Without a handle there are two bad options and no good one:
 
     * reference `output/<prefix>/recog_results_best` as a bare `tk.Path` — a creator-less path, so
-      Sisyphus builds **no dependency edge** and the sink runs before the result exists (the §66a
+      Sisyphus builds **no dependency edge** and the sink runs before the result exists (the earlier
       failure mode, and `tk.register_output` only makes a symlink);
     * edit `recog_batched.py` to return the job — that is `users/zeyer/` code, shared with other
       users and off-limits.
@@ -1947,7 +1948,7 @@ class CaptureRegisteredOutputs:
 def _attach_german_result_sink(captured: Dict[str, Any], *, tag: str, note: str) -> None:
     """Wire a `ResultNotify` onto whatever recog summaries a German arm registered.
 
-    ⚠ Deliberately **one sink per summary**, never one sink bundled over several. §43b: a single sink
+    ⚠ Deliberately **one sink per summary**, never one sink bundled over several. A single sink
     depending on two outputs could not fire at all when one of them failed, which suppressed the
     number that HAD landed -- exactly the failure the sink exists to prevent.
     """
@@ -2060,11 +2061,11 @@ class SuppressRecog:
     🔴 **Why this is needed, and why it is not laziness.** Keeping a checkpoint and *decoding* it are
     the **same knob**: `ModelWithCheckpoints.from_training_job` derives the recog's `fixed_epochs`
     from `cleanup_old_models["keep"]` (`model_with_checkpoints.py:90-100`). So preserving the epochs
-    around arm C's dev optimum (§78) unavoidably schedules a recog for each of them — and a measured
-    arm C recog is **8 cells / 2 h 20 m, ~2.5x the cost of the training itself** (§90). A 4-arm sweep
+    around arm C's dev optimum unavoidably schedules a recog for each of them — and a measured
+    arm C recog is **8 cells / 2 h 20 m, ~2.5x the cost of the training itself**. A 4-arm sweep
     would therefore spend ~9 h of GPU on decoding to choose between configs that each train in 50 min.
 
-    Since §92a established that **dev loss ranks epochs exactly as WER does** (perfect rank agreement
+    Since it was established that **dev loss ranks epochs exactly as WER does** (perfect rank agreement
     across a 2x FER spread, non-monotonicity included), the sweep does not need any recog: select the
     config *and* the epoch from `learning_rates`, which costs nothing, then recog **only the winner**.
 
@@ -2173,7 +2174,7 @@ class PatchTaskAllToGerman:
         return False
 
 
-# ⚠ Arm C's schedule is sized for ITS OWN corpus, not copied from arm B (§75).
+# ⚠ Arm C's schedule is sized for ITS OWN corpus, not copied from arm B.
 # `_train_asr_base_multigpu`'s defaults are correct for LS-960 and catastrophic for 9 h: at
 # `batch_size_feat=100_000` (= 16 M samples = 1,000 s/rank, 4,000 s per global step) a 9 h corpus is
 # **~13 steps per EPOCH**, so arm B's nep=10 gave arm C ~125 optimizer updates in total -- about 80
@@ -2233,7 +2234,7 @@ def train_german_arm_c(
     ⚠ The winner's checkpoint carries `pseudo_enc.*` tensors that this model does not define. RETURNN
     loads with ``strict=False`` (`returnn/torch/engine.py:1303`), so **extra** keys are ignored -- it
     is a *shape* mismatch that raises, and there is none here. Arm B needed the pseudo-encoder table
-    widened (§64); arm C simply does not use it.
+    widened; arm C simply does not use it.
     """
     import contextlib
 
@@ -2272,14 +2273,14 @@ def train_german_arm_c(
         PatchTaskAllToGerman(budget=budget, extended_vocab=True),
         CaptureRegisteredOutputs(match="recog_results") as _cap,
         # Sweep arms build NO recog: keeping a checkpoint and decoding it are the same knob, and a
-        # recog costs ~2.5x its training (§90). §92a showed dev loss ranks epochs exactly as WER,
+        # recog costs ~2.5x its training. Dev loss ranks epochs exactly as WER,
         # so sweep on the free curve and recog only the winner.
         SuppressRecog() if no_recog else contextlib.nullcontext(),
     ):
         _exp = _train_asr_base_multigpu(
             name,
             prefix=prefix,
-            with_ctc_lm_recog=False,  # LM-free by design (§11), as arm B
+            with_ctc_lm_recog=False,  # LM-free by design, as arm B
             base_lr=ARM_C_BASE_LR,
             peak_lr=_peak_lr,
             nep=_nep,
@@ -2289,11 +2290,11 @@ def train_german_arm_c(
                 "import_model_train_epoch1": de_ckpt,
                 # 🔴 Without an explicit `keep`, `default_returnn_keep_epochs(nep)` governs which
                 # checkpoints survive AND which epochs the recog scores -- for nep<=50 that is
-                # {5,10,20,nep} (`model_with_checkpoints.py:90-100`). Arm C's dev optimum is ~epoch 3
-                # (§78), so the best checkpoint is DELETED and only overfit ones ever get scored.
+                # {5,10,20,nep} (`model_with_checkpoints.py:90-100`). Arm C's dev optimum is ~epoch 3,
+                # so the best checkpoint is DELETED and only overfit ones ever get scored.
                 # Pass `keep_epochs` to bracket the optimum.
                 **({"cleanup_old_models": {"keep_last_n": 5, "keep": list(keep_epochs)}} if keep_epochs else {}),
-                # Down-weight (or freeze, at 0.0) the ENCODER's learning rate. §82: arm C memorises
+                # Down-weight (or freeze, at 0.0) the ENCODER's learning rate. Arm C memorises
                 # 9 h in ~3 epochs, and lowering the *global* LR slows the output layer too -- which
                 # is the one part that genuinely must learn, since it carries three brand-new symbols.
                 # Targeting the encoder is the standard low-resource move, and the plan's own
@@ -2322,7 +2323,7 @@ def train_german_arm_c(
 
     if no_recog:
         # Sweep arm: no recog, so no summary to attach a sink to. Its result is the dev curve in
-        # `learning_rates`, read with analysis/parse_lr.py (§92a validated that proxy).
+        # `learning_rates`, read with analysis/parse_lr.py (dev loss as proxy).
         return _exp
     _attach_german_result_sink(
         _cap.captured,
@@ -2371,17 +2372,17 @@ def train_german_arm_b(
       :class:`PatchTaskEvalToGerman`.
     * **acoustic prior** -> the German mean-log-mel + duration tables.
     * `import_model_train_epoch1` -> the surgered checkpoint (10,243-wide output).
-    * `with_ctc_lm_recog=False` — there is no German LM, and the plan runs LM-free by design (§11);
+    * `with_ctc_lm_recog=False` — there is no German LM, and the plan runs LM-free by design;
       leaving it on would pull the English trafo LM and an English labelwise prior into the recog and
       produce a meaningless number.
 
     :param smoke: cap the walltime at 1 h (the plan's verification step 1). ``__time_rqmt`` is **not
         hashed** (`i6_core/returnn/training.py:547-561`), so the smoke and the full run are the SAME
         job -- it simply stops early and **resumes** once the cap is raised. Nothing is thrown away.
-        ⚠ Raising it later does not reach a job already queued; resubmit (CLAUDE.md, rqmt note).
+        ⚠ Raising it later does not reach a job already queued; resubmit (rqmt is not hashed).
 
     ⚠ `budget` selects the acoustic prior only. **"9h" is the usable one** — the 1 h duration table is
-    21.8% floor-collapsed and its spectra are truncation-biased for affricates/stops (§18, §21).
+    21.8% floor-collapsed and its spectra are truncation-biased for affricates/stops.
     """
     import returnn.frontend as rf
     from i6_experiments.users.zeyer.experiments.exp2024_04_23_baselines.optim_ext.muon import Muon
@@ -2405,7 +2406,7 @@ def train_german_arm_b(
             name = f"german-deText+enAudio-{budget}"
         name += f"-nEp{_nep}"
         if not fix_text_spm:
-            name += "-enSpm"  # the invalid first run (§104): injection text through the English SPM
+            name += "-enSpm"  # the invalid first run: injection text through the English SPM
         if not german_dev:
             name += "-noDeDev"
         if prior != "selftrained":
@@ -2425,7 +2426,7 @@ def train_german_arm_b(
         PatchTextBranchToGerman(corpus_files=[get_german_injection_text_filtered(budget=text_budget)]),
         PatchTaskEvalToGerman(extended_vocab=True, extended_train_vocab=True),
         # Adds `dev_de` to the training config's eval_datasets so the arm has a GERMAN in-training
-        # curve. Without it the only dev signal is English LibriSpeech (§96/§104c) and a failed arm
+        # curve. Without it the only dev signal is English LibriSpeech and a failed arm
         # cannot be told apart from an undertrained one. `nullcontext` keeps arm B's own hash frozen.
         (
             PatchAddGermanDevToTrain(spm_model=DE_SPM_EXTENDED, spm_size=GERMAN_SPM_SIZE)
@@ -2450,7 +2451,7 @@ def train_german_arm_b(
             # 🔴 no_audio: drop the English ASR branch entirely (`ls_audio_subset == 0`,
             # exp2026_05_28_tts_encoder_fzj.py:3949-3958) -- the CombinedDataset becomes text-only with an
             # empty audio stream and the single-stream train step takes its pure-text path.
-            # Why (user call, 2026-09-20): with the English branch in, **language is perfectly predictable
+            # Why: with the English branch in, **language is perfectly predictable
             # from feature type** -- every REAL-audio example has an English target and every PSEUDO-audio
             # example a German one. Arm B learned that cue: on real German audio it code-switches
             # (`ALLES WAS ICH INSIDE AN IS DASS WHEN UNTER`) while emitting German it clearly knows.
@@ -2493,7 +2494,7 @@ def train_german_arm_b(
                 # Read by aed_glowtts_model_def_de at JOB-RUN time; without it the model is built with
                 # the English 44-wide pseudo vocab and the German table fails its shape assert.
                 "pseudo_enc_phoneme_vocab_size": tables["pseudo_enc_phoneme_vocab_size"],
-                # 🔴 §104 FIX. `_train_tts_encoder` builds `glow_tts_text_spm_opts` from a module-local
+                # 🔴 FIX. `_train_tts_encoder` builds `glow_tts_text_spm_opts` from a module-local
                 # hardcoded `vocab="spm10k"` (exp2026_05_28_tts_encoder_fzj.py:3814 -> :4313-4315), and
                 # `PatchTaskEvalToGerman` only intercepts `get_librispeech_task_raw_v2` -- so the TEXT
                 # branch kept tokenising German with the ENGLISH 10,240 SPM while all four other
@@ -2503,7 +2504,7 @@ def train_german_arm_b(
                 # arm A, whose rows were never trained at all.
                 # ⚠ Sizing: umlaut-bearing words are only 7.5% of test words, so this bug accounts for at
                 # most ~7.5 of arm B's 95.75 WER. Necessary, not sufficient -- it will not rescue the arm
-                # on its own (§104e).
+                # on its own.
                 **(
                     {"glow_tts_text_spm_opts": {"class": "SentencePieces", "model_file": DE_SPM_EXTENDED}}
                     if fix_text_spm

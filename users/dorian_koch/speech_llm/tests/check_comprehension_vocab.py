@@ -2,7 +2,7 @@
 ``vocab_filter``), 2026-12-04.
 
 WHY. MT v9's word relay draws 3-5 words per scenario from wordfreq's English ranks 300-6000; the raw list carries first
-names, places, religion, politics and sexual words (user decision 2026-12-04: filter them by rule, no hand list). A
+names, places, religion, politics and sexual words (filtered by rule, not a hand list). A
 filter that silently stops applying (a refactor drops the argument, another WordNet, a broken hypernym walk) still
 writes a plausible pool. Each item drives the real job:
 

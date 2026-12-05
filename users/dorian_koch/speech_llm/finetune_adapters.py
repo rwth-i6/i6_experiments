@@ -667,7 +667,7 @@ FAST_TRAIN_PRESETS = {
     "rl_grpo": RL_FAST_TRAIN_PERF,
 }
 
-#: Launcher setup fixes from the 2026-09-23 code-sharing review (code-map §9), per family. Each launcher
+#: Launcher setup fixes from the 2026-09-23 code-sharing review, per family. Each launcher
 #: reads its keys with a default that reproduces the old behaviour, and the renderers emit them ONLY
 #: when set, so an existing arm renders the same config and keeps its hash. New arms get them from
 #: policy epoch POLICY_2026_09_23 (``runs.RULE_LAUNCHER_FIXES`` / ``runs.launcher_fix_hparams``); never

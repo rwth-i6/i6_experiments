@@ -1,4 +1,4 @@
-"""Job state-change events for the Sisyphus steward (docs/steward.md in the remote-setup repo).
+"""Job state-change events for the Sisyphus steward (read by the operator's local steward tooling).
 
 ``settings.py``'s ``on_job_failure`` / ``on_job_finished`` call :func:`record` after their own work. Each
 (job, state, error mtime) is appended ONCE to ``<root>/steward_events/<YYYY-MM-DD>.jsonl``; the steward session reads

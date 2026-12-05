@@ -1,4 +1,4 @@
-"""Guard: the launcher setup fixes (code-map §9) reach NEW arms of every family, and no existing one.
+"""Guard: the launcher setup fixes reach NEW arms of every family, and no existing one.
 
 The 2026-09-23 code-sharing review found setup pieces missing from some launchers (RL / MoshiRAG /
 Audex without fp32 master weights, PersonaPlex / MoshiRAG / Audex restarting their data stream on

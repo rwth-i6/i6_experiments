@@ -17,7 +17,7 @@ Plus a source check that the launcher passes ``start_step * grad_accum`` and not
 training loop pulls ``grad_accum`` batches per step, so seeking by steps would land a factor of
 ``grad_accum`` short -- which is a subtler, worse version of the original bug.
 
-Widened 2026-09-23 (code-map §9, bug 4): the fix had landed in the Moshi launcher only; PersonaPlex,
+Widened for a launcher-setup bug: the fix had landed in the Moshi launcher only; PersonaPlex,
 MoshiRAG and Audex restarted their streams, and this check read one file. Now it also drives each of
 their REAL loader wrappers (PersonaPlex / MoshiRAG ``build_data_loader``, Audex stage0 / stage1 /
 replay-curriculum ``stage1_full_loader``) over a fake table with the decode stubbed, asserting the

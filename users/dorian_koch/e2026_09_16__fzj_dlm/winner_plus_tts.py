@@ -120,7 +120,7 @@ def sub_epoch_dataset_no_filecache(
     measured **58 ms, then 105 ms within the same half hour**, against the 17.3 ms baseline recorded
     in ``clusters/fzj.md``. The finetune fell to ~21 h/epoch against a **12 h** QOS wall -- an epoch
     longer than its own allocation, so every TIMEOUT restarted it at step 0 and it could never finish
-    (project backlog 22). All 4 GPUs sat at 0% with the dataloader workers in ``D`` state in
+    All 4 GPUs sat at 0% with the dataloader workers in ``D`` state in
     ``cxiWaitEventWait``, ~170 GB read per rank at 5.4 MB/s.
 
     So the question was never "cache or not" -- it is **which directory**. The 2026-09-17 diagnosis

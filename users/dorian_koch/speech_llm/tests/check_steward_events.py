@@ -1,4 +1,4 @@
-"""The manager's job hooks write each steward event once (steward events: docs/steward.md of the remote-setup repo).
+"""The manager's job hooks write each steward event once.
 
 ``settings.py``'s ``on_job_failure`` runs for EVERY errored job on EVERY manager cycle (~10 s), so the steward's event
 writer (``users/dorian_koch/misc/steward_events.py``) must deduplicate, or the steward floods the owning session.

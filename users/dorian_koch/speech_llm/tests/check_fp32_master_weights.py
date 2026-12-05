@@ -11,7 +11,7 @@ Drives the real ``train_loop.run_training`` on a bf16 linear layer with |w| ~ 1e
   2. with masters they track an all-fp32 run of the same loop to within bf16 rounding, and the AdamW
      moments are fp32.
 
-  3. (2026-09-23, code-map §9 bug 1) the same two properties through the RL trainer's OWN loop
+  3. (launcher-setup bug: RL lacked fp32 masters) the same two properties through the RL trainer's OWN loop
      (``RLTrainer.run``, which does not use ``run_training``) with ``RLTrainerConfig.fp32_master_weights``,
      at the RL launcher's lr 2e-7, betas and weight decay: off reproduces the bug, on recovers the fp32 update.
 
