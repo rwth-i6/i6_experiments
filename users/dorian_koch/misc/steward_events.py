@@ -7,7 +7,8 @@ job on every cycle (~10 s), so deduplication is the point: an in-process cache f
 (``steward_events/state.json``, shared by every process that loads the graph) under an exclusive lock. At least once:
 the event is appended before the state is saved, so a crash in between repeats it once (the other order would lose it).
 
-Never raises: a broken event writer must not stop the manager. The root is the MAIN setup's realpath, also when the
+Never raises: a broken event writer must not stop the manager. A job outside ``<root>/work`` is never recorded (a
+test's stand-in job reaching the live root, see :func:`_in_work`). The root is the MAIN setup's realpath, also when the
 graph is loaded from a worktree view (its ``settings.py`` is a symlink to the main one).
 """
 
@@ -111,6 +112,8 @@ def _record(job, state: str, *, root: str, log_task: str) -> bool:
     key = _key(job_dir, state)
     if _seen.get(jid) == key:
         return False
+    if not _in_work(job_dir, root):
+        return False
     ev_dir = _events_dir(root)
     os.makedirs(ev_dir, exist_ok=True)
     state_path = os.path.join(ev_dir, "state.json")
@@ -150,6 +153,15 @@ def _record(job, state: str, *, root: str, log_task: str) -> bool:
         os.replace(tmp, state_path)
         _seen[jid] = key
         return True
+
+
+def _in_work(job_dir: str, root: str) -> bool:
+    """``job_dir`` lies in ``<root>/work`` (both resolved): a root takes events of its own setup's jobs only. A test
+    that fires the hooks for a stand-in job in a temp dir while ROOT is still the live setup (this module imported
+    before the test set STEWARD_ROOT) writes nothing there, and the live state file is never pruned against the temp
+    work dir. Both happened on 2026-12-05."""
+    work = os.path.realpath(os.path.join(root, "work"))
+    return os.path.realpath(job_dir).startswith(work + os.sep)
 
 
 def _work_dir(job_dir: str, jid: str) -> str:

@@ -14,9 +14,13 @@ temp dir, the events written to a temp ``STEWARD_ROOT``. What would go wrong wit
     announces old finishes again
   * the event names the wrong log: an array job's task 10 fails and the event points at log.run.9 (a lexicographic
     sort), or at the last task's log instead of the failing task's
+  * a test's stand-in job reaches the LIVE events dir: a wrapper imported ``steward_events`` before this file set
+    ``STEWARD_ROOT`` (ROOT is read at import), so this guard's events went into the live setup (2026-12-05). This
+    guard pins ``se.ROOT`` to its temp root after the import, and the writer refuses a job outside ``<root>/work``
 
 Mutants (``--mutant``): ``no_dedupe`` (key changes every call), ``no_mtime`` (errors keyed by state only),
-``no_finish_mtime`` (finishes keyed by state only).
+``no_finish_mtime`` (finishes keyed by state only), ``no_work_check`` (a job outside ``<root>/work`` is recorded),
+``no_catch`` (a writer exception reaches the caller).
 
 Run from the setup root:
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_steward_events.py
@@ -85,11 +89,14 @@ def call(fn, job):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mutant", choices=["no_dedupe", "no_mtime", "no_finish_mtime"])
+    ap.add_argument("--mutant", choices=["no_dedupe", "no_mtime", "no_finish_mtime", "no_work_check", "no_catch"])
     a = ap.parse_args()
     from sisyphus import global_settings as gs
     from i6_experiments.users.dorian_koch.misc import steward_events as se
 
+    # the hooks call record() without root=, so record() uses se.ROOT; read at import, it is the live setup's if
+    # something imported the module before this file set STEWARD_ROOT (a wrapper did, 2026-12-05)
+    se.ROOT = ROOT
     if a.mutant == "no_dedupe":
         se._key = lambda job_dir, state: f"{state}@{time.time()}"
     elif a.mutant == "no_mtime":
@@ -97,6 +104,12 @@ def main():
     elif a.mutant == "no_finish_mtime":
         real_key = se._key
         se._key = lambda job_dir, state: state if state == "finished" else real_key(job_dir, state)
+    elif a.mutant == "no_work_check":
+        se._in_work = lambda job_dir, root: True
+    elif a.mutant == "no_catch":
+        se.record = lambda job, state, *, root=None, log_task="run": se._record(
+            job, state, root=root or se.ROOT, log_task=log_task
+        )
 
     work = os.path.join(ROOT, "work")
     job = FakeJob("i6_experiments/users/x/Probe.abcdefABCDEF", work)
@@ -174,14 +187,26 @@ def main():
     ev = [e for e in lines() if e["job"] == arr3._id]
     check("a failure in another task (write_config) -> its log, not null",
           bool(ev) and (ev[-1]["log"] or "").endswith("/log.write_config.1"), ev[-1:])  # fmt: skip
-    # the writer never raises: an unwritable root
-    os.environ["STEWARD_ROOT"] = "/proc/not_writable"
-    err = None
+    # the writer never raises: a root whose events dir cannot be made (a plain file in its place), the job in that
+    # root's own work dir (so the write is attempted, not refused by the work-dir check)
+    bad = tempfile.mkdtemp(prefix="steward_ev_bad_")
+    Path(bad, "steward_events").write_text("")
+    err = ok = None
     try:
-        ok = se.record(FakeJob("i6_experiments/users/x/Probe.zzzzzzzzzzzz", work), "error", root="/proc/x")
+        ok = se.record(
+            FakeJob("i6_experiments/users/x/Probe.zzzzzzzzzzzz", os.path.join(bad, "work")), "error", root=bad
+        )
     except Exception as e:  # noqa: BLE001
         err = e
     check("an unwritable events dir does not raise into the manager", err is None and ok is False, err)
+    # the 2026-12-05 leak: the live root, a stand-in job in a temp work dir -> nothing written there
+    live = tempfile.mkdtemp(prefix="steward_ev_live_")
+    os.makedirs(os.path.join(live, "work"))
+    leak = FakeJob("i6_experiments/users/x/Leak.abcdefABCDEF", work)
+    Path(leak._dir, "error.run.1").write_text("x")
+    ok = se.record(leak, "error", root=live)
+    check("a job outside the root's work dir is not recorded there",
+          ok is False and not os.path.exists(os.path.join(live, "steward_events")), (ok, os.listdir(live)))  # fmt: skip
     try:
         state = json.loads(Path(ROOT, "steward_events", "state.json").read_text())
     except OSError:
