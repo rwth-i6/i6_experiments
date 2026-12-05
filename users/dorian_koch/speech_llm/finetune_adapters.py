@@ -715,6 +715,8 @@ LAUNCHER_FIX_KEYS = {
     "full_ft_sharded": bool,
     # RULE_NONFINITE_AUX_CHECK (added by launcher_fix_hparams, not a preset): the user-text head / KL term fail loud
     "nonfinite_aux_check": bool,
+    # RULE_RANK_RNG (added by launcher_fix_hparams, base Moshi): each rank its own torch stream (corruption masks)
+    "rank_rng": bool,
 }
 
 
@@ -919,7 +921,8 @@ knowledge_probe_audio_n: {hp.get("knowledge_probe_audio_n", 0)}
             hp,
             # full_ft_sharded (RULE_MOSHI_FULL_SHARDED): the full finetune's layout; a LoRA arm refuses it.
             # resume_data_position: rendered only when an arm sets it (false = restart the stream on a resume)
-            ("ddp_static_graph", "eval_fixed_batches", "stable_softmax", "resume_data_position", "nonfinite_aux_check")
+            ("ddp_static_graph", "eval_fixed_batches", "stable_softmax", "resume_data_position", "nonfinite_aux_check",
+             "rank_rng")
             + (("full_ft_sharded",) if job.adapter.overlay_kind == "full" else ()),
             who="base-Moshi lib",
             rendered_elsewhere=("fp32_master_weights", "loss_norm"),

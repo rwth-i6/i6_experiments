@@ -38,6 +38,7 @@ import hashlib
 import json
 import os
 import subprocess
+import threading
 
 from sisyphus import Job, Task, tk
 
@@ -1671,12 +1672,13 @@ def _scenario_tuples(c: dict, d: dict) -> list:
 class _CallCache:
     """Finished LLM work of a job that may be interrupted: a JSONL (``{"i", "key", "out"}``, appended as each item
     finishes; ``path`` None = memory only). On load, an entry counts only if its key equals ``keys[i]`` (the request
-    is unchanged); a line cut by the interruption is skipped and terminated, so the next append starts a new line."""
+    is unchanged); a line cut by the interruption is skipped and terminated, so the next append starts a new line.
+    An entry may also keep the reply it was parsed from (``"raw"``, in ``raw``), for a caller that parses it again."""
 
     def __init__(self, path: str | None, keys: list[str]):
         import threading
 
-        self.path, self.keys, self.done, self._lock = path, list(keys), {}, threading.Lock()
+        self.path, self.keys, self.done, self.raw, self._lock = path, list(keys), {}, {}, threading.Lock()
         if path and os.path.exists(path):
             for line in open(path):
                 try:
@@ -1686,17 +1688,24 @@ class _CallCache:
                 i = int(rec["i"])
                 if i < len(self.keys) and rec.get("key") == self.keys[i]:
                     self.done[i] = rec["out"]
+                    self.raw[i] = rec.get("raw")
             with open(path, "rb+") as f:
                 f.seek(0, 2)
                 if f.tell() and (f.seek(-1, 2), f.read(1))[1] != b"\n":
                     f.write(b"\n")
 
-    def add(self, i: int, out) -> None:
+    def add(self, i: int, out, raw=None) -> None:
         with self._lock:
             if self.path:
+                rec = {"i": i, "key": self.keys[i], "out": out, **({"raw": raw} if raw is not None else {})}
                 with open(self.path, "a") as f:
-                    f.write(json.dumps({"i": i, "key": self.keys[i], "out": out}) + "\n")
+                    f.write(json.dumps(rec) + "\n")
             self.done[i] = out
+            self.raw[i] = raw
+
+
+#: Serialises the side effects of ``parse`` callbacks that ``generate_scenario_batches`` runs on its worker threads.
+_PARSE_LOCK = threading.Lock()
 
 
 def generate_scenario_batches(
@@ -1710,6 +1719,7 @@ def generate_scenario_batches(
     parse=_scenario_tuples,
     cache_path: str | None = None,
     concurrency: int = 64,
+    reparse: bool = False,
 ) -> list:
     """One guided-JSON request per call (``user``, ``seed`` and whatever ``parse`` reads) under ``system``, 5 attempts
     each -> per call ``parse(call, reply JSON)`` (default: ``[(category, name, prompt A, prompt B, level), ...]`` in
@@ -1720,12 +1730,23 @@ def generate_scenario_batches(
     counts only if its request text is unchanged (``key``).
 
     ``system`` None: the user message alone; ``schema`` None: a free-text reply (its outermost ``{...}`` is parsed); a
-    call's ``reasoning_effort`` (gpt-oss: low / medium / high) is sent with it."""
+    call's ``reasoning_effort`` (gpt-oss: low / medium / high) is sent with it.
+
+    ``reparse``: for a ``parse`` with side effects on its object (``SelfPlayPersonaIfScenes.parse_scenes``): the cache
+    keeps each reply, and a resumed job parses the cached replies again instead of reusing their outputs, so the side
+    effects exist for them too; an entry without its reply (or one that no longer parses) is requested again."""
     from openai import OpenAI
 
     key = lambda c: hashlib.sha256(c["user"].encode()).hexdigest()[:16]  # noqa: E731
     cache = _CallCache(cache_path, [key(c) for c in calls])
     done = cache.done
+    if reparse:
+        for i in sorted(done):
+            try:
+                done[i] = parse(calls[i], cache.raw[i])
+            except Exception as e:  # no reply kept, or the current parse refuses it: generated again
+                del done[i]
+                print(f"[{tag}] cached call {i} not reused ({type(e).__name__}): requesting it again", flush=True)
     msgs = [{"role": "system", "content": system}] if system is not None else []
 
     def gen(client, i, c):
@@ -1745,14 +1766,15 @@ def generate_scenario_batches(
                     ),
                 )
                 raw = resp.choices[0].message.content or ""
-                out = parse(c, json.loads(raw[raw.find("{") : raw.rfind("}") + 1]))
+                reply = json.loads(raw[raw.find("{") : raw.rfind("}") + 1])
+                out = parse(c, reply)
                 break
             except Exception as e:  # retried; a final failure contributes nothing (counted)
                 err = f"{type(e).__name__}: {e}"[:200]
         if out is None:
             print(f"[{tag}] call failed: {err}", flush=True)
         else:
-            cache.add(i, out)
+            cache.add(i, out, raw=reply if reparse else None)
         return out
 
     todo = [i for i in range(len(calls)) if i not in done]
@@ -3065,13 +3087,16 @@ class SelfPlayPersonaIfScenes(Job):
         if sorted(got) != list(range(1, len(call["scenarios"]) + 1)) or len(reply["scenarios"]) != len(got):
             raise ValueError(f"request numbers {sorted(got)} for {len(call['scenarios'])} requests")
         clean = lambda t: " ".join(html.unescape(t).split())  # noqa: E731
-        out = []
+        out, bad = [], []
         for j, s in enumerate(call["scenarios"]):
             g = got[j + 1]
             b, ok = build_if_prompt_b(clean(g["b_who"]), clean(g["b_ask"]), [clean(r) for r in g["b_requirements"]])
             if not ok:
-                self._bad_requirement = getattr(self, "_bad_requirement", set()) | {s}
+                bad.append(s)
             out.append((self.category, s, clean(g["prompt_a"]), b, self.LEVEL))
+        # only a reply that parsed whole marks its scenarios; up to 64 calls parse at once (run's generation)
+        with _PARSE_LOCK:
+            self.__dict__.setdefault("_bad_requirement", set()).update(bad)
         return out
 
     def verify_calls(self, items: list[tuple]) -> list[dict]:
@@ -3144,12 +3169,16 @@ class SelfPlayPersonaIfScenes(Job):
         return self._held
 
     def run(self):
+        """Scenes per request (``calls.jsonl``; a resume parses the cached replies again, so ``parse_scenes`` marks
+        their bad requirements too), the rule check, the gpt-oss check of the rest (``verify.jsonl``), the pool."""
         reqs = self.read_requests(self.requests.get_path())
         calls = self.calls(reqs)
         tag = f"sp-pool:{self.category}"
         print(f"[{tag}] {len(reqs)} requests, {len(calls)} calls x {self.per_call} ({self.llm_name})", flush=True)
+        # reparse: the cached replies are parsed again on a resume, so parse_scenes marks their bad requirements too
         outs = generate_scenario_batches(self.llm_name, self.temperature, calls, tag=tag, parse=self.parse_scenes,
-                                         schema=_SP_IF_SCENE_SCHEMA, cache_path=os.path.abspath("calls.jsonl"))  # fmt: skip
+                                         schema=_SP_IF_SCENE_SCHEMA, cache_path=os.path.abspath("calls.jsonl"),
+                                         reparse=True)  # fmt: skip
         failed = sum(o is None for o in outs)
         if failed > 0.05 * len(calls):
             raise RuntimeError(f"{failed}/{len(calls)} generation calls failed")
