@@ -93,13 +93,13 @@ def _text_trace():
 
 
 def _iwslt_tasks():
-    """``iwslt_tasks.py`` (stdlib only, ``full_duplex/``) loaded by path, like :func:`_text_trace`."""
+    """``iwslt/tasks.py`` (stdlib only, ``full_duplex/``) loaded by path, like :func:`_text_trace`."""
     import importlib.util
 
     from .common import moshi_family_lib_parent
 
     spec = importlib.util.spec_from_file_location(
-        "_mcif_iwslt_tasks", os.path.join(moshi_family_lib_parent(), "iwslt_tasks.py")
+        "_mcif_iwslt_tasks", os.path.join(moshi_family_lib_parent(), "iwslt/tasks.py")
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -117,7 +117,7 @@ def canonical_hyp(item: dict, hyp: str, source: str) -> str:
 
 def asr_backend(item: dict) -> str:
     """The reply ASR of an item: ``ASR_BY_LANG`` of its language, except QE (the reply is English whatever the target
-    language of the pair: ``iwslt_tasks.reply_lang``)."""
+    language of the pair: ``iwslt.tasks.reply_lang``)."""
     return ASR_BY_LANG["en" if str(item["task"]).upper() == "QE" else item["lang"]]
 
 
