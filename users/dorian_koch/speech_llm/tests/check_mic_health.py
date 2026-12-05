@@ -270,7 +270,7 @@ def patch_checks() -> None:
         # a bundle without the anchor must raise
         bad = os.path.join(td, "bad")
         shutil.copytree(os.path.join(td, "dist"), os.path.join(bad, "dist"))
-        b_idx = [p for p in glob.glob(os.path.join(bad, "dist", "assets", "index-*.js"))][0]
+        b_idx = next(iter(glob.glob(os.path.join(bad, "dist", "assets", "index-*.js"))))
         s = Path(b_idx).read_text().replace(ls._MIC_HOOK[0], "b.sourceNode.connect(b.recordingGainNode) , ")
         Path(b_idx).write_text(s)
         try:

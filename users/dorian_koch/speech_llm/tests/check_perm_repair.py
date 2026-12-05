@@ -14,6 +14,7 @@ Run: CUDA_HOME=/usr .venv/bin/python recipe/.../tests/check_perm_repair.py
 """
 
 import os
+import ast as _ast
 import sys
 from pathlib import Path
 
@@ -412,7 +413,6 @@ check(
 # the shards" question). A globally-flipped episode is invisible in every downstream statistic,
 # so the only defence is recording HOW each episode was decided -- and that record is worthless
 # if a path can skip it.
-import ast as _ast
 
 _EPISODE = os.path.join(SETUP, "recipe/speech_llm/full_duplex/moshi_family/podcast_episode_main.py")
 _tree = _ast.parse(Path(_EPISODE).read_text())

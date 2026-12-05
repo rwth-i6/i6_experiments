@@ -197,7 +197,7 @@ def _labels(sp):
     for i in range(sp.get_piece_size()):
         p = sp.id_to_piece(i)
         labels.append(f"▁<{i}>" if p.startswith("<") and p.endswith(">") else p.lower())
-    return labels + [""]
+    return [*labels, ""]
 
 
 def _make_lm_class():

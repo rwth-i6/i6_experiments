@@ -23,6 +23,7 @@ Read the log with ``read_results.py`` (``--recent N``: newest by when the result
 from __future__ import annotations
 
 from typing import ClassVar
+import contextlib
 from pathlib import Path
 import json
 import os
@@ -70,10 +71,8 @@ class ResultNotify(Job):
         for label, p in self.results.items():
             path = p.get()
             entry = {"path": path}
-            try:
+            with contextlib.suppress(OSError):
                 produced.append(produced_time(path))
-            except OSError:
-                pass
             try:
                 base = os.path.basename(path)
                 if os.path.isfile(path) and (path.endswith(".json") or "summary" in base):
@@ -128,10 +127,8 @@ def produced_time(path: str) -> float:
     if os.path.isdir(path):
         for root, dirs, files in os.walk(path):
             for name in dirs + files:
-                try:
+                with contextlib.suppress(OSError):  # pruned while we walk
                     newest = max(newest, os.lstat(os.path.join(root, name)).st_mtime)
-                except OSError:  # pruned while we walk
-                    pass
     return newest
 
 

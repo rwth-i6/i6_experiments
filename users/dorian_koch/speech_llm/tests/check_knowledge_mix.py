@@ -143,7 +143,7 @@ out = os.path.join(tmp, "out", "dataset")
 env = dict(os.environ, PYTHONPATH=os.pathsep.join([LIB, os.path.join(SETUP, "recipe")]))
 cmd = [sys.executable, "-m", "moshi_family.knowledge_codes", "--out", out, "--voice_wav", VOICE, "--system_prompt", QA_ROLE,
        "--loudness_norm", json.dumps(LOUDNESS), "--device", "cpu", "--workers", "2",
-       "--progress", os.path.join(tmp, "progress.json")] + specs  # fmt: skip
+       "--progress", os.path.join(tmp, "progress.json"), *specs]  # fmt: skip
 r = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
 print("\n".join("    " + ln for ln in (r.stdout + r.stderr).strip().splitlines()[-4:]))
 ck(r.returncode == 0, "worker exit 0")

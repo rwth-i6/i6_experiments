@@ -85,10 +85,7 @@ print(f"[ok] greeting strip      all {len(ROLLOUTS)} verbatim openers removed")
 def _is_contiguous_run(needle, haystack):
     if not needle:
         return True
-    for start in range(len(haystack) - len(needle) + 1):
-        if haystack[start : start + len(needle)] == needle:
-            return True
-    return False
+    return any(haystack[start:start + len(needle)] == needle for start in range(len(haystack) - len(needle) + 1))
 
 
 for i, raw in ROLLOUTS.items():

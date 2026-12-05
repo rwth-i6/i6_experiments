@@ -59,7 +59,7 @@ phones.discard("spn")
 # sorted(phones + [UNKNOWN],[end],[space],[start]) then [blank] appended LAST.
 # Diverging here would not break the model (it finds [space] by name) but is how a silent
 # index mismatch between table rows and phonemizer output would later creep in.
-labels = sorted(list(phones) + [UNK_LAB, "[end]", SIL_LAB, "[start]"]) + ["[blank]"]
+labels = [*sorted([*list(phones), UNK_LAB, "[end]", SIL_LAB, "[start]"]), "[blank]"]
 idx = {lbl: i for i, lbl in enumerate(labels)}
 SIL, UNK = idx[SIL_LAB], idx[UNK_LAB]
 NL = len(labels)

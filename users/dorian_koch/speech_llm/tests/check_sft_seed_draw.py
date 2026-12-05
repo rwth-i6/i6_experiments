@@ -83,8 +83,8 @@ def check_determinism() -> list[str]:
 
 def check_draw() -> list[str]:
     bad = []
-    pool = _pool("en", 60) + [_req(900, "en", {"help": 1.0}, unsafe=True), _req(901, "en", {"help": 1.0},
-                                                                                 not_speakable=True)]  # fmt: skip
+    pool = [*_pool("en", 60), _req(900, "en", {"help": 1.0}, unsafe=True),
+            _req(901, "en", {"help": 1.0}, not_speakable=True)]  # fmt: skip
     rows = {"tagged": pool}
     seq = sd.cell_requests("help", "en", 3, rows, smoothing=0.0)
     elig = [r for r in pool if sd.request_eligible(r) and r["weights"]["help"] > 0]

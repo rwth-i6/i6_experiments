@@ -55,10 +55,12 @@ def worker_problems(src: str) -> list[str]:
         return ["no main()"]
     flag_ok = False
     for n in ast.walk(main):
-        if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "add_argument" and n.args:
-            if isinstance(n.args[0], ast.Constant) and n.args[0].value == FLAG:
-                kw = {k.arg: k.value for k in n.keywords}
-                flag_ok = isinstance(kw.get("action"), ast.Constant) and kw["action"].value == "store_true"
+        if (
+            isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "add_argument" and n.args
+            and isinstance(n.args[0], ast.Constant) and n.args[0].value == FLAG
+        ):
+            kw = {k.arg: k.value for k in n.keywords}
+            flag_ok = isinstance(kw.get("action"), ast.Constant) and kw["action"].value == "store_true"
     if not flag_ok:
         bad.append(f"{FLAG} is not a store_true flag of main()")
 

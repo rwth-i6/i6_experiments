@@ -1,4 +1,5 @@
 from sisyphus import Job, Task, tk
+import contextlib
 import json
 import os
 import signal
@@ -71,10 +72,8 @@ def _terminate_process_group(proc, log_prefix: str, kind: str = "server") -> Non
     except (subprocess.TimeoutExpired, ProcessLookupError, OSError):
         print(f"Force killing {log_prefix} {kind}...")
         if hasattr(os, "killpg"):
-            try:
+            with contextlib.suppress(ProcessLookupError, OSError):
                 os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-            except (ProcessLookupError, OSError):
-                pass
         else:
             proc.kill()
         proc.wait()
@@ -888,10 +887,8 @@ def _stop_worker(proc, label: str) -> None:
 
 def _kill_group(proc) -> None:
     """SIGKILL the process group ``proc`` leads (``start_new_session``: group id = its pid), if any member is left."""
-    try:
+    with contextlib.suppress(OSError):  # ProcessLookupError: the group is gone
         os.killpg(proc.pid, signal.SIGKILL)
-    except OSError:  # ProcessLookupError: the group is gone
-        pass
 
 
 def _print_worker_tails(ks) -> None:
@@ -1017,10 +1014,8 @@ def map_concurrent(fn, items, *, concurrency: int, progress_path: str | None = N
         for n_done, f in enumerate(as_completed(futs), 1):
             out[futs[f]] = f.result()
             if progress_path and (n_done % progress_every == 0 or n_done == len(items)):
-                try:
+                with contextlib.suppress(Exception):
                     write_progress(n_done, len(items), progress_path)
-                except Exception:
-                    pass
     except BaseException:
         # cancel what is still queued: a `with` block would run every remaining item before re-raising
         ex.shutdown(wait=False, cancel_futures=True)
@@ -1056,10 +1051,8 @@ def clear_progress_markers(work: "str | None" = None, top_only: bool = False) ->
     names = ["progress.json", "progress.ticks"] + ([] if top_only else ["gpu*/progress.json"])
     for name in names:
         for p in glob.glob(os.path.join(work, name)):
-            try:
+            with contextlib.suppress(OSError):
                 os.remove(p)
-            except OSError:
-                pass
 
 
 def tick_progress(path: str = "progress.ticks") -> None:
@@ -1174,10 +1167,8 @@ def job_progress_fraction(
         except (OSError, ValueError):
             continue
         n_done = int(d.get("done", 0) or 0)
-        try:  # ticks from several processes (tick_progress) beside the marker
+        with contextlib.suppress(OSError):  # ticks from several processes (tick_progress) beside the marker
             n_done = max(n_done, os.path.getsize(os.path.splitext(path)[0] + ".ticks"))
-        except OSError:
-            pass
         done += n_done
         t = int(d.get("total", 0) or 0)
         total = max(total, t) if shared_total else total + t

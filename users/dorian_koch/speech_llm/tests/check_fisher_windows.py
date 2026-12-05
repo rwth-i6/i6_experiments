@@ -27,6 +27,7 @@ replaced by a temp dir). Setup ``.venv``, ~2 min (~10 min with ``--selftest``):
 
 import inspect
 import io
+import itertools
 import os
 import random
 import sys
@@ -158,7 +159,7 @@ def run_checks(mod, corpus: dict) -> list[str]:
         al = row["alignments"]
         ok = bool(al)
         ok &= all(0.0 <= a["start"] < job.duration_sec and a["end"] > a["start"] for a in al)
-        ok &= all(a["start"] <= b["start"] for a, b in zip(al, al[1:]))
+        ok &= all(a["start"] <= b["start"] for a, b in itertools.pairwise(al))
         ok &= all(a["speaker"] == mod.MONOLOGUE_SPEAKER for a in al)
         ok &= all(
             not set("[()_") & set(a["text"]) and a["text"] == a["text"].strip() and " " not in a["text"] for a in al

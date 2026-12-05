@@ -1,4 +1,5 @@
 from influxdb_client import InfluxDBClient, Point, WriteOptions
+from datetime import datetime
 from dotenv import load_dotenv
 import os
 
@@ -45,8 +46,6 @@ def get_epoch_data(filename, epoch):
     progr["epoch"] = epoch
     return progr
 
-
-from datetime import datetime
 
 
 def fix_time(timestr: str):

@@ -22,6 +22,7 @@ Run: ``CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/s
 """
 
 import json
+import itertools
 import math
 import os
 import sys
@@ -94,7 +95,7 @@ def check_resumed_run():
 
     # Every segment handed to the plotter is monotonic -- no backwards line can be drawn.
     for seg_steps, _ in s["loss_segments"] + s["probe_segments"]:
-        assert all(b > a for a, b in zip(seg_steps, seg_steps[1:])), seg_steps
+        assert all(b > a for a, b in itertools.pairwise(seg_steps)), seg_steps
     assert len(s["loss_segments"]) == 2, s["loss_segments"]
 
     # Canonical series: one point per step, ascending, LAST occurrence winning.

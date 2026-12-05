@@ -78,7 +78,7 @@ def get_sclite_report_dir(
 ) -> Tuple[str, Dict[str, tk.Path]]:
     reports = get_sclite_report_dirs(target_to_output, keys)
     assert len(reports) == 1, f"Expected exactly one report dir, got {len(reports)}. Keys: {list(reports.keys())}"
-    return list(reports.items())[0]
+    return next(iter(reports.items()))
 
 
 def write_sclite_report_dirs(target_to_output: dict[str, Any], keys: Union[str, List[str]], out_dir=None):

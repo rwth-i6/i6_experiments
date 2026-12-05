@@ -27,6 +27,7 @@ the transcripts into ``.../LDC200{4,5}T19``):
 from __future__ import annotations
 
 import glob
+import contextlib
 import io
 import json
 import os
@@ -113,6 +114,7 @@ class FisherSphToWav(Job):
         return sphs
 
     def run(self):
+        """Convert this shard's Fisher .sph files to wav, with a progress marker the manager reads."""
         sph2pipe = os.path.join(self.sph2pipe_path.get_path(), "sph2pipe")
         out = Path(self.out_audio.get_path())
         sphs = self._list_sphs()
@@ -160,10 +162,8 @@ class FisherSphToWav(Job):
                     )
                 if done % 200 == 0 or done == total:
                     print(f"[fisher-sph2wav] {done}/{total} ({100 * done / total:.1f}%)", flush=True)
-                    try:
+                    with contextlib.suppress(OSError):
                         Path("progress.json").write_text(json.dumps({"done": done, "total": total}))
-                    except OSError:
-                        pass
 
         # Fail loud: a partial corpus silently poisons every downstream training read.
         assert not failures, (
@@ -618,11 +618,9 @@ class FisherToMoshiTrainData(Job):
                             f"[fisher-windows] {num_done}/{num_windows} ({100 * num_done / num_windows:.1f}%)",
                             flush=True,
                         )
-                        try:
+                        with contextlib.suppress(OSError):
                             # Read back by `completed_fraction` so the manager shows a live %.
                             Path("progress.json").write_text(json.dumps({"done": num_done, "total": num_windows}))
-                        except OSError:
-                            pass
 
         arrow_cache_dir = os.path.join(os.getcwd(), "hf_cache")
         dataset = Dataset.from_generator(

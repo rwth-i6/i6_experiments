@@ -90,10 +90,9 @@ def build(words):
     skip = np.full(S, -1)  # state that may jump over the preceding optional silence into this one
     pen = np.zeros(S)
     for ti, (kind, _) in enumerate(toks):
-        if kind == "sil":
-            if 0 < ti < len(toks) - 1:
-                skip[tok_first[ti + 1]] = tok_last[ti - 1]
-                pen[tok_first[ti]] = SIL_PEN
+        if kind == "sil" and 0 < ti < len(toks) - 1:
+            skip[tok_first[ti + 1]] = tok_last[ti - 1]
+            pen[tok_first[ti]] = SIL_PEN
     starts = [tok_first[0], tok_first[1]]
     ends = [tok_last[-1], tok_last[-2]]
     return np.array(lab), np.array(selfloop), skip, pen, starts, ends

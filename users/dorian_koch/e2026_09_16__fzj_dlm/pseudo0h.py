@@ -296,7 +296,7 @@ def _augment(x: Tensor, *, spatial_dim: Dim, feat_dim: Dim, opts: Dict[str, Any]
         noise = _smooth_channels(rf.random_normal(x.dims, dtype="float32"), feat_dim, 5)
         x = x + noise * _const(consts["within_std"], [feat_dim], x) * opts.get("within_scale", 1.0)
         # per-utterance offset (speaker / channel), smooth over channels
-        off = _smooth_channels(rf.random_normal(batch_dims + [feat_dim], dtype="float32"), feat_dim, 15)
+        off = _smooth_channels(rf.random_normal([*batch_dims, feat_dim], dtype="float32"), feat_dim, 15)
         x = x + off * _const(consts["speaker_std"], [feat_dim], x)
         # gain and spectral tilt, per utterance (log10 units)
         gain = rf.random_uniform(batch_dims, minval=-0.3, maxval=0.3, dtype="float32")
@@ -328,7 +328,7 @@ def _augment(x: Tensor, *, spatial_dim: Dim, feat_dim: Dim, opts: Dict[str, Any]
         x = x + ratio * voicing
     if opts.get("realstats"):
         # per-batch standardization, then the real-audio channel mean / std (NaN-safe for empty batches)
-        axes = batch_dims + [spatial_dim]
+        axes = [*batch_dims, spatial_dim]
         n = rf.maximum(
             rf.cast(rf.reduce_sum(spatial_dim.get_size_tensor(device=x.device), axis=batch_dims), "float32"), 1.0
         )
@@ -476,13 +476,13 @@ def pseudo0h_frontend_single_stream_train_step(*, model, extern_data, **_kwargs_
         dec_aux_logits[layer_idx] = linear(norm(dec_collected[str(layer_idx - 1)]))
 
     targets_packed, pack_dim = rf.pack_padded(
-        targets_w_eos, dims=batch_dims + [targets_w_eos_spatial_dim], enforce_sorted=False
+        targets_w_eos, dims=[*batch_dims, targets_w_eos_spatial_dim], enforce_sorted=False
     )
     for postfix, scale, logits_ in [("", aed_loss_scale, logits)] + [
         (f"_{k}", dec_aux_loss_scales[i], dec_aux_logits[k]) for i, k in enumerate(dec_aux_loss_layers)
     ]:
         logits_packed, _ = rf.pack_padded(
-            logits_, dims=batch_dims + [targets_w_eos_spatial_dim], enforce_sorted=False, out_dim=pack_dim
+            logits_, dims=[*batch_dims, targets_w_eos_spatial_dim], enforce_sorted=False, out_dim=pack_dim
         )
         if not model.out_eos_separated:
             log_prob = rf.log_softmax(logits_packed, axis=model.target_dim)

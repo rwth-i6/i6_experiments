@@ -20,6 +20,7 @@ the reader groups by grader instead of printing one sorted table.
 """
 
 import json
+import glob as _glob
 from pathlib import Path
 import os
 import sys
@@ -153,7 +154,6 @@ check(combined not in src, "the old single sorted table across all graders is go
 #     This is what makes the n in the path trustworthy. Measured 2026-09-18 across all 78 tags,
 #     transcription == eval_results == summary.overall.n, i.e. rows never drop between sampling and
 #     scoring -- so a mismatch here means something genuinely changed, not ordinary attrition.
-import glob as _glob
 
 checked = mismatched = 0
 for sp in _glob.glob("output/benchmark/*/n*/*/summary"):
