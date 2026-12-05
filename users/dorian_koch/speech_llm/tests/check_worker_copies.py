@@ -135,6 +135,9 @@ def check_loaded() -> list[str]:
     for spk, spans in want.items():
         if pem.exclusive_spans(turns, spk) != spans:
             bad.append(f"exclusive_spans {spk}: {pem.exclusive_spans(turns, spk)!r}, want {spans!r}")
+    touching = [{"speaker": "A", "start": 0.0, "end": 4.0}, {"speaker": "B", "start": 0.0, "end": 2.0}]
+    if pem.exclusive_spans(touching, "A") != [(2.0, 4.0)]:  # no zero-length span at a shared start
+        bad.append(f"exclusive_spans: shared start: {pem.exclusive_spans(touching, 'A')!r}")
     if pem.exclusive_spans(short, "A") != [(2.0, 4.0), (0.0, 0.25)]:  # a quarter-second prefix is kept
         bad.append(f"exclusive_spans: short prefix lost: {pem.exclusive_spans(short, 'A')!r}")
     with tempfile.TemporaryDirectory() as d:

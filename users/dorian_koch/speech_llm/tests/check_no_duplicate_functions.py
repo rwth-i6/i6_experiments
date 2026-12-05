@@ -131,7 +131,11 @@ def _strip_doc(body: list) -> list:
 
 def normalise(fn):
     """The function as compared, in place: no docstrings, name, annotations or function-level imports."""
+    own = fn.name
     fn.name, fn.returns = "f", None
+    for n in ast.walk(fn):  # a recursive call by the function's own name
+        if isinstance(n, ast.Name) and n.id == own:
+            n.id = "f"
     fn.body = _strip_doc([s for s in fn.body if not isinstance(s, (ast.Import, ast.ImportFrom))])
     for n in ast.walk(fn):
         if isinstance(n, ast.arg):
@@ -143,6 +147,7 @@ def normalise(fn):
 
 def local_names(fn) -> set:
     names = {a.arg for a in ast.walk(fn) if isinstance(a, ast.arg)}
+    names |= {h.name for h in ast.walk(fn) if isinstance(h, ast.ExceptHandler) and h.name}
     return names | {n.id for n in ast.walk(fn) if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)}
 
 
@@ -159,6 +164,12 @@ class _Rename(ast.NodeTransformer):
 
     def visit_arg(self, node):
         node.arg = self._n(node.arg)
+        return node
+
+    def visit_ExceptHandler(self, node):
+        if node.name:
+            node.name = self._n(node.name)
+        self.generic_visit(node)
         return node
 
 
@@ -182,11 +193,11 @@ def _fresh(lines: list, node):
 
 
 def module_bindings(tree) -> dict:
-    """Module-level names bound to an object of this module: a def / class, or a mutable container."""
+    """Module-level names bound to an object of this module: a def / class (its AST dump), or "mutable"."""
     out = {}
     for n in tree.body:
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            out[n.name] = "def"
+            out[n.name] = ast.dump(n)  # two modules' identical defs are one behaviour
         elif isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None:
             mutable = isinstance(n.value, (ast.List, ast.Dict, ast.Set)) or (
                 isinstance(n.value, ast.Call) and ast.unparse(n.value.func) in ("list", "dict", "set", "defaultdict")
@@ -277,7 +288,12 @@ def _same_globals(a, b, binds) -> bool:
     if fa == fb:
         return True
     shared = (a[3] - {_own_name(a)}) & (b[3] - {_own_name(b)})
-    return not any(g in binds[fa] and g in binds[fb] for g in shared)
+    return not any(
+        g in binds[fa]
+        and g in binds[fb]
+        and ("mutable" in (binds[fa][g], binds[fb][g]) or binds[fa][g] != binds[fb][g])
+        for g in shared
+    )
 
 
 def check(srcs: dict, cache: dict, allow: dict) -> list:
@@ -325,6 +341,16 @@ def shout_all(items):
     return out
 """
 
+_EXCEPT = """
+def parse_or_none(text):
+    try:
+        v = int(text)
+    except ValueError as e:
+        print(e)
+        return None
+    return v
+"""
+
 
 def self_test(srcs: dict, cache: dict) -> bool:
     host, other, third = FD + "dialogue_text.py", FD + "transcript_util.py", FD + "rl_metric_names.py"
@@ -337,10 +363,28 @@ def self_test(srcs: dict, cache: dict) -> bool:
         ("a stale allowlist entry", {}, {**ALLOWLIST, frozenset({host + ":nothing"}): "x"}, "stale allowlist"),
         ("a recursive function in two modules", {host: _RECURSIVE, other: _RECURSIVE}, ALLOWLIST, "exact copy"),
         (
+            "a renamed recursive copy",
+            {host: _RECURSIVE, other: _RECURSIVE.replace("flatten_depth", "flatten_new")},
+            ALLOWLIST,
+            "copy (",
+        ),
+        (
+            "a copy with its identical small helper",
+            {host: helper + _WRAPPER, other: helper + _WRAPPER},
+            ALLOWLIST,
+            "copy (",
+        ),
+        (
+            "a copy renaming its except variable",
+            {host: _EXCEPT, other: _EXCEPT.replace("as e:", "as exc:").replace("print(e)", "print(exc)")},
+            ALLOWLIST,
+            "copy (",
+        ),
+        (
             "a copy beside a same-text pair over other helpers",
             {
                 host: helper + _WRAPPER,
-                other: helper + _WRAPPER,
+                other: helper.replace("str(x)", "repr(x)") + _WRAPPER,
                 third: "\nfrom dialogue_text import helper\n" + _WRAPPER,
             },
             ALLOWLIST,
