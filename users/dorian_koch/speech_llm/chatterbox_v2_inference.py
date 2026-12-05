@@ -72,7 +72,7 @@ FEATURES = Features(
                 "end_time": Value("float32"),
                 "text": Value("string"),
                 "lang": Value("string"),
-                "interrupted": Value("bool"),
+                "interrupted": Value("bool"),  # a cut was planned (<cut/>); the audio may be uncut, see chatterbox_v2_core
             }
         ),
         "segments": Sequence(

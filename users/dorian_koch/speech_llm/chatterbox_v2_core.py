@@ -171,7 +171,8 @@ def parse_segments(text: str, lang: str) -> list[dict]:
 
 #: An interruption: ``<cut/>`` in a turn's text marks where the next speaker cuts in. The whole text is synthesized
 #: (so the voice does not wind down before the cut), the audio is cut right after the last word before the marker, the
-#: next turn starts overlapping it, and ``turns.text`` holds only what was said before the cut.
+#: next turn starts overlapping it, and ``turns.text`` holds only what was said before the cut. The row flag
+#: ``turns.interrupted`` means "a cut was planned", not "the audio was cut" (see where it is set in ``render``).
 CUT = "<cut/>"
 
 
@@ -559,6 +560,10 @@ def render(plan: dict, results: list[dict], sr: int, segment_gap: float,
         pieces.append((turn["speaker"], start, wav))
         turn_rows.append({"speaker": turn["speaker"], "start_time": start / sr, "end_time": (start + len(wav)) / sr,
                           "text": turn_plain_text(turn), "lang": main_lang(plan["segs"][ti]),
+                          # "interrupted" = a cut was PLANNED for this turn (n_keep is not None). The audio is uncut when the
+                          # planned cut point falls at or after the last recognized word (or n_keep == 0). A future generation
+                          # version should set it only when the audio was actually cut, and could carry the planned flag
+                          # separately; changing it now would change finished jobs' outputs.
                           "interrupted": n_keep is not None})  # fmt: skip
         t_samples = start + len(wav)
         gap = plan["gaps"][ti]
