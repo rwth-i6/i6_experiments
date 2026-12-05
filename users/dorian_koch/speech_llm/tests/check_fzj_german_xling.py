@@ -35,7 +35,7 @@ sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
 os.chdir(SETUP)  # sisyphus loads ./settings.py
 os.environ.setdefault("CUDA_HOME", "/usr")
 try:
-    import tree  # noqa: F401
+    import tree  # noqa: F401  (probe: stubbed when missing)
 except ImportError:
     sys.modules["tree"] = types.ModuleType("tree")
 

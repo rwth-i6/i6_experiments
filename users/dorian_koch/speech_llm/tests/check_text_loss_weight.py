@@ -31,7 +31,7 @@ from moshi_family.train_data_common import (  # noqa: E402
     duplex_ce_loss,
 )
 
-from _loss_fixture import AUDIO_OTHER, B, CARD, DEP_Q, T, TEXT_CARD, TEXT_PAD, loss_fixture  # noqa: E402, F401
+from _loss_fixture import AUDIO_OTHER, DEP_Q, TEXT_PAD, loss_fixture  # noqa: E402
 
 FAILURES: list[str] = []
 

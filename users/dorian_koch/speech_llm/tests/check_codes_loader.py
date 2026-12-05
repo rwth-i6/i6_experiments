@@ -242,7 +242,7 @@ def main():
 
     # ------------------------------- [4] waveform-only knobs are refused AT CONSTRUCTION
     # This is the one that matters operationally: raised per-row it would skip every row silently.
-    from datasets import Dataset  # noqa: E402
+    from datasets import Dataset
 
     with tempfile.TemporaryDirectory() as td:
         ds_dir = os.path.join(td, "codes_corpus")
@@ -382,7 +382,7 @@ def main():
     # spelling that yields a list of structs, and is what `ALIGNMENT_FEATURE` has always used.
     # The schema is lifted from the job by AST rather than restated here: a restatement is exactly
     # what would have stayed green.
-    from datasets import Dataset, Features, List, Sequence, Value  # noqa: F401
+    from datasets import Dataset, Features, List, Sequence, Value  # noqa: F401  (List, Value: the eval'd schema's names)
 
     run_fn = next(n for n in cls.body if isinstance(n, _ast.FunctionDef) and n.name == "run")
     feats_assign = next(

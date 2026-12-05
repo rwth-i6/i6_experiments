@@ -261,7 +261,7 @@ def main() -> int:
     ap.add_argument("--mutant", choices=["voice_early", "voice_unswapped", "coin_always", "aug_side", "split_fork"])
     args = ap.parse_args()
     # PersonaPlex binds the shared names at import; a mutant forks only the family that looks them up per call
-    import moshi_family.personaplex.train_data  # noqa: F401
+    import moshi_family.personaplex.train_data  # noqa: F401  (binds before the mutant)
 
     if args.mutant:
         apply_mutant(args.mutant)

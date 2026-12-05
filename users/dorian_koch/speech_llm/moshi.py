@@ -6,7 +6,7 @@ from .common import (
     prepend_pythonpath,
     run_worker_script_per_gpu,
 )
-from .tts import InstallFFmpeg  # noqa: F401 -- re-exported (tests use moshi.InstallFFmpeg)
+from .tts import InstallFFmpeg as InstallFFmpeg  # re-exported (tests use moshi.InstallFFmpeg)
 from .finetune import (
     MOSHI_ADAPTER,
     finetune_completed_fraction,

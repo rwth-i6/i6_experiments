@@ -33,7 +33,7 @@ sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-import sisyphus.job  # noqa: E402, F401
+import sisyphus.job  # noqa: E402, F401  (sisyphus before the recipe)
 
 from speech_llm.full_duplex.rl_spec.components import AnchorMix, SftAnchor  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.doriank import track_rl_v2 as m  # noqa: E402

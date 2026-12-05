@@ -42,7 +42,7 @@ from moshi_family.train_data_common import (  # noqa: E402
 )
 from moshi_finetune.finetune.loss import compute_loss_with_mask  # noqa: E402
 
-from _loss_fixture import AUDIO_OTHER, B, CARD, DEP_Q, T, TEXT_CARD, TEXT_PAD, loss_fixture  # noqa: E402, F401
+from _loss_fixture import AUDIO_OTHER, B, CARD, DEP_Q, T, TEXT_PAD, loss_fixture  # noqa: E402
 
 
 def _fixture(seed: int):

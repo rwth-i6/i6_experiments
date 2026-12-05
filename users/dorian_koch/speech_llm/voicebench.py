@@ -37,7 +37,7 @@ from .knowledge_benchmark import (
     sharded_knowledge_inference,
 )
 from .speech_backends import MOSHI_BACKEND, offline_routing_kwargs
-from .label_free_hash import hash_bytes, label_free_hash, values_canon  # noqa: F401
+from .label_free_hash import label_free_hash
 
 # Pinned upstream commit — reproducibility contract. Bumping this re-hashes the whole chain (intended).
 VOICEBENCH_REPO = "https://github.com/MatthewCYM/VoiceBench.git"

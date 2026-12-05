@@ -36,7 +36,7 @@ for name in ("chatterbox_fast", "chatterbox_fast_mtl", "chatterbox", "chatterbox
     m.ChatterboxTurboTTS = None
     sys.modules.setdefault(name, m)
 try:
-    import torchaudio  # noqa: F401
+    import torchaudio  # noqa: F401  (probe: stubbed when missing)
 except ImportError:
     sys.modules["torchaudio"] = types.ModuleType("torchaudio")
 

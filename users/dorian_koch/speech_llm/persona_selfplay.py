@@ -17,7 +17,7 @@ import subprocess
 from sisyphus import Job, Task, tk
 
 from .common import moshi_pythonpath, worker_env
-from .label_free_hash import hash_bytes, label_free_hash, values_canon  # noqa: F401
+from .label_free_hash import label_free_hash
 from .persona_prompts import PERSONA_MINIMAL
 
 
