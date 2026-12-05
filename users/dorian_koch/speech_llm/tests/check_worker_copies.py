@@ -127,8 +127,16 @@ def check_loaded() -> list[str]:
         {"speaker": "B", "start": 2.0, "end": 3.0},
         {"speaker": "B", "start": 9.0, "end": 12.0},
     ]
-    if pem.exclusive_spans(turns, "A") != [(3.0, 9.0), (0.0, 2.0)]:
-        bad.append(f"exclusive_spans: {pem.exclusive_spans(turns, 'A')!r}")
+    want = {
+        "A": [(3.0, 9.0), (0.0, 2.0)],  # a cut in the middle, one span cut short
+        "B": [(10.0, 12.0)],  # the overlapped part removed
+    }
+    short = [{"speaker": "A", "start": 0.0, "end": 4.0}, {"speaker": "B", "start": 0.25, "end": 2.0}]
+    for spk, spans in want.items():
+        if pem.exclusive_spans(turns, spk) != spans:
+            bad.append(f"exclusive_spans {spk}: {pem.exclusive_spans(turns, spk)!r}, want {spans!r}")
+    if pem.exclusive_spans(short, "A") != [(2.0, 4.0), (0.0, 0.25)]:  # a quarter-second prefix is kept
+        bad.append(f"exclusive_spans: short prefix lost: {pem.exclusive_spans(short, 'A')!r}")
     with tempfile.TemporaryDirectory() as d:
         for n in ("part_0", "part_3.tmp", "other"):
             os.mkdir(os.path.join(d, n))

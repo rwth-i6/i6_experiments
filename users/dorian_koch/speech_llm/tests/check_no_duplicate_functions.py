@@ -16,8 +16,9 @@ must stay. Not counted as copies:
   * ``IDIOMS``: Sisyphus boilerplate whose only difference is a constant.
 An allowlist entry that no longer matches a group fails too (stale: the copy was consolidated, remove the entry).
 
-CAN FAIL (self-test): a function copied into another module, the same copy with its locals renamed, a third copy of an
-allowlisted pair and a stale allowlist entry must each be flagged.
+CAN FAIL (self-test): a function copied into another module, the same copy with its locals renamed, a recursive
+function copied, a copy beside a same-text pair over different helpers, a third copy of an allowlisted pair and a
+stale allowlist entry must each be flagged.
 
 Run from the setup root, CPU, ~10 s:
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_no_duplicate_functions.py [-v]
@@ -28,6 +29,7 @@ import argparse
 import ast
 import builtins
 import copy
+import itertools
 import sys
 import textwrap
 from collections import defaultdict
@@ -243,19 +245,39 @@ def groups(srcs: dict, cache: dict) -> tuple[dict, dict]:
         if len(us) < 2:
             continue
         members = frozenset(u[0] for u in us)
-        files = {m.split(":")[0] for m in members}
         kind = "exact" if len({u[2] for u in us}) == 1 else "renamed"
         names = {u[0].rsplit(":", 1)[1].rsplit(".", 1)[-1] for u in us}
         name = next(iter(names))
         if names <= set(IDIOMS) and all(ast.dump(_Consts().visit(u[5])) == _IDIOM_DUMPS[name] for u in us):
             skipped[members] = f"idiom: {IDIOMS[name][1]}"
             continue
-        own = {g for g in us[0][3] if sum(g in binds[f] for f in files) >= 2}
-        if len(files) > 1 and own:
-            skipped[members] = f"different module-level {', '.join(sorted(own))} per module"
-            continue
-        found[members] = (kind, us[0][4])
+        copies = {a[0] for a, b in itertools.permutations(us, 2) if _same_globals(a, b, binds)}
+        if len(copies) < len(us):
+            own = sorted({g for u in us for g in u[3] if g in binds[_file(u)] and g != _own_name(u)})
+            skipped[frozenset(m for m in members if m not in copies)] = (
+                f"different module-level {', '.join(own)} per module"
+            )
+        if copies:
+            found[frozenset(copies)] = (kind, us[0][4])
     return found, skipped
+
+
+def _file(u) -> str:
+    return u[0].split(":", 1)[0]
+
+
+def _own_name(u) -> str:
+    return u[0].rsplit(":", 1)[1].rsplit(".", 1)[-1]
+
+
+def _same_globals(a, b, binds) -> bool:
+    """Whether two same-text functions use the same objects: no global they read is a different module-level def /
+    class / mutable container in each module (a function's own name, a recursive call, aside)."""
+    fa, fb = _file(a), _file(b)
+    if fa == fb:
+        return True
+    shared = (a[3] - {_own_name(a)}) & (b[3] - {_own_name(b)})
+    return not any(g in binds[fa] and g in binds[fb] for g in shared)
 
 
 def check(srcs: dict, cache: dict, allow: dict) -> list:
@@ -286,24 +308,54 @@ def _source(src: str, qual: str) -> str:
     return textwrap.dedent("\n".join(lines))
 
 
+_RECURSIVE = """
+def flatten_depth(x, depth=0):
+    if not isinstance(x, list):
+        return [(x, depth)]
+    out = []
+    for y in x:
+        out += flatten_depth(y, depth + 1)
+    return out
+"""
+_WRAPPER = """
+def shout_all(items):
+    out = []
+    for it in items:
+        out.append(helper(it).upper())
+    return out
+"""
+
+
 def self_test(srcs: dict, cache: dict) -> bool:
-    host = FD + "dialogue_text.py"
+    host, other, third = FD + "dialogue_text.py", FD + "transcript_util.py", FD + "rl_metric_names.py"
     copied = _source(srcs[FD + "text_scoring.py"], "wilson_bounds")
     renamed_copy = ast.unparse(_RenameTo({"p": "frac", "c": "centre"}).visit(ast.parse(copied)))
+    helper = "\ndef helper(x):\n    return str(x)\n"
     cases = [
-        ("a function copied into another module", copied, ALLOWLIST, "exact copy"),
-        ("the same copy with its locals renamed", renamed_copy, ALLOWLIST, "renamed copy"),
-        ("a stale allowlist entry", "", {**ALLOWLIST, frozenset({host + ":nothing"}): "x"}, "stale allowlist"),
+        ("a function copied into another module", {host: copied}, ALLOWLIST, "exact copy"),
+        ("the same copy with its locals renamed", {host: renamed_copy}, ALLOWLIST, "renamed copy"),
+        ("a stale allowlist entry", {}, {**ALLOWLIST, frozenset({host + ":nothing"}): "x"}, "stale allowlist"),
+        ("a recursive function in two modules", {host: _RECURSIVE, other: _RECURSIVE}, ALLOWLIST, "exact copy"),
+        (
+            "a copy beside a same-text pair over other helpers",
+            {
+                host: helper + _WRAPPER,
+                other: helper + _WRAPPER,
+                third: "\nfrom dialogue_text import helper\n" + _WRAPPER,
+            },
+            ALLOWLIST,
+            "exact copy",
+        ),
     ]
     if ALLOWLIST:
         rel, qual = sorted(next(iter(ALLOWLIST)))[0].split(":")
-        cases.append(("a third copy of an allowlisted pair", _source(srcs[rel], qual), ALLOWLIST, "copy ("))
+        cases.append(("a third copy of an allowlisted pair", {host: _source(srcs[rel], qual)}, ALLOWLIST, "copy ("))
     ok = True
     for what, extra, allow, expect in cases:
-        bad = check({**srcs, host: srcs[host] + "\n\n" + extra + "\n"}, cache, allow)
+        bad = check({**srcs, **{f: srcs[f] + "\n\n" + x + "\n" for f, x in extra.items()}}, cache, allow)
         got = [b for b in bad if expect in b and host in b]
         ok &= bool(got)
-        print(f"[{'ok' if got else 'FAIL'}] can fail: {what:40s} -> {(got or ['NOT flagged'])[0][:110]}")
+        print(f"[{'ok' if got else 'FAIL'}] can fail: {what:48s} -> {(got or ['NOT flagged'])[0][:100]}")
     return ok
 
 
