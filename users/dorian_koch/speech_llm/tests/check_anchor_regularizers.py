@@ -121,7 +121,7 @@ def check_l2sp_is_the_real_delta_norm():
     # It must also be differentiable back to the adapter parameters.
     net = _lora_mlp(seed=2)
     lora_delta_sq_norm(net).backward()
-    b = [m.lora_B.weight for m in net.modules() if isinstance(m, LoRALinear)][0]
+    b = next(m.lora_B.weight for m in net.modules() if isinstance(m, LoRALinear))
     assert b.grad is not None and b.grad.abs().sum() > 0, "L2-SP must produce a gradient on lora_B"
     print("PASS  lora_delta_sq_norm == ||scaling*B@A||^2 exactly, and is differentiable")
 

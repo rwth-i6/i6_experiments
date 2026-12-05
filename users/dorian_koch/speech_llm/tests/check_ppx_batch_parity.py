@@ -134,7 +134,7 @@ def make_model(voice_dir, mutant=None):
         sample_rate=SR,
         device="cpu",
     )
-    m.set_voice = lambda p: g.load_voice_prompt_embeddings(p)
+    m.set_voice = g.load_voice_prompt_embeddings
     m.mimi.streaming_forever(1)
     m.other_mimi.streaming_forever(1)
     return m

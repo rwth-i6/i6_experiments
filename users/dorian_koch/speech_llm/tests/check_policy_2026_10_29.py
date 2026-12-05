@@ -46,9 +46,9 @@ def check(ok, what):
         FAILURES.append(what)
 
 
-N, O = runs.POLICY_2026_10_29, runs.POLICY_2026_10_16
+N, OLD = runs.POLICY_2026_10_29, runs.POLICY_2026_10_16
 print("[1] epochs")
-check(O < N <= runs.POLICY_LATEST and N in runs.KNOWN_POLICIES, "10-16 < 10-29 <= POLICY_LATEST, known")
+check(OLD < N <= runs.POLICY_LATEST and N in runs.KNOWN_POLICIES, "10-16 < 10-29 <= POLICY_LATEST, known")
 check(runs.RULE_EVAL_FIXED_BATCHES == runs.RULE_PPX_FULL_FP32_MASTERS == N, "both rules dated 10-29")
 
 data = ab2h._STATE["train_data"]
@@ -122,8 +122,8 @@ jf = moshi_job("mf", N, model=tc.MOSHI_LIB_FULL)
 check(jf.hparams.get("eval_fixed_batches") is True and "eval_fixed_batches: true" in rendered(jf), "full arm too")
 
 print("[4] CAN FAIL: the same arms at 10-16")
-check("fp32_master_weights" not in ppx("full_old", O), "PersonaPlex single-GPU full at 10-16: allowed, no key")
-check("eval_fixed_batches" not in moshi("m_old", O), "base Moshi at 10-16: no key")
+check("fp32_master_weights" not in ppx("full_old", OLD), "PersonaPlex single-GPU full at 10-16: allowed, no key")
+check("eval_fixed_batches" not in moshi("m_old", OLD), "base Moshi at 10-16: no key")
 
 print("\nFAILURES: " + ("; ".join(FAILURES) if FAILURES else "none"))
 sys.exit(1 if FAILURES else 0)

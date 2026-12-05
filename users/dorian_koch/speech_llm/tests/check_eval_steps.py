@@ -73,7 +73,7 @@ def _validation_passes(**kwargs):
     try:
         attach_knowledge_evals(moshi_checkpoint=None, **kwargs)
     except AssertionError as e:
-        raise SystemExit(f"FAIL: these arguments should have been accepted: {kwargs}\n  {e}")
+        raise SystemExit(f"FAIL: these arguments should have been accepted: {kwargs}\n  {e}") from e
     except Exception:
         pass
 

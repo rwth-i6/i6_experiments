@@ -29,7 +29,7 @@ Two deliberate construction choices:
 from __future__ import annotations
 
 import copy
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 # Albert's injection EncL24-DecL8 training (his notes name the job at launch: 3OhnXYDXQNO6), final
 # epoch 38 of the nep38 schedule. Readable for us in his project-space setup copy; his $HOME setup

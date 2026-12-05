@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 # The winner's text-injection phone_info (its returnn.config ``glow_tts_phone_info``), as overrides of the
 # TTS dataset's train defaults (tts_model.get_tts_model_dataset_dict: 0.01 / 0.95 / 0.01).

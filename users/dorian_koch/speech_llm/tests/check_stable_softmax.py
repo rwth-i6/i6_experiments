@@ -142,7 +142,7 @@ def both(fn_a, fn_b):
 
 
 check(both(lambda a: ss.cross_entropy(a, t), lambda a: F.cross_entropy(a, t, reduction="none")), "cross_entropy")
-check(both(lambda a: ss.log_softmax(a), lambda a: torch.log_softmax(a, dim=-1)), "log_softmax")
+check(both(ss.log_softmax, lambda a: torch.log_softmax(a, dim=-1)), "log_softmax")
 check(
     both(
         lambda a: ss.target_logprobs(a, t)[0],

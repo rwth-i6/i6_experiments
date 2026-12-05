@@ -117,7 +117,7 @@ def stream(model, sched, graphed: bool, calls=None):
     with torch.no_grad(), model.streaming(B):
         if calls is not None:
             calls[0] = 0  # not the warm-up call at state init
-        step = CUDAGraphed(lambda x: model(x), disable=not graphed)
+        step = CUDAGraphed(model, disable=not graphed)
         for x, ex, rs in sched:
             if rs.any():
                 model.reset_streaming(rs)

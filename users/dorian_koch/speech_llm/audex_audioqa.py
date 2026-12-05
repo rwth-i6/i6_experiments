@@ -63,7 +63,7 @@ def whisper_features(clip, *, feat, sr: int, clip_dur: float):
     m = float(np.abs(audio).max()) if audio.size else 0.0
     if m > 1.0:
         audio = audio / m
-    clip_n = int(round(sr * clip_dur))
+    clip_n = round(sr * clip_dur)
     if audio.size == 0:
         audio = np.zeros(1, dtype=np.float32)
     clips = []

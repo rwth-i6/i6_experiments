@@ -41,7 +41,7 @@ for i in range(3):
 got = {d for _, d in rc.candidates(["shard"])}
 assert free in got and held not in got, got
 real = rc.merge_referenced_dirs
-rc.merge_referenced_dirs = lambda: set()
+rc.merge_referenced_dirs = set
 assert held in {d for _, d in rc.candidates(["shard"])}, "the fixture cannot tell a held shard from a free one"
 rc.merge_referenced_dirs = real
 sys.argv = [sys.argv[0], "--dir", str(held)]

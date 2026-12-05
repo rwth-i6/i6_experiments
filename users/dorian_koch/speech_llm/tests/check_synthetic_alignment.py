@@ -15,7 +15,8 @@ the head measures one template.
 import os
 import sys
 import random
-sys.path.insert(0, "recipe"); sys.path.insert(0, "recipe/speech_llm/full_duplex")
+sys.path.insert(0, "recipe")
+sys.path.insert(0, "recipe/speech_llm/full_duplex")
 os.environ.setdefault("CUDA_HOME", "/usr")
 import numpy as np
 from moshi_family.train_data_common import (
@@ -64,7 +65,8 @@ for i in idxs:
     if onset is not None:
         early_frames.append((onset - al[0][1][0]) * 12.5)
 
-ra = np.array(ratios); ef = np.array(early_frames)
+ra = np.array(ratios)
+ef = np.array(early_frames)
 print(f"rows measured: {used}")
 print("in-word / out-of-word RMS ratio:")
 print(f"   median {np.median(ra):6.1f}x   mean {ra.mean():6.1f}x   p10 {np.percentile(ra,10):5.1f}x   min {ra.min():.2f}x")
@@ -80,7 +82,9 @@ if np.median(ra) < MIN_RATIO:
     fails.append(f"median in/out RMS ratio {np.median(ra):.2f}x is below {MIN_RATIO}x")
 print()
 if fails:
-    print("FAIL:"); [print("   -", f) for f in fails]
+    print("FAIL:")
+    for f in fails:
+        print("   -", f)
 else:
     print("[ok] alignments agree with the waveform: words are where the sound is")
 print("\nNOTE: the 'before any sound' number is the A19 defect and is EXPECTED to be large here --")

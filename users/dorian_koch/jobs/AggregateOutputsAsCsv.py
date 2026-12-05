@@ -28,7 +28,7 @@ class AggregateOutputsAsCsv(Job):
                 with uopen(file, "rt") as f:
                     val = f.read()
             else:
-                assert False
+                raise AssertionError
             data.append((key, val.strip()))
 
         with uopen(self.out_file, "wt") as out:
@@ -61,7 +61,7 @@ class WriteFinishedPathsAsCsv(Job):
             elif isinstance(file, tk.Path):
                 val = str(file)
             else:
-                assert False
+                raise AssertionError
             data.append((key, val.strip()))
 
         with uopen(self.out_file, "wt") as out:

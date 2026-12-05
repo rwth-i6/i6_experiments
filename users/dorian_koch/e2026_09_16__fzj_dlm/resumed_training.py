@@ -155,7 +155,7 @@ class ReturnnTrainingResumedJob(ReturnnTrainingJob):
             # ⚠ Quoted: RETURNN eval()s a `++` value against the typed original (an int here), so a bare
             # `auto` is a NameError (hit 2026-09-21). Verified with EngineBase.get_train_start_epoch on
             # both real model dirs: resumes at 49 (ablation, done) and 46 (+TTS).
-            cmd = cmd + ["++start_epoch", "'auto'"]
+            cmd = [*cmd, "++start_epoch", "'auto'"]
         return cmd
 
 

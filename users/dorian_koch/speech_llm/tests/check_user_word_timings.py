@@ -36,6 +36,7 @@ Setup root (the graph stage runs here; the other two in their venvs, launched by
 """
 
 import argparse
+import contextlib
 import json
 import logging
 import os
@@ -195,10 +196,8 @@ def stage_graph(mutant, tmp):
     real_run = persona_knowledge.subprocess.run
     persona_knowledge.subprocess.run = fake_run
     try:
-        try:
+        with contextlib.suppress(RuntimeError):  # "worker wrote no summary.json": the fake worker wrote nothing
             kd.run()
-        except RuntimeError:
-            pass  # "worker wrote no summary.json": the fake worker wrote nothing
     finally:
         persona_knowledge.subprocess.run = real_run
     check(

@@ -156,7 +156,8 @@ for (ep, lab), (text, n_words, n_win, n_used) in ex.items():
     order = [(int(t.split("_")[2]), int(t.split("_")[3])) for t in toks[::10]]
     assert order == sorted(order) and order[0] == (2, 0), order
 thin = pp.speaker_excerpts(ctx_rows, max_words=35)
-for (ep, lab), (text, n_words, n_win, n_used) in thin.items():
+assert thin and all(isinstance(k, tuple) and len(k) == 2 for k in thin), list(thin)  # (episode, side label) keys
+for text, _n_words, _n_win, n_used in thin.values():
     lines = text.split("\n")
     assert n_used == len(lines) == 3 and len(text.split()) <= 35, (n_used, len(text.split()))
     first, last = lines[0].split()[0], lines[-1].split()[0]

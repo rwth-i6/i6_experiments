@@ -152,10 +152,7 @@ def assert_checkpoint_will_exist(run_dir: tk.Path, overlay_kind: str, step) -> N
     if glob.glob(pattern):
         return
     creator = run_dir.creator
-    if creator is None:
-        finished = os.path.isdir(run_path)
-    else:
-        finished = job_finished(creator._sis_path())
+    finished = os.path.isdir(run_path) if creator is None else job_finished(creator._sis_path())
     if finished:
         parent = os.path.dirname(pattern)
         have = sorted(os.listdir(parent)) if os.path.isdir(parent) else f"no {os.path.basename(parent)}/ at all"
@@ -716,10 +713,7 @@ class SpeechInference(BackendInferenceMixin, Job):
         behaviour off the batch system is unchanged.
         """
         base = os.environ.get("TMPDIR")
-        if base and os.path.isdir(base) and _usable_scratch(base):
-            p = Path(base) / name
-        else:
-            p = Path(name).absolute()
+        p = Path(base) / name if base and os.path.isdir(base) and _usable_scratch(base) else Path(name).absolute()
         p.mkdir(parents=True, exist_ok=True)
         return p
 

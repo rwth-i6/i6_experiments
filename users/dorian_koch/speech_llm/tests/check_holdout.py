@@ -186,9 +186,14 @@ def check_eval_actually_runs():
     # Non-vacuous: the shipped bug must be rejected, and the fix accepted.
     bad = ast.parse("run_training(eval_fn=eval_fn if (do_eval and eval_data) else None)")
     good = ast.parse("run_training(eval_fn=eval_fn if eval_iter is not None else None)")
-    pick = lambda t: gate_names(
-        next(kw.value.test for n in ast.walk(t) if isinstance(n, ast.Call) for kw in n.keywords if kw.arg == "eval_fn")
-    )
+
+    def pick(t):
+        return gate_names(
+            next(
+                kw.value.test for n in ast.walk(t) if isinstance(n, ast.Call) for kw in n.keywords if kw.arg == "eval_fn"
+            )
+        )
+
     assert "eval_iter" not in pick(bad), "self-test: the 2026-09-07 bug is no longer detected"
     assert "eval_iter" in pick(good), "self-test: the fixed form is rejected"
     print("[ok] eval_fn is gated on the eval source that was actually built")

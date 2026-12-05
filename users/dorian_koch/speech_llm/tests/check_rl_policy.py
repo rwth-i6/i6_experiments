@@ -176,7 +176,7 @@ for name, fn in {
     "rl_know_run": lambda: tpr.rl_know_run(ART, "asr", **know),
     "rl_instr_run": lambda: tpr.rl_instr_run(ART),
     "rl_instr_mt_run": lambda: tpr.rl_instr_mt_run(ART),
-    "rl_sp_run": lambda: tsp.rl_sp_run(),
+    "rl_sp_run": tsp.rl_sp_run,
     "rl_mt_run": lambda: tsp.rl_mt_run(ART),
     "make_rl_run": lambda: runs.make_rl_run(venv_python_path=None),
 }.items():

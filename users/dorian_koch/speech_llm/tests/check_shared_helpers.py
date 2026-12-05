@@ -50,9 +50,12 @@ def env_copies(sources: dict) -> list:
     for name, src in sources.items():
         for i, line in enumerate(src.splitlines(), 1):
             code = line.split("#", 1)[0]
-            if ("add_cuda_npp_to_env(" in code or "add_venv_python_lib_to_env(" in code) and "def " not in code:
-                if name != "common.py":
-                    out.append(f"{name}:{i}")
+            if (
+                ("add_cuda_npp_to_env(" in code or "add_venv_python_lib_to_env(" in code)
+                and "def " not in code
+                and name != "common.py"
+            ):
+                out.append(f"{name}:{i}")
     return out
 
 

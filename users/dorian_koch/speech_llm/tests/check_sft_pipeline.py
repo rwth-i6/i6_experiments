@@ -554,7 +554,7 @@ MUTANTS = {
     "cell grouping by language": (check_grouping, sp,
                                   dict(job_groups=lambda sh, group="cell", per_job=1: _job_groups(sh, "language", per_job))),
     "every shard written from the group's seeds": (check_grouping, sd,
-                                                   dict(write_groups=lambda lists, fn, w: [fn(sum(lists, []), w) for _ in lists])),
+                                                   dict(write_groups=lambda lists, fn, w: [fn([x for lst in lists for x in lst], w) for _ in lists])),
     "TTS ids counted across the group": (check_grouping, __import__("i6_experiments.users.dorian_koch.speech_llm.tts",
                                                                     fromlist=["tts"]), dict(split_group_output=_split_ids_across)),
     "German users on the English personas": (check_sources, sp, dict(persona_rows=lambda rows, lg: rows[("personas", "en")])),

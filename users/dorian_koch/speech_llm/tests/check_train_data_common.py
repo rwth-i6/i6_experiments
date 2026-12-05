@@ -55,10 +55,10 @@ def _legacy_collate(samples, pad_text):
     codes = torch.zeros(B, K, T, dtype=torch.long)
     codes[:, TEXT_ROW] = pad_text
     mask = torch.zeros(B, T, dtype=torch.bool)
-    for i, (c, m) in enumerate(samples):
+    for i, (c, msk) in enumerate(samples):
         t = c.shape[1]
         codes[i, :, :t] = c
-        mask[i, :t] = m
+        mask[i, :t] = msk
     return codes, mask
 
 
@@ -71,10 +71,10 @@ def _legacy_collate_with_ref(samples):
     codes[:, TEXT_ROW] = TEXT_PADDING_ID
     mask = torch.zeros(B, T, dtype=torch.bool)
     ref = torch.zeros(B, T, dim)
-    for i, (c, m, r) in enumerate(samples):
+    for i, (c, msk, r) in enumerate(samples):
         t = c.shape[1]
         codes[i, :, :t] = c
-        mask[i, :t] = m
+        mask[i, :t] = msk
         ref[i, :t] = r
     return codes, mask, ref
 

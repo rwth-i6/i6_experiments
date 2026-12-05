@@ -1958,7 +1958,7 @@ def _attach_german_result_sink(captured: Dict[str, Any], *, tag: str, note: str)
         # Loud, but not fatal at graph-build time: a missing sink must not take the training with it.
         print(f"[german_xling] WARNING: no recog summary captured for {tag!r}; no result sink attached")
         return
-    for name, path in sorted(best.items()):
+    for _name, path in sorted(best.items()):
         notify_result(tag, {"mls_de": path}, note=note)
 
 

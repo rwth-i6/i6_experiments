@@ -107,7 +107,7 @@ def _accepts(run_dir, kind, step):
     try:
         assert_checkpoint_will_exist(run_dir, kind, step)
     except AssertionError as e:
-        raise SystemExit(f"FAIL: {kind} step {step} of {run_dir.get_path()} should be accepted:\n  {e}")
+        raise SystemExit(f"FAIL: {kind} step {step} of {run_dir.get_path()} should be accepted:\n  {e}") from e
 
 
 def check_finished_run_missing_step(tmp):

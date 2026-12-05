@@ -13,10 +13,10 @@ from moshi_family.moshi_train_data import pack_clips_into_window
 fails = []
 
 
-def ck(c, l, e=""):
-    print(f"  [{'ok' if c else 'FAIL'}] {l}{'  ' + e if e else ''}")
+def ck(c, label, e=""):
+    print(f"  [{'ok' if c else 'FAIL'}] {label}{'  ' + e if e else ''}")
     if not c:
-        fails.append(l)
+        fails.append(label)
 
 
 SR = 24000

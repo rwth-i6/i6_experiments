@@ -417,7 +417,7 @@ def haru_family_backend_spec(
         name="haru_family" if lora_rank is None else f"haru_family_lora{lora_rank}",
         server=None,  # end-to-end + causal: offline driver, no websocket server
         offline_module="moshi_family.haru.offline_inference",
-        offline_extra_args=("--voice", voice, "--system_prompt", system_prompt) + extra,
+        offline_extra_args=("--voice", voice, "--system_prompt", system_prompt, *extra),
         inference_venv=_venv,
         rqmt_override={"mem": 32},
     )
