@@ -29,11 +29,15 @@ import hashlib
 import json
 import os
 import re
+from typing import TYPE_CHECKING
 
 from sisyphus import Job, Task, tk
 
 from .common import json_schema_format, map_concurrent, vllm_server, worker_env
 from .label_free_hash import hash_bytes, label_free_hash, values_canon  # noqa: F401
+
+if TYPE_CHECKING:
+    import numpy as np
 
 #: Caps every MonologueRows summary tabulates (rows / hours kept at each), whatever its own cap.
 STRETCH_CAPS = (10.0, 15.0, 20.0, 25.0, 30.0)
@@ -42,7 +46,7 @@ STRETCH_CAPS = (10.0, 15.0, 20.0, 25.0, 30.0)
 # ---------------------------------------------------------------------------------------------
 # keep-list / weight file helpers
 # ---------------------------------------------------------------------------------------------
-def load_keep_list(path) -> "np.ndarray":  # noqa: F821
+def load_keep_list(path) -> "np.ndarray":
     """A keep-list as ``train_data_common.load_row_subset`` reads it: 1-D int, ascending, unique, non-negative."""
     import numpy as np
 
@@ -504,7 +508,7 @@ class IntersectRows(Job):
         print(f"[intersect] {summary}", flush=True)
 
 
-def intersect_keep_lists(lists: list) -> "np.ndarray":  # noqa: F821
+def intersect_keep_lists(lists: list) -> "np.ndarray":
     import numpy as np
 
     out = lists[0]
@@ -554,7 +558,7 @@ class ThresholdRowWeights(Job):
         print(f"[weights] {summary}", flush=True)
 
 
-def threshold_weights(values, above: float, weight: float) -> "np.ndarray":  # noqa: F821
+def threshold_weights(values, above: float, weight: float) -> "np.ndarray":
     import numpy as np
 
     v = np.asarray(values, dtype=np.float64)
