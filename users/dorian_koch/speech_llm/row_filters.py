@@ -914,7 +914,8 @@ class FlaggedWordSpans(Job):
 
     def run(self):
         spans, summary = flagged_word_spans(self.data.get_path(), self.lexicon, self.categories)
-        Path(self.out_spans.get_path()).write_text(json.dumps(spans))
+        with open(self.out_spans.get_path(), "w") as fh:
+            json.dump(spans, fh)
         Path(self.out_summary.get_path()).write_text(json.dumps(summary, indent=2))
         print(json.dumps({k: v for k, v in summary.items() if k != "examples_seeded"}, indent=1), flush=True)
 

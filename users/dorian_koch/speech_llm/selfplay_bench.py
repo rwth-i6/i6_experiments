@@ -1683,16 +1683,15 @@ class _CallCache:
         self.path, self.keys, self.done, self.raw, self._lock = path, list(keys), {}, {}, threading.Lock()
         if path and os.path.exists(path):
             with open(path) as fh:
-                lines = fh.readlines()
-            for line in lines:
-                try:
-                    rec = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                i = int(rec["i"])
-                if i < len(self.keys) and rec.get("key") == self.keys[i]:
-                    self.done[i] = rec["out"]
-                    self.raw[i] = rec.get("raw")
+                for line in fh:
+                    try:
+                        rec = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    i = int(rec["i"])
+                    if i < len(self.keys) and rec.get("key") == self.keys[i]:
+                        self.done[i] = rec["out"]
+                        self.raw[i] = rec.get("raw")
             with open(path, "rb+") as f:
                 f.seek(0, 2)
                 if f.tell() and (f.seek(-1, 2), f.read(1))[1] != b"\n":
@@ -3054,12 +3053,11 @@ class SelfPlayPersonaIfScenes(Job):
         notes = json.loads(Path(os.path.join(d, "grader_info.json")).read_text())
         out = []
         with open(os.path.join(d, "provenance.jsonl")) as fh:
-            prov_lines = fh.readlines()
-        for line in prov_lines:
-            p = json.loads(line)
-            s = p["scenario"]
-            out.append({"scenario": s, "request": " ".join(p["prompt"].split()), "names": names[s],
-                        "grader_info": notes[s], "provenance": p})  # fmt: skip
+            for line in fh:
+                p = json.loads(line)
+                s = p["scenario"]
+                out.append({"scenario": s, "request": " ".join(p["prompt"].split()), "names": names[s],
+                            "grader_info": notes[s], "provenance": p})  # fmt: skip
         return out
 
     def calls(self, reqs: list[dict]) -> list[dict]:
