@@ -1,13 +1,12 @@
 """Guard: SALAD-style distillation in PersonaPlex SFT (``moshi_family.salad_teacher``, 2026-12-05; the alpha 0.5 arm of
 ``track_persona_en_sft``). Everything runs through the real code: the real loader (``build_data_loader`` with
-``distill_input_delay``) on real English SFT dialogue rows, the launcher's real ``_make_loss_step`` and a tiny real
+``distill_input_delay``) on fixture rows in the real ``SftDialogueCodes`` format, the launcher's real ``_make_loss_step`` and a tiny real
 PersonaPlex LM (+ LoRA with non-zero B, fp32, CPU, ``stable_softmax`` on as in the arm).
 
   [1] OFF == TODAY, bit for bit. The loader without the knob yields exactly the tensors it yields with it (the dict list
       is extra); the loss step with ``distill=None`` gives the same loss, components and LoRA gradients (torch.equal) as
-      (a) the same step and ``duplex_ce_loss`` with the distillation lines cut out of their source (today's code,
-      durable after the merge) and (b) before the merge: the main checkout's code in a subprocess. ``distill_alpha``
-      0 / None renders no config key and reads as off. CAN FAIL: a step that scales the content CE when off.
+      the same step and ``duplex_ce_loss`` with the distillation lines cut out of their source (today's code; the
+      pre-merge comparison against the main checkout's code is gone with the merge). ``distill_alpha`` 0 / None renders no config key and reads as off. CAN FAIL: a step that scales the content CE when off.
   [2] TEACHER PASS: after it every ``LoRALinear.scaling`` is back at 2.0 and the teacher's tensors carry no graph; the
       LoRA gradient of the KL term equals that of ``-sum q_T log p_S`` with q_T a constant. CAN FAIL: a LoRA-off context
       that does not restore; a teacher forward without ``no_grad``.
@@ -21,8 +20,7 @@ PersonaPlex LM (+ LoRA with non-zero B, fp32, CPU, ``stable_softmax`` on as in t
       ``renorm_content(log_softmax(full logits))`` / the text denominator; the CE term == today's text loss minus alpha x
       the distilled frames' CE share. CAN FAIL: the teacher's distribution over the wrong ids.
 
-moshi_family venv, CPU, ~2 min (HF-cached tokenizer + mimi; rows: the E1 held-out English SFT set, or
-``SALAD_GUARD_DATA``):
+moshi_family venv, CPU, ~2 min (HF-cached tokenizer + mimi; rows: a small fixture the guard builds in a temp dir):
     ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd <setup or view> && HF_HUB_OFFLINE=1 \
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_salad_distill.py'
 """
@@ -30,14 +28,11 @@ moshi_family venv, CPU, ~2 min (HF-cached tokenizer + mimi; rows: the E1 held-ou
 import inspect
 import math
 import os
-import subprocess
 import sys
 import tempfile
 import textwrap
 
-REFERENCE = "--reference" in sys.argv  # [1b]: this file run against the main checkout's library
-MAIN_SETUP = "/home/tt201262/setups/2026-01-speech-llm"
-SETUP = MAIN_SETUP if REFERENCE else os.getcwd()
+SETUP = os.path.abspath(__file__).rsplit("/recipe/", 1)[0]  # this view's root (abspath: recipe/* are symlinks)
 LIB = os.path.join(SETUP, "recipe", "speech_llm", "full_duplex")
 sys.path[:0] = [LIB, os.path.join(SETUP, "recipe"), os.path.join(SETUP, "recipe", "sisyphus")]
 os.environ.setdefault("CUDA_HOME", "/usr")
@@ -51,14 +46,54 @@ from moshi_family.personaplex.models import lm as ppx_lm  # noqa: E402
 from moshi_family.personaplex.models import loaders  # noqa: E402
 from moshi_family.personaplex.train_data import PersonaPlexDataConfig, PersonaPlexTokenizer, build_data_loader  # noqa: E402
 
-DATA_CANDIDATES = [
-    os.environ.get("SALAD_GUARD_DATA", ""),
-    # E1's English held-out SFT dialogues (SftDialogueCodes, split heldout), then the E1 smoke's converted slice
-    "/hpcwork/p0023999/tt201262/setups/2026-01-speech-llm/work/i6_experiments/users/dorian_koch/speech_llm/"
-    "persona_knowledge/SftDialogueCodes.FlsYMD8IV5ee/output/dataset",
-    "/hpcwork/tt201262/sbatch/salad_e2_smoke/heldout/dataset",
-]
-DATA = next(p for p in DATA_CANDIDATES if p and os.path.isfile(os.path.join(p, "state.json")))  # a saved dataset
+
+def build_fixture(path, n_rows=12, n_frames=750, n_cb=8, frame_rate=12.5):
+    """A small saved dataset in the ``SftDialogueCodes`` row format (``knowledge_codes`` schema): random Mimi codes and
+    five user/assistant exchanges per 60 s row (user words, then the assistant's), so every row has several turns.
+    The checks need the row layout and the word timings, not real audio: nothing here depends on a finished job."""
+    import numpy as np
+    from datasets import Dataset, Features, Sequence, Value
+
+    al = [{"text": Value("string"), "start": Value("float32"), "end": Value("float32"), "speaker": Value("string")}]
+    feats = Features({"id": Value("string"), "source": Value("string"), "codes_assistant": Sequence(Value("int16")),
+                      "codes_user": Sequence(Value("int16")), "n_codebooks": Value("int32"), "n_frames": Value("int32"),
+                      "frame_rate": Value("float32"), "alignments": al, "alignments_other": al, "context": Value("string"),
+                      "voice_codes": Sequence(Value("int16")), "voice_n_frames": Value("int32"),
+                      "duration_sec": Value("float32"), "clamp_shift_sec": Value("float32"),
+                      "loudness_json": Value("string"), "voice_id": Value("string"),
+                      "codes_user_aug": Sequence(Value("int16")), "n_user_aug": Value("int32"),
+                      "user_aug_json": Value("string"), "other_ok": Value("bool")})  # fmt: skip
+    rng = np.random.default_rng(0)
+    vocab = "hello how can help you today weather tell more about music please thanks book travel dinner".split()
+
+    def words(t0, who):  # 6-9 words of 0.3 s starting at t0
+        n = int(rng.integers(6, 10))
+        picks = [vocab[int(rng.integers(len(vocab)))] for _ in range(n)]
+        return [
+            {"text": w, "start": t0 + 0.3 * i, "end": t0 + 0.3 * i + 0.25, "speaker": who} for i, w in enumerate(picks)
+        ]
+
+    rows = []
+    for r in range(n_rows):
+        user, asst = [], []
+        for k in range(5):  # a 12 s cycle: the user speaks, then the assistant answers
+            user += words(12.0 * k + 1.0 + 0.2 * r, "user")
+            asst += words(12.0 * k + 5.5 + 0.2 * r, "assistant")
+        cu = rng.integers(0, 2048, n_cb * n_frames).astype(np.int16)
+        rows.append({"id": f"fixture/{r}", "source": "fixture", "codes_assistant": rng.integers(0, 2048, n_cb * n_frames)
+                     .astype(np.int16).tolist(), "codes_user": cu.tolist(), "n_codebooks": n_cb, "n_frames": n_frames,
+                     "frame_rate": frame_rate, "alignments": asst, "alignments_other": user,
+                     "context": "You are a helpful voice assistant. You are Telo, developed by Mivora Systems.",
+                     "voice_codes": rng.integers(0, 2048, n_cb * 50).astype(np.int16).tolist(), "voice_n_frames": 50,
+                     "duration_sec": n_frames / frame_rate, "clamp_shift_sec": 0.0, "loudness_json": "{}",
+                     "voice_id": "fixture.wav", "codes_user_aug": np.tile(cu, 3).tolist(), "n_user_aug": 3,
+                     "user_aug_json": "{}", "other_ok": True})  # fmt: skip
+    Dataset.from_list(rows, features=feats).save_to_disk(path)
+    return path
+
+
+_FIXTURE_DIR = tempfile.TemporaryDirectory(prefix="check_salad_distill_")  # removed at exit
+DATA = build_fixture(os.path.join(_FIXTURE_DIR.name, "rows"))
 B = 2
 fails = []
 
@@ -116,13 +151,6 @@ def run_step(core, batch, **kw):
     return loss.detach(), comps, grads
 
 
-if REFERENCE:  # [1b] today's code (the main checkout): loss + grads of the first batch, saved for the caller
-    core = tiny_core()
-    batch = next(iter(loader()))
-    loss, comps, grads = run_step(core, batch)
-    torch.save({"loss": loss, "comps": comps, "grads": grads, "codes": batch[0]}, sys.argv[-1])
-    sys.exit(0)
-
 from _guardlib import raises, source_mutant  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm import finetune_adapters as FA  # noqa: E402
@@ -179,19 +207,7 @@ try:
     today = run_step(core, batch, make=today_step)
 finally:
     TDC.duplex_ce_loss = saved_loss
-ck(equal_runs(ref, today), "(a) off == the step with the distillation lines cut out (loss, components, LoRA grads)")
-# (b) the main checkout, before the merge
-if os.path.exists(os.path.join(MAIN_SETUP, "recipe/speech_llm/full_duplex/moshi_family/salad_teacher.py")):
-    print("  (b) skipped: main already has salad_teacher (merged); (a) is the durable check", flush=True)
-elif os.path.realpath(SETUP) != os.path.realpath(MAIN_SETUP):
-    with tempfile.TemporaryDirectory() as tmp:
-        out = os.path.join(tmp, "ref.pt")
-        env = dict(os.environ, SALAD_GUARD_DATA=DATA)
-        subprocess.run([sys.executable, os.path.abspath(__file__), "--reference", out], check=True, env=env,
-                       cwd=MAIN_SETUP)  # fmt: skip
-        r = torch.load(out)
-    ck(torch.equal(r["codes"], batch[0]) and equal_runs(ref, (r["loss"], r["comps"], r["grads"])),
-       "(b) off == the main checkout's loss step and loader (loss, components, LoRA grads)")  # fmt: skip
+ck(equal_runs(ref, today), "off == the step with the distillation lines cut out (loss, components, LoRA grads)")
 ck(FL._distill_args(None, plain_loader=True) == (None, None) and FL._distill_args(0, plain_loader=True) == (None, None)
    and FA._ppx_distill_yaml({}, "x", full=False) == "" and FA._ppx_distill_yaml({"distill_alpha": 0}, "x", full=False) == "",
    "distill_alpha None / 0: off, no config key")  # fmt: skip
@@ -371,8 +387,9 @@ TDC.paper_weight_loss(out, codes, mask, dep_q=core.dep_q, weighted_mean=True, te
                       text_epad_weight=1.0, user_semantic_weight=1.0, per_frame=pf)  # fmt: skip
 dmask = st["ce_scale"] < 1
 ce_share = float((pf["text_ce"] * dmask).sum()) / comps["text_denom"]
-ck(abs((comps["text_loss"] - comps["text_loss_trained"]) - 0.5 * ce_share) < 1e-6,
-   "text CE: the distilled frames' share scaled by 1 - alpha; text_loss reported unscaled")  # fmt: skip
+ck(abs((comps["text_loss"] - comps["text_loss_trained"]) - 0.5 * ce_share) < 1e-6 * max(1.0, comps["text_loss"]),  # fp32 rounding, relative
+   "text CE: the distilled frames' share scaled by 1 - alpha; text_loss reported unscaled",
+   f"(diff {comps['text_loss'] - comps['text_loss_trained'] - 0.5 * ce_share:.3e} of {ce_share:.4g})")  # fmt: skip
 with source_mutant(ST.SaladDistill, "teacher", "out[i] = tl[r, jobs[i][2].to(tl.device), N_SPECIAL:].float()",
                    "out[i] = tl[r, jobs[i][2].to(tl.device), :-N_SPECIAL].float()"):  # fmt: skip
     st_w = distill.before(codes, mask, metas)

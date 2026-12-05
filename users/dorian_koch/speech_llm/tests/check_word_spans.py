@@ -47,7 +47,7 @@ Two modes (``job`` in the setup ``.venv``, ``loader`` in the moshi_family venv);
 import json
 import os
 import sys
-from _launcher_readers import function_named
+from _launcher_readers import factory_defaults, function_named
 
 OUT = "/hpcwork/p0023999/tt201262/guards/check_word_spans"
 W = "/home/tt201262/setups/2026-01-speech-llm/work/i6_experiments/users/dorian_koch/speech_llm"
@@ -428,6 +428,7 @@ LOSS_STEP_SRC = textwrap.dedent(ast.get_source_segment(src_l, ls_node))
 
 def ls_grads(src, batch, spans_on=True):
     ns = {
+        **factory_defaults(ast.parse(src_l)),  # parameters the factory gained since (e.g. distill=None)
         "model": None, "device": "cpu", "dep_q": 16, "personaplex_loss": td.personaplex_loss,
         "TEXT_EPAD_ID": TEXT_EPAD_ID, "loss_norm": "weight", "emit_epad": True, "text_epad_weight": 1.0,
         "floor_weight": None, "text_pad_weight": 0.3, "user_semantic_weight": 1.0, "depformer_skip_masked": True,

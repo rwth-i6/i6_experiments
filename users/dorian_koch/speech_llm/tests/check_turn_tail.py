@@ -42,7 +42,7 @@ import sys
 import tempfile
 import textwrap
 from pathlib import Path
-from _launcher_readers import function_named
+from _launcher_readers import factory_defaults, function_named
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
@@ -225,6 +225,7 @@ class StubLM:
 
 def loss_step_for(cap, src=LOSS_STEP_SRC, loss_fn=personaplex_loss, model=None):
     ns = {
+        **factory_defaults(ast.parse(Path(LAUNCHER).read_text())),  # parameters the factory gained since (distill=None)
         "model": model,
         "device": "cpu",
         "dep_q": 16,

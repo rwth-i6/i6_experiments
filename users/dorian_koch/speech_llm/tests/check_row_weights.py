@@ -42,7 +42,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
-from _launcher_readers import function_named
+from _launcher_readers import factory_defaults, function_named
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
@@ -288,6 +288,7 @@ LOSS_STEP_SRC = textwrap.dedent(ast.get_source_segment(src_l, ls_node))
 
 def loss_step_for(src, model, rw="/weights.npy"):
     ns = {
+        **factory_defaults(ast.parse(src_l)),  # parameters the factory gained since (e.g. distill=None)
         "model": model, "device": "cpu", "dep_q": 16, "personaplex_loss": td.personaplex_loss,
         "TEXT_EPAD_ID": TEXT_EPAD_ID, "loss_norm": "weight", "emit_epad": True, "text_epad_weight": 1.0,
         "floor_weight": None, "text_pad_weight": 0.3, "user_semantic_weight": 1.0, "depformer_skip_masked": True,
