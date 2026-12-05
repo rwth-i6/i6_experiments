@@ -11,7 +11,8 @@ Two run()-side launcher fixes, hashed because they are config keys, so they are 
   [4] CAN FAIL: the same two arms at 10-16 get neither key.
 
 Run from the setup root (~2 min, one config load, no GPU):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_2026_10_29.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_2026_10_29.py
 """
 
 import logging

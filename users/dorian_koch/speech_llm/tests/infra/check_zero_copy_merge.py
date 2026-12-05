@@ -14,7 +14,8 @@ the default builds the very same jobs as before, ``ids_at_source=True`` gives sh
 a link merge, and its merged rows equal the old ``add_shard_to_id`` copy's.
 
 Run from the setup root, no GPU needed:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_zero_copy_merge.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_zero_copy_merge.py
 """
 
 import json
@@ -184,7 +185,8 @@ def main():
         assert [p.creator.id_prefix for p in new_m.shard_paths] == [f"shard_{i}_" for i in range(3)]
         assert [p.creator.shard for p in new_m.shard_paths] == [0, 1, 2]
         src = _read(
-            os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "chatterbox_inference.py")
+            os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+            "chatterbox_inference.py")
         )
         assert '"id": f"{args.id_prefix}dialogue_{i}"' in src and '"--id_prefix"' in src, "worker ignores --id_prefix"
         # ... and the data: old shards + add_shard_to_id copy == prefixed shards + link merge

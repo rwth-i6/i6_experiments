@@ -31,7 +31,8 @@ audio and the loss reads as generalisation; an eval that is not wired (the A17 l
      ``eval_every=0`` never calls it.
 
 Recipe venv, login node, ~15 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_ppx_heldout_eval.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_ppx_heldout_eval.py
 """
 
 import ast

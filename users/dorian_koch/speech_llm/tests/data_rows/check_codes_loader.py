@@ -20,7 +20,8 @@ The three failure modes, each guarded BOTH ways so the check cannot pass vacuous
      row and train on an empty stream while logging. They must raise at loader CONSTRUCTION.
 
 Login node, no GPU, ~5 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_codes_loader.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_codes_loader.py
 """
 
 import os

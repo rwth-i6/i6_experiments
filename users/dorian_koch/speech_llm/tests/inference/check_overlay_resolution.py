@@ -21,7 +21,8 @@ Two independent halves, because either alone is vacuous:
     build the wrong thing correctly.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_overlay_resolution.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_overlay_resolution.py
 """
 
 import os

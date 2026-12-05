@@ -14,7 +14,8 @@ replaced by a function that raises:
 
 ``check_chatterbox_fast_path.py`` is the CPU half (job argv, hash, worker source).
 
-    <chatterbox venv python> recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_chatterbox_fast_worker.py
+    <chatterbox venv python>
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_chatterbox_fast_worker.py
 """
 
 import importlib.util

@@ -5,7 +5,8 @@ non-empty run_dir aside so a re-run starts clean. ``run`` resumes from ``run_dir
 checkpoints (``hpc-rerun.py --redo-task write_config`` on a run that already trained) restarted it from step 0 under the
 same hash. CAN FAIL: the old code moved it with a warning.
 
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_run_dir_redo.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_run_dir_redo.py
 """
 
 import os

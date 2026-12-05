@@ -25,7 +25,8 @@ walk dict keys, so the job runs before that path exists (``AggregateFoldersJob``
 dirs) were converted the same day, 0 hashes moved.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_no_raw_job_paths.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_no_raw_job_paths.py
 """
 
 import logging

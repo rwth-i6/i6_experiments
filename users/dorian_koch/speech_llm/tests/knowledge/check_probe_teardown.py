@@ -5,7 +5,8 @@ Drives the real ``run_knowledge_probe`` with a fake ``mf`` and an ``InferenceSta
 raises. Can fail: teardown only through a probe model that was never built (the old ``if pm is not None``).
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_probe_teardown.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_probe_teardown.py
 """
 
 import json

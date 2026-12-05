@@ -22,7 +22,8 @@ words in the monologue, markup, shuffle seed, word timing) run through the same 
 
 Never registers or constructs a Sisyphus job, and never reads ``FisherSphToWav`` (its ``wav_dir`` parameter is
 replaced by a temp dir). Setup ``.venv``, ~2 min (~10 min with ``--selftest``):
-``CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_fisher_windows.py``
+``CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_fisher_windows.py``
 """
 
 import inspect

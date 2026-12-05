@@ -14,7 +14,8 @@ What would go wrong without it, in rising order of nastiness:
   * a shard boundary dropping or duplicating a clip -> silently short benchmark
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_clip_store.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_clip_store.py
 """
 
 import os

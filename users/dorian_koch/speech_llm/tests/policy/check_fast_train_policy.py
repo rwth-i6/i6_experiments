@@ -21,7 +21,8 @@ dated rule, ``runs.RULE_FAST_TRAIN = POLICY_2026_09_23`` (= ``POLICY_LATEST``):
 
 The hash side of "no existing arm moves" is ``hash_snapshot.py`` over the whole graph (2,664 jobs, no
 diff); this guard proves the mechanism that makes it so. Run from the setup root, ~15 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_fast_train_policy.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_fast_train_policy.py
 """
 
 import ast

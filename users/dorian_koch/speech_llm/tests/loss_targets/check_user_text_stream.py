@@ -25,7 +25,8 @@ a tiny real PersonaPlex ``LMModel`` (float64) and the real ``LMGen``.
   8. REFUSAL. The rollout core (``ppx_rollout.Recorder.install``: RL, forced choice) raises on an LMGen with a stream.
 
 moshi_family venv or the setup .venv, CPU, seconds (setup root):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_user_text_stream.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_user_text_stream.py
 """
 
 import copy

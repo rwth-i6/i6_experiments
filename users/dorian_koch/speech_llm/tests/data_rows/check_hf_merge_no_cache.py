@@ -6,7 +6,8 @@ in ``ChatterboxInference`` outputs (two cache sets per shard). The ids are now r
 the real ``HfMergeShards.run`` on two tiny shards and checks the shard dirs are untouched and the merge is exact.
 
 Run from the setup root, no GPU needed:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_hf_merge_no_cache.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_hf_merge_no_cache.py
 """
 
 import os

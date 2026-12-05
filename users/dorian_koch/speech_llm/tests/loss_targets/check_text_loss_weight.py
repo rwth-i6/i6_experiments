@@ -15,7 +15,8 @@ have to hold, and each is a way the knob could be quietly wrong:
 Non-vacuous throughout: the text term is asserted to be materially non-zero first, so "removing it"
 cannot pass by the term having been negligible anyway.
 
-Run: CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_text_loss_weight.py
+Run: CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_text_loss_weight.py
 """
 
 import os

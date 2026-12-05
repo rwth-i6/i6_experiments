@@ -23,7 +23,8 @@ request form now.
   (spj2's ``SelfPlayJudgeV2.run`` request form: ``check_selfplay_judge_v2.py`` [7].)
 
 Recipe venv, login node, ~30 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_json_constraint.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_json_constraint.py
 """
 
 import ast

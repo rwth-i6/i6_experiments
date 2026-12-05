@@ -8,7 +8,8 @@ let bad audio through. Each case pairs a reference with a transcript as an ASR w
 
 Run (annotate venv: num2words, cn2an, whisper_normalizer)::
 
-    <annotate venv>/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_speech_text_norm.py
+    <annotate venv>/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_speech_text_norm.py
 """
 
 import importlib.util

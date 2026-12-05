@@ -10,7 +10,8 @@ stored paths, FLAC bytes actually stored. Plus ``wav_to_flac`` unit cases (float
 
 Needs a working torchcodec, which the setup .venv lacks, so it re-runs itself under ``moshi_venv_v2`` with exactly
 MoshiAnnotate's env (our FFmpeg, CUDA NPP, the interpreter's lib). From the setup root, no GPU:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_audio_flac_writers.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_audio_flac_writers.py
 Shown able to fail: before 2c neither helper exists (and the rows are not built through one).
 """
 

@@ -5,7 +5,8 @@ non-English messages; a thread longer than ``max_turns`` or shorter than ``min_t
 no reply counted as a turn); flattened rows of a thread out of order or interleaved with another thread.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_instruct_threads.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_instruct_threads.py
 """
 
 import os

@@ -14,7 +14,8 @@ the paper's 0.3). Every PersonaPlex run before it weighted EPAD as padding (the 
 
 Fails if the loss ignores the kwarg (check [2]), if the renderer drops it ([5]) or always renders it ([5]).
 
-Run: CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_text_epad_weight.py
+Run: CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_text_epad_weight.py
 """
 
 import os

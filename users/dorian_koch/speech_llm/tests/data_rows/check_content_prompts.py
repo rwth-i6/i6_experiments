@@ -29,7 +29,8 @@ The real-data leak (content words of the prompt said in the window / only in its
 episode / another episode) is ``analysis/persona_prompt_leak.py <corpus> <level>`` on the built corpus, not this check.
 
 Recipe venv, login node, ~10 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_content_prompts.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_content_prompts.py
 """
 
 import contextlib

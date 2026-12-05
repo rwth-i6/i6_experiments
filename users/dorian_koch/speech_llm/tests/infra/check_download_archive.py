@@ -22,7 +22,8 @@ Drives the REAL ``DownloadArchive.run`` (cwd = a temp "work" dir, the output a t
       log only with the URL scrubbed. [8] one that ``urlsplit`` cannot parse either: the scrubbing does not raise.
 
 Run from the setup root, CPU, seconds:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_download_archive.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_download_archive.py
 """
 
 import hashlib

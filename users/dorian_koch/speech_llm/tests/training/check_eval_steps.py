@@ -28,7 +28,8 @@ declared under an older epoch, and an unrecognised date must be rejected rather 
 treated as older than everything (which would opt the run out of every rule).
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_eval_steps.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_eval_steps.py
 """
 
 import os

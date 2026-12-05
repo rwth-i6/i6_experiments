@@ -10,7 +10,8 @@ job carrying such a value that is not one of the frozen ids.
       default is not.
 
 Run from the setup root (~2 min, one config load):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_legacy_pins.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_legacy_pins.py
 """
 
 import logging

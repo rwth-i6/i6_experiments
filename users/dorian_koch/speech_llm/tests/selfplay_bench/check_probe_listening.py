@@ -22,7 +22,8 @@ The specific hazards it pins:
   leaving a page of questions with no answers that looks completely normal.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_probe_listening.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_probe_listening.py
 """
 
 import json

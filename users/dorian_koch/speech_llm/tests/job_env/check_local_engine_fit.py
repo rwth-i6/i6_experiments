@@ -11,7 +11,8 @@ waited on it for hours. ``settings.py``'s ``check_engine_limits`` clamps the req
 ``--settings PATH`` loads another settings file (e.g. a backup) to show this guard can fail.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_local_engine_fit.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_local_engine_fit.py
 """
 
 import argparse

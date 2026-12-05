@@ -30,7 +30,8 @@ Four things are checked, and each one is a way the fix could rot:
     escape hatch through which a scheduling key would re-enter the hash.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_rqmt_not_hashed.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_rqmt_not_hashed.py
 """
 
 import os

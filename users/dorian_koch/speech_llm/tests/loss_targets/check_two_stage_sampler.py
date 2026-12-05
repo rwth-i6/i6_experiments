@@ -7,7 +7,8 @@ sampler's), the word conditional = softmax(logits/T) over the top-k WORD tokens,
 word; and ``LMGen.process_transformer_output`` only uses it when ``text_sample_fn`` is set (the released
 sampler otherwise). Fails if the class is drawn at the word temperature ([1]) or top-k includes the specials ([2]).
 
-Run: CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_two_stage_sampler.py
+Run: CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_two_stage_sampler.py
 """
 
 import sys

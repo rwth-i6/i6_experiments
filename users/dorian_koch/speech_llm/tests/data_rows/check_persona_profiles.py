@@ -23,7 +23,8 @@ The real-data leak number (content words of the profile said in the same window 
 episode) is ``analysis/persona_prompt_leak.py <corpus> profile`` on the built corpus, not this check.
 
 Recipe venv, login node, ~10 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_persona_profiles.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_persona_profiles.py
 """
 
 import contextlib

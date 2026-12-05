@@ -13,7 +13,8 @@ anything it could not store losslessly. Shown able to fail: the step-1 readers r
 FLAC-only store, and the step-1 ``decode_row`` (``"audio_flac" in row``) hands a null to soundfile on the hybrid one.
 
 Run from the setup root, no GPU needed:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_clip_codec.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_clip_codec.py
 """
 
 import ast

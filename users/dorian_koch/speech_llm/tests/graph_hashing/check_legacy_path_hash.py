@@ -25,7 +25,8 @@ view, whose cwd is not ``LEGACY_BASE_DIR``, [1]'s string check fails first).
 depend on these ids) -> [1] must fail.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_legacy_path_hash.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_legacy_path_hash.py
 """
 
 import logging

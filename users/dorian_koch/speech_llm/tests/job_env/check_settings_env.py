@@ -17,7 +17,8 @@ The variable names are imported from the modules that read them, so a rename the
 ``--settings PATH`` loads another settings file (e.g. a backup) to show this guard can fail.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_settings_env.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_settings_env.py
 """
 
 import argparse

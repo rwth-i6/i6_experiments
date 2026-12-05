@@ -18,7 +18,8 @@ p0/p1 case), a -50 dBFS tone (below the -45 dBFS floor), a -40 dBFS tone (above 
   3. A missing energy entry is an error, not an empty level.
 
 Setup venv (torch, datasets, sphn, pyloudnorm), CPU, seconds:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_selfplay_energy.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_selfplay_energy.py
 """
 
 import json

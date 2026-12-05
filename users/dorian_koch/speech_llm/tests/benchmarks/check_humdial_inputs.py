@@ -7,7 +7,8 @@ could start before that output existed. Also checks that ``extra_inputs`` never 
 no job).
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_humdial_inputs.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_humdial_inputs.py
 """
 
 import dataclasses

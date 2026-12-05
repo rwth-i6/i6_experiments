@@ -27,7 +27,8 @@ CAN FAIL: the self-test re-runs [1]-[3] on mutants -- CF v2 = the old call, CF v
 IF temperature 0.0 -- each must be flagged.
 
 Run from the setup root, no GPU, ~5 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_mtr_upstream.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_mtr_upstream.py
 """
 
 import ast

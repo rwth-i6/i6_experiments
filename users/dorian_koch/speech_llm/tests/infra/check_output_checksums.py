@@ -8,7 +8,8 @@ writer never noticed (``output_checksums`` docstring). What would go wrong witho
   * SHA256SUMS misses a file, lists itself, or does not match what ``sha256sum -c`` computes
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_output_checksums.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_output_checksums.py
 """
 
 import os

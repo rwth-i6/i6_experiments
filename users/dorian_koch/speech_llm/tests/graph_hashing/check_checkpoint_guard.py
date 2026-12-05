@@ -22,7 +22,8 @@ Every rejection below is paired with an acceptance on the same fixture, so no ca
 guard simply refusing everything.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_checkpoint_guard.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_checkpoint_guard.py
 """
 
 from typing import ClassVar

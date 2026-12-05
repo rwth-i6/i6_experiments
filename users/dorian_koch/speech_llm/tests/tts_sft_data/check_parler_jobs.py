@@ -9,7 +9,8 @@ distinct" loop never ended and the job spun with a 0-byte ``jobs.json`` (now wri
   [2] n <= space (25, the full space) gives exactly the pre-fix jobs (finished SFT shards keep their meaning).
 Can fail: ``--mutant pre_fix`` puts the pre-fix loop in place: [1] times out.
 
-Run from the setup root: ``python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_parler_jobs.py``
+Run from the setup root: ``python3
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_parler_jobs.py``
 """
 
 import ast

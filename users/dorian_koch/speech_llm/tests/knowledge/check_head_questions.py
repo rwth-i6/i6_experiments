@@ -7,7 +7,8 @@ one; another content hash moves it. [2] ``run`` on a file whose sha256 differs f
 declared content it writes the questions. Can fail: [1] with the digest always popped, [2] without the run check.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_head_questions.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_head_questions.py
 """
 
 import json

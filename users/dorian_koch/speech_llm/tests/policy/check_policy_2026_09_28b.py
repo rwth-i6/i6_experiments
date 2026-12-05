@@ -25,7 +25,8 @@ temperature for every arm from 09-28 on. On the REAL graph:
   [6] CAN FAIL: the checks of [2]/[3] applied to ab2_base_0928 (09-28) fail (no row weight, edge-only rows).
 
 Run from the setup root (~2 min, one config load, no GPU):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_2026_09_28b.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_2026_09_28b.py
 """
 
 import ast

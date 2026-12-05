@@ -14,7 +14,8 @@ benchmark code sees exactly the files it saw before. What would go wrong without
 Checks 6-7 drive the REAL ``run()`` of both eval jobs (their scoring subprocess stubbed) on a packed tree.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_file_tree_store.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_file_tree_store.py
 """
 
 import json

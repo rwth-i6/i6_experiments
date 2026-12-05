@@ -27,7 +27,8 @@ nests its bootstrap wrongly still produces a plausible number. Each item drives 
      longest runs exact, examples contiguous. CAN FAIL: a colliding ``ngram_hashes`` changes the counts.
 
 Recipe venv, login node, ~1 min:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_selfplay_judge_v2.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_selfplay_judge_v2.py
 """
 
 from typing import ClassVar

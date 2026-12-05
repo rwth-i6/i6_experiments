@@ -12,7 +12,8 @@ Checked, for both job classes:
   * **written** -- ``write_card`` produces the JSON (with the job id) and the Markdown.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_experiment_card.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_experiment_card.py
 """
 
 import json

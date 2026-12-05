@@ -13,7 +13,8 @@ Also guards that an architecture's default loss does not leak into a run pinned 
 epoch -- the mechanism that lets new runs have real defaults while old ones keep their exact shape.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_train_config.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_train_config.py
 """
 
 import os

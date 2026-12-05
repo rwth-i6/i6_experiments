@@ -12,7 +12,8 @@ Each gate is driven through its real function and its call site is checked in th
 source check is also shown to fail on a mutated copy.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_validity_gates.py
+    CUDA_HOME=/usr .venv/bin/python
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_validity_gates.py
 """
 
 import ast

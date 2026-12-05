@@ -7,7 +7,8 @@ volume (``PodcastCodesTrainData``, ``AttachPersonaPrompts`` & co. until 2026-10-
 each call passes ``cache_dir=`` and its file calls ``shutil.rmtree`` on it. Can fail: the pre-fix
 ``PodcastCodesTrainData`` call is flagged.
 
-Run from the setup root: ``python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_no_gen_cache_left.py``
+Run from the setup root: ``python3
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_no_gen_cache_left.py``
 """
 
 import ast
