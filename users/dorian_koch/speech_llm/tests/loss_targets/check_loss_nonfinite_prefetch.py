@@ -89,7 +89,8 @@ def fixture(b=2, t=6, v=11, k=3, card=7):
 
 
 def loss(out, codes, lm, k):
-    return tdc.duplex_ce_loss(out, codes, lm, dep_q=k, other_audio_weight=1.0, text_pad_weight=1.0)
+    weights = tdc.CeWeights(other_audio_weight=1.0, text_pad_weight=1.0)
+    return tdc.duplex_ce_loss(out, codes, lm, dep_q=k, weights=weights)
 
 
 def raises(fn) -> str:

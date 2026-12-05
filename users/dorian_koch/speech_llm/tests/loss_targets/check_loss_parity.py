@@ -15,7 +15,7 @@ in the padding set as the reference's ``train.py`` passes it, and asserts:
   * exact equality at ``weighted_mean=True`` for both halves and the total;
   * inequality at the default, with the ratio in the range the arithmetic above predicts -- so the
     guard cannot pass by the two paths sharing a bug;
-  * the launcher reads the knob unconditionally and every ``moshi_loss`` call site forwards it.
+  * the launcher reads the knob unconditionally and every loss call site takes weights that carry it.
 
 Run from the setup root:
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_loss_parity.py
@@ -24,6 +24,7 @@ Run from the setup root:
 import os
 import re
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
@@ -38,6 +39,7 @@ from moshi_family.train_data_common import (  # noqa: E402
     AUDIO_OFFSET,
     TEXT_EPAD_ID,
     TEXT_PADDING_ID,
+    CeWeights,
     duplex_ce_loss,
 )
 from moshi_finetune.finetune.loss import compute_loss_with_mask  # noqa: E402
@@ -75,17 +77,10 @@ def _reference(codes, out, loss_mask):
 
 
 def _ours(codes, out, loss_mask, weighted_mean):
-    return duplex_ce_loss(
-        out,
-        codes,
-        loss_mask,
-        dep_q=DEP_Q,
-        other_audio_weight=AUDIO_OTHER,
-        text_pad_weight=TEXT_PAD,
-        text_epad_id=TEXT_EPAD_ID,
-        weighted_mean=weighted_mean,
-        return_components=True,
+    weights = CeWeights(
+        other_audio_weight=AUDIO_OTHER, text_pad_weight=TEXT_PAD, text_epad_id=TEXT_EPAD_ID, weighted_mean=weighted_mean
     )
+    return duplex_ce_loss(out, codes, loss_mask, dep_q=DEP_Q, weights=weights, return_components=True)
 
 
 def check_weighted_mean_matches_reference():
@@ -160,17 +155,12 @@ def check_user_semantic_weight():
     for seed in (5, 6):
         codes, out, loss_mask = _two_stream_fixture(seed)
         for wm in (False, True):
-            kw = {
-                "dep_q": 16,
-                "other_audio_weight": AUDIO_OTHER,
-                "text_pad_weight": TEXT_PAD,
-                "text_epad_id": TEXT_EPAD_ID,
-            }
-            kw.update(weighted_mean=wm, return_components=True)
-            t0, p0 = duplex_ce_loss(out, codes, loss_mask, **kw)
-            t1, p1 = duplex_ce_loss(out, codes, loss_mask, user_semantic_weight=None, **kw)
+            w = CeWeights(other_audio_weight=AUDIO_OTHER, text_pad_weight=TEXT_PAD, text_epad_id=TEXT_EPAD_ID, weighted_mean=wm)
+            kw = {"dep_q": 16, "return_components": True}
+            t0, p0 = duplex_ce_loss(out, codes, loss_mask, weights=w, **kw)
+            t1, p1 = duplex_ce_loss(out, codes, loss_mask, weights=replace(w, user_semantic_weight=None), **kw)
             assert torch.equal(t0, t1) and p0 == p1, "user_semantic_weight=None must be bit-identical"
-            t2, p2 = duplex_ce_loss(out, codes, loss_mask, user_semantic_weight=1.0, **kw)
+            t2, p2 = duplex_ce_loss(out, codes, loss_mask, weights=replace(w, user_semantic_weight=1.0), **kw)
             assert p2["text_loss"] == p0["text_loss"], "the text half must not move"
             assert not torch.isclose(t2, t0), "a user semantic weight of 1.0 must change the audio half"
             if not wm:
@@ -191,9 +181,7 @@ def check_user_semantic_weight():
             codes,
             loss_mask,
             dep_q=7,
-            other_audio_weight=AUDIO_OTHER,
-            text_pad_weight=TEXT_PAD,
-            user_semantic_weight=1.0,
+            weights=CeWeights(other_audio_weight=AUDIO_OTHER, text_pad_weight=TEXT_PAD, user_semantic_weight=1.0),
         )
     except ValueError:
         pass
@@ -210,9 +198,18 @@ def check_wiring():
     assert re.search(r'^\s*loss_norm = str\(cfg\.get\("loss_norm", "count"\)\)', launcher, re.M), (
         "the launcher must read loss_norm unconditionally (report_unread_config is strict)"
     )
-    calls = launcher.count("moshi_loss(")
-    forwards = len(re.findall(r"weighted_mean=(?:knobs\.)?weighted_mean\b", launcher))
-    assert calls >= 3 and forwards == calls, f"{calls} moshi_loss call sites, {forwards} forward the knob"
+    # every loss call takes the arm's or the fork's weights, and both builders forward the knob
+    calls = launcher.count("duplex_ce_loss(")
+    built = len(re.findall(r"duplex_ce_loss\([^\n]*\bweights=(?:arm_|fork_)?weights\b", launcher))
+    assert calls >= 3 and built == calls, f"{calls} duplex_ce_loss call sites, {built} take the built weights"
+    from types import SimpleNamespace
+
+    from moshi_family import moshi_finetune_launcher as ML
+
+    for wm in (False, True):
+        kn = SimpleNamespace(audio_other_weight=0.02, text_pad_weight=0.3, text_pad_target_share=None,
+                             text_loss_weight=1.0, weighted_mean=wm)  # fmt: skip
+        assert ML._arm_ce_weights(kn, None).weighted_mean is wm and ML._fork_ce_weights(kn, None).weighted_mean is wm
     template = (SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/finetune_adapters.py").read_text()
     assert 'loss_norm: {hp.get("loss_norm", "count")}' in template, "the template must render loss_norm"
     from speech_llm.full_duplex.sis_recipe.doriank.train_config import MOSHI_WEIGHTS, PERSONAPLEX_WEIGHTS, Loss
@@ -226,30 +223,35 @@ def check_wiring():
 
 def check_ppx_loss_weight_wiring():
     """The PersonaPlex launcher reads ``text_pad_weight`` / ``user_semantic_weight`` unconditionally, defaults PAD to
-    ``paper_weight_loss``'s own default (so an old config means what it meant), and passes both at every
-    ``personaplex_loss`` call; the held-out loss (``heldout_loss.make_loss_step``) does the same; the renderer emits
-    the keys only when set."""
-    import inspect
-
-    from moshi_family.train_data_common import paper_weight_loss
+    ``PAPER_CE_WEIGHTS``' (so an old config means what it meant), and passes both at every ``personaplex_ce_weights``
+    call, which puts them in the weights; the held-out loss (``heldout_loss.make_loss_step``) does the same; the
+    renderer emits the keys only when set."""
+    from moshi_family.personaplex.train_data import personaplex_ce_weights
+    from moshi_family.train_data_common import PAPER_CE_WEIGHTS
 
     ppx = SETUP / "recipe/speech_llm/full_duplex/moshi_family/personaplex"
     launcher = (ppx / "finetune_launcher.py").read_text()
-    default = inspect.signature(paper_weight_loss).parameters["text_pad_weight"].default
+    default = PAPER_CE_WEIGHTS.text_pad_weight
     for key in ("text_pad_weight", "user_semantic_weight"):
         assert re.search(rf'^    {key} = cfg\.get\("{key}"\)$', launcher, re.M), f"{key}: not read unconditionally"
     assert re.search(rf"^    text_pad_weight = {default} if text_pad_weight is None", launcher, re.M), (
-        f"the launcher's PAD default must be paper_weight_loss's ({default})"
+        f"the launcher's PAD default must be PAPER_CE_WEIGHTS' ({default})"
     )
     for name, src in (("launcher", launcher), ("heldout_loss", (ppx / "heldout_loss.py").read_text())):
-        # the keywords INSIDE each personaplex_loss(...) call (the user-text head's add_user_text_loss call passes
-        # text_pad_weight too, 2026-10-12)
-        blocks = re.findall(r"personaplex_loss\(\n(.*?)\n\s*\)", src, re.S)
+        # the keywords INSIDE each personaplex_ce_weights(...) call (the user-text head's add_user_text_loss call
+        # passes text_pad_weight too, 2026-10-12), and every loss call takes those weights
+        blocks = re.findall(r"personaplex_ce_weights\(\n(.*?)\n\s*\)", src, re.S)
         calls = len(blocks)
-        assert calls == src.count("personaplex_loss(\n"), f"{name}: a personaplex_loss call the block regex missed"
-        for kw in ("text_pad_weight=text_pad_weight", "user_semantic_weight=user_semantic_weight"):
+        assert calls == src.count("personaplex_ce_weights(\n"), f"{name}: a weights call the block regex missed"
+        val = {"launcher": "{k}", "heldout_loss": 'settings["{k}"]'}[name]  # the configured value, not a constant
+        for kw in (f"{k}={val.format(k=k)}" for k in ("text_pad_weight", "user_semantic_weight")):
             n = sum(kw in b for b in blocks)
-            assert calls >= 1 and n == calls, f"{name}: {calls} personaplex_loss calls, {n} pass {kw}"
+            assert calls == 1 and n == calls, f"{name}: {calls} personaplex_ce_weights calls, {n} pass {kw}"
+        n_loss = src.count("duplex_ce_loss(")
+        assert n_loss >= 1 and len(re.findall(r"duplex_ce_loss\([^)]*\bweights=weights\b", src)) == n_loss, name
+    w = personaplex_ce_weights(loss_norm="weight", emit_epad=True, text_pad_weight=0.5, text_epad_weight=None,
+                               user_semantic_weight=1.0)  # fmt: skip
+    assert (w.text_pad_weight, w.user_semantic_weight, w.weighted_mean) == (0.5, 1.0, True), w
     from moshi_family.personaplex.heldout_loss import loss_settings
 
     s = loss_settings({})

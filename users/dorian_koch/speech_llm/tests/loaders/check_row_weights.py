@@ -35,6 +35,7 @@ moshi_family venv, CPU, ~4 min:
 """
 
 import ast
+import dataclasses
 import importlib.util
 import inspect
 import os
@@ -43,7 +44,7 @@ import sys
 import tempfile
 import textwrap
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
-from _launcher_readers import factory_defaults, function_named
+from _launcher_readers import factory_defaults, function_named, ppx_loss_names
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
@@ -221,13 +222,15 @@ Bn, T = codes.shape[0], codes.shape[2]
 S = mask.float().clone()
 S[0][mask[0]] = WT  # [B, T]: WT on row 0's dialogue, 1 elsewhere
 S[1] = 1.0
-LKW = {"dep_q": 16, "weighted_mean": True, "text_epad_id": TEXT_EPAD_ID, "return_components": True, "text_epad_weight": 1.0,
-           "user_semantic_weight": 1.0}  # fmt: skip
+# the launcher's weights for the 2-hour standard (loss_norm weight, EPAD at 1.0, user semantic 1.0)
+CEW = dataclasses.replace(tdc.PAPER_CE_WEIGHTS, weighted_mean=True, text_epad_id=TEXT_EPAD_ID, text_epad_weight=1.0,
+                          user_semantic_weight=1.0)  # fmt: skip
 
 
-def grads(sfw, loss_fn=tdc.paper_weight_loss, **extra):
+def grads(sfw, loss_fn=tdc.duplex_ce_loss):
     lm = StubLM(Bn, T)
-    loss, comps = loss_fn(lm(codes), codes, mask, sample_frame_weight=sfw, **LKW, **extra)
+    loss, comps = loss_fn(lm(codes), codes, mask, dep_q=16, weights=CEW,
+                          frames=tdc.FrameWeights(sample_frame_weight=sfw), return_components=True)  # fmt: skip
     loss.backward()
     return lm.text.grad.abs().sum(-1)[:, 0].double(), lm.audio.grad.abs().sum(-1).double(), loss, comps
 
@@ -269,13 +272,10 @@ SRC = inspect.getsource(tdc.duplex_ce_loss)
 _A = "text_loss = text_term.sum() / text_denom.clamp(min=1e-8)"
 assert _A in SRC, "duplex_ce_loss's weighted text numerator changed; update the mutant"
 _ns = dict(vars(tdc))
-exec(SRC.replace(_A, "text_loss = text_term.sum() / ((text_w * sample_frame_weight.reshape(-1)).sum() if "
-                 "sample_frame_weight is not None else text_denom).clamp(min=1e-8)"), _ns)  # fmt: skip
-
-
-def renorm_loss(out, codes, loss_mask, *, dep_q, **k):
-    """Mutant: the weight in the text DENOMINATOR too (a re-normalised weighted mean), PersonaPlex's weights."""
-    return _ns["duplex_ce_loss"](out, codes, loss_mask, dep_q=dep_q, other_audio_weight=0.02, text_pad_weight=0.3, **k)
+exec(SRC.replace(_A, "text_loss = text_term.sum() / ((text_w * frames.sample_frame_weight.reshape(-1)).sum() if "
+                 "frames.sample_frame_weight is not None else text_denom).clamp(min=1e-8)"), _ns)  # fmt: skip
+#: Mutant: the weight in the text DENOMINATOR too (a re-normalised weighted mean)
+renorm_loss = _ns["duplex_ce_loss"]
 
 
 gm, _, _, _ = grads(S, loss_fn=renorm_loss)
@@ -295,9 +295,8 @@ LOSS_STEP_SRC = textwrap.dedent(ast.get_source_segment(src_l, ls_node))
 def loss_step_for(src, model, rw="/weights.npy"):
     ns = {
         **factory_defaults(ast.parse(src_l)),  # parameters the factory gained since (e.g. distill=None)
-        "model": model, "device": "cpu", "dep_q": 16, "personaplex_loss": td.personaplex_loss,
-        "TEXT_EPAD_ID": TEXT_EPAD_ID, "loss_norm": "weight", "emit_epad": True, "text_epad_weight": 1.0,
-        "floor_weight": None, "text_pad_weight": 0.3, "user_semantic_weight": 1.0, "depformer_skip_masked": True,
+        "model": model, "device": "cpu", "dep_q": 16, **ppx_loss_names(user_semantic_weight=1.0),
+        "floor_weight": None, "depformer_skip_masked": True,
         "turn_tail_weight": None, "train_row_weights": rw, "train_word_spans": None,
         "user_head": None,  # the user-text head (eef4e848), off
         "stream": None,  # the user-text input stream (user_text_input_stream), off
@@ -320,7 +319,7 @@ lt_1, la_1 = ls_grads(LOSS_STEP_SRC, (codes, mask), rw=None)
 (t0, t1), _ = ratios(lt_w, lt_1)
 ck(near(lo0, WT) and near(hi0, WT) and near(lo1, 1.0) and near(hi1, 1.0) and near(t0, WT) and near(t1, WT),
    f"loss_step with train_row_weights: x{WT} on the weighted row (text + 16 codebooks), x1 on the other")  # fmt: skip
-mut = LOSS_STEP_SRC.replace("sample_frame_weight=sample_frame_weight,", "")
+mut = LOSS_STEP_SRC.replace("sample_frame_weight=extra[0][..., 0].to(device) if train_row_weights else None,", "")
 assert mut != LOSS_STEP_SRC, "the launcher's loss_step does not pass sample_frame_weight"
 mt, _ = ls_grads(mut, batch_w)
 (m0, _), _ = ratios(mt, lt_1)
@@ -346,14 +345,17 @@ o.text_logits = torch.randn(Bn, 1, T, 32000, generator=g)
 o.logits = torch.randn(Bn, 16, T, 2048, generator=g)
 o.text_mask = torch.ones(Bn, 1, T, dtype=torch.bool)
 o.mask = torch.ones(Bn, 16, T, dtype=torch.bool)
-kw6 = {k: v for k, v in LKW.items()}
-l_new, c_new = tdc.paper_weight_loss(o, codes, mask, **kw6)
+# CEW in the pre-change code's keywords
+kw6 = {"dep_q": 16, "weighted_mean": True, "text_epad_id": TEXT_EPAD_ID, "return_components": True,
+       "text_epad_weight": 1.0, "user_semantic_weight": 1.0}  # fmt: skip
+l_new, c_new = tdc.duplex_ce_loss(o, codes, mask, dep_q=16, weights=CEW, return_components=True)
 l_old, c_old = tdc_old.paper_weight_loss(o, codes, mask, **kw6)
 ck(
     torch.equal(l_new, l_old) and c_new == c_old,
     "weight None: loss + every component bit-identical to the pre-change code",
 )
-l_one, _ = tdc.paper_weight_loss(o, codes, mask, sample_frame_weight=torch.ones(Bn, T), **kw6)
+l_one, _ = tdc.duplex_ce_loss(o, codes, mask, dep_q=16, weights=CEW, frames=tdc.FrameWeights(sample_frame_weight=torch.ones(Bn, T)),
+                              return_components=True)  # fmt: skip
 ck(torch.equal(l_one, l_old), "all-ones weight: the same loss bit for bit")
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -363,23 +365,24 @@ ck(HL.loss_settings({**base_cfg, "train_row_weights": "/w.npy"}) == HL.loss_sett
 
 
 def heldout_loss_kwargs(row_weights: bool) -> dict:
-    """The keywords ``make_loss_step``'s loss_step passes to ``personaplex_loss`` on one batch (the loss recorded)."""
+    """The keywords ``make_loss_step``'s loss_step passes to ``duplex_ce_loss`` on one batch (the loss recorded)."""
     seen = {}
-    real = td.personaplex_loss
-    td.personaplex_loss = lambda *a, **kw: seen.update(kw) or (torch.zeros(()), {})
+    real = tdc.duplex_ce_loss
+    tdc.duplex_ce_loss = lambda *a, **kw: seen.update(kw) or (torch.zeros(()), {})
     try:
         step = HL.make_loss_step(lambda c, **kw: None, device="cpu", dep_q=16, settings=HL.loss_settings(base_cfg),
                                  row_weights=row_weights)  # fmt: skip
         extra = torch.ones(*codes.shape[:1], codes.shape[-1], 1)
         step((codes, mask, extra) if row_weights else (codes, mask))
     finally:
-        td.personaplex_loss = real
+        tdc.duplex_ce_loss = real
     return seen
 
 
 # the RL SFT anchor opts in (``row_weights=True``, 2026-10-30); a held-out loss, built without it, must stay unweighted
-ck("sample_frame_weight" not in heldout_loss_kwargs(False), "make_loss_step passes no sample weight by default")
-ck("sample_frame_weight" in heldout_loss_kwargs(True), "CAN FAIL: with row_weights=True it does (the anchor's path)")
+ck(heldout_loss_kwargs(False)["frames"].sample_frame_weight is None, "make_loss_step passes no sample weight by default")
+ck(heldout_loss_kwargs(True)["frames"].sample_frame_weight is not None,
+   "CAN FAIL: with row_weights=True it does (the anchor's path)")  # fmt: skip
 
 print()
 if fails:

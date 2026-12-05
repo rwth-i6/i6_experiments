@@ -299,14 +299,14 @@ def section_4():
     o = SimpleNamespace(text_logits=torch.randn(B, 1, T, V), text_mask=torch.ones(B, 1, T, dtype=torch.bool),
                         logits=torch.randn(B, K, T, C), mask=torch.ones(B, K, T, dtype=torch.bool))  # fmt: skip
     lm = torch.ones(B, T, dtype=torch.bool)
-    kw = {"dep_q": K, "other_audio_weight": 0.02, "text_pad_weight": 0.3, "return_components": True}
+    kw = {"dep_q": K, "weights": tdc.CeWeights(other_audio_weight=0.02, text_pad_weight=0.3), "return_components": True}
     _, a = tdc.duplex_ce_loss(o, codes, lm, **kw)
     _, a0 = tdc.duplex_ce_loss(o, codes, lm, **kw)
     check("text_pad_loss_share_weighted" not in a and a == a0,
           "4a no row / word weights: the old keys only (records without the weights keep their schema)")  # fmt: skip
     sw = torch.ones(B, T)
     sw[0] = 0.1  # row 0 down-weighted
-    _, w = tdc.duplex_ce_loss(o, codes, lm, sample_frame_weight=sw, **kw)
+    _, w = tdc.duplex_ce_loss(o, codes, lm, frames=tdc.FrameWeights(sample_frame_weight=sw), **kw)
     text_ce = torch.nn.functional.cross_entropy(o.text_logits[:, 0].reshape(-1, V), codes[:, tdc.TEXT_ROW].reshape(-1),
                                                 reduction="none").view(B, T)  # fmt: skip
     wt = torch.where(codes[:, tdc.TEXT_ROW] == tdc.TEXT_PADDING_ID, 0.3, 1.0) * sw
@@ -451,7 +451,10 @@ def section_6():
     with tempfile.TemporaryDirectory() as td:
         for full in (False, True):
             knobs = SimpleNamespace(full_finetuning=full, out_dir=__import__("pathlib").Path(td), eval_batches=1,
-                                    max_steps=10, general_eval_data=None, weighted_mean=False)  # fmt: skip
+                                    max_steps=10, general_eval_data=None, weighted_mean=False,
+                                    # the arm's loss weights (_arm_ce_weights): the fork's
+                                    audio_other_weight=0.01, text_pad_weight=0.5, text_pad_target_share=None,
+                                    text_loss_weight=1.0)  # fmt: skip
             ev = MFL._make_eval_fn(knobs, None, core=Boom(), device="cpu", dep_q=8, text_epad_id=None,
                                    eval_iter=batches(), fixed_batches=None, is_main=True, log=lambda m: None)  # fmt: skip
             sm = MFL._make_sample_fn(knobs, None, core=Boom(), device="cpu", dep_q=8, text_epad_id=None,

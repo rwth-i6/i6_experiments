@@ -31,7 +31,7 @@ Two modes (``job`` in the setup ``.venv``, ``loader`` in the moshi_family venv);
     5. LAUNCHER. The real ``loss_step`` with ``train_word_spans`` passes columns 1-2: same ratios. CAN FAIL: a
        ``loss_step`` dropping ``asst_sample_weight`` gives ratio 1.
     6. OFF == BEFORE. ``asst_sample_weight`` None: loss + components bit-identical to ``PRE_CHANGE``'s
-       ``paper_weight_loss``; ``interleave_text(token_owner=[])`` gives the same row as without, and as ``PRE_CHANGE``.
+       ``duplex_ce_loss``; ``interleave_text(token_owner=[])`` gives the same row as without, and as ``PRE_CHANGE``.
     7. CENSOR (the pilot sidecar ``OUT/censor_pilot``, the worker's own output on the GPU test node): stored codes kept
        outside every hit's frames and replaced inside; the decoded censored span is a 1 kHz tone (spectral peak) at the
        word's level (RMS within 3 dB); the loader swaps the censored copy in only for THIS read's assistant channel
@@ -49,7 +49,7 @@ from pathlib import Path
 import os
 import sys
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
-from _launcher_readers import factory_defaults, function_named
+from _launcher_readers import factory_defaults, function_named, ppx_loss_names
 
 OUT = "/hpcwork/p0023999/tt201262/guards/check_word_spans"
 W = "/home/tt201262/setups/2026-01-speech-llm/work/i6_experiments/users/dorian_koch/speech_llm"
@@ -144,6 +144,7 @@ if MODE == "job":
 
 # =================================================================================================================
 import ast  # noqa: E402
+import dataclasses  # noqa: E402
 import importlib.util  # noqa: E402
 import inspect  # noqa: E402
 import re  # noqa: E402
@@ -384,14 +385,21 @@ hit_items = [b for b in b_on if bool((b[2][0, :, 1] != 1).any())][:2]
 codes, mask, wt3 = tdc.collate_codes([(b[0][0], b[1][0], b[2][0]) for b in hit_items])
 Bn, T = codes.shape[0], codes.shape[2]
 A = wt3[..., 1:3].clone()
+# the launcher's weights: LKW in the pre-change code's keywords, CEW in today's
 LKW = {"dep_q": 16, "weighted_mean": True, "text_epad_id": TEXT_EPAD_ID, "return_components": True, "text_epad_weight": 1.0,
            "user_semantic_weight": 1.0}  # fmt: skip
+CEW = dataclasses.replace(tdc.PAPER_CE_WEIGHTS, weighted_mean=True, text_epad_id=TEXT_EPAD_ID, text_epad_weight=1.0,
+                          user_semantic_weight=1.0)  # fmt: skip
 
 
-def grads(asw, loss_fn=tdc.paper_weight_loss):
+def new_loss(o, codes, mask, loss_fn=tdc.duplex_ce_loss, **frames):
+    """Today's loss at CEW, ``frames``: :class:`FrameWeights` fields."""
+    return loss_fn(o, codes, mask, dep_q=16, weights=CEW, frames=tdc.FrameWeights(**frames), return_components=True)
+
+
+def grads(asw, loss_fn=tdc.duplex_ce_loss):
     lm = StubLM(Bn, T)
-    kw = {} if asw is None else {"asst_sample_weight": asw}
-    loss, comps = loss_fn(lm(codes), codes, mask, **LKW, **kw)
+    loss, comps = new_loss(lm(codes), codes, mask, loss_fn=loss_fn, asst_sample_weight=asw)
     loss.backward()
     return lm.text.grad.abs().sum(-1)[:, 0].double(), lm.audio.grad.abs().sum(-1).double(), loss, comps
 
@@ -417,12 +425,10 @@ SRC = inspect.getsource(tdc.duplex_ce_loss)
 _A = "text_loss = text_term.sum() / text_denom.clamp(min=1e-8)"
 assert _A in SRC, "duplex_ce_loss's text loss line changed; update the mutant"
 _ns = dict(vars(tdc))
-exec(SRC.replace(_A, "text_loss = text_term.sum() / (text_w * asst_sample_weight[..., 0].reshape(-1)).sum()"
-                 ".clamp(min=1e-8) if asst_sample_weight is not None else text_term.sum() / text_denom"), _ns)  # fmt: skip
-
-
-def renorm_loss(out, codes, loss_mask, *, dep_q, **k):
-    return _ns["duplex_ce_loss"](out, codes, loss_mask, dep_q=dep_q, other_audio_weight=0.02, text_pad_weight=0.3, **k)
+exec(SRC.replace(_A, "text_loss = text_term.sum() / (text_w * frames.asst_sample_weight[..., 0].reshape(-1)).sum()"
+                 ".clamp(min=1e-8) if frames.asst_sample_weight is not None else text_term.sum() / text_denom"),
+     _ns)  # fmt: skip
+renorm_loss = _ns["duplex_ce_loss"]
 
 
 gm, _, _, _ = grads(A, loss_fn=renorm_loss)
@@ -438,9 +444,8 @@ LOSS_STEP_SRC = textwrap.dedent(ast.get_source_segment(src_l, ls_node))
 def ls_grads(src, batch, spans_on=True):
     ns = {
         **factory_defaults(ast.parse(src_l)),  # parameters the factory gained since (e.g. distill=None)
-        "model": None, "device": "cpu", "dep_q": 16, "personaplex_loss": td.personaplex_loss,
-        "TEXT_EPAD_ID": TEXT_EPAD_ID, "loss_norm": "weight", "emit_epad": True, "text_epad_weight": 1.0,
-        "floor_weight": None, "text_pad_weight": 0.3, "user_semantic_weight": 1.0, "depformer_skip_masked": True,
+        "model": None, "device": "cpu", "dep_q": 16, **ppx_loss_names(user_semantic_weight=1.0),
+        "floor_weight": None, "depformer_skip_masked": True,
         "turn_tail_weight": None, "train_row_weights": WPATH, "train_word_spans": SPANS if spans_on else None,
         "user_head": None,  # the user-text head (eef4e848), off
         "stream": None,  # the user-text input stream (user_text_input_stream), off
@@ -459,7 +464,7 @@ lt_w, la_w = ls_grads(LOSS_STEP_SRC, (codes, mask, wt3))
 lt_1, la_1 = ls_grads(LOSS_STEP_SRC, (codes, mask, ones3))
 ck(ratio_ok(lt_w, lt_1, A[..., 0].double()) and ratio_ok(la_w[:, :8], la_1[:, :8], A[..., 1].double()[:, None, :].expand(-1, 8, -1)),
    "loss_step with train_word_spans: the word weights on text + assistant codebooks")  # fmt: skip
-mut = LOSS_STEP_SRC.replace("asst_sample_weight=asst_sample_weight,", "")
+mut = LOSS_STEP_SRC.replace("asst_sample_weight=extra[0][..., 1:3].to(device) if train_word_spans else None,", "")
 assert mut != LOSS_STEP_SRC, "the launcher's loss_step does not pass asst_sample_weight"
 mt, _ = ls_grads(mut, (codes, mask, wt3))
 ck(not ratio_ok(mt, lt_1, A[..., 0].double()), "CAN FAIL: a loss_step that drops asst_sample_weight is caught")
@@ -480,12 +485,12 @@ o.logits = torch.randn(Bn, 16, T, 2048, generator=g)
 o.text_mask = torch.ones(Bn, 1, T, dtype=torch.bool)
 o.mask = torch.ones(Bn, 16, T, dtype=torch.bool)
 for name, sfw in (("no sample weight", None), ("row weights", wt3[..., 0])):
-    l_new, c_new = tdc.paper_weight_loss(o, codes, mask, sample_frame_weight=sfw, **LKW)
+    l_new, c_new = new_loss(o, codes, mask, sample_frame_weight=sfw)
     l_old, c_old = tdc_old.paper_weight_loss(o, codes, mask, sample_frame_weight=sfw, **LKW)
     # the only intended difference: a monitoring key the row-weights path adds (it does not touch the loss)
     c_new = {k: v for k, v in c_new.items() if k != "text_pad_loss_share_weighted"}
     ck(torch.equal(l_new, l_old) and c_new == c_old, f"asst_sample_weight None ({name}): bit-identical to {PRE_CHANGE}")
-l_one, _ = tdc.paper_weight_loss(o, codes, mask, asst_sample_weight=torch.ones(Bn, T, 2), **LKW)
+l_one, _ = new_loss(o, codes, mask, asst_sample_weight=torch.ones(Bn, T, 2))
 l_old, _ = tdc_old.paper_weight_loss(o, codes, mask, **LKW)
 ck(torch.equal(l_one, l_old), "all-ones asst_sample_weight: the same loss bit for bit")
 old_tok = tdc_old.DuplexTokenizerBase.interleave_text

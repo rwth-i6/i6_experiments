@@ -63,7 +63,7 @@ from moshi_family.build import overlay_state_dict
 from moshi_family.finetune_core import ShardedFullCheckpoints
 from moshi_family.models import loaders
 from moshi_family.models.lm import LMModel
-from moshi_family.moshi_train_data import moshi_loss
+from moshi_family.train_data_common import MOSHI_FORK_CE_WEIGHTS, duplex_ce_loss
 
 rank = int(os.environ["RANK"])
 dist.init_process_group("gloo")
@@ -110,7 +110,7 @@ def trained(k):
     codes = torch.randint(0, 50, (2, 17, 12), generator=g)
     codes[:, 0] = torch.randint(0, 100, (2, 12), generator=g)
     mask = torch.ones(2, 12, dtype=torch.bool)
-    moshi_loss(lm(codes), codes, mask, dep_q=core.dep_q).backward()
+    duplex_ce_loss(lm(codes), codes, mask, dep_q=core.dep_q, weights=MOSHI_FORK_CE_WEIGHTS).backward()
     opt.step()
     opt.zero_grad(set_to_none=True)
     return lm, core, named, opt

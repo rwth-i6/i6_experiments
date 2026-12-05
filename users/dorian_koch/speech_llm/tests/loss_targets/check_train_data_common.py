@@ -27,6 +27,7 @@ from moshi_family.train_data_common import (
     AUDIO_OFFSET,
     TEXT_PADDING_ID,
     TEXT_ROW,
+    CeWeights,
     collate_codes,
     duplex_ce_loss,
     normalize_alignments,
@@ -185,7 +186,7 @@ assert (c0[0, AUDIO_OFFSET:, 3:] == 0).all(), "audio rows must pad with 0"
 print("[ok] collate_codes pads text row with TEXT_PADDING_ID and audio rows with 0")
 
 # ---------------------------------------------------------------------------------------------
-# 3. duplex_ce_loss vs the three legacy losses (they differed only in default weights)
+# 3. duplex_ce_loss vs the legacy loss (the three architectures' losses differed only in default weights)
 # ---------------------------------------------------------------------------------------------
 B, T, dep_q, card, text_card = 3, 24, 8, 2048, 32000
 for weights in [
@@ -201,7 +202,7 @@ for weights in [
     codes[:, TEXT_ROW][r.random((B, T)) < 0.6] = TEXT_PADDING_ID  # monologue is mostly padding
     loss_mask = torch.from_numpy(r.random((B, T)) > 0.1)
 
-    got = duplex_ce_loss(out, codes, loss_mask, dep_q=dep_q, **weights)
+    got = duplex_ce_loss(out, codes, loss_mask, dep_q=dep_q, weights=CeWeights(**weights))
     exp = _legacy_moshi_loss(
         out,
         codes,
@@ -220,11 +221,11 @@ out = _FakeLMOutput(r, B, K, T, card, text_card, dep_q)
 codes = torch.from_numpy(r.integers(0, card, size=(B, K, T))).long()
 codes[:, TEXT_ROW] = TEXT_PADDING_ID
 loss_mask = torch.ones(B, T, dtype=torch.bool)
-lo = duplex_ce_loss(out, codes, loss_mask, dep_q=dep_q, other_audio_weight=0.01, text_pad_weight=0.1)
-hi = duplex_ce_loss(out, codes, loss_mask, dep_q=dep_q, other_audio_weight=0.01, text_pad_weight=0.9)
+lo = duplex_ce_loss(out, codes, loss_mask, dep_q=dep_q, weights=CeWeights(other_audio_weight=0.01, text_pad_weight=0.1))
+hi = duplex_ce_loss(out, codes, loss_mask, dep_q=dep_q, weights=CeWeights(other_audio_weight=0.01, text_pad_weight=0.9))
 assert hi > lo, f"text_pad_weight has no effect ({lo.item()} vs {hi.item()})"
-lo = duplex_ce_loss(out, codes, loss_mask, dep_q=dep_q, other_audio_weight=0.01, text_pad_weight=0.5)
-hi = duplex_ce_loss(out, codes, loss_mask, dep_q=dep_q, other_audio_weight=0.5, text_pad_weight=0.5)
+lo = duplex_ce_loss(out, codes, loss_mask, dep_q=dep_q, weights=CeWeights(other_audio_weight=0.01, text_pad_weight=0.5))
+hi = duplex_ce_loss(out, codes, loss_mask, dep_q=dep_q, weights=CeWeights(other_audio_weight=0.5, text_pad_weight=0.5))
 assert hi > lo, f"other_audio_weight has no effect ({lo.item()} vs {hi.item()})"
 print("[ok] both loss weights demonstrably reach the computation")
 
@@ -242,19 +243,16 @@ expected_exports = {
         "MoshiTokenizer",
         "build_data_loader",
         "build_mixed_data_loader",
-        "moshi_loss",
     ],
     "moshi_family.personaplex.train_data": [
         "PersonaPlexDataConfig",
         "PersonaPlexTokenizer",
         "build_data_loader",
-        "personaplex_loss",
     ],
     "moshi_family.moshirag_train_data": [
         "MoshiRagDataConfig",
         "MoshiRagTokenizer",
         "build_data_loader",
-        "moshirag_loss",
         "RAG_TOKEN_ID",
     ],
 }

@@ -4,7 +4,7 @@
 LM with ``fsdp_full_ft.shard_for_full_ft(core, root=_ForwardTrain(core), master_dtype=float32)`` and saves /
 resumes with ``save_sharded_checkpoint`` / ``resume_sharded_checkpoint``. Every failure below would be
 silent -- a finished run, a loadable checkpoint, a plausible loss curve -- so each is driven for real on a
-tiny real PersonaPlex ``LMModel`` (fast path on, activation checkpointing on, the real ``personaplex_loss``)
+tiny real PersonaPlex ``LMModel`` (fast path on, activation checkpointing on, the real ``duplex_ce_loss``)
 over two gloo processes with DIFFERENT data per rank, against a single-process reference on the same data:
 
   [1] fp32 compute: the sharded model's loss and every full gradient == the single-process average over the
@@ -43,7 +43,7 @@ RECIPE = _FsPath(os.path.abspath(__file__)).parents[6]
 FULL_DUPLEX = RECIPE / "speech_llm/full_duplex"
 
 WORKER = r'''
-import json, os, sys
+import dataclasses, json, os, sys
 from pathlib import Path as _P
 import torch, torch.nn as nn
 import torch.distributed as dist
@@ -57,7 +57,7 @@ from moshi_family.fsdp_full_ft import (
 from moshi_family.personaplex.finetune_launcher import _ForwardTrain
 from moshi_family.personaplex.models import loaders
 from moshi_family.personaplex.models.lm import LMModel
-from moshi_family.personaplex.train_data import personaplex_loss
+from moshi_family.train_data_common import PAPER_CE_WEIGHTS, duplex_ce_loss
 from moshi_family.train_loop import TrainConfig, classify_param, run_training, split_depth_temporal_params
 from moshi_family.train_perf import apply_train_perf
 
@@ -103,10 +103,13 @@ def batch(r, step=0):
     mask[1, 15:] = False    # right padding
     return codes, mask
 
+WEIGHTS = dataclasses.replace(PAPER_CE_WEIGHTS, weighted_mean=True, text_epad_id=0)
+
+
 def loss_of(model, b):
     codes, mask = b
     out = model(codes, depformer_frame_mask=mask)
-    return personaplex_loss(out, codes, mask, dep_q=16, weighted_mean=True, text_epad_id=0, return_components=True)
+    return duplex_ce_loss(out, codes, mask, dep_q=16, weights=WEIGHTS, return_components=True)
 
 def reference(fp32):
     """Single process, no FSDP: the average over the ranks' batches (what DDP/FSDP reduce to)."""
@@ -180,7 +183,7 @@ lm, w = sharded(param_dtype=torch.float32)
 codes, mask = batch(rank)
 try:
     out = lm.forward_train(codes, depformer_frame_mask=mask)
-    l3 = personaplex_loss(out, codes, mask, dep_q=16, weighted_mean=True, text_epad_id=0)
+    l3 = duplex_ce_loss(out, codes, mask, dep_q=16, weights=WEIGHTS)
     l3.backward()
     g3 = full_grads(lm)
     bypass = f"ran; worst rel grad diff {max(float((g3[n] - ref32[n]).norm() / ref32[n].norm().clamp_min(1e-12)) for n in ref32):.3g}"

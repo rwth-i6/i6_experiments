@@ -6,7 +6,7 @@ sys.path.insert(0, "recipe/sisyphus")
 sys.path.insert(0, "recipe/speech_llm/full_duplex")
 os.environ.setdefault("CUDA_HOME", "/usr")
 import torch
-from moshi_family.train_data_common import duplex_ce_loss, TEXT_PADDING_ID, TEXT_ROW
+from moshi_family.train_data_common import CeWeights, duplex_ce_loss, TEXT_PADDING_ID, TEXT_ROW
 
 fails = []
 def ck(c, label, e=""):
@@ -34,11 +34,16 @@ def build(fracs):
     return o, codes
 
 MASK = torch.ones(B, T, dtype=torch.bool)
+
+
+def W(**kw):
+    return CeWeights(other_audio_weight=0.02, text_pad_weight=0.3, **kw)
+
+
 # 1. unset == exactly the old behaviour
 o, c = build([0.9, 0.5])
-a = duplex_ce_loss(o, c, MASK, dep_q=DEP_Q, other_audio_weight=0.02, text_pad_weight=0.3)
-b_ = duplex_ce_loss(o, c, MASK, dep_q=DEP_Q, other_audio_weight=0.02, text_pad_weight=0.3,
-                    text_pad_target_share=None)
+a = duplex_ce_loss(o, c, MASK, dep_q=DEP_Q, weights=W())
+b_ = duplex_ce_loss(o, c, MASK, dep_q=DEP_Q, weights=W(text_pad_target_share=None))
 ck(torch.equal(a, b_), "text_pad_target_share=None is bit-identical to the fixed weight")
 
 # 2. with it set, EACH ROW's pad share hits the target regardless of its padding fraction
@@ -65,15 +70,14 @@ for share in (0.5, 0.3):
 
 # 3. it must actually CHANGE the loss vs the fixed weight (non-vacuous)
 o, c = build([0.9, 0.5])
-fixed = duplex_ce_loss(o, c, MASK, dep_q=DEP_Q, other_audio_weight=0.02, text_pad_weight=0.3)
-adapt = duplex_ce_loss(o, c, MASK, dep_q=DEP_Q, other_audio_weight=0.02, text_pad_weight=0.3,
-                       text_pad_target_share=0.5)
+fixed = duplex_ce_loss(o, c, MASK, dep_q=DEP_Q, weights=W())
+adapt = duplex_ce_loss(o, c, MASK, dep_q=DEP_Q, weights=W(text_pad_target_share=0.5))
 ck(not torch.equal(fixed, adapt), "setting the share changes the loss", f"{float(fixed):.4f} vs {float(adapt):.4f}")
 
 # 4. an all-padding row must not vanish entirely (floor), nor dominate
 o, c = build([1.0, 0.5])
-_, aux = duplex_ce_loss(o, c, MASK, dep_q=DEP_Q, other_audio_weight=0.02, text_pad_weight=0.3,
-                        text_pad_target_share=0.5, return_components=True)
+_, aux = duplex_ce_loss(o, c, MASK, dep_q=DEP_Q, weights=W(text_pad_target_share=0.5),
+                        return_components=True)
 ck(aux["text_loss"] > 0, "an all-padding row still contributes (floored, not zeroed)")
 print("\nFAILURES:", fails or "none")
 sys.exit(1 if fails else 0)

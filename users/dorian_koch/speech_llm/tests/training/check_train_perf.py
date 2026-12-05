@@ -13,7 +13,7 @@ tell. The switches, all OFF by default:
 Drives the real code: a tiny PersonaPlex ``LMModel`` (real class, real delays, dep_q=16, the
 depformer's 16 weights-per-step), LoRA via ``apply_lora_to`` with a NON-zero lora_B (else the LoRA
 path is invisible), two collated rows of different length with a loss-masked prompt prefix and right padding,
-the real ``personaplex_loss`` (weighted mean, EPAD) and ``backward``. float32 on CPU, so "same maths"
+the real ``duplex_ce_loss`` (weighted mean, EPAD) and ``backward``. float32 on CPU, so "same maths"
 means agreement to ~1e-6.
 
   [1] defaults are off and ``apply_train_perf()`` with no switch sets nothing
@@ -33,7 +33,7 @@ Every OTHER family that runs on these modules (2026-09-23, POLICY_2026_09_23 tur
 for all of them), each with its real model class and real loss:
 
   [6] base Moshi LoRA (``models/lm.py``, moshiko layout: dep_q=8, weights per step, delays 0/1,
-      ``moshi_loss``): each switch alone and together == baseline, fast path taken (same spies)
+      ``duplex_ce_loss``): each switch alone and together == baseline, fast path taken (same spies)
   [7] base Moshi FULL finetune (no LoRA, every parameter trains): contiguous / fused causal / row skip
   [8] MoshiRAG LoRA (``moshirag/models/lm.py`` with a ``ref_schedule``, LoRA on the trunk only)
   [9] Audex-style (an LMModel whose trunk is a non-Moshi decoder behind ``_AudexTrunkAdapter``; stage1
@@ -53,6 +53,7 @@ Run from the setup root, CPU, ~40 s:
 
 from typing import ClassVar
 import ast
+import dataclasses
 import inspect
 import os
 import sys
@@ -70,13 +71,19 @@ from moshi_family import train_perf as tp_mod
 from moshi_family.build import LoraConfig, apply_lora_to
 from moshi_family.models import lm as base_lm
 from moshi_family.models import loaders as base_loaders
-from moshi_family.moshi_train_data import moshi_loss
 from moshi_family.modules import lora as lora_mod
 from moshi_family.modules import transformer as tr
 from moshi_family.personaplex.models import lm as ppx_lm
 from moshi_family.personaplex.models import loaders
-from moshi_family.personaplex.train_data import personaplex_loss
-from moshi_family.train_data_common import TEXT_EPAD_ID, batched_row_loader, collate_codes
+from moshi_family.train_data_common import (
+    MOSHI_FORK_CE_WEIGHTS,
+    PAPER_CE_WEIGHTS,
+    TEXT_EPAD_ID,
+    CeWeights,
+    batched_row_loader,
+    collate_codes,
+    duplex_ce_loss,
+)
 from moshi_family.train_loop import is_lora_param
 from moshi_family.train_perf import apply_train_perf
 
@@ -143,6 +150,7 @@ def make_rows(lengths, prefix, seed):
     return collate_codes(rows)  # right-pads the shorter row, mask 0 there
 
 
+PPX_CE_WEIGHTS = dataclasses.replace(PAPER_CE_WEIGHTS, weighted_mean=True, text_epad_id=TEXT_EPAD_ID)
 BATCH = make_rows([40, 27], prefix=9, seed=1)  # T=40 <= context 64: every attention is plain causal
 BATCH_LONG = make_rows([70, 55], prefix=5, seed=2)  # T=70 > context 64: must keep the windowed mask
 
@@ -151,8 +159,8 @@ def run(model, batch, *, skip=False):
     model.zero_grad(set_to_none=True)
     codes, mask = batch
     out = model.forward_train(codes, depformer_frame_mask=mask) if skip else model.forward_train(codes)
-    loss, _ = personaplex_loss(
-        out, codes, mask, dep_q=model.dep_q, weighted_mean=True, text_epad_id=TEXT_EPAD_ID, return_components=True
+    loss, _ = duplex_ce_loss(
+        out, codes, mask, dep_q=model.dep_q, weights=PPX_CE_WEIGHTS, return_components=True
     )
     loss.backward()
     grads = {n: p.grad.detach().clone() for n, p in model.named_parameters() if p.grad is not None}
@@ -649,15 +657,14 @@ def moshi_fwd(m, b, skip):
 
 
 def moshi_lossfn(out, b):
-    return moshi_loss(
+    return duplex_ce_loss(
         out,
         b[0],
         b[1],
         dep_q=8,
-        audio_other_weight=0.02,
-        text_pad_weight=0.3,
-        text_epad_id=TEXT_EPAD_ID,
-        weighted_mean=True,
+        weights=CeWeights(
+            other_audio_weight=0.02, text_pad_weight=0.3, text_epad_id=TEXT_EPAD_ID, weighted_mean=True
+        ),
         return_components=True,
     )
 
@@ -724,7 +731,6 @@ reset_flags()
 print("[8] MoshiRAG LoRA (moshirag/models/lm.py + ref_schedule, LoRA on the trunk)")
 from moshi_family.moshirag.models import lm as rag_lm  # noqa: E402
 from moshi_family.moshirag.models import loaders as rag_loaders  # noqa: E402
-from moshi_family.moshirag_train_data import moshirag_loss  # noqa: E402
 
 torch.manual_seed(3)
 rag = rag_lm.LMModel(device="cpu", dtype=torch.float32, **tiny_kwargs(rag_loaders._lm_kwargs))
@@ -743,7 +749,7 @@ check_family(
     rag,
     BATCH_R,
     rag_fwd,
-    lambda out, b: moshirag_loss(out, b[0], b[1], dep_q=8),
+    lambda out, b: duplex_ce_loss(out, b[0], b[1], dep_q=8, weights=PAPER_CE_WEIGHTS),
     switches=["contiguous_step_inputs", "fused_causal_attention", "fused_lora_add"],
     dep_len=8,
     row_skip=False,
@@ -794,7 +800,9 @@ check_family(
     aud,
     BATCH_M,
     moshi_fwd,
-    lambda out, b: moshi_loss(out, b[0], b[1], dep_q=8, return_components=True),
+    lambda out, b: duplex_ce_loss(
+        out, b[0], b[1], dep_q=8, weights=MOSHI_FORK_CE_WEIGHTS, return_components=True
+    ),
     switches=["contiguous_step_inputs", "fused_lora_add", "depformer_skip_masked"],
     dep_len=8,
     row_skip=True,

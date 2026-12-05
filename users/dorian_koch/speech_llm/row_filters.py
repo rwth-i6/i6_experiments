@@ -525,7 +525,7 @@ class ThresholdRowWeights(Job):
     per table row, e.g. ``MonologueRows.out_stretch``) is ABOVE ``above``, 1.0 elsewhere (2026-09-28: down-weight
     the loss of a whole row that contains a long monologue). The launcher's
     ``train_row_weights``: every loss target of such a row (text + all audio codebooks) is scaled by the weight in
-    the numerator only (``duplex_ce_loss(sample_frame_weight=)``), so the row counts ``weight`` x as much in its
+    the numerator only (``FrameWeights.sample_frame_weight``), so the row counts ``weight`` x as much in its
     batch and the other rows are not scaled up.
 
     Outputs: ``out_weights`` (``weights.npy``, float32 per table row) and ``out_summary``."""

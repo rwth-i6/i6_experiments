@@ -48,6 +48,8 @@ from moshi_family.train_data_common import (
     TEXT_EPAD_ID,
     TEXT_PADDING_ID,
     TEXT_ROW,
+    CeWeights,
+    FrameWeights,
     duplex_ce_loss,
     floor_available_frames,
     normalize_alignments,
@@ -227,14 +229,16 @@ o.mask = torch.ones(B, 16, T, dtype=torch.bool)
 cb, mb, wb = codes[None], mask[None], w[None]
 kw = {
     "dep_q": 16,
-    "other_audio_weight": 0.02,
-    "text_pad_weight": 0.3,
-    "text_epad_id": TEXT_EPAD_ID,
-    "text_epad_weight": 1.0,
-    "weighted_mean": True,
+    "weights": CeWeights(
+        other_audio_weight=0.02,
+        text_pad_weight=0.3,
+        text_epad_id=TEXT_EPAD_ID,
+        text_epad_weight=1.0,
+        weighted_mean=True,
+    ),
     "return_components": True,
 }
-_, comp = duplex_ce_loss(o, cb, mb, text_frame_weight=wb, **kw)
+_, comp = duplex_ce_loss(o, cb, mb, frames=FrameWeights(text_frame_weight=wb), **kw)
 tgt = cb[:, TEXT_ROW].reshape(-1).clamp(0, 31999)  # the prefix's initial token is out of range; masked below
 ce = torch.nn.functional.cross_entropy(o.text_logits[:, 0].reshape(-1, 32000).float(), tgt, reduction="none")
 cls_w = torch.where(tgt == TEXT_PADDING_ID, 0.3, 1.0)
@@ -242,7 +246,7 @@ cls_w = torch.where(tgt == TEXT_EPAD_ID, 1.0, cls_w)
 valid = mb.reshape(-1).float()
 manual = (ce * cls_w * wb.reshape(-1) * valid).sum() / (cls_w * wb.reshape(-1) * valid).sum()
 manual_off = (ce * cls_w * valid).sum() / (cls_w * valid).sum()
-_, comp_none = duplex_ce_loss(o, cb, mb, text_frame_weight=None, **kw)
+_, comp_none = duplex_ce_loss(o, cb, mb, frames=FrameWeights(text_frame_weight=None), **kw)
 # components carry the (unscaled) text loss
 tl = comp.get("text_loss")
 tl_none = comp_none.get("text_loss")
@@ -264,8 +268,8 @@ print("\n4. floor_weight=1 == off", flush=True)
 c1, m1, w1 = load_one(row, "alpha1", floor_weight=1.0)
 c0, m0, w0 = load_one(row, "off", floor_weight=None)
 ck(w0 is None and torch.equal(c1, c0) and torch.equal(m1, m0), "same codes and mask with and without the floor weight")
-l1, _ = duplex_ce_loss(o, c1[None], m1[None], text_frame_weight=w1[None], **kw)
-l0, _ = duplex_ce_loss(o, c0[None], m0[None], text_frame_weight=None, **kw)
+l1, _ = duplex_ce_loss(o, c1[None], m1[None], frames=FrameWeights(text_frame_weight=w1[None]), **kw)
+l0, _ = duplex_ce_loss(o, c0[None], m0[None], frames=FrameWeights(text_frame_weight=None), **kw)
 ck(torch.equal(l1, l0), "loss at floor_weight=1 bit-identical to ab_epad1's")
 
 print("\n5. the causality check can fail", flush=True)

@@ -56,6 +56,7 @@ moshi_family venv, CPU, ~3 min (setup root):
 """
 
 import copy
+import dataclasses
 import os
 import sys
 import tempfile
@@ -70,6 +71,10 @@ import torch  # noqa: E402
 
 import moshi_family.train_data_common as tdc  # noqa: E402
 from moshi_family.personaplex import train_data as td  # noqa: E402
+
+PPX_WEIGHTS = dataclasses.replace(
+    tdc.PAPER_CE_WEIGHTS, weighted_mean=True, text_epad_id=tdc.TEXT_EPAD_ID, text_epad_weight=1.0
+)
 
 P4, V6 = "output/persona_v4/p1_data", "output/persona_knowledge/v6_codes"
 D = 6
@@ -276,11 +281,13 @@ def part_loss():
             codes,
             mask & ~ign,
             dep_q=1,
-            other_audio_weight=0.02,
-            text_pad_weight=0.3,
-            text_epad_id=tdc.TEXT_EPAD_ID,
-            text_epad_weight=1.0,
-            weighted_mean=wm,
+            weights=tdc.CeWeights(
+                other_audio_weight=0.02,
+                text_pad_weight=0.3,
+                text_epad_id=tdc.TEXT_EPAD_ID,
+                text_epad_weight=1.0,
+                weighted_mean=wm,
+            ),
             return_components=True,
         )
         got, _ = tdc.user_text_loss(
@@ -373,15 +380,13 @@ def part_model():
 
     def main_loss(m):
         out = m.forward_train(codes)
-        return out, td.personaplex_loss(
+        return out, tdc.duplex_ce_loss(
             out,
             codes,
             mask,
             dep_q=16,
-            weighted_mean=True,
-            text_epad_id=tdc.TEXT_EPAD_ID,
+            weights=PPX_WEIGHTS,
             return_components=True,
-            text_epad_weight=1.0,
         )
 
     m0, _, _, _ = build(False)
@@ -833,16 +838,7 @@ def part_ctc():
             head.weight.normal_(0, 0.05, generator=torch.Generator().manual_seed(4))
         cap = tdc.TextHeadInputCapture(mm.text_linear)
         out = mm.forward_train(codes)
-        main = td.personaplex_loss(
-            out,
-            codes,
-            lmask,
-            dep_q=16,
-            weighted_mean=True,
-            text_epad_id=tdc.TEXT_EPAD_ID,
-            return_components=True,
-            text_epad_weight=1.0,
-        )
+        main = tdc.duplex_ce_loss(out, codes, lmask, dep_q=16, weights=PPX_WEIGHTS, return_components=True)
         if bf16:
             orig_pop = cap.pop
             cap.pop = lambda b, t: orig_pop(b, t).to(torch.bfloat16)

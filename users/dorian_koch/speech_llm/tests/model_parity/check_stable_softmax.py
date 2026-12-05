@@ -184,7 +184,11 @@ def run(enabled):
     o.text_mask = torch.ones(B, 1, T, dtype=torch.bool)
     o.mask = torch.ones(B, DQ, T, dtype=torch.bool)
     loss = tdc.duplex_ce_loss(
-        o, codes, torch.ones(B, T, dtype=torch.bool), dep_q=DQ, other_audio_weight=0.5, text_pad_weight=0.5
+        o,
+        codes,
+        torch.ones(B, T, dtype=torch.bool),
+        dep_q=DQ,
+        weights=tdc.CeWeights(other_audio_weight=0.5, text_pad_weight=0.5),
     )
     loss = loss[0] if isinstance(loss, tuple) else loss
     loss.backward()

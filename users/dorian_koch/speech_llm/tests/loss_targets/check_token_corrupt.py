@@ -3,7 +3,7 @@
 Two failure modes, and a guard that tested only one of them would be worse than
 nothing, because each looks exactly like success from the other side:
 
-  (1) CORRUPTING THE TARGET. `moshi_loss` takes its targets from the tensor it is handed -- "Targets
+  (1) CORRUPTING THE TARGET. `duplex_ce_loss` takes its targets from the tensor it is handed -- "Targets
       are the *input* codes", its own docstring -- so the forward and the loss see the SAME tensor.
       An in-place corruption would train the model to PREDICT NOISE, behind a smooth loss curve and
       a perfectly loadable checkpoint. Nothing downstream would flag it.
@@ -129,7 +129,7 @@ check(
 
 # ---------------------------------------------------------------------------------------------
 # 7. SENTINELS are preserved. `codes` carries out-of-range values at delayed/invalid positions
-#    (moshi_loss clamps its targets precisely because of that), and the LM's embedding is built as
+#    (duplex_ce_loss clamps its targets precisely because of that), and the LM's embedding is built as
 #    `card + 1` entries, so index CARD is the real "no audio yet" token. Replacing one with a valid
 #    code would turn silence into a sound at a position the model expects to be empty.
 # ---------------------------------------------------------------------------------------------
@@ -212,13 +212,13 @@ if loss_step is not None:
         for n in ast.walk(loss_step)
         if isinstance(n, ast.Call)
         and isinstance(n.func, ast.Name)
-        and n.func.id == "moshi_loss"
+        and n.func.id == "duplex_ce_loss"
         and len(n.args) >= 2
         and isinstance(n.args[1], ast.Name)
     ]
     check(
         loss_targets == ["codes"],
-        f"moshi_loss receives the PRISTINE `codes` as targets (got {loss_targets})",
+        f"duplex_ce_loss receives the PRISTINE `codes` as targets (got {loss_targets})",
     )
 
     src = ast.get_source_segment(LAUNCHER.read_text(), loss_step) or ""

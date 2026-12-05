@@ -17,6 +17,7 @@ sys.path.insert(0, "recipe/speech_llm/full_duplex")
 os.environ.setdefault("CUDA_HOME", "/usr")
 import torch
 from moshi_family.train_data_common import (
+    CeWeights,
     duplex_ce_loss,
     TEXT_PADDING_ID,
     TEXT_EPAD_ID,
@@ -64,8 +65,7 @@ for frac in (0.0, 0.5, 0.9):
         codes,
         torch.ones(B, T, dtype=torch.bool),
         dep_q=DEP_Q,
-        other_audio_weight=0.02,
-        text_pad_weight=0.3,
+        weights=CeWeights(other_audio_weight=0.02, text_pad_weight=0.3),
         return_components=True,
     )
     ck(abs(aux["tgt_pad_frac"] - frac) < 1e-6, f"tgt_pad_frac == {frac}", f"got {aux['tgt_pad_frac']:.4f}")
@@ -80,8 +80,7 @@ for w in (0.3, 0.1, 0.01):
         codes,
         torch.ones(B, T, dtype=torch.bool),
         dep_q=DEP_Q,
-        other_audio_weight=0.02,
-        text_pad_weight=w,
+        weights=CeWeights(other_audio_weight=0.02, text_pad_weight=w),
         return_components=True,
     )
     shares[w] = aux["text_pad_loss_share"]
@@ -99,8 +98,7 @@ _, aux2 = duplex_ce_loss(
     c2,
     torch.ones(B, T, dtype=torch.bool),
     dep_q=DEP_Q,
-    other_audio_weight=0.02,
-    text_pad_weight=0.3,
+    weights=CeWeights(other_audio_weight=0.02, text_pad_weight=0.3),
     return_components=True,
 )
 ck(
@@ -118,8 +116,7 @@ _, aux3 = duplex_ce_loss(
     c3,
     torch.ones(B, T, dtype=torch.bool),
     dep_q=DEP_Q,
-    other_audio_weight=0.02,
-    text_pad_weight=0.3,
+    weights=CeWeights(other_audio_weight=0.02, text_pad_weight=0.3),
     return_components=True,
 )
 ck(aux3["pred_pad_frac"] == 0.0, "a model predicting no PAD reports 0.0", f"got {aux3['pred_pad_frac']:.3f}")
@@ -131,8 +128,7 @@ _, aux0 = duplex_ce_loss(
     c0,
     torch.ones(B, T, dtype=torch.bool),
     dep_q=DEP_Q,
-    other_audio_weight=0.02,
-    text_pad_weight=0.3,
+    weights=CeWeights(other_audio_weight=0.02, text_pad_weight=0.3),
     return_components=True,
 )
 ck(aux0["text_pad_loss_share"] == 0.0, "no padding -> zero pad loss share")
@@ -164,10 +160,7 @@ lm16 = torch.ones(B, T, dtype=torch.bool)
 lm16[:, :5] = False  # a masked prompt
 kw16 = {
     "dep_q": DQ,
-    "other_audio_weight": 0.02,
-    "text_pad_weight": 0.3,
-    "weighted_mean": True,
-    "text_epad_id": TEXT_EPAD_ID,
+    "weights": CeWeights(other_audio_weight=0.02, text_pad_weight=0.3, weighted_mean=True, text_epad_id=TEXT_EPAD_ID),
 }
 tot_c, aux16 = duplex_ce_loss(o16, codes16, lm16, return_components=True, **kw16)
 tot_p = duplex_ce_loss(o16, codes16, lm16, **kw16)

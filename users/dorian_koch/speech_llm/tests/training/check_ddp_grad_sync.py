@@ -124,11 +124,10 @@ from moshi_family.modules.lora import replace_all_linear_with_lora
 from moshi_family.modules.transformer import StreamingTransformer
 from moshi_family.models import loaders as moshi_loaders
 from moshi_family.models.lm import LMModel as MoshiLM
-from moshi_family.moshi_train_data import moshi_loss
 from moshi_family.personaplex.finetune_launcher import _ForwardTrain
 from moshi_family.personaplex.models import loaders
 from moshi_family.personaplex.models.lm import LMModel
-from moshi_family.personaplex.train_data import personaplex_loss
+from moshi_family.train_data_common import MOSHI_FORK_CE_WEIGHTS, PAPER_CE_WEIGHTS, duplex_ce_loss
 from moshi_family.train_loop import is_lora_param
 
 TINY = dict(dim=32, num_heads=2, num_layers=2, hidden_scale=2.0, text_card=100, context=64,
@@ -165,10 +164,10 @@ def lm_spread(kind, through_wrapper, static_graph):
     mask = torch.ones(1, 20, dtype=torch.bool)
     if kind == "moshi":
         out = model(codes) if through_wrapper else core.forward(codes)
-        moshi_loss(out, codes, mask, dep_q=core.dep_q).backward()
+        duplex_ce_loss(out, codes, mask, dep_q=core.dep_q, weights=MOSHI_FORK_CE_WEIGHTS).backward()
     else:
         out = model(codes) if through_wrapper else core.forward_train(codes)
-        personaplex_loss(out, codes, mask, dep_q=core.dep_q).backward()
+        duplex_ce_loss(out, codes, mask, dep_q=core.dep_q, weights=PAPER_CE_WEIGHTS).backward()
     return gather_spread(core.parameters())
 
 def ppx_fsdp_spread(through_wrapper):
@@ -193,7 +192,7 @@ def ppx_fsdp_spread(through_wrapper):
     codes[:, 0] = torch.randint(0, 100, (1, 20), generator=g)
     mask = torch.ones(1, 20, dtype=torch.bool)
     ref = fresh()
-    personaplex_loss(_ForwardTrain(ref)(codes), codes, mask, dep_q=16).backward()
+    duplex_ce_loss(_ForwardTrain(ref)(codes), codes, mask, dep_q=16, weights=PAPER_CE_WEIGHTS).backward()
     local = torch.cat([p.grad.detach().flatten() for p in ref.parameters()])
     parts = [torch.zeros_like(local) for _ in range(world)]
     dist.all_gather(parts, local)
@@ -204,7 +203,7 @@ def ppx_fsdp_spread(through_wrapper):
                       mesh=init_device_mesh("cpu", (world,)))
     try:
         out = w(codes) if through_wrapper else core.forward_train(codes)
-        personaplex_loss(out, codes, mask, dep_q=16).backward()
+        duplex_ce_loss(out, codes, mask, dep_q=16, weights=PAPER_CE_WEIGHTS).backward()
     except Exception:
         return float("inf")
     full = torch.cat([p.grad.full_tensor().detach().flatten() for p in core.parameters()])

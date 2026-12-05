@@ -34,6 +34,7 @@ moshi_family venv, CPU, ~3 min (mimi + spm from the HF cache):
 """
 
 import ast
+import dataclasses
 import importlib.util
 import inspect
 import os
@@ -43,7 +44,7 @@ import tempfile
 import textwrap
 from pathlib import Path
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
-from _launcher_readers import factory_defaults, function_named
+from _launcher_readers import factory_defaults, function_named, ppx_loss_names
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
@@ -56,7 +57,6 @@ from moshi_family.personaplex.train_data import (
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
     build_data_loader,
-    personaplex_loss,
 )
 from moshi_family.train_data_common import (
     AUDIO_OFFSET,
@@ -224,20 +224,14 @@ class StubLM:
         return o
 
 
-def loss_step_for(cap, src=LOSS_STEP_SRC, loss_fn=personaplex_loss, model=None):
+def loss_step_for(cap, src=LOSS_STEP_SRC, loss_fn=None, model=None):
     ns = {
         **factory_defaults(ast.parse(Path(LAUNCHER).read_text())),  # parameters the factory gained since (distill=None)
         "model": model,
         "device": "cpu",
         "dep_q": 16,
-        "personaplex_loss": loss_fn,
-        "TEXT_EPAD_ID": TEXT_EPAD_ID,
-        "loss_norm": "weight",
-        "emit_epad": True,
-        "text_epad_weight": 1.0,
+        **ppx_loss_names(loss_fn=loss_fn),  # loss_norm weight, EPAD at 1.0, PAD 0.3, user semantic as acoustic
         "floor_weight": None,
-        "text_pad_weight": 0.3,
-        "user_semantic_weight": None,
         "depformer_skip_masked": True,
         "turn_tail_weight": cap,
         "train_row_weights": None,  # the per-row weight (2026-09-28) is off in this guard
@@ -258,7 +252,7 @@ tail_f = (w == W) & mask
 free_f = (w == 1) & mask
 
 
-def grads(b, src=LOSS_STEP_SRC, loss_fn=personaplex_loss):
+def grads(b, src=LOSS_STEP_SRC, loss_fn=None):
     lm = StubLM(T)
     loss, comps = loss_step_for(W, src, loss_fn, lm)(b)
     loss.backward()
@@ -310,21 +304,19 @@ manual = float((ce * wv).sum() / wv.sum())
 ck(abs(comps["text_loss"] - manual) < 1e-5, "text loss == manual frame-weighted CE", f"{comps['text_loss']:.6f}")
 
 print("   CAN FAIL:", flush=True)
-mut_src = LOSS_STEP_SRC.replace("asst_frame_weight=asst_frame_weight,", "")
+_PASS_AFW = "asst_frame_weight=extra[0][..., 0].to(device) if turn_tail_weight is not None else None,"
+mut_src = LOSS_STEP_SRC.replace(_PASS_AFW, "")
 assert mut_src != LOSS_STEP_SRC, "the launcher's loss_step does not pass asst_frame_weight"
 gm, _, _ = grads(batch, src=mut_src)
 lo, hi, _ = factor(gm, gt_1, tail_f, free_f)
 ck(not near(lo, W), "a loss_step that drops the weight is caught (text factor 1)", f"{lo:.4f}")
 ALL16_SRC = inspect.getsource(tdc.duplex_ce_loss)
-_N_ASST = "n_asst = min(dep_q, max(1, (codes.shape[1] - AUDIO_OFFSET) // 2))"
+_N_ASST = "n_asst = min(dep_q, _codebooks_per_stream(codes))"
 assert _N_ASST in ALL16_SRC
 _ns = dict(vars(tdc))
 exec(ALL16_SRC.replace(_N_ASST, "n_asst = dep_q"), _ns)
-
-
-def all16_loss(out, codes, loss_mask, *, dep_q, **k):
-    """Mutant: ``duplex_ce_loss`` with the weight on all 16 codebooks (the user's too), PersonaPlex's weights."""
-    return _ns["duplex_ce_loss"](out, codes, loss_mask, dep_q=dep_q, other_audio_weight=0.02, **k)
+#: Mutant: ``duplex_ce_loss`` with the weight on all 16 codebooks (the user's too)
+all16_loss = _ns["duplex_ce_loss"]
 
 
 _, ga_m2, _ = grads(batch, loss_fn=all16_loss)
@@ -361,13 +353,16 @@ lkw = {
     "return_components": True,
     "text_epad_weight": 1.0,
 }
-l_new, c_new = tdc.paper_weight_loss(o, codes[None], mask[None], **lkw)
+cew = dataclasses.replace(tdc.PAPER_CE_WEIGHTS, weighted_mean=True, text_epad_id=TEXT_EPAD_ID, text_epad_weight=1.0)
+nkw = {"dep_q": 16, "weights": cew, "return_components": True}  # lkw in today's signature
+l_new, c_new = tdc.duplex_ce_loss(o, codes[None], mask[None], **nkw)
 l_old, c_old = tdc_old.paper_weight_loss(o, codes[None], mask[None], **lkw)
 ck(torch.equal(l_new, l_old) and c_new == c_old, "cap off: loss + every component bit-identical to the pre-change code")
-l_one, _ = tdc.paper_weight_loss(o, codes[None], mask[None], asst_frame_weight=torch.ones(1, T), **lkw)
+ones_afw = tdc.FrameWeights(asst_frame_weight=torch.ones(1, T))
+l_one, _ = tdc.duplex_ce_loss(o, codes[None], mask[None], frames=ones_afw, **nkw)
 ck(torch.equal(l_one, l_old), "all-ones assistant weight: bit-identical")
 pf = {}
-l_pf, _ = tdc.paper_weight_loss(o, codes[None], mask[None], per_frame=pf, **lkw)
+l_pf, _ = tdc.duplex_ce_loss(o, codes[None], mask[None], per_frame=pf, **nkw)
 ck(
     torch.equal(l_pf, l_old) and set(pf) == {"text_ce", "text_valid", "text_is_pad", "audio_ce", "audio_valid"},
     "per_frame: loss unchanged",

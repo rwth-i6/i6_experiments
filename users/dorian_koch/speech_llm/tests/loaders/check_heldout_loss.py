@@ -46,7 +46,7 @@ import textwrap
 import types
 from pathlib import Path
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
-from _launcher_readers import CFG_READERS, function_named
+from _launcher_readers import CFG_READERS, function_named, ppx_loss_names
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
@@ -61,7 +61,7 @@ from moshi_family.personaplex import heldout_loss as HL
 from moshi_family.personaplex import heldout_set as HS
 from moshi_family.personaplex.models import lm as ppx_lm
 from moshi_family.personaplex.models import loaders
-from moshi_family.personaplex.train_data import build_data_loader, personaplex_loss
+from moshi_family.personaplex.train_data import build_data_loader
 from moshi_family.train_data_common import TEXT_EPAD_ID
 
 SETUP = os.getcwd()
@@ -194,15 +194,16 @@ def launcher_loss_step(cfg: dict, model, **over):
         "model": model,
         "device": "cpu",
         "dep_q": core.dep_q,
-        "personaplex_loss": personaplex_loss,
-        "TEXT_EPAD_ID": TEXT_EPAD_ID,
-        "loss_norm": str(cfg.get("loss_norm", "count")),
-        "emit_epad": cfg.get("emit_epad"),
-        "text_epad_weight": None if cfg.get("text_epad_weight") is None else float(cfg["text_epad_weight"]),
+        # the loss weights of the run's keys (loss-weight overrides ab2_pad05 / ab2_usersem, 2026-09-25), read as
+        # main() reads them
+        **ppx_loss_names(
+            loss_norm=str(cfg.get("loss_norm", "count")),
+            emit_epad=cfg.get("emit_epad"),
+            text_epad_weight=None if cfg.get("text_epad_weight") is None else float(cfg["text_epad_weight"]),
+            text_pad_weight=0.3 if cfg.get("text_pad_weight") is None else float(cfg["text_pad_weight"]),
+            user_semantic_weight=None if cfg.get("user_semantic_weight") is None else float(cfg["user_semantic_weight"]),
+        ),
         "floor_weight": None,  # the held-out rows carry no floor weight (documented difference)
-        # loss-weight overrides (ab2_pad05 / ab2_usersem, 2026-09-25), read as main() reads them
-        "text_pad_weight": 0.3 if cfg.get("text_pad_weight") is None else float(cfg["text_pad_weight"]),
-        "user_semantic_weight": None if cfg.get("user_semantic_weight") is None else float(cfg["user_semantic_weight"]),
         "depformer_skip_masked": bool(cfg.get("depformer_skip_masked", False)),
         # the assistant turn-tail weight (ab2_turntail03, 2026-09-25) is training-only: the held-out loss is unweighted
         "turn_tail_weight": None,
@@ -441,7 +442,7 @@ ck(
     "the weights change the loss (non-vacuous)",
     f"max |weighted - plain| {moved8:.2e}",
 )
-mut8 = anchor_step(mutant('            **({"asst_sample_weight": asst_sample_weight} if word_spans else {}),\n', "",
+mut8 = anchor_step(mutant('            asst_sample_weight=extra[..., 1:3].to(device) if word_spans else None,\n', "",
                           "word weights dropped"))  # fmt: skip
 worst_m = 0.0
 for b in batches8:

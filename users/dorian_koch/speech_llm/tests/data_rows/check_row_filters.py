@@ -383,13 +383,13 @@ def job_part():
     loss_kw = {
         k.arg: ast.unparse(k.value)
         for n in ast.walk(ls)
-        if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "personaplex_loss"
+        if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "FrameWeights"
         for k in n.keywords
     }
     ck(
         len(reads) == 1
         and all(c.get("train_row_weights") in ("train_row_weights", "la.train_row_weights") for c in calls.values()) and len(calls) == 2
-        and loss_kw.get("sample_frame_weight") == "sample_frame_weight",
+        and loss_kw.get("sample_frame_weight", "").endswith(" if train_row_weights else None"),
         "[7] main() reads train_row_weights once, passes it to both loaders; loss_step passes sample_frame_weight",
     )  # fmt: skip
 

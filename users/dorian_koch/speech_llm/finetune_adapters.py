@@ -151,7 +151,7 @@ def _render_personaplex_config(job: "SpeechFinetune", batch_size: int, max_steps
     """Render the PersonaPlex training config (consumed by moshi_family.personaplex.finetune_launcher, NOT the
     moshi_finetune schema). Paper values (arXiv 2602.06053): Adam+cosine, depformer LR 4e-6 /
     temporal 2e-6, batch 32, 24,576 steps, 163.84 s seq, full finetune; loss down-weights + system
-    -prompt masking live in the launcher's personaplex_loss. ``system_prompt_key`` lets service rows
+    -prompt masking live in the launcher's duplex_ce_loss. ``system_prompt_key`` lets service rows
     carry a per-row role prompt (column "context"); QA rows fall back to the default persona."""
     return f"""# PersonaPlex finetune config (personaplex_finetune_launcher schema)
 hf_repo_id: "{hf_repo_id}"
@@ -859,7 +859,7 @@ def _yaml_float(x) -> str:
 def _render_moshi_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: int, *, hf_repo_id: str) -> str:
     """Render the base-Moshi LoRA config (consumed by ``moshi_family.moshi_finetune_launcher``, NOT
     the moshi-finetune fork schema). LoRA over the whole trunk via the shared ``train_loop``; the
-    fork's loss weighting is replicated in ``moshi_train_data.moshi_loss``. SINGLE-GPU: per-gpu batch
+    fork's loss weighting is replicated in ``train_data_common.MOSHI_FORK_CE_WEIGHTS``. SINGLE-GPU: per-gpu batch
     1 x grad_accum 16 = effective batch 16 (matching the fork's ``batch_size=16``); gradient
     checkpointing on so LoRA-over-backbone fits one 24 GB GPU. lr 2e-6 = the fork's ``optim.lr``.
 

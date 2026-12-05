@@ -29,6 +29,7 @@ sys.path.insert(0, str(SETUP / "recipe/speech_llm/full_duplex"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 from moshi_family.train_data_common import (  # noqa: E402
+    CeWeights,
     duplex_ce_loss,
 )
 
@@ -55,10 +56,9 @@ def run(w):
         codes,
         loss_mask,
         dep_q=DEP_Q,
-        other_audio_weight=AUDIO_OTHER,
-        text_pad_weight=TEXT_PAD,
-        text_loss_weight=w,
-        weighted_mean=True,
+        weights=CeWeights(
+            other_audio_weight=AUDIO_OTHER, text_pad_weight=TEXT_PAD, text_loss_weight=w, weighted_mean=True
+        ),
         return_components=True,
     )
 

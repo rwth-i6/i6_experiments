@@ -25,6 +25,7 @@ moshi_family venv, CPU, ~2 min (HF-cached tokenizer + mimi; rows: a small fixtur
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_salad_distill.py'
 """
 
+import dataclasses
 import inspect
 import math
 import os
@@ -161,6 +162,10 @@ from moshi_family.modules import lora as LORA  # noqa: E402
 from moshi_family.rl.text_teacher import N_SPECIAL, qctx_prompt, renorm_content  # noqa: E402
 from moshi_family.train_data_common import normalize_alignments  # noqa: E402
 
+#: the launcher's weights for the guard's run (loss_norm weight, EPAD at 1.0, user semantic 1.0)
+CEW = dataclasses.replace(TDC.PAPER_CE_WEIGHTS, weighted_mean=True, text_epad_id=TDC.TEXT_EPAD_ID, text_epad_weight=1.0,
+                          user_semantic_weight=1.0)  # fmt: skip
+
 print(f"rows: {DATA}", flush=True)
 DELAY = ST.user_input_delay(loaders._lm_kwargs["delays"], len(loaders._lm_kwargs["delays"]) - 1)
 batches_off = list(loader())[:3]
@@ -186,8 +191,8 @@ CUTS_STEP = [('        distill_turns = extra.pop() if distill is not None else N
              ('        plan = None if distill is None else distill.before(codes, loss_mask, distill_turns)\n', ""),
              ('            text_content_scale=None if plan is None else plan["ce_scale"],\n', ""),
              ('        if plan is not None:\n            main = distill.after(main, out, codes, plan)\n', "")]  # fmt: skip
-CUTS_LOSS = [("    total = float(text_loss_weight) * text_loss_trained + audio_loss",
-              "    total = float(text_loss_weight) * text_loss + audio_loss")]  # fmt: skip
+CUTS_LOSS = [("    total = float(weights.text_loss_weight) * text_loss_trained + audio_loss",
+              "    total = float(weights.text_loss_weight) * text_loss + audio_loss")]  # fmt: skip
 
 
 def stripped(owner, name, cuts):
@@ -337,9 +342,8 @@ PARAMS = [p for p in core.parameters() if p.requires_grad]
 
 def forward_terms():
     out = fw(codes, depformer_frame_mask=mask)
-    main = TDC.paper_weight_loss(out, codes, mask, dep_q=core.dep_q, weighted_mean=True,
-                                 text_epad_id=TDC.TEXT_EPAD_ID, return_components=True, text_epad_weight=1.0,
-                                 user_semantic_weight=1.0, text_content_scale=st["ce_scale"])  # fmt: skip
+    main = TDC.duplex_ce_loss(out, codes, mask, dep_q=core.dep_q, weights=CEW, return_components=True,
+                              frames=TDC.FrameWeights(text_content_scale=st["ce_scale"]))  # fmt: skip
     kl_only, comps = distill.after((torch.zeros(()), main[1]), out, codes, st)  # alpha x sum KL / denom alone
     return out, main, kl_only, comps
 
@@ -386,8 +390,7 @@ ck(abs(float(kl_term) - want) <= 1e-5 * abs(want) + 1e-8, "KL term == alpha x su
 ck(abs(float(lp_t.exp().sum(-1).mean()) - 1) < 1e-5 and lp_t.shape[-1] == out.text_logits.shape[-1] - N_SPECIAL,
    "the teacher distribution: ids >= 4 only, sums to 1")  # fmt: skip
 pf: dict = {}
-TDC.paper_weight_loss(out, codes, mask, dep_q=core.dep_q, weighted_mean=True, text_epad_id=TDC.TEXT_EPAD_ID,
-                      text_epad_weight=1.0, user_semantic_weight=1.0, per_frame=pf)  # fmt: skip
+TDC.duplex_ce_loss(out, codes, mask, dep_q=core.dep_q, weights=CEW, per_frame=pf)
 dmask = st["ce_scale"] < 1
 ce_share = float((pf["text_ce"] * dmask).sum()) / comps["text_denom"]
 # fp32 rounding, relative

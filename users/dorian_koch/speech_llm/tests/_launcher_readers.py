@@ -5,7 +5,10 @@ unconditionally (``check_launcher_config_reads`` holds the readers to main()'s r
 Guards looking for config reads or the code around them use these names instead of ``main`` alone.
 """
 
+from __future__ import annotations
+
 import ast
+from typing import Callable
 
 #: Module-level functions whose ``cfg`` reads count as main()'s (any launcher).
 CFG_READERS = frozenset(
@@ -49,3 +52,28 @@ def function_named(tree: ast.Module, name: str) -> ast.FunctionDef:
     found = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == name]
     assert len(found) == 1, f"expected one function {name!r}, found {len(found)}"
     return found[0]
+
+
+def ppx_loss_names(
+    *,
+    loss_fn: Callable | None = None,
+    loss_norm: str = "weight",
+    emit_epad: bool = True,
+    text_pad_weight: float = 0.3,
+    text_epad_weight: float | None = 1.0,
+    user_semantic_weight: float | None = None,
+) -> dict:
+    """The loss names the PersonaPlex launcher's ``loss_step`` closure reads from its factory (``_make_loss_step``), for
+    a guard that execs its source: ``weights`` (``personaplex_ce_weights`` of these keys), ``FrameWeights`` and the
+    loss, ``loss_fn`` (a mutant with ``duplex_ce_loss``'s signature) or the real one."""
+    from moshi_family.personaplex.train_data import personaplex_ce_weights
+    from moshi_family.train_data_common import FrameWeights, duplex_ce_loss
+
+    weights = personaplex_ce_weights(
+        loss_norm=loss_norm,
+        emit_epad=emit_epad,
+        text_pad_weight=text_pad_weight,
+        text_epad_weight=text_epad_weight,
+        user_semantic_weight=user_semantic_weight,
+    )
+    return {"weights": weights, "FrameWeights": FrameWeights, "duplex_ce_loss": loss_fn or duplex_ce_loss}

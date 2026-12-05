@@ -26,9 +26,10 @@ Each launcher is checked for each CONCERN below; it must implement it or name it
 
 and, with no opt-out: ``loss_step`` never calls a ``.forward*()`` method (it bypasses DDP's reducer
 and FSDP's all-gather), and **every call site of one ``*_loss`` function passes the same keywords**
--- the rule that would have caught bug 2 (two ``moshi_loss`` calls, one without the knob) -- and (2026-09-23,
-the PersonaPlex FSDP port) a launcher that shards its model (``shard_for_full_ft``) names its master dtype
-explicitly (``master_dtype=``: float32 = fp32 master weights; None = bf16 sharded params, whose AdamW updates
+-- the rule that would have caught bug 2 (two ``moshi_loss`` calls, one without the knob; today: two builds of the
+loss weights from one preset) -- and (2026-09-23, the PersonaPlex FSDP port) a launcher that shards its model
+(``shard_for_full_ft``) names its master dtype explicitly (``master_dtype=``: float32 = fp32 master weights; None =
+bf16 sharded params, whose AdamW updates
 round away at lr ~1e-6) and passes ``sharded_callbacks=`` to its ``TrainConfig`` (a rank-0-only save gathers
 alone and deadlocks). That rule
 covers the training objective, i.e. calls inside ``loss_step``; eval/diagnostic losses elsewhere may
@@ -54,8 +55,10 @@ SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_d
 MOSHI_FAMILY = SETUP / "recipe" / "speech_llm" / "full_duplex" / "moshi_family"
 
 CONCERNS = ("fp32_master_weights", "resume_data_position", "ddp", "loss_norm", "train_perf")
-#: The duplex CE losses (text + audio streams); ``loss_norm`` is about their denominator.
-DUPLEX_LOSSES = {"moshi_loss", "personaplex_loss", "moshirag_loss", "paper_weight_loss", "duplex_ce_loss"}
+#: The duplex CE loss (text + audio streams); ``loss_norm`` is about its denominator (``CeWeights.weighted_mean``).
+DUPLEX_LOSSES = {"duplex_ce_loss"}
+#: Calls that build a ``CeWeights`` (from a preset: ``replace(*_CE_WEIGHTS, ...)``); each must set the normalisation.
+CE_WEIGHT_BUILDERS = {"CeWeights", "personaplex_ce_weights"}
 RESUME_CALLS = {"resume_from_checkpoint", "restore_trainer_state", "resume"}
 #: The shared launcher core (not a launcher itself: no ``*launcher.py`` name).
 CORE = MOSHI_FAMILY / "finetune_core.py"
@@ -210,13 +213,23 @@ def analyse(src: str, core_src: str | None = None) -> tuple[dict, list[str], dic
 
     # loss_norm
     duplex = [c for c in calls if _name(c.func) in DUPLEX_LOSSES]
+    builds = [
+        c for c in calls
+        if _name(c.func) in CE_WEIGHT_BUILDERS
+        or (_name(c.func) == "replace" and c.args and _name(c.args[0]).endswith("CE_WEIGHTS"))
+    ]  # fmt: skip
     reads_norm = _reads_key(tree, "loss_norm")
-    impl["loss_norm"] = reads_norm and bool(duplex) and all("weighted_mean" in _kw(c) for c in duplex)
+    # every loss call takes built weights, and every build sets the normalisation (weighted_mean / loss_norm)
+    # (a bare preset, ``weights=MOSHI_FORK_CE_WEIGHTS``, ignores the run's normalisation too)
+    ignoring = [
+        c.lineno for c in duplex if "weights" not in _kw(c) or _name(_kw(c)["weights"]).endswith("CE_WEIGHTS")
+    ]
+    ignoring += [c.lineno for c in builds if not {"weighted_mean", "loss_norm"} & set(_kw(c))]
+    impl["loss_norm"] = reads_norm and bool(duplex) and bool(builds) and not ignoring
     # Only a launcher that HAS a duplex CE call can ignore the key: RL's ``loss_norm`` is the GRPO
     # sequence normaliser (``grpo_loss(seq_norm=...)``), a different knob of the same name.
     if reads_norm and duplex and not impl["loss_norm"]:
-        missing = [c.lineno for c in duplex if "weighted_mean" not in _kw(c)]
-        problems.append(f"reads loss_norm but the duplex loss call(s) at line(s) {missing} ignore it")
+        problems.append(f"reads loss_norm but the duplex loss / weights at line(s) {ignoring or '(no build)'} ignore it")
 
     # train_perf
     impl["train_perf"] = any(_name(c.func) == "apply_train_perf" for c in calls)
@@ -241,11 +254,14 @@ def analyse(src: str, core_src: str | None = None) -> tuple[dict, list[str], dic
         )
 
     # every call site of one *_loss function inside loss_step (the TRAINING objective) passes the same
-    # keywords. Eval/diagnostic losses elsewhere may use fixed yardstick weights on purpose.
+    # keywords, and so does every build of its weights from one preset (``replace(*_CE_WEIGHTS, ...)``).
+    # Eval/diagnostic losses elsewhere may use fixed yardstick weights on purpose.
     by_fn: dict[str, list[ast.Call]] = {}
     for c in ls_calls:
         if _name(c.func).endswith("_loss"):
             by_fn.setdefault(_name(c.func), []).append(c)
+        elif _name(c.func) == "replace" and c.args and _name(c.args[0]).endswith("CE_WEIGHTS"):
+            by_fn.setdefault(f"replace({_name(c.args[0])})", []).append(c)
     for fn, cs in by_fn.items():
         problems.extend(
             f"line {c.lineno}: {fn}(**...) -- spell the loss keywords out so they can be compared"
@@ -285,9 +301,9 @@ MUTATIONS = [
     ),
     (
         "audex/finetune_launcher.py",
-        "                text_pad_weight=self.full_stage1_text_pad_weight,\n",
-        "",
-        "bug 2: the full_stage1 moshi_loss call drops text_pad_weight",
+        "MOSHI_FORK_CE_WEIGHTS, text_pad_id=k.text_pad_id, text_pad_weight=self.full_stage1_text_pad_weight\n",
+        "MOSHI_FORK_CE_WEIGHTS, text_pad_id=k.text_pad_id\n",
+        "bug 2: the full_stage1 duplex loss weights drop text_pad_weight",
         "lacks ['text_pad_weight']",
     ),
     (
@@ -337,6 +353,13 @@ MUTATIONS = [
         ', weighted_mean=self.k.loss_norm == "weight")',
         ")",
         "bug 5: MoshiRAG reads loss_norm and ignores it",
+        "reads loss_norm but",
+    ),
+    (
+        "moshi_finetune_launcher.py",
+        "dep_q=dep_q, weights=weights, return_components=True)",
+        "dep_q=dep_q, weights=MOSHI_FORK_CE_WEIGHTS, return_components=True)",
+        "the training loss on the bare fork preset, whatever loss_norm says",
         "reads loss_norm but",
     ),
     (

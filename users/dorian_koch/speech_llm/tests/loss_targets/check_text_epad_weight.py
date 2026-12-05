@@ -37,6 +37,7 @@ from moshi_family.train_data_common import (  # noqa: E402
     TEXT_EPAD_ID,
     TEXT_PADDING_ID,
     TEXT_ROW,
+    CeWeights,
     duplex_ce_loss,
 )
 
@@ -64,12 +65,14 @@ def run(**kw):
         codes,
         loss_mask,
         dep_q=DEP_Q,
-        other_audio_weight=AUDIO_OTHER,
-        text_pad_weight=TEXT_PAD,
-        text_epad_id=TEXT_EPAD_ID,
-        weighted_mean=True,
+        weights=CeWeights(
+            other_audio_weight=AUDIO_OTHER,
+            text_pad_weight=TEXT_PAD,
+            text_epad_id=TEXT_EPAD_ID,
+            weighted_mean=True,
+            **kw,
+        ),
         return_components=True,
-        **kw,
     )
 
 
@@ -111,9 +114,7 @@ try:
         codes,
         loss_mask,
         dep_q=DEP_Q,
-        other_audio_weight=AUDIO_OTHER,
-        text_pad_weight=TEXT_PAD,
-        text_epad_weight=1.0,
+        weights=CeWeights(other_audio_weight=AUDIO_OTHER, text_pad_weight=TEXT_PAD, text_epad_weight=1.0),
     )
     check(False, "raised ValueError")
 except ValueError:

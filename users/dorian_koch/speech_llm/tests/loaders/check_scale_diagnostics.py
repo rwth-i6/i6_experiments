@@ -9,7 +9,8 @@ wrong tensor would be worse than none, so every check drives the REAL code:
 
   [1] base Moshi (``models/lm.py``, tiny, fp32, CPU, ALL params trained so the embeddings move): the REAL
       ``train_loop.run_training`` (grad_accum 2, log_every 1, 3 steps) over a loss_step shaped like the Moshi
-      launcher's (``lm(codes)`` + ``moshi_loss(return_components=True)``), plus a decoy no_grad forward on a DIFFERENT
+      launcher's (``lm(codes)`` + ``duplex_ce_loss(..., return_components=True)`` at the fork weights), plus a decoy
+      no_grad forward on a DIFFERENT
       batch (the KL teacher's shape: it must not be counted). Every logged record's five keys == an independent
       reference computed on the same weights and batches: the embedding modules called directly on the token inputs
       a pre-hook spy saw, ``torch.logsumexp`` / ``max`` over ``out.text_logits`` at ``text_mask & loss_mask``. The
@@ -50,7 +51,6 @@ import torch  # noqa: E402
 from moshi_family import train_data_common as tdc  # noqa: E402
 from moshi_family.models import loaders as moshi_loaders  # noqa: E402
 from moshi_family.models.lm import LMModel as MoshiLM  # noqa: E402
-from moshi_family.moshi_train_data import moshi_loss  # noqa: E402
 from moshi_family.personaplex import heldout_loss as HL  # noqa: E402
 from moshi_family.personaplex.finetune_launcher import _ForwardTrain  # noqa: E402
 from moshi_family.personaplex.models import loaders as ppx_loaders  # noqa: E402
@@ -176,7 +176,9 @@ def moshi_run(*, with_model=True, steps=3, grad_accum=2):
         calls["n"] += 1
         refs.setdefault(step, []).append(reference(core, core, codes, m))
         out = core(codes)  # the launcher's `lm(model_in)`
-        loss, parts = moshi_loss(out, codes, m, dep_q=core.dep_q, return_components=True)
+        loss, parts = tdc.duplex_ce_loss(
+            out, codes, m, dep_q=core.dep_q, weights=tdc.MOSHI_FORK_CE_WEIGHTS, return_components=True
+        )
         with torch.no_grad():  # the KL teacher's shape: a grad-free forward through the same modules
             core(decoy)
         return loss, parts
@@ -276,7 +278,9 @@ for path in sorted(glob.glob(str(MOSHI_FAMILY / "**" / "*launcher.py"), recursiv
         )
 rl_src = (MOSHI_FAMILY / "rl" / "trainer.py").read_text()
 ck('phase("fwd_theta"), scale_diagnostics(self._scale_diag, model=self.core)' in rl_src, "RL pi_theta forward wrapped")
-ck("_diag.add_text_logits(" in inspect.getsource(tdc.duplex_ce_loss), "duplex_ce_loss feeds the active collector")
+ck("_feed_scale_diagnostics(" in inspect.getsource(tdc.duplex_ce_loss)
+   and "diag.add_text_logits(" in inspect.getsource(tdc._feed_scale_diagnostics),
+   "duplex_ce_loss feeds the active collector")  # fmt: skip
 
 # ---------------------------------------------------------------------------------------------------------------
 print("[5] CAN FAIL: mutants of the real ScaleDiagnostics break [1]")

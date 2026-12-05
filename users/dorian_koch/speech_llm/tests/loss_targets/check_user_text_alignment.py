@@ -313,6 +313,11 @@ def paths(tmp):
     return out
 
 
+#: Names an old module imports from today's ``train_data_common`` that are gone (the loss wrappers, 2026-12-05): bound
+#: to None while it loads; the parts compared here never call them.
+GONE_FROM_TDC = ("paper_weight_loss",)
+
+
 def load_old(name, relpath):
     src = subprocess.run(
         ["git", "-C", FD, "show", f"{OLD_REV}:./{relpath}"], capture_output=True, text=True, check=True
@@ -322,7 +327,14 @@ def load_old(name, relpath):
     spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod  # dataclasses resolve their module through sys.modules
-    spec.loader.exec_module(mod)
+    gone = [n for n in GONE_FROM_TDC if not hasattr(tdc, n)]
+    for n in gone:
+        setattr(tdc, n, None)
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        for n in gone:
+            delattr(tdc, n)
     return mod
 
 
