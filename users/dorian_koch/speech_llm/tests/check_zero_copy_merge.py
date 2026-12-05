@@ -224,7 +224,8 @@ def main():
         )
         same_dataset(out, ref, "HfMergeShards rerun")
     print(
-        "check_zero_copy_merge: OK (links only, identical rows/features/fingerprint/JSON; id-rewrite and cast cases copy)"
+        "check_zero_copy_merge: OK (links only, identical rows/features/fingerprint/JSON; "
+        "id-rewrite and cast cases copy)"
     )
 
 

@@ -664,7 +664,8 @@ def check_early_stop():
     check("early stop per conversation: each ends within 1 s of its own stop", within,
           f"dur {sorted({round(c['dur'], 2) for c in convs})}")  # fmt: skip
 
-    def call_rule(last_word, start, end, stop_at, t, stop, min_frames=0):  # the 2026-10-26 rule: all at once, at the call's stop
+    # the 2026-10-26 rule: all at once, at the call's stop
+    def call_rule(last_word, start, end, stop_at, t, stop, min_frames=0):
         quiet = bool(((t - 1 - last_word) >= stop).all()) and t > int(start.max()) + stop
         return torch.where(torch.full_like(stop_at, quiet, dtype=torch.bool), torch.full_like(stop_at, t), stop_at)
 

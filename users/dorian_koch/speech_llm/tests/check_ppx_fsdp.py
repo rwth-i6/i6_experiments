@@ -408,7 +408,8 @@ def check_loader_device():
     old = device_for(ns["get_moshi_lm"], ns, "cuda:3")
     assert old == "cuda", f"the pre-fix loader passed {old!r} -- this check cannot see the bug"
     print(
-        '[ok] [0] get_moshi_lm(device="cuda:3") loads onto cuda:3 ("cuda" and "cpu" unchanged); the pre-fix source read "cuda"'
+        '[ok] [0] get_moshi_lm(device="cuda:3") loads onto cuda:3 ("cuda" and "cpu" unchanged); '
+        'the pre-fix source read "cuda"'
     )
 
 

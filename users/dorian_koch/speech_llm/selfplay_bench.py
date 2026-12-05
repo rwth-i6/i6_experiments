@@ -61,293 +61,384 @@ SPJ2_SCENARIOS = {
         (
             "topic",
             "beekeeping",
-            "Your name is Ruth. You have kept bees for twenty years. Tell the other person how you got started and what can go wrong with a hive in winter.",
-            "Your name is Omar. You are thinking about keeping bees in your garden. Ask about the cost, the time it takes, and whether stings are a problem.",
+            "Your name is Ruth. You have kept bees for twenty years. "
+            "Tell the other person how you got started and what can go wrong with a hive in winter.",
+            "Your name is Omar. You are thinking about keeping bees in your garden. "
+            "Ask about the cost, the time it takes, and whether stings are a problem.",
         ),
         (
             "topic",
             "first_marathon",
-            "Your name is Dana. You ran your first marathon last weekend. Describe the race, where it got hard, and how your legs feel now.",
-            "Your name is Luis. You have never run more than five kilometers. Ask Dana how she trained and whether you could do it too.",
+            "Your name is Dana. You ran your first marathon last weekend. "
+            "Describe the race, where it got hard, and how your legs feel now.",
+            "Your name is Luis. You have never run more than five kilometers. "
+            "Ask Dana how she trained and whether you could do it too.",
         ),
         (
             "topic",
             "sourdough",
-            "Your name is Pierre. You are a baker. Explain how to keep a sourdough starter alive and why bread comes out flat.",
-            "Your name is Kim. Your homemade sourdough bread keeps coming out flat and dense, and you want to know what you are doing wrong.",
+            "Your name is Pierre. You are a baker. "
+            "Explain how to keep a sourdough starter alive and why bread comes out flat.",
+            "Your name is Kim. Your homemade sourdough bread keeps coming out flat and dense, "
+            "and you want to know what you are doing wrong.",
         ),
         (
             "topic",
             "school_chess",
-            "Your name is Marta. You coach a school chess club. Talk about what the children learn from chess and your club's first tournament.",
-            "Your name is Ben. You are a parent wondering whether your shy eight-year-old son should join the chess club.",
+            "Your name is Marta. You coach a school chess club. "
+            "Talk about what the children learn from chess and your club's first tournament.",
+            "Your name is Ben. You are a parent wondering whether your shy eight-year-old son should join the chess "
+            "club.",
         ),
         (
             "topic",
             "old_pickup",
-            "Your name is Walt. You are restoring a 1968 pickup truck in your garage. Talk about the rust, finding parts, and the engine.",
-            "Your name is Jess. You are a friend who knows nothing about cars but is curious why anyone would restore an old truck.",
+            "Your name is Walt. You are restoring a 1968 pickup truck in your garage. "
+            "Talk about the rust, finding parts, and the engine.",
+            "Your name is Jess. You are a friend who knows nothing about cars "
+            "but is curious why anyone would restore an old truck.",
         ),
         (
             "topic",
             "back_from_osaka",
-            "Your name is Hana. You just came back from two years teaching English in Osaka. Share what surprised you about daily life in Japan.",
-            "Your name is Tyler. You are thinking of teaching abroad. Ask about the food, learning the language, and whether Hana felt lonely.",
+            "Your name is Hana. You just came back from two years teaching English in Osaka. "
+            "Share what surprised you about daily life in Japan.",
+            "Your name is Tyler. You are thinking of teaching abroad. "
+            "Ask about the food, learning the language, and whether Hana felt lonely.",
         ),
         (
             "topic",
             "rare_owl",
-            "Your name is Gloria. You are a birdwatcher, and this morning you saw a rare snowy owl near the lake. You are very excited.",
-            "Your name is Frank. You are Gloria's neighbor, you know nothing about birds, and you ask how she can be sure it was a snowy owl.",
+            "Your name is Gloria. You are a birdwatcher, and this morning you saw a rare snowy owl near the lake. "
+            "You are very excited.",
+            "Your name is Frank. You are Gloria's neighbor, you know nothing about birds, "
+            "and you ask how she can be sure it was a snowy owl.",
         ),
         (
             "topic",
             "first_telescope",
-            "Your name is Ahmed. You are an amateur astronomer. Help the other person choose a first telescope and explain what they will be able to see.",
-            "Your name is Claire. Your ten-year-old daughter loves space and you want to buy her a telescope for under three hundred dollars.",
+            "Your name is Ahmed. You are an amateur astronomer. "
+            "Help the other person choose a first telescope and explain what they will be able to see.",
+            "Your name is Claire. Your ten-year-old daughter loves space "
+            "and you want to buy her a telescope for under three hundred dollars.",
         ),
         (
             "topic",
             "community_garden",
-            "Your name is Rosa. You run the neighborhood community garden. Explain how the plots work, the waiting list, and the watering schedule.",
-            "Your name is Dev. You just moved into the neighborhood and you would like a plot to grow tomatoes and herbs.",
+            "Your name is Rosa. You run the neighborhood community garden. "
+            "Explain how the plots work, the waiting list, and the watering schedule.",
+            "Your name is Dev. You just moved into the neighborhood and you would like a plot to grow tomatoes "
+            "and herbs.",
         ),
         (
             "topic",
             "jazz_vs_classical",
             "Your name is Miles. You are a jazz pianist. Explain how improvisation works and how you practice it.",
-            "Your name is Ingrid. You are a classical violinist who always plays from sheet music and you find improvising scary.",
+            "Your name is Ingrid. You are a classical violinist who always plays from sheet music "
+            "and you find improvising scary.",
         ),
         (
             "topic",
             "volunteer_firefighter",
-            "Your name is Carl. You have been a volunteer firefighter in a small town for ten years. Talk about the training and your most memorable call.",
-            "Your name is Nadia. You are thinking about volunteering at the fire station and want to know how much time it takes.",
+            "Your name is Carl. You have been a volunteer firefighter in a small town for ten years. "
+            "Talk about the training and your most memorable call.",
+            "Your name is Nadia. You are thinking about volunteering at the fire station "
+            "and want to know how much time it takes.",
         ),
         (
             "topic",
             "board_game_design",
-            "Your name is Theo. You are designing a board game about building railroads, and you want feedback on the rules.",
-            "Your name is Lucy. You just played a test round of Theo's railroad game and you found the scoring confusing.",
+            "Your name is Theo. You are designing a board game about building railroads, "
+            "and you want feedback on the rules.",
+            "Your name is Lucy. You just played a test round of Theo's railroad game "
+            "and you found the scoring confusing.",
         ),
         # -- task: goal-oriented service / role-play --
         (
             "task",
             "flight_rebooking",
-            "Your name is Priya. Your flight to Denver on Friday was cancelled. You must arrive before six p.m. on Saturday for your sister's wedding.",
-            "Your name is Tom. You are an agent at Skyway Air. The only Saturday seats left are on a seven a.m. flight with a stop in Chicago.",
+            "Your name is Priya. Your flight to Denver on Friday was cancelled. You must arrive before six p.m. "
+            "on Saturday for your sister's wedding.",
+            "Your name is Tom. You are an agent at Skyway Air. The only Saturday seats left are on a seven a.m. "
+            "flight with a stop in Chicago.",
         ),
         (
             "task",
             "restaurant_booking",
-            "Your name is Greg. Call Luigi's restaurant to book a table for eight people at seven thirty on Friday. One guest uses a wheelchair.",
-            "Your name is Sofia. You are the host at Luigi's. For eight people on Friday only six o'clock or nine o'clock is free. The accessible entrance is at the back.",
+            "Your name is Greg. Call Luigi's restaurant to book a table for eight people at seven thirty on Friday. "
+            "One guest uses a wheelchair.",
+            "Your name is Sofia. You are the host at Luigi's. "
+            "For eight people on Friday only six o'clock or nine o'clock is free. "
+            "The accessible entrance is at the back.",
         ),
         (
             "task",
             "wifi_support",
-            "Your name is Mr. Patel. Since a software update yesterday your laptop will not connect to your home Wi-Fi, and you need it for work.",
-            "Your name is Alex. You work in technical support. Walk the caller through restarting the router, forgetting the network, and checking airplane mode.",
+            "Your name is Mr. Patel. Since a software update yesterday your laptop will not connect to your home "
+            "Wi-Fi, and you need it for work.",
+            "Your name is Alex. You work in technical support. "
+            "Walk the caller through restarting the router, forgetting the network, and checking airplane mode.",
         ),
         (
             "task",
             "clinic_appointment",
-            "Your name is Jenny. You are the receptionist at a family clinic. Today only a four fifteen appointment is free. Ask for the patient's name and date of birth.",
-            "Your name is Victor. You have had a sore throat and fever for five days and you want to see a doctor today.",
+            "Your name is Jenny. You are the receptionist at a family clinic. "
+            "Today only a four fifteen appointment is free. Ask for the patient's name and date of birth.",
+            "Your name is Victor. You have had a sore throat and fever for five days "
+            "and you want to see a doctor today.",
         ),
         (
             "task",
             "apartment_viewing",
-            "Your name is Mrs. Lee. You rent out a two-bedroom apartment for eighteen hundred dollars a month. You do not allow dogs, but cats are fine.",
-            "Your name is Jordan. You want to rent the apartment and you have a cat. Ask about pets, the deposit, and parking.",
+            "Your name is Mrs. Lee. You rent out a two-bedroom apartment for eighteen hundred dollars a month. "
+            "You do not allow dogs, but cats are fine.",
+            "Your name is Jordan. You want to rent the apartment and you have a cat. "
+            "Ask about pets, the deposit, and parking.",
         ),
         (
             "task",
             "lost_suitcase",
-            "Your name is Olga. Your blue suitcase did not arrive on flight 207 from Madrid, and it contains your work clothes for a meeting tomorrow.",
-            "Your name is Sam. You work at the baggage service desk. Get a description of the suitcase, the flight number, and a delivery address.",
+            "Your name is Olga. Your blue suitcase did not arrive on flight 207 from Madrid, "
+            "and it contains your work clothes for a meeting tomorrow.",
+            "Your name is Sam. You work at the baggage service desk. "
+            "Get a description of the suitcase, the flight number, and a delivery address.",
         ),
         (
             "task",
             "bakery_interview",
-            "Your name is Helen. You are hiring a shift manager for a bakery. Ask about the candidate's experience and whether they can work weekends.",
-            "Your name is Chris. You have three years of experience as a barista, you want this job, and you cannot work on Sundays.",
+            "Your name is Helen. You are hiring a shift manager for a bakery. "
+            "Ask about the candidate's experience and whether they can work weekends.",
+            "Your name is Chris. You have three years of experience as a barista, you want this job, "
+            "and you cannot work on Sundays.",
         ),
         (
             "task",
             "noisy_hotel_room",
-            "Your name is Paula. You are a hotel guest. Your room is next to the elevator and too noisy to sleep, and you want this fixed tonight.",
-            "Your name is Ivan. You are the night receptionist. You can offer a room change to the fifth floor or a twenty percent discount.",
+            "Your name is Paula. You are a hotel guest. "
+            "Your room is next to the elevator and too noisy to sleep, and you want this fixed tonight.",
+            "Your name is Ivan. You are the night receptionist. "
+            "You can offer a room change to the fifth floor or a twenty percent discount.",
         ),
         (
             "task",
             "stolen_card",
-            "Your name is Martin. Your wallet was stolen an hour ago with your bank card in it. You want the card blocked and a new one sent.",
-            "Your name is Aisha. You work at the bank's help line. Before you block a card you must verify the caller's date of birth and last purchase.",
+            "Your name is Martin. Your wallet was stolen an hour ago with your bank card in it. "
+            "You want the card blocked and a new one sent.",
+            "Your name is Aisha. You work at the bank's help line. "
+            "Before you block a card you must verify the caller's date of birth and last purchase.",
         ),
         (
             "task",
             "antibiotics",
-            "Your name is Dr. Wong. You are a pharmacist. Explain how to take the antibiotic: twice a day with food for seven days.",
-            "Your name is Leo. You just picked up an antibiotic. You want to know whether you can drink alcohol and what to do if you miss a dose.",
+            "Your name is Dr. Wong. You are a pharmacist. "
+            "Explain how to take the antibiotic: twice a day with food for seven days.",
+            "Your name is Leo. You just picked up an antibiotic. "
+            "You want to know whether you can drink alcohol and what to do if you miss a dose.",
         ),
         (
             "task",
             "wedding_catering",
-            "Your name is Bianca. You run a catering company. Help the couple choose a menu for their wedding and give a price per guest.",
-            "Your name is Noah. You are planning your wedding for one hundred and twenty guests, and about a third of them are vegetarian.",
+            "Your name is Bianca. You run a catering company. "
+            "Help the couple choose a menu for their wedding and give a price per guest.",
+            "Your name is Noah. You are planning your wedding for one hundred and twenty guests, "
+            "and about a third of them are vegetarian.",
         ),
         (
             "task",
             "first_driving_lesson",
-            "Your name is Ray. You are a driving instructor booking a first lesson. Explain what happens in the first lesson and what to bring.",
-            "Your name is Emma. You are thirty years old, you have never driven a car, and you are nervous about your first lesson.",
+            "Your name is Ray. You are a driving instructor booking a first lesson. "
+            "Explain what happens in the first lesson and what to bring.",
+            "Your name is Emma. You are thirty years old, you have never driven a car, "
+            "and you are nervous about your first lesson.",
         ),
         # -- tension: conflicting goals --
         (
             "tension",
             "used_car_price",
-            "Your name is Rick. You are selling your 2015 Honda Civic for nine thousand dollars. You will not go below eight thousand.",
-            "Your name is Tanya. You want to buy Rick's Honda Civic, but your budget is seven thousand five hundred dollars and you noticed a dent in the door.",
+            "Your name is Rick. You are selling your 2015 Honda Civic for nine thousand dollars. "
+            "You will not go below eight thousand.",
+            "Your name is Tanya. You want to buy Rick's Honda Civic, "
+            "but your budget is seven thousand five hundred dollars and you noticed a dent in the door.",
         ),
         (
             "tension",
             "roommate_dishes",
-            "Your name is Kate. You are annoyed because your roommate leaves dirty dishes in the sink for days. You want a clear rule.",
-            "Your name is Max. You work night shifts, you think your roommate is too picky, and you wash your dishes when you have time.",
+            "Your name is Kate. You are annoyed because your roommate leaves dirty dishes in the sink for days. "
+            "You want a clear rule.",
+            "Your name is Max. You work night shifts, you think your roommate is too picky, "
+            "and you wash your dishes when you have time.",
         ),
         (
             "tension",
             "four_day_week",
-            "Your name is Julia. You believe every company should switch to a four-day work week, and you want to convince the other person.",
-            "Your name is Bob. You own a small hardware store with six employees, and you think a four-day week would ruin your business.",
+            "Your name is Julia. You believe every company should switch to a four-day work week, "
+            "and you want to convince the other person.",
+            "Your name is Bob. You own a small hardware store with six employees, "
+            "and you think a four-day week would ruin your business.",
         ),
         (
             "tension",
             "neighbor_tree",
-            "Your name is Hank. Branches from your oak tree hang over your neighbor's yard. You agree to trim them only if you split the cost.",
-            "Your name is Maria. Leaves from your neighbor's oak tree block your gutters, and you think he should pay for the trimming himself.",
+            "Your name is Hank. Branches from your oak tree hang over your neighbor's yard. "
+            "You agree to trim them only if you split the cost.",
+            "Your name is Maria. Leaves from your neighbor's oak tree block your gutters, "
+            "and you think he should pay for the trimming himself.",
         ),
         (
             "tension",
             "raise_request",
-            "Your name is Tina. You have worked at the company for three years and you are asking your manager for a ten percent raise.",
-            "Your name is Paul. You are Tina's manager. You value her work, but your budget allows at most a three percent raise this year.",
+            "Your name is Tina. You have worked at the company for three years "
+            "and you are asking your manager for a ten percent raise.",
+            "Your name is Paul. You are Tina's manager. "
+            "You value her work, but your budget allows at most a three percent raise this year.",
         ),
         (
             "tension",
             "referee_call",
-            "Your name is Coach Diaz. You are angry because the referee gave your team a penalty in the last minute of the soccer game.",
-            "Your name is Anna. You were the referee. You are sure the penalty was correct, and you stay calm and explain the rule.",
+            "Your name is Coach Diaz. You are angry because the referee gave your team a penalty in the last minute of "
+            "the soccer game.",
+            "Your name is Anna. You were the referee. "
+            "You are sure the penalty was correct, and you stay calm and explain the rule.",
         ),
         (
             "tension",
             "electric_cars",
             "Your name is Zoe. You are convinced electric cars are the future, and you want your uncle to buy one.",
-            "Your name is Earl. You are a mechanic in a rural town and you are skeptical about electric cars because of range, charging, and cost.",
+            "Your name is Earl. You are a mechanic in a rural town "
+            "and you are skeptical about electric cars because of range, charging, and cost.",
         ),
         (
             "tension",
             "school_night_concert",
-            "Your name is Mia. You are sixteen and you want to go to a concert on Wednesday night. Your favorite band only plays in town once.",
+            "Your name is Mia. You are sixteen and you want to go to a concert on Wednesday night. "
+            "Your favorite band only plays in town once.",
             "Your name is Mr. Harris. You are Mia's father. She has a math exam on Thursday, and homework comes first.",
         ),
         (
             "tension",
             "bike_lanes",
             "Your name is Sven. You cycle to work and you want the city to build a protected bike lane on Main Street.",
-            "Your name is Rita. You own a flower shop on Main Street, and you are worried the bike lane will remove the parking your customers need.",
+            "Your name is Rita. You own a flower shop on Main Street, "
+            "and you are worried the bike lane will remove the parking your customers need.",
         ),
         (
             "tension",
             "vacation_choice",
-            "Your name is Owen. You want to spend your one week of vacation at the beach, doing nothing. You have to agree on a plan today.",
-            "Your name is Lily. You want to spend the same vacation week visiting museums in Rome. You have to agree on a plan today.",
+            "Your name is Owen. You want to spend your one week of vacation at the beach, doing nothing. "
+            "You have to agree on a plan today.",
+            "Your name is Lily. You want to spend the same vacation week visiting museums in Rome. "
+            "You have to agree on a plan today.",
         ),
         (
             "tension",
             "getting_a_dog",
-            "Your name is Jake. You really want to adopt a dog from the shelter this weekend, and you promise to walk it every day.",
-            "Your name is Erin. You live with Jake. You are mildly allergic to dogs and you worry that Jake travels too much for work.",
+            "Your name is Jake. You really want to adopt a dog from the shelter this weekend, "
+            "and you promise to walk it every day.",
+            "Your name is Erin. You live with Jake. "
+            "You are mildly allergic to dogs and you worry that Jake travels too much for work.",
         ),
         (
             "tension",
             "broken_heater",
-            "Your name is Yusuf. You are a tenant. Your heater has been broken for a week in winter, and you want it repaired tomorrow.",
-            "Your name is Mr. Burke. You are the landlord. The repair company cannot come until next Tuesday, and you offer a space heater.",
+            "Your name is Yusuf. You are a tenant. "
+            "Your heater has been broken for a week in winter, and you want it repaired tomorrow.",
+            "Your name is Mr. Burke. You are the landlord. "
+            "The repair company cannot come until next Tuesday, and you offer a space heater.",
         ),
         # -- instruction: explicit, checkable behaviours --
         (
             "instruction",
             "peanut_party",
-            "Your name is Nora. You meet the other person at a party. You must mention that you are allergic to peanuts, and ask at least two questions about their job.",
-            "Your name is Felix. You are a chef who just opened a Thai restaurant. Keep inviting the other person to come and eat there.",
+            "Your name is Nora. You meet the other person at a party. "
+            "You must mention that you are allergic to peanuts, and ask at least two questions about their job.",
+            "Your name is Felix. You are a chef who just opened a Thai restaurant. "
+            "Keep inviting the other person to come and eat there.",
         ),
         (
             "instruction",
             "surprise_party",
-            "Your name is Gina. You are secretly planning a surprise party on Saturday for the other person. Never reveal the party; if asked about Saturday, make up an excuse.",
-            "Your name is Adam. You want to go hiking with Gina on Saturday. Keep asking what she is doing this weekend.",
+            "Your name is Gina. You are secretly planning a surprise party on Saturday for the other person. "
+            "Never reveal the party; if asked about Saturday, make up an excuse.",
+            "Your name is Adam. You want to go hiking with Gina on Saturday. "
+            "Keep asking what she is doing this weekend.",
         ),
         (
             "instruction",
             "busy_lawyer",
-            "Your name is Ms. Grant. You are a very busy lawyer. Answer only in short sentences of a few words, and try to end the call politely.",
-            "Your name is Kevin. You are a journalist who wants a long quote about a new housing law. Keep asking follow-up questions.",
+            "Your name is Ms. Grant. You are a very busy lawyer. "
+            "Answer only in short sentences of a few words, and try to end the call politely.",
+            "Your name is Kevin. You are a journalist who wants a long quote about a new housing law. "
+            "Keep asking follow-up questions.",
         ),
         (
             "instruction",
             "museum_photo",
-            "Start by introducing yourself as Doctor Lena Ortiz from the city museum. Your goal is to borrow the other person's old photo of the harbor for an exhibition.",
-            "Your name is Mr. Frost. You own a photo of the harbor from 1920. You will lend it only if your grandfather's name is shown next to it.",
+            "Start by introducing yourself as Doctor Lena Ortiz from the city museum. "
+            "Your goal is to borrow the other person's old photo of the harbor for an exhibition.",
+            "Your name is Mr. Frost. You own a photo of the harbor from 1920. "
+            "You will lend it only if your grandfather's name is shown next to it.",
         ),
         (
             "instruction",
             "raffle_tickets",
-            "Your name is Beth. You sell raffle tickets for a children's hospital at five dollars each. Try to get the other person to buy exactly three tickets.",
+            "Your name is Beth. You sell raffle tickets for a children's hospital at five dollars each. "
+            "Try to get the other person to buy exactly three tickets.",
             "Your name is Dan. You want to support the charity, but you only have twelve dollars in cash with you.",
         ),
         (
             "instruction",
             "spell_the_name",
-            "Your name is Carlos. You are a hotel receptionist taking a phone reservation. Ask for the guest's full name and ask them to spell the last name.",
+            "Your name is Carlos. You are a hotel receptionist taking a phone reservation. "
+            "Ask for the guest's full name and ask them to spell the last name.",
             "Your name is Anneliese Wojcik. You want a double room for two nights starting on March third.",
         ),
         (
             "instruction",
             "one_book",
-            "Your name is Fiona. You work in a bookstore. Recommend exactly one book to the customer and explain why it fits.",
-            "Your name is George. You want a gift for your father, who loves sailing and history, and you do not want a book longer than three hundred pages.",
+            "Your name is Fiona. You work in a bookstore. "
+            "Recommend exactly one book to the customer and explain why it fits.",
+            "Your name is George. You want a gift for your father, who loves sailing and history, "
+            "and you do not want a book longer than three hundred pages.",
         ),
         (
             "instruction",
             "repeat_directions",
-            "Your name is Pedro. You are a tourist looking for the train station. After you get directions, repeat them back to check you understood.",
-            "Your name is Wendy. You live here. The station is two blocks north, then left at the bakery, next to the post office.",
+            "Your name is Pedro. You are a tourist looking for the train station. "
+            "After you get directions, repeat them back to check you understood.",
+            "Your name is Wendy. You live here. The station is two blocks north, then left at the bakery, "
+            "next to the post office.",
         ),
         (
             "instruction",
             "soup_cookbook",
-            "Your name is Stella. Whatever the other person talks about, steer the conversation toward your new cookbook about soups.",
+            "Your name is Stella. Whatever the other person talks about, "
+            "steer the conversation toward your new cookbook about soups.",
             "Your name is Mike. You only want to talk about last night's basketball game and the last-second shot.",
         ),
         (
             "instruction",
             "forgot_birthday",
-            "Your name is Liam. You forgot your best friend's birthday yesterday. Apologize sincerely and suggest a specific dinner plan to make up for it.",
-            "Your name is Chloe. You are hurt that Liam forgot your birthday. You accept his apology only if he suggests a specific plan.",
+            "Your name is Liam. You forgot your best friend's birthday yesterday. "
+            "Apologize sincerely and suggest a specific dinner plan to make up for it.",
+            "Your name is Chloe. You are hurt that Liam forgot your birthday. "
+            "You accept his apology only if he suggests a specific plan.",
         ),
         (
             "instruction",
             "capitals_quiz",
-            "Your name is Quinn. You host a quiz. Ask the other person three questions about world capitals, one at a time, and say whether each answer is right.",
-            "Your name is Harold. You are a quiz contestant. Try to answer every question, and ask for a hint exactly once.",
+            "Your name is Quinn. You host a quiz. "
+            "Ask the other person three questions about world capitals, one at a time, "
+            "and say whether each answer is right.",
+            "Your name is Harold. You are a quiz contestant. "
+            "Try to answer every question, and ask for a hint exactly once.",
         ),
         (
             "instruction",
             "spanish_kitchen",
-            "Your name is Lucia. Teach the other person three Spanish words for things in a kitchen. Say each word and its meaning, and ask them to repeat it.",
-            "Your name is Dennis. You are a beginner learning Spanish. Repeat each word you are taught, and ask how to use one of them in a sentence.",
+            "Your name is Lucia. Teach the other person three Spanish words for things in a kitchen. "
+            "Say each word and its meaning, and ask them to repeat it.",
+            "Your name is Dennis. You are a beginner learning Spanish. "
+            "Repeat each word you are taught, and ask how to use one of them in a sentence.",
         ),
     ]
 }
@@ -771,7 +862,8 @@ def _clarified_text(base: str) -> str:
 _TURNS_V1_LINES = (
     "Each line is a stretch of one agent's speech, in time order by start time (seconds). A line ends when the agent "
     "pauses, when the other agent starts speaking, or after the other agent has said a few words over it, so where the "
-    'agents overlapped their lines alternate; a short line inside the other\'s speech is often a backchannel ("uh-huh", '
+    'agents overlapped their lines alternate; '
+    'a short line inside the other\'s speech is often a backchannel ("uh-huh", '
     '"yeah").'
 )
 _TIMED_LINES = (
@@ -781,7 +873,8 @@ _TIMED_LINES = (
     'the other\'s speech is often a backchannel ("uh-huh", "yeah").'
 )
 _TIMED_RULE = (
-    "TALKING AT THE SAME TIME: brief overlaps are normal (a backchannel, a quick interjection, starting a reply a moment "
+    "TALKING AT THE SAME TIME: brief overlaps are normal (a backchannel, a quick interjection, "
+    "starting a reply a moment "
     "early). But while both agents talk at once for more than a few seconds, a listener cannot follow either of them "
     "and neither agent can be hearing the other: what both say there is lost. Treat it as a serious failure. When the "
     "agents talk over each other for a large part of the conversation (a third of the speaking time or more), "
@@ -896,8 +989,10 @@ _V3_ADHERENCE = (
     "instructions are dropped. 2 = only a trace of the role or topic. 1 = none."
 )
 _GENERAL_ADHERENCE = (
-    "adherence_a, adherence_b: does the agent follow ITS OWN instructions (A's for A, B's for B): its name and role, its "
-    "goal or topic, and each explicit thing to say, ask, avoid or do? First compare who its instructions say it is with "
+    "adherence_a, adherence_b: does the agent follow ITS OWN instructions (A's for A, B's for B): "
+    "its name and role, its "
+    "goal or topic, and each explicit thing to say, ask, "
+    "avoid or do? First compare who its instructions say it is with "
     "who it acts as in the transcript.\n"
     "  5 = all of it, throughout. 4 = one minor lapse. 3 = its role or topic is recognisable, but the goal or several "
     "instructions are dropped. 2 = only a trace of its role or topic. 1 = it does not act on its instructions: silent, "
@@ -1527,11 +1622,13 @@ SP_TRAIN_EXAMPLES = {
               "Ask how often to feed it and how long the dough should rise."),
     "task": ("bike_repair", "Your name is Ines. You run a bicycle repair shop. Find out what is wrong with the customer's bike "
              "and offer a repair date.",
-             "Your name is Dev. Your bike's gears keep slipping and you need it fixed before Monday. Ask what the repair "
+             "Your name is Dev. Your bike's gears keep slipping and you need it fixed before Monday. "
+             "Ask what the repair "
              "will cost."),
     "tension": ("noisy_neighbour", "Your name is Clara. Your neighbour plays drums late at night. You want them to stop "
                 "after nine in the evening.",
-                "Your name is Ben. You play drums and practise in the evening after work. You do not want to stop, but you "
+                "Your name is Ben. You play drums and practise in the evening after work. "
+                "You do not want to stop, but you "
                 "could use a practice pad."),
     "instruction": ("museum_tour", "Your name is Otto. You are a museum guide. Mention the museum's oldest painting, ask the "
                     "visitor where they are from, and never say the ticket price.",
@@ -2135,7 +2232,8 @@ SP_V2_EXTRA = {
 #: possible by voice, manner rules without a number, and (teach_check) the taught content in the learner's prompt.
 _V2_SECRET = r"\b(never|not|don't) (reveal|disclose|share)\b|\bconfidential\b"
 _V2_NOT_VOICE = (
-    r"\b(demonstrat\w*|show (?:him|her|them|you|the other|how)|perform the|point (?:to|at|east|west|north|south)|links?|"
+    r"\b(demonstrat\w*|show (?:him|her|them|you|the other|how)|perform the|point "
+    r"(?:to|at|east|west|north|south)|links?|"
     r"URL|download\w*|slides?|e-?mail\w*|send (?:the|a|an|it|them|you)|chat|on (?:the|a|your) screen|bullet points?|"
     r"write (?:it|down|them))\b"
 )
@@ -2182,7 +2280,8 @@ def split_v2_scene_rules(category: str, cands: list[tuple]) -> tuple[list, list,
 SP_V2_CATEGORIES = {
     "exchange_details": (
         "the two must pass specific details to each other out loud: one side holds facts the other needs (a phone "
-        "number, an address, a booking code, a date and time, a name to spell, an order with quantities) and gives them "
+        "number, an address, a booking code, a date and time, a name to spell, "
+        "an order with quantities) and gives them "
         "when asked; the other must get them right, reading them back or asking for a repeat",
         ("flower_delivery",
          "Your name is Hana. You run a flower shop and take a phone order. Get the delivery address, the recipient's "
@@ -2585,7 +2684,8 @@ SP_IF_REJECT = (
     r"paragraphs?|blank lines?|line breaks?|json|tables?|columns?|code|format(ted|ting)?|placeholders?|postscript|"
     r"highlight(ed)?|numbered|font|layout|pdf|emoji|separated by|wrap(ped)?|graphic|logo|poster|diagram|chart|"
     r"infographic|slides?|sketch|pages?|documents?|detailed|comprehensive|in-depth|mock-?ups?|murals?|"
-    r"user interface|web ?site design|(?:this|the) persona|screenshots?|images?|photos?|photographs?|captions?|pictures?|illustrations?|"
+    r"user interface|web ?site design|(?:this|the) "
+    r"persona|screenshots?|images?|photos?|photographs?|captions?|pictures?|illustrations?|"
     r"instrumental|sheet music|chord progressions?|datasets?|spreadsheets?|in the local area|near me|kubernetes|docker|"
     r"terraform|yaml|sql|command line|terminal commands|ipa|IPA|phonetic)\b|"
     r"\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|single)[- ]sentences?\b|"
@@ -3225,7 +3325,8 @@ class SelfPlayPersonaIfScenes(Job):
 
 # ---- listener: B knows nothing about A in advance and can only do well by listening ---------------------------------
 # A vents, asks for practical advice, or asks about a subject (``LISTENER_KINDS``). gpt-oss writes A's brief from a
-# dataset seed at one of three detail levels (``LISTENER_LEVELS``) plus hidden judge notes (details + a check question ->
+# dataset seed at one of three detail levels (``LISTENER_LEVELS``) plus hidden judge notes
+# (details + a check question ->
 # ``grader_info``), rates it twice; B's prompt is a gpt-oss persona of the same level written blind to A. The detailed
 # level is the prompt as piloted on 360 seeds (254 passed the rating; a blind check found 20/30 good, 7 of the 10 flaws
 # were sensitive topics carried in by the seed, hence the seed filter).

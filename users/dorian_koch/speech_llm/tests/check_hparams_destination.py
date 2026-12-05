@@ -101,7 +101,8 @@ def build(**kw):
     kw.setdefault("tag", "hparams_dest_guard")
     tag = kw.pop("tag")
     # POLICY_LATEST is past RULE_NO_GRAD_ACCUM (09-25c): make_finetune_run then refuses a run that does not state
-    # grad_accum=1 and its per_gpu_batch (the launcher default accumulates). Every build states them, so each check below reaches the
+    # grad_accum=1 and its per_gpu_batch (the launcher default accumulates).
+    # Every build states them, so each check below reaches the
     # property it tests; [3b] shows the refusal is still in force without it. ``grad_accum_unset=True`` omits it.
     if not kw.pop("grad_accum_unset", False):
         kw["extra_hparams"] = {"grad_accum": 1, "per_gpu_batch": 16, **(kw.get("extra_hparams") or {})}

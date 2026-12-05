@@ -123,7 +123,8 @@ class DownloadArchive(Job):
                     f"[download] attempt {attempt}/{self.attempts}, {have / 1e9:.2f} GB on disk",
                     flush=True,
                 )
-                r = subprocess.run(  # --no-progress-meter: curl's default meter writes a line a second into log.run.N, which for a
+                # --no-progress-meter: curl's default meter writes a line a second into log.run.N, which for a
+                r = subprocess.run(
                     # multi-hour transfer buries everything else in it.
                     ["curl", "-fL", "-C", "-", "--retry", "3", "--no-progress-meter", "-o", part, self.url],
                     check=False,

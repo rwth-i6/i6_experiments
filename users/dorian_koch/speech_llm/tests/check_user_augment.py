@@ -415,7 +415,8 @@ check(
     and all(d["clipped"] == (d["peak_before_clip"] > 1.0) for d in recs)
     and any(d["clipped"] for d in recs)
     and max(seen) <= 1.0,
-    "ingest with clip_peak=1.0: every draw records clipped/clipped_share/peak_before_clip, some clip, encoder sees <= 1.0",
+    "ingest with clip_peak=1.0: every draw records clipped/clipped_share/peak_before_clip, some clip, "
+    "encoder sees <= 1.0",
     str([(round(d["gain_db"], 1), d["clipped"], round(d["clipped_share"], 4)) for d in recs]),
 )
 

@@ -900,7 +900,8 @@ def _old(b, n):
 assert not _old("You are Marco, a teacher.", "Marco"), "the old check should drop it (CAN FAIL)"
 print("[8b2] A's name: kept in any wording or position, another or a longer name dropped, brief kept as written")
 
-# [8c] merge: parts as one pool; a seed or name in two parts raises -----------------------------------------------------
+# [8c] merge: parts as one pool; a seed or name in two parts raises
+# -----------------------------------------------------
 import shutil  # noqa: E402
 
 out8 = os.path.join(lt, "merged")
@@ -977,7 +978,8 @@ try:
 finally:
     sb.pool_minimal_prefix = orig_prefix
 print(
-    "[8d] mix: listener pool rows carry A and B exactly as written (mutant prefixes them), other pools keep the Minimal line"
+    "[8d] mix: listener pool rows carry A and B exactly as written (mutant prefixes them), "
+    "other pools keep the Minimal line"
 )
 
 # [8e] v1 set + every listener row once, read through the RL source ---------------------------------------------------

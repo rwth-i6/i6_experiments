@@ -229,7 +229,8 @@ with torch.no_grad():
     except ValueError:  # torch.cat of an empty list
         pass
 print(
-    "[1c] zero-frame stored tail (frame-aligned span, silence_tail_s=capture_s=0.04): both paths feed 91 frames; read as legacy it fails"
+    "[1c] zero-frame stored tail (frame-aligned span, silence_tail_s=capture_s=0.04): both paths feed 91 frames; "
+    "read as legacy it fails"
 )
 
 # [3] CodesSegmentSource
@@ -414,6 +415,8 @@ with tempfile.TemporaryDirectory() as d:
     run_main(ns["main"], *args, "--silence_tail_s", "12")
     assert (out / "index.jsonl").exists() and (out / "index.jsonl").read_text() == ""
 print(
-    "[7] main(): negative / sub-frame / inf / nan --silence_tail_s raise; all-failed: the default path still writes its empty index, the opt-in raises; CAN FAIL: the mutant without the check writes one"
+    "[7] main(): negative / sub-frame / inf / nan --silence_tail_s raise; "
+    "all-failed: the default path still writes its empty index, the opt-in raises; "
+    "CAN FAIL: the mutant without the check writes one"
 )
 print("OK")

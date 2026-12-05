@@ -291,7 +291,8 @@ def _v1_paired(a, bb, n_boot=10000, seed=0):  # the pre-2026-12-03 paired_nested
     return point, (float(np.percentile(deltas, 2.5)), float(np.percentile(deltas, 97.5)))
 
 
-# 20 prompts with one replicate scoring 1, 20 with four scoring 5 (+ noise): replicate-weighted mean ~4.2, prompt-weighted 3
+# 20 prompts with one replicate scoring 1, 20 with four scoring 5 (+ noise):
+# replicate-weighted mean ~4.2, prompt-weighted 3
 uneq = {f"p{i}": [1.0 + rng.normal(0, 0.1)] if i < 20 else list(5.0 + rng.normal(0, 0.1, 4)) for i in range(40)}
 rw_mean = float(np.mean([x for v in uneq.values() for x in v]))
 check(b.nested_bootstrap(uneq) == _v1_nested(uneq), "stats v1 (default) nested CI bit-identical to the pre-fix code")

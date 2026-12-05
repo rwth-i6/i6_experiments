@@ -221,7 +221,8 @@ ck(all(raises(lambda k=k: FA._ppx_distill_yaml({"distill_alpha": 0.5, k: 1.0}, "
         for k in ("floor_weight", "turn_tail_weight", "train_row_weights", "train_word_spans", "train_censor")),
    "distill_alpha with a per-frame loss weight is refused (the KL carries none)")  # fmt: skip
 
-# ---- [3] causality (loader records vs the raw rows) -------------------------------------------------------------------
+# ---- [3] causality (loader records vs the raw rows)
+# -------------------------------------------------------------------
 print("[3] causality of the teacher's turns", flush=True)
 from moshi_family.train_data_common import read_arrow_table  # noqa: E402
 
@@ -364,7 +365,8 @@ with torch.no_grad():
     out, main, tot, comps = forward_terms()
 kl_term = tot
 
-# ---- [6] renormalisation and the CE split -----------------------------------------------------------------------------
+# ---- [6] renormalisation and the CE split
+# -----------------------------------------------------------------------------
 print("[6] renormalisation over ids >= 4 and the CE split", flush=True)
 # the teacher's stored rows are its content logits; their renormalised log-probs vs the full-vocab route
 with torch.no_grad():
@@ -387,7 +389,8 @@ TDC.paper_weight_loss(out, codes, mask, dep_q=core.dep_q, weighted_mean=True, te
                       text_epad_weight=1.0, user_semantic_weight=1.0, per_frame=pf)  # fmt: skip
 dmask = st["ce_scale"] < 1
 ce_share = float((pf["text_ce"] * dmask).sum()) / comps["text_denom"]
-ck(abs((comps["text_loss"] - comps["text_loss_trained"]) - 0.5 * ce_share) < 1e-6 * max(1.0, comps["text_loss"]),  # fp32 rounding, relative
+# fp32 rounding, relative
+ck(abs((comps["text_loss"] - comps["text_loss_trained"]) - 0.5 * ce_share) < 1e-6 * max(1.0, comps["text_loss"]),
    "text CE: the distilled frames' share scaled by 1 - alpha; text_loss reported unscaled",
    f"(diff {comps['text_loss'] - comps['text_loss_trained'] - 0.5 * ce_share:.3e} of {ce_share:.4g})")  # fmt: skip
 with source_mutant(ST.SaladDistill, "teacher", "out[i] = tl[r, jobs[i][2].to(tl.device), N_SPECIAL:].float()",
@@ -396,7 +399,8 @@ with source_mutant(ST.SaladDistill, "teacher", "out[i] = tl[r, jobs[i][2].to(tl.
     tot_w, _ = distill.after(main, out, codes, st_w)
 ck(abs(float(tot_w - main[0]) - want) > 1e-3 * abs(want), "can fail: the teacher over the wrong ids is caught")
 
-# ---- [4] gather + [5] teacher == student on the student's own prompt --------------------------------------------------
+# ---- [4] gather + [5] teacher == student on the student's own prompt
+# --------------------------------------------------
 print("[4/5] gather positions; teacher == student with the student's prompt", flush=True)
 own = [dict(m, turns=[(0, m["student_ids"])]) for m in metas]
 plan0 = distill.plan(codes, mask, own)

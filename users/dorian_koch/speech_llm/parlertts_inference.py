@@ -60,7 +60,8 @@ def main():
     # Load the Parler-TTS Large model and its tokenizer
 
     print("Loading parler model...")
-    # parler-tts is a bit broken, need specific revision https://github.com/rsxdalv/TTS-WebUI/issues/444#issuecomment-2927135363
+    # parler-tts is a bit broken, need specific revision
+    # https://github.com/rsxdalv/TTS-WebUI/issues/444#issuecomment-2927135363
     model = ParlerTTSForConditionalGeneration.from_pretrained(
         "parler-tts/parler-tts-large-v1", revision="refs/pr/9"
     ).to(device)

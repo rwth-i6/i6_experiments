@@ -228,7 +228,8 @@ def main():
         assert sorted(os.listdir(so)) == before, f"merge wrote into the old shard: {set(os.listdir(so)) - set(before)}"
         _check_readers(tmp, "mixed_merge", mm, {i: clips[i] for i in (0, 3, 7, 9, 11)})
     print(
-        "check_clip_codec: OK (copies identical; float, FLAC-only, hybrid, write_clips and merged stores decode identically in 5 readers)"
+        "check_clip_codec: OK (copies identical; "
+        "float, FLAC-only, hybrid, write_clips and merged stores decode identically in 5 readers)"
     )
 
 

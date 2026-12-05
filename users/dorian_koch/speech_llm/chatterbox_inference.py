@@ -557,7 +557,8 @@ def main():
     except Exception:
         print("torchcodec could not be imported. If on slurm cluster, run ml load FFmpeg")
     import torchcodec  # noqa: F401  fail-early check that FFmpeg + torchcodec load
-    # fail early. If this fails, its likely that the user doesn't have ffmpeg installed, or its broken somehow. use InstallFFmpeg job here
+    # fail early. If this fails, its likely that the user doesn't have ffmpeg installed, or its broken somehow.
+    # use InstallFFmpeg job here
 
     parser = _arg_parser()
     parser.add_argument(

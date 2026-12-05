@@ -910,7 +910,8 @@ class LLMGrading(Job):
         self.out_eval = self.output_path("eval_results.jsonl")
         self.out_summary = self.output_path("summary.json")
         # Grading prompts are short (worst ~4.1k tokens), so we serve the judge with a small
-        # max_model_len (JUDGE_MAX_MODEL_LEN, see run()) -> its KV cache fits c25g's 80 GiB H100 at TP=1, so we keep the default (fast) c25g GPU
+        # max_model_len (JUDGE_MAX_MODEL_LEN, see run()) -> its KV cache fits c25g's 80 GiB H100 at TP=1,
+        # so we keep the default (fast) c25g GPU
         # routing instead of pinning the judge to the scarce c23g big-GPU queue.
         self.rqmt = {"gpu": 1, "cpu": 6, "mem": 16, "time": 1, "gpu_mem_gb": vllm_gpu_mem_gb(llm_name)}
 

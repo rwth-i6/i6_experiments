@@ -266,7 +266,8 @@ class SyntheticSpeechWer(Job):
             "p99_row_wer": pct(0.99),
             "rows_above_0p35": sum(1 for w in wers if w >= 0.35),
             "histogram": hist,
-            # Both sides through Whisper's normaliser: the orthography floor (digits vs words, "%" vs "percent") is gone.
+            # Both sides through Whisper's normaliser:
+            # the orthography floor (digits vs words, "%" vs "percent") is gone.
             "whisper_normalised": _wn_summary(rows),
             "non_latin_reference_rows": len(non_latin),
             "non_latin_examples": [r["id"] for r in non_latin[:10]],

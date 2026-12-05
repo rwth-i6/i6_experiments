@@ -101,7 +101,8 @@ def main():
         # a torn line does not break every call; two adds with one id are both listed
         with open(aw, "a") as f:
             f.write(
-                '{"event": "add", "id": 3, "tags": ["t/dup"], "expect": 1, "why": "dup", "at": "2026-10-29", "at_unix": 0}\n'
+                '{"event": "add", "id": 3, "tags": ["t/dup"], "expect": 1, "why": "dup", "at": '
+                '"2026-10-29", "at_unix": 0}\n'
             )
             f.write('{"event": "add", "id": 9, "ta\n')
         out = run(*base)

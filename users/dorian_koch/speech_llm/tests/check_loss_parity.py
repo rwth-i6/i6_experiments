@@ -199,7 +199,8 @@ def check_user_semantic_weight():
     else:
         raise AssertionError("an odd dep_q (no user stream) must be refused")
     print(
-        "PASS  user_semantic_weight: None bit-identical; the weight lands on codebook dep_q//2 = 8 only (mutants 7/9 fail)"
+        "PASS  user_semantic_weight: None bit-identical; "
+        "the weight lands on codebook dep_q//2 = 8 only (mutants 7/9 fail)"
     )
 
 

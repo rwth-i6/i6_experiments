@@ -263,7 +263,8 @@ class SeamlessSegmentEncodeJob(Job):
 
     @classmethod
     def hash(cls, parsed_args):
-        # sisyphus hashes the raw kwargs before __init__ runs: validate and normalise here too (12 == 12.0 == np.float64)
+        # sisyphus hashes the raw kwargs before __init__ runs:
+        # validate and normalise here too (12 == 12.0 == np.float64)
         if "silence_tail_s" in parsed_args:
             parsed_args = {**parsed_args, "silence_tail_s": normalize_silence_tail_s(parsed_args["silence_tail_s"])}
         return super().hash(parsed_args)

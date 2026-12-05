@@ -293,7 +293,8 @@ assert unpruned_launchers(fake) == ["x_launcher.py:2"], unpruned_launchers(fake)
 # ...nor is a prune BEFORE the save, or one in another function, or one far below a multi-line save call.
 for dead in (
     "def save_fn(step):\n    prune_optimizer_state(out_dir); save_trainer_state(ckpt_dir, step=step)\n",
-    "def save_fn(step):\n    save_trainer_state(ckpt_dir, step=step)\n\n\ndef other():\n    prune_optimizer_state(out_dir)\n",
+    "def save_fn(step):\n    save_trainer_state(ckpt_dir, "
+    "step=step)\n\n\ndef other():\n    prune_optimizer_state(out_dir)\n",
     "def save_fn(step):\n    save_trainer_state(ckpt_dir, step=step)\n"
     + "    pass\n" * 12
     + "    prune_optimizer_state(o)\n",

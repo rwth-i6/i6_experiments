@@ -159,10 +159,12 @@ for t_name, rows in sorted(by_t.items()):
             st["number_in_guess_template"] = st.get("number_in_guess_template", 0) + 1
             continue
         st["ok"] = st.get("ok", 0) + 1
-        # space-insensitive: the stream drops apostrophes / hyphens ("Devils", "threeyearolds") that the phrase splits on
+        # space-insensitive: the stream drops apostrophes / hyphens ("Devils",
+        # "threeyearolds") that the phrase splits on
         dec = KKS.norm_text("".join(piece(word[k]) for k in pos)).replace(" ", "")
         decode_ok &= dec == phrase.replace(" ", "")
-        # the phrase is in an assistant turn: its distinctive words (>= 4 letters) appear in one (the stream is ASR of the
+        # the phrase is in an assistant turn: its distinctive words (>= 4 letters) appear in one
+        # (the stream is ASR of the
         # TTS audio: digits where the dialogue spells numbers, "Dr" for "Doctor"; a phrase of short words only passes)
         key = [w for w in phrase.split() if len(w) >= 4 and not w.isdigit()]
         bad = key and not any(

@@ -528,7 +528,8 @@ def py():
             train_paper_best_dlm_4gpu(_dlm_task)
             # Size-matched to the LM baseline (n32-d1024, ~422M): n1024 ~466M vs n1280 ~729M.
             _dlm_n1024 = train_paper_best_dlm_4gpu(_dlm_task, model_dim=1024)
-            # Speed variant in parallel (packed + whole-step CUDA graph, same batches; dlm_on_winner.PACKED_GRAPHC_UPDATES),
+            # Speed variant in parallel (packed + whole-step CUDA graph, same batches;
+            # dlm_on_winner.PACKED_GRAPHC_UPDATES),
             # validated against the faithful run's curves and by the 1-GPU TrainStepBenchmarkJob parity/speed check.
             from .dlm_on_winner import register_packed_graphc_benchmarks
 

@@ -305,7 +305,8 @@ MUTANTS = [
             ),
             (
                 "            if not agent_supervisions:\n                continue\n",
-                "            if not agent_supervisions:\n                continue\n            self._all_sups = cut.get('supervisions', [])\n",
+                "            if not agent_supervisions:\n                continue\n            self._all_sups = "
+                "cut.get('supervisions', [])\n",
             ),
         ],
     ),

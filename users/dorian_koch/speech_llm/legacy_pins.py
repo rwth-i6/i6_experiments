@@ -13,7 +13,8 @@ Guard: ``tests/check_legacy_pins.py``.
 #: (job class, attribute, legacy value) -> (why the value is wrong, the job ids allowed to keep it)
 LEGACY_PINS = {
     ("LLMPreprocess", "gold_from_source", False): (
-        "the LLM echoes the gold: aliases sent joined by ', ' come back split ('Hitler, Adolph' -> two aliases); a new set takes answer/aliases from the source rows (the default)",
+        "the LLM echoes the gold: aliases sent joined by ', ' come back split ('Hitler, Adolph' -> two aliases); "
+        "a new set takes answer/aliases from the source rows (the default)",
         frozenset(
             {
                 "EF2tj6XtWeBW",
@@ -25,7 +26,8 @@ LEGACY_PINS = {
         ),
     ),
     ("PodcastDialogueSlice", "clamp_row_start", False): (
-        "a word straddling a row start gets a negative start and is dropped from the text stream; a new slicing clamps it to 0 (the default)",
+        "a word straddling a row start gets a negative start and is dropped from the text stream; "
+        "a new slicing clamps it to 0 (the default)",
         frozenset(
             {
                 "02iPYWv4hMsh",
@@ -182,7 +184,8 @@ LEGACY_PINS = {
         ),
     ),
     ("FisherToMoshiTrainData", "whole_conversations", False): (
-        "keeps a window only if it fits, i.e. 2.9% of the calls, not one row per call; a new corpus uses the default (True)",
+        "keeps a window only if it fits, i.e. 2.9% of the calls, not one row per call; "
+        "a new corpus uses the default (True)",
         frozenset(
             {
                 "98IFVP8879x4",
@@ -192,7 +195,8 @@ LEGACY_PINS = {
         ),
     ),
     ("MoshiRolloutToDialogue", "filters_version", 1): (
-        "v1 cuts decimals and abbreviations into false sentence ends and flags plural possessives as glitches; a new corpus uses the default (2)",
+        "v1 cuts decimals and abbreviations into false sentence ends and flags plural possessives as glitches; "
+        "a new corpus uses the default (2)",
         frozenset(
             {
                 "I9uskTK6Bl42",

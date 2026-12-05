@@ -358,7 +358,8 @@ ck(user_agree / n >= 0.95, "user codes ~= v6's (the same audio; CPU vs GPU encod
 # not-converted assistant channel would agree as much; the converted one must sit far below it.
 ck(
     asst_agree / n <= 0.6 and user_agree / n - asst_agree / n >= 0.3,
-    "assistant ACOUSTIC codes (cb 1-7) differ from v6's on speech frames (new voice), far below the same-audio user channel",
+    "assistant ACOUSTIC codes (cb 1-7) differ from v6's on speech frames (new voice), "
+    "far below the same-audio user channel",
     f"agreement {asst_agree / n:.3f} vs user {user_agree / n:.3f}; semantic cb0 {asst_sem / n:.3f} (same words, same timing)",
 )
 ck(var_ne == n, "3 user variants per row", f"{var_ne}/{n}")

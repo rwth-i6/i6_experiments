@@ -591,7 +591,8 @@ class MRQAScore(Job):
             for r in rows:
                 f.write(json.dumps({k: v for k, v in r.items() if k != "model_text"}) + "\n")
         summary = summarize(rows, self.sources)
-        summary["rules"] = {"spoke": "word"}  # >= 1 word (text_scoring.count_words); absent = the old non-empty-text rule
+        # >= 1 word (text_scoring.count_words); absent = the old non-empty-text rule
+        summary["rules"] = {"spoke": "word"}
         summary["judge"] = {
             "model": self.judge_llm,
             "upstream": f"{up.UPSTREAM_REPO}@{up.UPSTREAM_COMMIT}",
@@ -671,7 +672,8 @@ def mrqa_benchmark_py(
     spec = mrqa_backend(speech_backend)
     data = mrqa_data(n_per_subset, subsets)
     rag = spec.retrieval_llm is not None
-    # BackendSpec.single_shard (cloud / RAG / oracle); mrqa_backend already refuses cloud and oracle backends, so this is
+    # BackendSpec.single_shard (cloud / RAG / oracle);
+    # mrqa_backend already refuses cloud and oracle backends, so this is
     # the RAG rule for every backend MRQA accepts
     single = spec.single_shard
     if single:

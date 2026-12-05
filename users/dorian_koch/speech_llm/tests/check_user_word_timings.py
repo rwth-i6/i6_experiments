@@ -398,7 +398,8 @@ def stage_annotate(mutant, tmp):
         return
     al, ao, ok = (on.column(c).to_pylist() for c in ("alignments", "alignments_other", "other_ok"))
     check(
-        "a2 alignments = the assistant's words only; alignments_other = the user's (speaker 'user'); silent user -> other_ok false",
+        "a2 alignments = the assistant's words only; alignments_other = the user's (speaker 'user'); "
+        "silent user -> other_ok false",
         all(texts(a) == ASST for a in al)
         and [texts(a) for a in ao] == [USER, USER, []]
         and all(a["speaker"] == mai.USER_SPEAKER for r in ao for a in r)
@@ -437,7 +438,8 @@ def stage_annotate(mutant, tmp):
     )
 
 
-# ------------------------------------------------------------------------------------------------ codes + loader (moshi_family_venv)
+# ------------------------------------------------------------------------------------------------ codes + loader
+# (moshi_family_venv)
 
 
 def stage_codes(mutant, tmp):
@@ -543,7 +545,8 @@ def stage_codes(mutant, tmp):
         row_same and leak_visible,
     )
     check(
-        "c3 loader: user-text targets = the stored user words delayed 6 frames (word tokens present); other_ok false -> IGNORE",
+        "c3 loader: user-text targets = the stored user words delayed 6 frames (word tokens present); "
+        "other_ok false -> IGNORE",
         tgt_ok and has_words,
     )
     refused = []

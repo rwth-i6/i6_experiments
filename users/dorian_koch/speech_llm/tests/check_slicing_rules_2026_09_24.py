@@ -354,7 +354,8 @@ for name, text in (("podcast_ingest", src), ("persona_prompts", pp)):
         f"{name}: select_windows without seed_key"
     )
 print(
-    "[5] wiring: min_intruder_sec default 0.0, excluded only at 0.0, forwarded; start_jitter_sec a window key; seed_key passed by both callers"
+    "[5] wiring: min_intruder_sec default 0.0, excluded only at 0.0, forwarded; start_jitter_sec a window key; "
+    "seed_key passed by both callers"
 )
 
 

@@ -187,7 +187,8 @@ calls["always_copy"] = {("ep1", "tagS2")}
 expect_fail(lambda: run(pp.PersonaProfileGen(context_data=ctx_path, temperature=0.4), "prof_fail"), "failed on 1/6")
 calls["always_copy"] = set()
 print(
-    "[3] PersonaProfileGen: each (episode, speaker) from its own words; verbatim replies retried, persistent copies fail"
+    "[3] PersonaProfileGen: each (episode, speaker) from its own words; "
+    "verbatim replies retried, persistent copies fail"
 )
 
 # ---- 4 ----

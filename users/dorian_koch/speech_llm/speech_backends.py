@@ -278,11 +278,13 @@ def personaplex_family_backend_spec(
     # ``temp_text`` (None = the driver default 0.7, args unchanged so no eval re-hashes): text sampling temperature
     if temp_text is not None:
         extra = (*extra, "--temp_text", str(temp_text))
-    # ``top_k_text`` (None = the driver default 25, args unchanged so no eval re-hashes; 0 = no top-k, the RL "t1" sampler)
+    # ``top_k_text`` (None = the driver default 25, args unchanged so no eval re-hashes;
+    # 0 = no top-k, the RL "t1" sampler)
     if top_k_text is not None:
         extra = (*extra, "--top_k_text", str(top_k_text))
     # ``voice`` (None = the driver default NATM1.pt, args unchanged so no eval re-hashes): the agent voice prompt, a
-    # ``.pt`` in the model's voices.tgz or a wav basename in ``voice_prompt_dir`` (the voice study, track_persona_voice).
+    # ``.pt`` in the model's voices.tgz or a wav basename in ``voice_prompt_dir`` (the voice study,
+    # track_persona_voice).
     # A dir a job made is passed as that job's tk.Path, never as a path string (legacy_path_hash.py); a str is only for
     # a fixed absolute dir outside work/.
     if voice is not None:

@@ -150,7 +150,9 @@ def main():
     check(run_merge_copies(copy) == ["x.py:3 (_merge)"], "...and a re-added copy is caught")
     priv = i6["row_filters.py"].replace(
         "    return merge_runs(ts)\n",
-        "    runs = []\n    for t in ts:\n        if runs and runs[-1][0] == t[0]:\n            runs[-1][2] = t[2]\n        else:\n            runs.append(list(t))\n    return runs\n",
+        "    runs = []\n    for t in ts:\n        if runs "
+        "and runs[-1][0] == t[0]:\n            runs[-1][2] = t[2]\n        else:\n            runs.append(list(t))\n   "
+        " return runs\n",
         1,
     )
     check(priv != i6["row_filters.py"] and any("(merged_runs)" in x for x in run_merge_copies({"row_filters.py": priv})),

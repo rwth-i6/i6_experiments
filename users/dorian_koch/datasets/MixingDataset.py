@@ -202,7 +202,8 @@ class MixingDataset(CachedDataset2):
                 chosen_dataset.load_seqs(start, child_len)
                 self.datasets_loaded_until[dataset_index] = child_len
                 assert self.datasets_loaded_until[dataset_index] >= seq_idx
-                # not sure if we should also load from 0 to end here, it may erase the data from start to child_lens? idk
+                # not sure if we should also load from 0 to end here,
+                # it may erase the data from start to child_lens? idk
             else:
                 # print(f"({dataset_index}) just loading segs from {start} to {end}", file=log.v4)
                 chosen_dataset.load_seqs(start, end)
@@ -214,11 +215,15 @@ class MixingDataset(CachedDataset2):
         if seq_idx < self.chooser_index:
             raise Exception("seq_idx < chooser_index")
         assert seq_idx < self.total_num_seqs_upper_bound, (
-            "This assert fails only when the two datasets are very unbalanced, in the sense that one dataset has many long sequences while the other mostly has shorter once. Keep them on equal lengths on average please! Otherwise you need to somehow increase this upper bound (which will not cause issues, just eat more ram)"
+            "This assert fails only when the two datasets are very unbalanced, "
+            "in the sense that one dataset has many long sequences while the other mostly has shorter once. "
+            "Keep them on equal lengths on average please! Otherwise you need to somehow increase this upper bound "
+            "(which will not cause issues, just eat more ram)"
         )
         if self.is_chooser_done:
             raise Exception(
-                "chooser is done. change attribute 'how_to_handle_end_of_data' to 'exception' if you want to know why (probably because early_exit)"
+                "chooser is done. change attribute 'how_to_handle_end_of_data' to 'exception' if you want to know why "
+                "(probably because early_exit)"
             )
 
         child_lens = [self.left_dataset.num_seqs, self.right_dataset.num_seqs]
@@ -254,7 +259,8 @@ class MixingDataset(CachedDataset2):
                     self.is_chooser_done = True
                     break
                 elif self.how_to_handle_end_of_data[dataset_index] == "wrap_around":
-                    # im not sure of the logic inside the datasets and whether it keeps data that has been loaded before indefinitely,
+                    # im not sure of the logic inside the datasets
+                    # and whether it keeps data that has been loaded before indefinitely,
                     # so just start loading them at the beginning again
                     if all(self.datasets_exhausted):
                         self.is_chooser_done = True
@@ -490,14 +496,18 @@ class MixingDataset2(CachedDataset2):
         assert isinstance(how_to_handle_end_of_data, dict)
         assert datasets.keys() == mixing_ratios.keys()
         assert datasets.keys() == how_to_handle_end_of_data.keys()
-        # TODO we could allow mixing_ratio = 0 with some additional logic, but I don't think this is necessary to implement
+        # TODO we could allow mixing_ratio = 0 with some additional logic,
+        # but I don't think this is necessary to implement
         assert all([0.0 < mixing_ratio for mixing_ratio in mixing_ratios.values()])
-        # TODO a sum = 1 would have a nice probabilistic interpretation, but maybe this is too annoying for a user to calculate
-        # imagine 5 different mixing ratios, and having to adjust all even when you only want to adjust the proportion of a single dataset
+        # TODO a sum = 1 would have a nice probabilistic interpretation,
+        # but maybe this is too annoying for a user to calculate
+        # imagine 5 different mixing ratios, and having to adjust all even when you only want to adjust the proportion
+        # of a single dataset
         assert sum(mixing_ratios.values()) > 0
         assert len(how_to_handle_end_of_data) == len(datasets)
 
-        # store kwargs here for unpickling. Otherwise it would use the self.datasets, ...etc below as kwargs to __init__, which would be wrong
+        # store kwargs here for unpickling. Otherwise it would use the self.datasets,
+        # ...etc below as kwargs to __init__, which would be wrong
         self._datasets = datasets
         self._mixing_ratios = mixing_ratios
         self._how_to_handle_end_of_data = how_to_handle_end_of_data
@@ -538,9 +548,12 @@ class MixingDataset2(CachedDataset2):
 
     def _reset_seqs(self):
         """Estimate ``num_seqs`` from the children's lengths (only for debugging; assumes equal average data sizes)."""
-        # here we estimate num_seqs of this MixingDataset, we don't really need this but it has been helpful for debugging
-        # we consider each child dataset individually, and calculate how much total num_seqs we have seen when the child dataset has exhausted for the first time
-        # this estimate assumes that the average `_data_metric` of all datasets is equal, which is not always true in practice
+        # here we estimate num_seqs of this MixingDataset,
+        # we don't really need this but it has been helpful for debugging
+        # we consider each child dataset individually,
+        # and calculate how much total num_seqs we have seen when the child dataset has exhausted for the first time
+        # this estimate assumes that the average `_data_metric` of all datasets is equal,
+        # which is not always true in practice
         for i, ds in enumerate(self.datasets):
             self.child_ds_lens[i] = None
             with contextlib.suppress(NotImplementedError):  # num_seqs not implemented
@@ -646,7 +659,8 @@ class MixingDataset2(CachedDataset2):
             with contextlib.suppress(NotImplementedError):
                 self.child_ds_lens[dataset_index] = chosen_dataset.num_seqs
             assert self.child_ds_lens[dataset_index] == prev_num_seqs, (
-                "data in ds has changed even though we reinitialized the same epoch. this code is only supposed to reset the state back to index zero, not change the data"
+                "data in ds has changed even though we reinitialized the same epoch. "
+                "this code is only supposed to reset the state back to index zero, not change the data"
             )
             self.datasets_loaded_until[dataset_index] = 0
 
@@ -706,7 +720,8 @@ class MixingDataset2(CachedDataset2):
                     self._last_decision = None
                     raise Exception("MixingDataset: end of dataset %d %r" % (dataset_index, chosen_dataset))
                 elif self.how_to_handle_end_of_data[dataset_index] == "early_exit":
-                    # the last decision can not be used to get more data (index of chosen dataset is beyond the end of the dataset),
+                    # the last decision can not be used to get more data
+                    # (index of chosen dataset is beyond the end of the dataset),
                     # so we break here
                     self.is_chooser_done = True
                     self._last_decision = None
@@ -794,7 +809,8 @@ class MixingDataset2(CachedDataset2):
         if self.is_chooser_done:
             return False
         # TODO this could potentially lead to a bug because the following function can only go forward
-        # then we fail when this function steps too far forward and we can't get the indices when we want to access the data
+        # then we fail when this function steps too far forward
+        # and we can't get the indices when we want to access the data
         ids, _decision = self._get_raw_childindices_and_decision_at_seq_idx(seq_idx)
         return ids is not None
 
@@ -858,8 +874,10 @@ class MixingDataset2(CachedDataset2):
     ) -> Optional[float]:
         """Epoch progress from the children's: the least complete one's when all wrap around / wait, else the most
         complete among those that end the epoch (1.0 once done)."""
-        # we need to get the raw ones (so not wrapped around) because `datasets_exhausted` is only set to true once we actually access that index
-        # so we would read 0% completion when we are actually one decision away from ending the epoch, which also breaks monotonicity of this function
+        # we need to get the raw ones (so not wrapped around) because `datasets_exhausted` is only set to true once we
+        # actually access that index
+        # so we would read 0% completion when we are actually one decision away from ending the epoch,
+        # which also breaks monotonicity of this function
         indices, _decision = self._get_raw_childindices_and_decision_at_seq_idx(sorted_seq_idx)
         if indices is None:
             return 1.0  # we are done

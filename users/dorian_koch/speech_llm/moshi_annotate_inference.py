@@ -461,7 +461,8 @@ def annotate_hf_to_hf(
     check_annotate_drop_rate(rows_in, rows_out)
     annotated.save_to_disk(out_dir)
     _log.info(
-        "Wrote annotated dataset to %s (%d/%d rows; dropped %d missing-audio, %d annotate-errors; kept %d with no words).",
+        "Wrote annotated dataset to %s (%d/%d rows; dropped %d missing-audio, %d annotate-errors; "
+        "kept %d with no words).",
         out_dir,
         rows_out,
         rows_in,

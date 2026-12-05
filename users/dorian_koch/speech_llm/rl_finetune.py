@@ -89,7 +89,8 @@ answer_end_pad_s: {getattr(job, "answer_end_pad_s", 1.0)}
 # self-play: moshi_family.rl.launcher main() reads these for every PersonaPlex run (advantage split / component weights)
 _SELFPLAY_EXTRA_KEYS = ("advantage_split", "scale_std", "brevity_weight", "garbled_weight", "ramble_weight")
 # base-Moshi interactivity (synthetic / codes / seamless): main() reads these unconditionally. NOT brevity/garbled/
-# ramble_weight: main() reads those only for PersonaPlex or knowledge, so rendering them would trip report_unread_config.
+# ramble_weight: main() reads those only for PersonaPlex or knowledge,
+# so rendering them would trip report_unread_config.
 _INTERACTIVITY_EXTRA_KEYS = ("log_every", "skip_zero_signal", "probe_every", "loss_norm", "lr_schedule",
                              "advantage_split", "scale_std")  # fmt: skip
 # every run kind (moshi_family.rl.launcher main() -> apply_rollout_text_sampler): the rollout TEXT sampler, "released"
@@ -177,7 +178,8 @@ def _render_multitask_key(job: "RLFinetune") -> str:
             "num_samples": sp["num_samples"],
             "probe_samples": sp["probe_samples"],
             "reward_transcript": sp["reward_transcript"],
-            # the reward's own ASR (2026-10-26, moshi_family.rl.fw_asr): only when set; addon_python = a CreateVenv output
+            # the reward's own ASR (2026-10-26, moshi_family.rl.fw_asr): only when set;
+            # addon_python = a CreateVenv output
             **(
                 {"asr": {k: (v.get() if hasattr(v, "get_path") else v) for k, v in sp["asr"].items()}}
                 if sp.get("asr")
@@ -450,7 +452,8 @@ class RLFinetune(Job):
         "text_teacher_gate": None,
         "teacher_grade_questions": 0,
         "opd_only": False,
-        # trajectory distillation (2026-10-30, text_teacher "qctx_traj"): its control / hidden-state weights; excluded at 0
+        # trajectory distillation (2026-10-30, text_teacher "qctx_traj"): its control / hidden-state weights;
+        # excluded at 0
         "text_teacher_control_weight": 0.0,
         "text_teacher_hidden_weight": 0.0,
         # overfit diagnostics (2026-10-18): the first N training questions repeated; excluded at 0 (off)
@@ -747,14 +750,16 @@ class RLFinetune(Job):
         self.advantage_split = advantage_split
         assert loss_norm in ("tokens", "constant"), loss_norm
         self.loss_norm = loss_norm
-        # knowledge reward: weight of the brevity component (-min(words, 40) / 40 on correct rollouts); 0 = correctness only
+        # knowledge reward: weight of the brevity component (-min(words, 40) / 40 on correct rollouts);
+        # 0 = correctness only
         self.brevity_weight = brevity_weight
         # after the warmup: "cosine" (to 0, as SFT) or "constant"
         assert lr_schedule in ("cosine", "constant"), lr_schedule
         self.lr_schedule = lr_schedule
         # knowledge reward: weight of the garbled-reply penalty component (-1 per token-soup rollout); 0 = off
         self.garbled_weight = garbled_weight
-        # knowledge reward: weight of the ramble penalty (-1 per rollout the judge flags as off-topic or looping); 0 = off
+        # knowledge reward: weight of the ramble penalty (-1 per rollout the judge flags as off-topic or looping);
+        # 0 = off
         self.ramble_weight = ramble_weight
         # knowledge GRPO: every long_capture_every-th step samples a long_capture_s reply window (0 = off). The KV
         # context must hold lead-in + question (<= 20 s) + that window, or the long rollouts run on a sliding window.
@@ -762,7 +767,8 @@ class RLFinetune(Job):
         assert long_capture_s == 0 or context_frames >= (long_capture_s + 20.0) * 12.5, (long_capture_s, context_frames)
         self.long_capture_s = long_capture_s
         self.long_capture_every = long_capture_every
-        # knowledge GRPO: False = Dr. GRPO's unscaled advantage (correct only mean-centred, not divided by the group std)
+        # knowledge GRPO: False = Dr. GRPO's unscaled advantage (correct only mean-centred,
+        # not divided by the group std)
         assert scale_std or advantage_split, "scale_std=False needs advantage_split"
         self.scale_std = scale_std
         # knowledge GRPO from an SFT adapter: a consolidated lora.safetensors (same rank/scaling), merged into the
@@ -776,7 +782,8 @@ class RLFinetune(Job):
         self.questions_per_episode = questions_per_episode
         # the judge of the question->reply rollouts: "knowledge" (exact answer, TriviaQA) or "instruct" (1-5 rubric
         # against a reference reply; the prompts are spoken requests, speech_llm.instruct_prompts)
-        # "instruct_mt" (2026-10-11): multi-turn instruct threads (instruct_prompts.InstructThreadPrep rows) as episodes,
+        # "instruct_mt" (2026-10-11): multi-turn instruct threads
+        # (instruct_prompts.InstructThreadPrep rows) as episodes,
         # the last reply judged in context (moshi_family.rl.instruct_reward.InstructThreadReward)
         assert knowledge_reward in ("knowledge", "instruct", "instruct_mt"), knowledge_reward
         assert knowledge_reward != "instruct_mt" or (segment_source == "knowledge" and questions_per_episode == 1), (
@@ -829,10 +836,12 @@ class RLFinetune(Job):
 
             quality_asr_python = fdb_asr_venv()
         self.quality_asr_python = quality_asr_python
-        # text-mode OPD (moshi_family.rl.text_teacher): "base_text" = the frozen base LM in text-only mode as a per-token
-        # teacher on the reply's content tokens, reverse KL x text_teacher_weight next to the GRPO loss; "qctx_speech"
-        # (2026-10-16) = the frozen init with the question in its system prompt (gap-ladder rung B) on every reply frame
-        # "qctx_traj" (2026-10-30) = that teacher ROLLS OUT and the student learns its correct rollouts (forward KL on
+        # text-mode OPD (moshi_family.rl.text_teacher), ``text_teacher``:
+        #   "base_text": the frozen base LM in text-only mode, a per-token teacher on the reply's content tokens
+        #     (reverse KL x text_teacher_weight next to the GRPO loss);
+        #   "qctx_speech": the frozen init with the question in its system prompt, on every reply frame;
+        #   "qctx_traj": that teacher ROLLS OUT and the student learns its correct rollouts (forward KL on content /
+        #     control frames + the depformer-input hidden state).
         # content / control frames + the depformer-input hidden state; Kim et al. 2026, arXiv 2610.34991)
         assert text_teacher in (None, "base_text", "qctx_speech", "qctx_traj"), text_teacher
         assert (text_teacher is None) == (float(text_teacher_weight) == 0.0), (text_teacher, text_teacher_weight)

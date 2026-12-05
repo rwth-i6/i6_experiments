@@ -116,7 +116,10 @@ _COMMON_SUFFIX = (
     "characters, LaTeX, markdown, or lists.  Translate everything into natural "
     "spoken words.\n"
     "- The TTS system can render the paralinguistic tags [laugh], [chuckle], [cough].\n"
-    "- The dialogue must be fully self-contained. A listener with no prior context must understand what is being discussed. Never refer to answer options by letter (A, B, C, F, G, …) — instead speak the actual content. Never say 'this question', 'the problem', or 'option X' without first stating what the question or option is.\n"
+    "- The dialogue must be fully self-contained. "
+    "A listener with no prior context must understand what is being discussed. "
+    "Never refer to answer options by letter (A, B, C, F, G, …) — instead speak the actual content. "
+    "Never say 'this question', 'the problem', or 'option X' without first stating what the question or option is.\n"
     # Anything whose answer depends on WHEN or WHERE it is asked cannot be answered from a fixed
     # corpus, so the model can only make it up -- and a confident invented answer is precisely what
     # a knowledge model must not be taught. Measured on the 2026-07-24 corpus, 34% of

@@ -112,7 +112,8 @@ def check_parity(es_path):
     sys.path.insert(0, str(FD))
     from moshi_family.rl import knowledge_reward as kr
 
-    sys.modules.pop("text_scoring", None)  # evalstats (a sandbox copy) must import ITS ``text_scoring``, not the cached real one
+    # evalstats (a sandbox copy) must import ITS ``text_scoring``, not the cached real one
+    sys.modules.pop("text_scoring", None)
     es = load_evalstats(es_path)
     fails = []
     if kr._WORD.pattern != r"[A-Za-z0-9']+":
@@ -147,7 +148,8 @@ def make_sandbox(root):
         if f.is_symlink():
             shutil.copy((ANALYSIS / f.name).resolve(), f.with_suffix(".copy"))
             os.replace(f.with_suffix(".copy"), f)  # rename replaces the link itself
-    # the checked evalstats is THIS tree's file, not what the setup-root ``analysis/`` link points at (in a worktree view
+    # the checked evalstats is THIS tree's file,
+    # not what the setup-root ``analysis/`` link points at (in a worktree view
     # the link leads to the main checkout)
     shutil.copy(FD / "analysis_tools" / "evalstats.py", root / "analysis" / "evalstats.py")
     d = root / "output" / "benchmark" / "llm_judge" / f"n{len(FIXTURE)}" / TAG

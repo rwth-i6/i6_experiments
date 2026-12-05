@@ -72,7 +72,8 @@ FEATURES = Features(
                 "end_time": Value("float32"),
                 "text": Value("string"),
                 "lang": Value("string"),
-                "interrupted": Value("bool"),  # a cut was planned (<cut/>); the audio may be uncut, see chatterbox_v2_core
+                # a cut was planned (<cut/>); the audio may be uncut, see chatterbox_v2_core
+                "interrupted": Value("bool"),
             }
         ),
         "segments": Sequence(
@@ -359,6 +360,12 @@ def process_chunk(chunk, cfg, tts: Tts, ann: Annotators, speaker_dir, id_prefix,
     sr = tts.sr
 
     def check(wavs, batch):
+        """Check one synthesized batch.
+        
+        :param wavs: one waveform per item of ``batch``, same order.
+        :param batch: the plan items (``lang``, ``text``, ``speaker``, ``spans``).
+        :return: one record per item, same order: the ASR check merged with the pace check on the sounding span.
+        """
         res = [None] * len(batch)
         for lg in sorted({it["lang"] for it in batch}):
             idx = [i for i, it in enumerate(batch) if it["lang"] == lg]
@@ -375,7 +382,8 @@ def process_chunk(chunk, cfg, tts: Tts, ann: Annotators, speaker_dir, id_prefix,
             band = (cfg.get("pace") or {}).get(it["speaker"]) or {}
             band = core.per_lang(band, it["lang"]) if (it["lang"] in band or "*" in band) else None
             cap = None
-            if units < cfg.get("min_pace_units", core.DEFAULT_MIN_PACE_UNITS):  # too short for a rate: only a length cap
+            # too short for a rate: only a length cap
+            if units < cfg.get("min_pace_units", core.DEFAULT_MIN_PACE_UNITS):
                 band, cap = None, core.short_cap(units, it["lang"])
             res[i].update(core.pace_check(units, (b - a) / sr, band, cap))
         return res
@@ -499,8 +507,10 @@ def main():
     ap.add_argument("--keep_columns", nargs="*", default=[])
     ap.add_argument("--id_prefix", default="")
     ap.add_argument("--config", required=True, help="JSON: default_lang, english_model, code_switch, annotators, "
-                    "max_err, max_attempts, segment_gap, chunk, qwen3_asr_model, qwen3_aligner_model, exaggeration, mtl_decode, "
-                    "pace, min_pace_units, loudness_dbfs, gaps, cut_overlap, ru_stress, cross_lang_cfg, tts_model, qwen3_slots, "
+                    "max_err, max_attempts, segment_gap, chunk, qwen3_asr_model, qwen3_aligner_model, exaggeration, "
+                    "mtl_decode, "
+                    "pace, min_pace_units, loudness_dbfs, gaps, cut_overlap, ru_stress, cross_lang_cfg, tts_model, "
+                    "qwen3_slots, "
                     "qwen3_tts_model, qwen3_mixed_lang")  # fmt: skip
     ap.add_argument("--parakeet_python")
     ap.add_argument("--parakeet_worker")

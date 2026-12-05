@@ -376,7 +376,8 @@ class PlotAttentionWeightsJobV2(Job):
 
             if ref_alignment is not None:
                 # if ref alignment is given and has the same length as the att weights, we need to upsample it as well
-                # otherwise, we assume the ref alignment comes from a HMM and already has the correct length (10ms frames)
+                # otherwise, we assume the ref alignment comes from a HMM and already has the correct length
+                # (10ms frames)
                 ref_align_att_weight_ratio = ref_alignment.shape[0] // att_weights_.shape[1]
                 if ref_align_att_weight_ratio == 1:
                     ref_alignment = ref_alignment[:, None]
@@ -498,7 +499,8 @@ class PlotAttentionWeightsJobV2(Job):
                     ax,
                     ctc_alignment,
                     num_labels=att_weights_list[-1].shape[0],
-                    ctc_blank_idx=self.ref_alignment_blank_idx,  # works for us but better to add separate attribute for ctc
+                    # works for us but better to add separate attribute for ctc
+                    ctc_blank_idx=self.ref_alignment_blank_idx,
                 )
             filename = os.path.join(self.out_plot_w_ctc_dir.get_path(), "plot.%s" % seq_tag.replace("/", "_"))
             plt.savefig(filename + ".png")

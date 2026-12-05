@@ -446,7 +446,8 @@ def _ppx_distill_yaml(hp: dict, who: str, *, full: bool) -> str:
     (ValueError) for a full finetune, the knowledge mix, length bucketing, the user-text head or any per-frame loss
     weight, none of which the teacher pass or the KL implements."""
     # SALAD-style distillation from a privileged-context speech teacher (2026-12-05; moshi_family.salad_teacher): the
-    # distilled content frames' text CE x (1 - alpha) + alpha x forward KL to the LoRA-off init with the heard user words
+    # distilled content frames' text CE x (1 - alpha) + alpha x forward KL to the LoRA-off init with the heard user
+    # words
     # in its system prompt. Rendered only when set and nonzero (absent = off, every config before).
     if not hp.get("distill_alpha"):
         return ""

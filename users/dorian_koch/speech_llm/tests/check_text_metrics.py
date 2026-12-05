@@ -332,7 +332,8 @@ with tempfile.TemporaryDirectory() as _td:
     check(defs(_tmp) == {"count_words"}, "CAN FAIL: a re-added def is detected by the scan")
 
 print(
-    "[2b] evalstats carries its OWN copies (a standalone file: no recipe import); they are pinned to text_scoring by AST"
+    "[2b] evalstats carries its OWN copies (a standalone file: no recipe import); "
+    "they are pinned to text_scoring by AST"
 )
 
 

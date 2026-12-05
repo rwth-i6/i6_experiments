@@ -210,7 +210,8 @@ class CheckpointOutputs:
     def checkpoint(self, step: int) -> tk.Path:
         assert self.checkpoint_outputs, f"{self}: declared without checkpoint outputs (an older policy)"
         assert_checkpoint_will_exist(self.out_rundir, "lora", step)  # the step rule; lora / full share the layout
-        # a plain Path, not output_path(directory=True): setup would pre-create the dir and resume would take it for a save
+        # a plain Path, not output_path(directory=True):
+        # setup would pre-create the dir and resume would take it for a save
         return tk.Path(CHECKPOINT_OUTPUT.format(step=step), creator=self)
 
     def path_available(self, path):

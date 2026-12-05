@@ -82,7 +82,8 @@ def check_persona(mutant):
 
     if mutant == "persona_equal":
         mutate(pp.AttachPersonaPrompts, "__init__",
-               'assert other_prompt_set != prompt_set, f"other_prompt_set must differ from prompt_set ({prompt_set!r})"',
+               'assert other_prompt_set != prompt_set, '
+               'f"other_prompt_set must differ from prompt_set ({prompt_set!r})"',
                "pass")  # fmt: skip
     kw = {"train_data": tk.Path("/x/train"), "context_data": tk.Path("/x/ctx"), "voice_codes": tk.Path("/x/voice"),
               "prompt_data": [tk.Path("/x/prompts")], "per_read": True, "with_other_side": True}  # fmt: skip

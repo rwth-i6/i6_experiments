@@ -519,7 +519,8 @@ def render(plan: dict, results: list[dict], sr: int, segment_gap: float,
         segs = by_turn[ti]
         start, pos, chunks = t_samples, t_samples, []
         for k, (it, r) in enumerate(segs):
-            # turn edges keep 50 ms; a language switch inside the turn only INNER_MARGIN (the pilot's 50 ms + 80 ms gap +
+            # turn edges keep 50 ms; a language switch inside the turn only INNER_MARGIN
+            # (the pilot's 50 ms + 80 ms gap +
             # 50 ms sounded like a pause between the languages)
             a, _ = edge_trim(r["wav"], sr, lead=True, trail=False, margin=0.05 if k == 0 else INNER_MARGIN)
             _, b = edge_trim(r["wav"], sr, lead=False, trail=True, margin=0.05 if k == len(segs) - 1 else INNER_MARGIN)
@@ -560,9 +561,8 @@ def render(plan: dict, results: list[dict], sr: int, segment_gap: float,
         pieces.append((turn["speaker"], start, wav))
         turn_rows.append({"speaker": turn["speaker"], "start_time": start / sr, "end_time": (start + len(wav)) / sr,
                           "text": turn_plain_text(turn), "lang": main_lang(plan["segs"][ti]),
-                          # "interrupted" = a cut was PLANNED for this turn (n_keep is not None). The audio is uncut when the
-                          # planned cut point falls at or after the last recognized word (or n_keep == 0). A future generation
-                          # version should set it only when the audio was actually cut, and could carry the planned flag
+                          # "interrupted" = a cut was PLANNED (n_keep is not None); the audio stays uncut when the cut falls at or after the
+                          # last recognized word, or n_keep == 0. Kept: changing it would change finished jobs' outputs.
                           # separately; changing it now would change finished jobs' outputs.
                           "interrupted": n_keep is not None})  # fmt: skip
         t_samples = start + len(wav)

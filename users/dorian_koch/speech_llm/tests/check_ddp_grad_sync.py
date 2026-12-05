@@ -488,7 +488,8 @@ def main():
     core_bad = ddp_kwarg_offenders("finetune_core", ast.parse(core_src))
     assert not core_bad, core_bad
     print(
-        "[ok] ddp_wrap helper      finetune_core's DDP **kw is forwarded by a known wrapper; every ddp_wrap call is scanned"
+        "[ok] ddp_wrap helper      finetune_core's DDP **kw is forwarded by a known wrapper; "
+        "every ddp_wrap call is scanned"
     )
 
     def flagged(code):

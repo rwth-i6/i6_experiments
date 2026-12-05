@@ -349,7 +349,8 @@ for dataset_name, metrics in all_metrics.items():
 
             if repeat > 1 or numhyps > 1 or data_specaugment or data_dropout > 10:
                 continue # ignore these
-            # print(f"{metric}: ratio={ratio}, data_dropout={data_dropout}, data_specaugment={data_specaugment}, repeat={repeat}, numhyps={numhyps}, lr={lr}")
+            # print(f"{metric}: ratio={ratio}, data_dropout={data_dropout}, data_specaugment={data_specaugment},
+            # repeat={repeat}, numhyps={numhyps}, lr={lr}")
             previous_results.append({
                 "learning_rate": lr,
                 "mixing_ratio_div_5": ratio // 5,

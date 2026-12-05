@@ -675,7 +675,8 @@ class ParlerTTSInference(Job):
             voice_descriptions
             if voice_descriptions is not None
             else [
-                "A male speaker delivers a slightly expressive and animated speech with a moderate speed and deep pitch. "
+                "A male speaker delivers a slightly expressive and animated speech with a moderate speed "
+                "and deep pitch. "
                 "The recording is of very high quality, with the speaker's voice sounding clear and very close up, "
                 "recorded in a soundproof studio with zero background noise."
             ]

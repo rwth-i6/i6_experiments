@@ -207,7 +207,8 @@ class AudioJudgeAgreement(Job):
         n_sp = len(self.selfplay)
         return f"{len(self.knowledge)} knowledge tags x {self.n_knowledge}, {n_sp} self-play labels, {self.judge_model}"
 
-    # ------------------------------------------------------------------ prep: audio on disk (work/wav, deleted at the end)
+    # ------------------------------------------------------------------ prep:
+    # audio on disk (work/wav, deleted at the end)
     def know_indices(self) -> list[int]:
         import numpy as np
 
