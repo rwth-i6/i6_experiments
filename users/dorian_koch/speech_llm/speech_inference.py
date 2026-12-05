@@ -52,7 +52,7 @@ CHECKPOINT_DIR_KINDS = ("lora", "full", "audex_stage0")
 
 #: The knowledge benchmark's lead-in: seconds of user-channel silence before the question. The recipe-side copy of
 #: ``moshi_family.offline_cli.DEFAULT_LEAD_IN_S`` (the drivers' default, and RL's ``knowledge_segments.LEAD_IN_S``);
-#: ``tests/check_lead_in_default.py`` keeps every copy equal.
+#: ``tests/policy/check_lead_in_default.py`` keeps every copy equal.
 DEFAULT_LEAD_IN_S = 2.0
 
 

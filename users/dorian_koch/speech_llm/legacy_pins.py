@@ -7,7 +7,7 @@ So each pin lists the exact jobs allowed to carry it (frozen 2026-10-29, the gra
 uses the default (the fixed behaviour). Never add an id here; a job that needs the old behaviour for a comparison
 says so in a new knob with its own name.
 
-Guard: ``tests/check_legacy_pins.py``.
+Guard: ``tests/graph_hashing/check_legacy_pins.py``.
 """
 
 #: (job class, attribute, legacy value) -> (why the value is wrong, the job ids allowed to keep it)

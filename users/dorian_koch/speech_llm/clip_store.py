@@ -136,7 +136,7 @@ def write_clips(out_path, items, *, monologues=None, traces=None) -> None:
     ``_pack_clips`` does) and the clips are never all in memory at once.
 
     Chunk boundaries, row order and dtypes are unchanged, so this writes the same dataset the
-    accumulating version did -- guarded bit-for-bit by ``tests/check_clip_store.py``.
+    accumulating version did -- guarded bit-for-bit by ``tests/inference/check_clip_store.py``.
     """
     import shutil
     import tempfile

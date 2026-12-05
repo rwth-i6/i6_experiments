@@ -5,12 +5,19 @@ a silently-unmapped model tag, a node exclusion that never reaches SLURM, a conf
 as a string. Each exercises the **real** code (importing it, or exec'ing the real source) rather than
 reimplementing the logic, so it fails when the thing it guards actually breaks.
 
+Layout: the harness stays at the root (`run_guards.py`, `guards_manifest.json`, `_guardlib.py`, `_launcher_readers.py`,
+`_loss_fixture.py`, `check_guardlib.py`, `check_guard_setup_root.py`, `check_dir_size.py`, `probe_base_epad.py`); the
+guards sit in topic directories (`training/`, `loaders/`, `graph_hashing/`, `loss_targets/`, `data_rows/`, `benchmarks/`,
+`inference/`, `infra/`, `tts_sft_data/`, `policy/`, `knowledge/`, `ingest/`, `job_env/`, `rl/`, `model_parity/`,
+`selfplay_bench/`, `live/`), at most 20 per directory. A guard in a topic directory imports the harness helpers by
+putting the `tests/` root on `sys.path` itself.
+
 Run from the setup root. `CUDA_HOME=/usr` is only needed because `settings.py` asserts it at import:
 
 ```bash
 cd /home/tt201262/setups/2026-01-speech-llm
 T=recipe/i6_experiments/users/dorian_koch/speech_llm/tests
-for c in $T/check_*.py; do
+for c in $(find $T -name 'check_*.py' | sort); do
   printf '%-32s ' "$(basename $c)"
   CUDA_HOME=/usr .venv/bin/python "$c" >/dev/null 2>&1 && echo PASS || echo FAIL
 done
@@ -56,5 +63,5 @@ each runnable as a script; shared fakes in `fakes.py`) and needs the moshi_famil
 
 ```bash
 ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && export PYTHONPATH=$PWD/recipe/speech_llm/full_duplex \
-  && for f in recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_*.py; do python $f || echo "FAIL $f"; done'
+  && for f in $(find recipe/speech_llm/full_duplex/moshi_family/rl/tests -name "test_*.py" | sort); do python $f || echo "FAIL $f"; done'
 ```

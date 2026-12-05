@@ -4,7 +4,7 @@ The knowledge-benchmark replies (their inference job + output) that existed when
 (``knowledge_benchmark.KNOWLEDGE_DEFAULT_ASR``): scored with ``asr="default"`` they keep faster-whisper, their hash and
 their table (``benchmark/llm_judge/...``). Any other replies get Parakeet v3 (``benchmark/llm_judge-parakeet_v3/...``);
 a Whisper score for comparison is asked for with ``asr=None``. Keyed by the replies, not the tag, so renaming an arm
-moves nothing (check_label_free_hash). Guard: ``tests/check_knowledge_default_asr.py``.
+moves nothing (check_label_free_hash). Guard: ``tests/policy/check_knowledge_default_asr.py``.
 """
 
 WHISPER_REPLIES = frozenset(

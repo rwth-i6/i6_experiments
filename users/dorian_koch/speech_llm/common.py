@@ -433,7 +433,7 @@ def json_schema_format(schema: dict, name: str = "reply") -> dict:
     only at debug). Every guided_json judge in this package (spj2, coherence, persona/profile/content prompts, safety
     labels, dialogue generation, self-play training scenarios) therefore ran unconstrained until 2026-10-12. The same
     request form as the training self-play judge (``moshi_family/rl/selfplay_reward.py``). Guard:
-    ``tests/check_json_constraint.py``."""
+    ``tests/job_env/check_json_constraint.py``."""
     return {"response_format": {"type": "json_schema", "json_schema": {"name": name, "schema": schema}}}
 
 

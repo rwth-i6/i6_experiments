@@ -54,15 +54,15 @@ def hits(src: str) -> list:
 
 
 def guard_files() -> list:
-    dirs = sorted({os.path.dirname(p) for p in ROOTS})
-    return sorted({f for d in dirs for f in glob.glob(os.path.join(SETUP, d, "*.py"))})
+    dirs = sorted({p.split("/**")[0] if "/**" in p else os.path.dirname(p) for p in ROOTS})
+    return sorted({f for d in dirs for f in glob.glob(os.path.join(SETUP, d, "**", "*.py"), recursive=True)})
 
 
 def main() -> int:
     files = guard_files()
     srcs = {os.path.relpath(f, SETUP): Path(f).read_text() for f in files}
     if "--mutant" in sys.argv:
-        k = "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_loader_item_meta.py"
+        k = "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_loader_item_meta.py"
         new = 'SETUP = os.path.abspath(__file__).rsplit("/recipe/", 1)[0]'
         assert new in srcs[k], "mutant anchor not found"
         srcs[k] = srcs[k].replace(new, 'SETUP = "/home/tt201262/setups/2026-01-speech-llm"', 1)

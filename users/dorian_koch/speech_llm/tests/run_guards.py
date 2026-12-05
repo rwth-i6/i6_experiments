@@ -41,11 +41,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MANIFEST = os.path.join(HERE, "guards_manifest.json")
 #: Guard directories, relative to the setup root.
 ROOTS = (
-    "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_*.py",
+    "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/**/check_*.py",
     "recipe/speech_llm/full_duplex/rl_spec/tests/check_*.py",
-    "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_*.py",
+    "recipe/speech_llm/full_duplex/moshi_family/rl/tests/**/test_*.py",
     # every architecture's own tests (haru, duplex, bayling, lychee, minicpm_o, rl's main() checks, ...)
-    "recipe/speech_llm/full_duplex/moshi_family/*/tests/check_*.py",
+    "recipe/speech_llm/full_duplex/moshi_family/*/tests/**/check_*.py",
     "recipe/speech_llm/full_duplex/interaction_bench/tests/test_*.py",
     "recipe/speech_llm/full_duplex/humdial/tests/test_*.py",
 )
@@ -70,7 +70,7 @@ def setup_root() -> str:
 def discover(root: str) -> list:
     out = []
     for pat in ROOTS:
-        out += sorted(os.path.relpath(p, root) for p in glob.glob(os.path.join(root, pat)))
+        out += sorted(os.path.relpath(p, root) for p in glob.glob(os.path.join(root, pat), recursive=True))
     return out
 
 

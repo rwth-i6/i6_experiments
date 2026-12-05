@@ -18,7 +18,7 @@ So no existing job moves, and every new job of these classes -- whichever track,
 is invariant under renaming its runs. Output ROWS still carry the labels the first declaration passed (two
 declarations that differ only in labels are now ONE job; :func:`label_collisions` lists them).
 
-Guard: ``tests/check_label_free_hash.py`` (renames real arms in the real graph: no hash may move).
+Guard: ``tests/graph_hashing/check_label_free_hash.py`` (renames real arms in the real graph: no hash may move).
 """
 
 from __future__ import annotations
