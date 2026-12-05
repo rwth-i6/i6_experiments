@@ -197,47 +197,57 @@ class ContinuousT3:
     @torch.inference_mode()
     def run(self, conds: list, texts: list[torch.Tensor], seeds: list[int], on_done=None, harvest_every: int = 8):
         """Decode every utterance, longest text first; ``on_done(i, tokens)`` as each finishes (else returned)."""
-        q = sorted(range(len(texts)), key=lambda i: -texts[i].numel())
-        who = [None] * self.b
-        res = [None] * len(texts)
-        filled = [0] * self.b  # host mirror of each slot's used cache length
+        return continuous_run(self, conds, texts, seeds, on_done, harvest_every, _cut_at_stop)
 
-        def refill(free):
-            take = [(s, q.pop(0)) for s in free[: len(q)]]
-            if take:
-                self._refill([s for s, _ in take], [conds[i] for _, i in take], [texts[i] for _, i in take],
-                             [seeds[i] for _, i in take])  # fmt: skip
-                for s, i in take:
-                    who[s] = i
-                    filled[s] = int(self.c[s])
 
-        refill(list(range(self.b)))
-        while any(w is not None for w in who):
-            w = min(self.lmax, -(-(max(filled[s] for s in range(self.b) if who[s] is not None) + harvest_every)
-                                 // self.bucket) * self.bucket)  # fmt: skip
-            g = self._graph(w)
-            for _ in range(harvest_every):
-                g.replay()
-            done = self.done.tolist()
-            free = []
-            for s in range(self.b):
-                if who[s] is None:
-                    free.append(s)
-                    continue
-                filled[s] += harvest_every
-                if done[s]:
-                    row = self.out[s]
-                    hit = (row == self.stop).nonzero()
-                    toks = row[: int(hit[0])].clone() if len(hit) else row.clone()
-                    i, who[s] = who[s], None
-                    if on_done is not None:
-                        on_done(i, toks)
-                    else:
-                        res[i] = toks
-                    free.append(s)
-            if q and free:
-                refill(free)
-        return res
+def _cut_at_stop(row: torch.Tensor, hit: torch.Tensor) -> torch.Tensor:
+    return row[: int(hit[0])] if len(hit) else row
+
+
+def continuous_run(eng, conds: list, texts: list, seeds: list, on_done, harvest_every: int, cut) -> list:
+    """The slot loop of ``ContinuousT3.run`` and ``ContinuousMtlT3.run``: fill every slot, replay the step graph
+    ``harvest_every`` times, read out each finished slot as ``cut(row, stop_positions).clone()``, refill it."""
+    q = sorted(range(len(texts)), key=lambda i: -texts[i].numel())
+    who = [None] * eng.b
+    res = [None] * len(texts)
+    filled = [0] * eng.b  # host mirror of each slot's used cache length
+
+    def refill(free):
+        take = [(s, q.pop(0)) for s in free[: len(q)]]
+        if take:
+            eng._refill([s for s, _ in take], [conds[i] for _, i in take], [texts[i] for _, i in take],
+                        [seeds[i] for _, i in take])  # fmt: skip
+            for s, i in take:
+                who[s] = i
+                filled[s] = int(eng.c[s])
+
+    refill(list(range(eng.b)))
+    while any(w is not None for w in who):
+        w = min(eng.lmax, -(-(max(filled[s] for s in range(eng.b) if who[s] is not None) + harvest_every)
+                            // eng.bucket) * eng.bucket)  # fmt: skip
+        g = eng._graph(w)
+        for _ in range(harvest_every):
+            g.replay()
+        done = eng.done.tolist()
+        free = []
+        for s in range(eng.b):
+            if who[s] is None:
+                free.append(s)
+                continue
+            filled[s] += harvest_every
+            if done[s]:
+                row = eng.out[s]
+                hit = (row == eng.stop).nonzero()
+                toks = cut(row, hit).clone()
+                i, who[s] = who[s], None
+                if on_done is not None:
+                    on_done(i, toks)
+                else:
+                    res[i] = toks
+                free.append(s)
+        if q and free:
+            refill(free)
+    return res
 
 
 def _chunk_mask_nosync(xs, masks, use_dynamic_chunk, use_dynamic_left_chunk, decoding_chunk_size, static_chunk_size,

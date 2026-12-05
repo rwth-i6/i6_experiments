@@ -155,7 +155,7 @@ def finish_tokens(tokens: torch.Tensor) -> tuple[torch.Tensor, int]:
 
 class ContinuousMtlT3:
     """Continuous-batching multilingual T3 decode (module docstring). ``run`` returns each utterance's sampled tokens up
-    to (excluding) its stop token, at most ``max_gen_len``."""
+    to and including its stop token (``finish_tokens`` cuts it), at most ``max_gen_len``."""
 
     def __init__(self, t3, slots: int, max_prompt: int, *, cfg_weight=0.5, temperature=0.8, min_p=0.05, top_p=1.0,
                  repetition_penalty=1.2, max_gen_len=1000, bucket: int = 128, kv_dtype=torch.bfloat16):  # fmt: skip
@@ -317,47 +317,8 @@ class ContinuousMtlT3:
     @torch.inference_mode()
     def run(self, conds: list, texts: list[torch.Tensor], seeds: list[int], on_done=None, harvest_every: int = 8):
         """Decode every utterance, longest text first; ``on_done(i, tokens)`` as each finishes (else returned)."""
-        q = sorted(range(len(texts)), key=lambda i: -texts[i].numel())
-        who = [None] * self.b
-        res = [None] * len(texts)
-        filled = [0] * self.b
-
-        def refill(free):
-            take = [(s, q.pop(0)) for s in free[: len(q)]]
-            if take:
-                self._refill([s for s, _ in take], [conds[i] for _, i in take], [texts[i] for _, i in take],
-                             [seeds[i] for _, i in take])  # fmt: skip
-                for s, i in take:
-                    who[s] = i
-                    filled[s] = int(self.c[s])
-
-        refill(list(range(self.b)))
-        while any(w is not None for w in who):
-            w = min(self.lmax, -(-(max(filled[s] for s in range(self.b) if who[s] is not None) + harvest_every)
-                                 // self.bucket) * self.bucket)  # fmt: skip
-            g = self._graph(w)
-            for _ in range(harvest_every):
-                g.replay()
-            done = self.done.tolist()
-            free = []
-            for s in range(self.b):
-                if who[s] is None:
-                    free.append(s)
-                    continue
-                filled[s] += harvest_every
-                if done[s]:
-                    row = self.out[s]
-                    hit = (row == self.stop).nonzero()
-                    toks = row[: int(hit[0]) + 1].clone() if len(hit) else row[: self.max_gen].clone()
-                    i, who[s] = who[s], None
-                    if on_done is not None:
-                        on_done(i, toks)
-                    else:
-                        res[i] = toks
-                    free.append(s)
-            if q and free:
-                refill(free)
-        return res
+        cut = lambda row, hit: row[: int(hit[0]) + 1] if len(hit) else row[: self.max_gen]  # noqa: E731
+        return cf.continuous_run(self, conds, texts, seeds, on_done, harvest_every, cut)
 
 
 def synthesize(model, items: list[dict], *, slots: int = 64, s3_batch: int = 16, s3_pool: int = 64,
