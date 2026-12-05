@@ -508,13 +508,20 @@ for rel, (want, marker, cfg_call) in LAUNCHERS.items():
     ck(want <= keys, f"{rel}: reads {sorted(want)}", str(sorted(want - keys)))
     calls = [n for n in ast.walk(main) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "apply_train_perf"]
     ifs = [n for n in ast.walk(main) if isinstance(n, ast.If)]
+    # `if c: out = f(..) else: out = g(..)` may be written as a ternary (ruff SIM108): either is a guarded branch
+    branches = [
+        (n.test, [n.body] if isinstance(n, ast.IfExp) else n.body)
+        for n in ast.walk(main)
+        if isinstance(n, (ast.If, ast.IfExp))
+    ]
     ck(
         len(calls) == 1 and any(calls[0] in list(ast.walk(i)) for i in ifs),
         f"{rel}: apply_train_perf once, only under an explicit switch",
     )
     if marker is not None:
-        under = [i for i in ifs if "depformer_skip_masked" in ast.unparse(i.test)]
-        body_src = "\n".join(ast.unparse(b) for i in under for b in i.body)
+        body_src = "\n".join(
+            ast.unparse(b) for test, body in branches if "depformer_skip_masked" in ast.unparse(test) for b in body
+        )
         ck(
             marker in body_src and src.count(marker) == body_src.count(marker),
             f"{rel}: the fast forward ({marker!r}) only under `if depformer_skip_masked`",

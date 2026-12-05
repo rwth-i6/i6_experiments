@@ -137,8 +137,17 @@ _env = dict(os.environ)
 os.environ["TMPDIR"] = _scratch
 try:
     _staged = NoisePool(pool_dir, sample_rate=24000)
+    # The copy runs in a background thread (the constructor never waits for it) and a file is named
+    # ``<name>.arrow.<identity tag>``: wait for it, then the reads must have switched to the node-local copies.
+    _lazy = _staged._lazy
+    assert _lazy is not None and _lazy._stager is not None, "no background staging thread was started"
+    _lazy._stager.join(120)
+    assert not _lazy._stager.is_alive(), "background staging did not finish"
+    _lazy._switch_if_staged()
     _copies = os.listdir(os.path.join(_scratch, noise_stage_label(pool_dir)))
-    assert [f for f in _copies if f.endswith(".arrow")], f"nothing staged: {_copies}"
+    _done = [f for f in _copies if ".arrow." in f and not f.endswith((".lock", ".tmp"))]
+    assert _done, f"nothing staged: {_copies}"
+    assert all(_lazy._local), f"reads did not switch to the node-local copies: {_lazy._local}"
     assert all(np.array_equal(_pool[i], _staged[i]) for i in range(len(_pool))), "staged pool serves different clips"
     os.environ["TMPDIR"] = "/nonexistent-scratch"  # no node-local disk -> read in place, never raise
     _fallback = NoisePool(pool_dir, sample_rate=24000)
