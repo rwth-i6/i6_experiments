@@ -9,7 +9,8 @@ Wired into Sisyphus mirroring ``fdb.py``. The coupling between our model code an
 **file-based submission contract** (stereo audio L=user / R=model + a per-round ``round_start.json``)
 defined in ``mtr.conventions`` -- any backend plugs in unchanged and the benchmark's own ``Eval/*``
 scripts are reused as-is. Both the driver and the eval runner run as subprocess scripts under
-``mtr.*`` with PYTHONPATH = ``speech_llm/full_duplex`` (the moshi_family seam).
+``mtr.*`` with PYTHONPATH = ``speech_llm/full_duplex`` (the moshi_family seam). The stored submission is that
+file tree packed into one arrow dataset (``file_tree_store``, since 2026-12-06); the runners get it unpacked.
 
 Jobs:
   * ``MTRDownload``        -- fetch the HF dataset (data + Eval code) once.
@@ -48,6 +49,13 @@ def _pythonpath_env() -> dict:
     pp = _moshi_family_pythonpath()
     env["PYTHONPATH"] = prepend_pythonpath(pp, env.get("PYTHONPATH"))
     return env
+
+
+def _empty_dir(path: str) -> None:
+    """Remove everything inside ``path`` (a job's own output dir, before a retry rewrites it); ``path`` stays."""
+    for name in os.listdir(path):
+        p = os.path.join(path, name)
+        shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.remove(p)
 
 
 #: The dataset revision and code commit our outputs hold (read from the finished downloads, 2026-10-29).
@@ -106,9 +114,7 @@ class MTRCodeDownload(Job):
         tmp = out + ".gitclone"
         # a failed earlier attempt leaves a partial clone (git refuses an existing dir) or a half-moved output
         shutil.rmtree(tmp, ignore_errors=True)
-        for name in os.listdir(out):
-            p = os.path.join(out, name)
-            shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.remove(p)
+        _empty_dir(out)
         subprocess.run(["git", "clone", self.repo_url, tmp], check=True)
         subprocess.run(["git", "-C", tmp, "checkout", "-q", self.commit], check=True)
         head = subprocess.run(
@@ -123,6 +129,11 @@ class MTRCodeDownload(Job):
 class MTRDuplexInference(Job):
     """Run a backend's multi-round driver (``mtr.driver``) over one dimension+scenario shard ->
     stereo submission dir (L=user / R=model + ``round_start.json``).
+
+    Since 2026-12-06 the driver writes the submission into node-local scratch and ``out_dir`` is that tree packed into
+    one arrow dataset (``file_tree_store.pack_tree``, files byte for byte): ~1,000 audio files per submission cost
+    ~1,000 inodes on the inode-bound ``/hpcwork/p0023999``. Older outputs are plain dirs of ``.wav`` / ``.flac`` (and
+    ``turn<N>/*.mp3``); ``MTRDuplexEval`` reads all of them through ``tree_root``.
 
     Backend identity is passed as *hashable* primitives (not the ``BackendSpec``, whose callables
     don't hash): ``inference_venv`` (interpreter ``tk.Path``), ``mtr_backend`` (driver backend id),
@@ -191,6 +202,12 @@ class MTRDuplexInference(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def run(self):
+        from .humdial import _fresh_scratch
+        from .lib.file_tree_store import pack_tree
+        from .speech_inference import SpeechInference
+
+        # node-local (the driver does not resume, so a retry loses nothing); packed into out_dir at the end
+        scratch = _fresh_scratch(SpeechInference._scratch("mtr_submission"))
         cmd = [
             self.inference_venv.get(),  # Variable: read the python path string (not the variable file path)
             "-m",
@@ -202,7 +219,7 @@ class MTRDuplexInference(Job):
             "--scenario",
             self.scenario,
             "--out_dir",
-            self.out_dir.get_path(),
+            str(scratch),
             "--shard",
             str(self.shard),
             "--num_shards",
@@ -229,10 +246,18 @@ class MTRDuplexInference(Job):
             print("[mtr-inference]", " ".join(full), flush=True)
             subprocess.run(full, env=env, check=True)
 
-        # retrieval_llm unset -> _drive((), None) runs the driver once (unchanged). MoshiRAG brings up
-        # the vLLM retrieval server on GPU0 and pins the driver (+ its reference encoder) to GPU1,
-        # passing --llm_base_url/--llm_model_name through to mtr.driver.
-        run_with_optional_retrieval(self, _drive)
+        try:
+            # retrieval_llm unset -> _drive((), None) runs the driver once (unchanged). MoshiRAG brings up
+            # the vLLM retrieval server on GPU0 and pins the driver (+ its reference encoder) to GPU1,
+            # passing --llm_base_url/--llm_model_name through to mtr.driver.
+            run_with_optional_retrieval(self, _drive)
+
+            out = self.out_dir.get_path()
+            _empty_dir(out)  # an earlier attempt's output (loose files before 2026-12-06): this run replaces it
+            n = pack_tree(scratch, out)
+            print(f"[mtr-inference] packed {n} files of {scratch} into {out}", flush=True)
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
 
 
 #: The MTR scoring protocol the graph declares. 1 = what every published MTR number used (the original hashes): CF ASR
@@ -307,6 +332,17 @@ class MTRDuplexEval(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def run(self):
+        from .lib.file_tree_store import tree_root
+
+        # The runners read the audio as files: a packed submission (MTRDuplexInference since 2026-12-06) is unpacked
+        # to node-local temp for this run, an older plain dir (loose .wav or .flac, DQ's turn<N>/*.mp3) read in place.
+        with tree_root(self.submission_dir.get_path(), name="submission") as sub:
+            cmd = self._runner_cmd(sub)
+            print("[mtr-eval]", " ".join(cmd), flush=True)
+            subprocess.run(cmd, env=_pythonpath_env(), check=True)
+
+    def _runner_cmd(self, sub: str) -> list[str]:
+        """The ``mtr.*`` runner command over the submission dir ``sub``."""
         if self._asr_only:
             # IF/Safety -> asr_runner (per-round user/model text); Dialogue Quality -> dq_asr_runner
             # (per-turn channel-zero + merged time-tagged transcript, needs the turn-mask data).
@@ -316,7 +352,7 @@ class MTRDuplexEval(Job):
                     "-m",
                     "mtr.dq_asr_runner",
                     "--submission_dir",
-                    self.submission_dir.get_path(),
+                    sub,
                     "--mtr_data",
                     self.mtr_data.get_path(),
                     "--out_file",
@@ -330,7 +366,7 @@ class MTRDuplexEval(Job):
                     "-m",
                     "mtr.asr_runner",
                     "--submission_dir",
-                    self.submission_dir.get_path(),
+                    sub,
                     "--out_file",
                     self.out_file.get_path(),
                     "--whisper_model",
@@ -342,7 +378,7 @@ class MTRDuplexEval(Job):
                 "-m",
                 "mtr.eval_runner",
                 "--submission_dir",
-                self.submission_dir.get_path(),
+                sub,
                 "--mtr_data",
                 self.mtr_data.get_path(),
                 "--mtr_code",
@@ -360,8 +396,7 @@ class MTRDuplexEval(Job):
             ]
             if getattr(self, "redetect_pause", False):
                 cmd.append("--redetect_pause")
-        print("[mtr-eval]", " ".join(cmd), flush=True)
-        subprocess.run(cmd, env=_pythonpath_env(), check=True)
+        return cmd
 
 
 # --------------------------------------------------------------------------------------------------

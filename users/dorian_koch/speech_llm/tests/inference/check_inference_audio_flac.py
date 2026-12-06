@@ -5,7 +5,12 @@ Since 2026-12-06 (new runs only, no hash moves; new behaviour must exactly match
      ``storage="wav"`` too, where it wrote loose ``<i>.wav`` / ``<i>.txt``;
   2. the MFDB packed tree (``file_tree_store.pack_tree``) stores a PCM_16 ``.wav`` as FLAC + the WAV bytes around its
      samples, and every unpack rebuilds the file byte for byte;
-  3. MTR-DuplexBench submissions (``mtr.conventions.write_stereo``) are ``.flac``, not ``.wav``.
+  3. MTR-DuplexBench submissions (``mtr.conventions.write_stereo``) are ``.flac``, not ``.wav``;
+  4. (2026-12-06, later) ``MTRDuplexInference`` stores the submission dir packed (``file_tree_store.pack_tree``: the
+     stereo files, ``round_start.json`` and DQ's ``turn<N>/*.mp3``), and ``MTRDuplexEval`` unpacks it for the runners.
+     ``check_mtr_jobs`` runs both real jobs (the real ``mtr.driver`` with a fake model, the real runners with a fake
+     whisper_timestamped whose segments depend on the exact samples) on real MTR data, CF pause / Safety / DQ, and
+     needs the same scores from the old loose-WAV, the loose-FLAC and the packed submission.
 Drives the real writers (``SpeechInference.run`` with a stub offline driver, ``_run_fdb`` on real FDB data with a stub
 driver and ASR, ``write_stereo`` at the driver's file names) and the real readers on the old and the new output:
 ``clip_store.open_clips``, ``worker_io.open_clips``, ``MonologueTranscription``, both VoiceBench readers (the response
@@ -54,7 +59,6 @@ datasets.disable_progress_bars()
 SR = 24000
 FTS_SCRIPT = f"{SETUP}/recipe/i6_experiments/users/dorian_koch/speech_llm/lib/file_tree_store.py"
 FDB_DATA = "/home/tt201262/setups/2026-01-speech-llm/projects/Full-Duplex-Bench/v1_v1.5/dataset/v1.0"
-
 # Copies each input wav to its output (PCM_16, as the real drivers write) plus a monologue <i>.txt.
 STUB_DRIVER = r"""
 import argparse, json, os, shutil
@@ -430,6 +434,155 @@ def check_mtr(root: Path, fails: list) -> None:
     print(f"mtr: {len(res['new'])} FLAC submission files read like their WAVs")
 
 
+_MTR_WORK = "/home/tt201262/setups/2026-01-speech-llm/work/i6_experiments/users/dorian_koch/speech_llm/mtr_duplexbench"
+MTR_DATA = f"{_MTR_WORK}/MTRDownload.BHmhtm2is0eK/output/mtr_duplexbench"
+MTR_CODE = f"{_MTR_WORK}/MTRCodeDownload.YewWNMmZZq82/output/mtr_code"
+
+# ``python -m mtr.driver ...`` as MTRDuplexInference runs it: the real driver with a fake model (its reply is the
+# user channel delayed 0.5 s and halved). MTR_STUB_SUFFIX=.wav writes the pre-2026-12-06 submission.
+STUB_MTR_DRIVER = r"""
+import os, sys
+import numpy as np
+from mtr import conventions as C, driver
+if os.environ.get("MTR_STUB_SUFFIX"):
+    C.STEREO_SUFFIX = os.environ["MTR_STUB_SUFFIX"]
+class Fake:
+    sample_rate, device = 24000, "cpu"
+    def reply(self, pcm):
+        return (0.5 * np.roll(pcm, 12000)).astype(np.float32)
+driver.load_model = lambda *a, **k: Fake()
+assert sys.argv[1:3] == ["-m", "mtr.driver"], sys.argv
+sys.argv = ["mtr.driver"] + sys.argv[3:]
+driver.main()
+"""
+
+# ``python -m mtr.<runner> ...`` as MTRDuplexEval runs it, with whisper_timestamped faked (FAKE_WHISPER_TS).
+STUB_MTR_EVAL = r"""
+import os, runpy, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_modules"))
+assert sys.argv[1] == "-m", sys.argv
+mod = sys.argv[2]
+sys.argv = [mod] + sys.argv[3:]
+runpy.run_module(mod, run_name="__main__", alter_sys=True)
+"""
+
+# One segment per channel whose times and text come from a digest of the exact samples: any PCM difference moves the
+# CF latency / talk-over scores and the IF/Safety/DQ transcripts.
+FAKE_WHISPER_TS = r"""
+import hashlib
+import numpy as np
+def load_model(*a, **k):
+    return object()
+def transcribe(model, ch, **kw):
+    d = hashlib.sha1(np.ascontiguousarray(ch, dtype=np.float32).tobytes()).hexdigest()[:16]
+    s = 1.0 + int(d[:4], 16) / 65536 * 10
+    words = [{"start": s, "end": s + 0.4, "text": d[:8]}, {"start": s + 0.5, "end": s + 0.9, "text": d[8:]}]
+    return {"segments": [{"start": s, "end": s + 0.9, "text": " " + d, "words": words}]}
+"""
+
+
+def _work_dir(root: Path, name: str) -> Path:
+    """A fresh ``<name>/work`` under ``root``: the cwd a job's ``run()`` gets."""
+    work = root / name / gs.JOB_WORK_DIR
+    work.mkdir(parents=True)
+    return work
+
+
+def check_mtr_jobs(root: Path, fails: list) -> None:
+    from i6_experiments.users.dorian_koch.speech_llm import mtr_duplexbench as MTR
+
+    (root / "stub" / "fake_modules").mkdir()
+    (root / "stub" / "fake_modules" / "whisper_timestamped.py").write_text(FAKE_WHISPER_TS)
+    for name, script in (("mtr_python", STUB_MTR_DRIVER), ("mtr_eval_python", STUB_MTR_EVAL)):
+        (root / "stub" / f"{name}.py").write_text(script)
+        sh = root / "stub" / name
+        sh.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{root}/stub/{name}.py" "$@"\n')
+        sh.chmod(0o755)
+    py, ev = root / "stub" / "mtr_python", root / "stub" / "mtr_eval_python"
+    # (dimension, scenario, num_shards): 2 dialogues each of real MTR data
+    cells = (("conv_features", "pause", 100), ("safety", "smooth", 50), ("dialogue_quality", "smooth", 100))
+    for dim, scen, shards in cells:
+        args = ["--mtr_data", MTR_DATA, "--dimension", dim, "--scenario", scen, "--shard", "0"]
+        args += ["--num_shards", str(shards)]
+        # 4a. the layouts written before: the driver straight into the submission dir (.wav before 2026-12-06, then
+        # .flac; DQ always turn<N>/*.mp3)
+        subs = {}
+        for layout, suffix in (("wav", ".wav"), ("flac", ".flac")):
+            if dim == "dialogue_quality" and layout == "wav":
+                continue
+            subs[layout] = root / f"mtr_{dim}_{layout}"
+            env = {**MTR._pythonpath_env(), "MTR_STUB_SUFFIX": suffix}
+            subprocess.run([py, "-m", "mtr.driver", *args, "--out_dir", subs[layout]], env=env, check=True)
+        # 4b. the real writer, over an earlier attempt's loose file
+        new = root / f"mtr_inf_{dim}" / "output" / "submission"
+        new.mkdir(parents=True)
+        (new / "dialogue_999_stale.wav").write_bytes(b"RIFF")
+        _run_jobfn(
+            MTR.MTRDuplexInference,
+            _work_dir(root, f"mtr_inf_{dim}"),
+            mtr_data=_Var(MTR_DATA),
+            dimension=dim,
+            inference_venv=_Var(py),
+            mtr_backend="moshi",
+            hf_repo="stub",
+            scenario=scen,
+            shard=0,
+            num_shards=shards,
+            overlay=None,
+            lora_rank=None,
+            lora_scaling=2.0,
+            retrieval_llm=None,
+            rqmt={},
+            engine_version=2,
+            batch_size=1,
+            out_dir=_Var(new),
+        )
+        subs["packed"] = new
+        loose = [p.name for p in new.rglob("*") if p.suffix in (".wav", ".flac", ".mp3", ".json")]
+        loose = [n for n in loose if n not in ("dataset_info.json", "state.json")]
+        if not FTS.is_tree_dataset(new) or loose:
+            fails.append(f"mtr {dim}: the submission is not one packed tree (loose files {loose[:3]})")
+            continue
+        flac_tree = _tree_bytes(subs["flac"])
+        with FTS.tree_root(new) as r:
+            got = _tree_bytes(Path(r))
+        if got != flac_tree:
+            fails.append(f"mtr {dim}: the packed tree is not byte-identical to the driver's files")
+        if "wav" in subs:
+            for rel, data in flac_tree.items():
+                if rel.endswith(".flac"):
+                    a, b = _int16(subs["wav"] / (rel[: -len(".flac")] + ".wav")), _int16(data)
+                    if a[1] != b[1] or not np.array_equal(a[0], b[0]):
+                        fails.append(f"mtr {dim}: {rel} does not hold the old WAV's int16 PCM")
+                        break
+        # 4c. the real reader job on every layout: same scores / transcripts
+        outs = {}
+        for layout, sub in subs.items():
+            out = root / f"mtr_eval_{dim}_{layout}.json"
+            _run_jobfn(
+                MTR.MTRDuplexEval,
+                _work_dir(root, f"mtr_eval_{dim}_{layout}"),
+                submission_dir=_Var(sub),
+                mtr_data=_Var(MTR_DATA),
+                mtr_code=_Var(MTR_CODE),
+                eval_venv=_Var(ev),
+                dimension=dim,
+                scenario=scen,
+                whisper_model="medium.en",
+                rqmt={},
+                code_version=1,
+                redetect_pause=dim == "conv_features",
+                _asr_only=dim != "conv_features",
+                out_file=_Var(out),
+            )
+            outs[layout] = json.loads(out.read_text())
+        rows = outs["packed"]["per_round"] if dim == "conv_features" else outs["packed"]
+        if not rows or any(v != outs["packed"] for v in outs.values()):
+            sizes = {k: len(json.dumps(v)) for k, v in outs.items()}
+            fails.append(f"mtr {dim}: MTRDuplexEval output differs by layout or is empty (json sizes {sizes})")
+        print(f"mtr {dim}: {len(flac_tree)} files packed into {len(list(new.iterdir()))}; eval equal on {list(outs)}")
+
+
 def run_all() -> list:
     fails = []
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
@@ -438,7 +591,7 @@ def run_all() -> list:
         (root / "stub").mkdir()
         (root / "stub" / "driver.py").write_text(STUB_DRIVER)
         os.environ["TMPDIR"] = str(root / "node_tmpdir")
-        for check in (check_knowledge, check_fdb, check_mtr):
+        for check in (check_knowledge, check_fdb, check_mtr, check_mtr_jobs):
             try:
                 check(root, fails)
             except Exception as e:  # noqa: BLE001  (a crash is a failure too, reported with the others)
@@ -490,6 +643,15 @@ def mutants():
         "MTR: asr_runner parses .wav names only",
         patched(asr_runner, "_FNAME_RE", __import__("re").compile(r"dialogue_(.+)_round_(\d+)_(.+)\.wav")),
     )
+    from i6_experiments.users.dorian_koch.speech_llm import mtr_duplexbench as MTR
+
+    yield "MTR inference: the driver's files copied, not packed", source_mutant(
+        MTR.MTRDuplexInference, "run", "n = pack_tree(scratch, out)",
+        "n = len(os.listdir(shutil.copytree(scratch, out, dirs_exist_ok=True)))")  # fmt: skip
+    yield "MTR inference: an earlier attempt's files kept", source_mutant(
+        MTR.MTRDuplexInference, "run", "_empty_dir(out)  #", "(out)  #")  # fmt: skip
+    yield "MTR eval: the packed dir handed to the runners", source_mutant(
+        MTR.MTRDuplexEval, "run", "_runner_cmd(sub)", "_runner_cmd(self.submission_dir.get_path())")  # fmt: skip
 
 
 def main():
