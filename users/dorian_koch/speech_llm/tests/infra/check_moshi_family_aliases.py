@@ -9,7 +9,7 @@ CAN FAIL: a finder whose ``exec_module`` leaves the alias name in ``__name__`` (
 
 Run from the setup root (setup venv, CPU, ~1 min):
     CUDA_HOME=/usr .venv/bin/python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_moved_module_aliases.py
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_moshi_family_aliases.py
 """
 
 import os
