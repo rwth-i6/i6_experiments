@@ -21,7 +21,7 @@ import os
 import time
 from pathlib import Path
 
-from .lib.clip_store import is_clip_dataset, merge_clip_datasets, open_clips
+from .lib.clip_store import is_clip_dataset, merge_clip_datasets, open_clips, write_clips_merged
 from .common import (
     add_torchcodec_to_env,
     merge_jsonl_parts,
@@ -455,15 +455,22 @@ class MergeMoshiOutputsViaSymlinks(Job):
         yield Task("merge", mini_task=True)
 
     def merge(self):
+        """All shards arrow: one store linking theirs; mixed layouts: one copied store; all loose wavs: symlinks."""
         out = self.out_merged.get()
         # Arrow shards concatenate into one dataset. The symlink path below spends one inode PER
         # CLIP a second time, so a sharded 1000-clip benchmark cost ~2000 inodes just to be
         # readable as a single dir -- on a shared /hpcwork volume whose binding limit is inodes.
         # Concatenation costs a handful of files no matter how many shards.
         srcs = [d.get() for d in self.in_dirs]
-        if srcs and is_clip_dataset(srcs[0]):
+        arrow = [is_clip_dataset(s) for s in srcs]
+        if srcs and all(arrow):
             # zero-copy: links to the shard jobs' arrow files (the same dataset; 2026-10-16, check_zero_copy_merge)
             merge_clip_datasets(out, srcs, link=True)
+            return
+        if any(arrow):
+            # loose-wav shards finished before 2026-12-06 beside shards packed since (SpeechInference writes a clip
+            # store under either storage): copy all into one store
+            write_clips_merged(out, srcs)
             return
         os.makedirs(out, exist_ok=True)
         for in_dir in self.in_dirs:
@@ -1148,7 +1155,8 @@ def knowledge_benchmark_py(
             Do not "tidy them up" -- deleting a pin re-runs that benchmark. New tags inherit ``"hf"``
             and should simply not mention storage. Note the ``SpeechInference``/TTS **jobs** still
             default to ``"wav"`` for the same reason: constructing one directly without the kwarg
-            must keep its hash.
+            must keep its hash. Since 2026-12-06 the reply stage writes the arrow store under either value
+            (a run()-side change); only the question TTS still writes loose wavs under ``"wav"``.
         ffmpeg_path: our own ``InstallFFmpeg`` build, handed to the question-TTS job so torchcodec
             can load without the NODE providing FFmpeg. With this (plus nvidia-npp-cu12 in the
             venv) the job no longer needs ``requires: ["system_ffmpeg"]`` and stops being pinned to

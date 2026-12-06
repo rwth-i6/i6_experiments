@@ -2,8 +2,9 @@
 
 Reuses the same faster-whisper + Silero-VAD approach as our WhisperTranscription worker (strips trailing
 silence so Whisper doesn't hallucinate on the digital silence after the reply). Emits, per index `i` that
-has a `{i}.wav` reply, one line: `{**non_audio_fields(ref_ds[i]), 'response': transcript}` — VoiceBench's
-exact schema, consumed unchanged by their scorers.
+has a reply (a `{i}.wav`, or row `i` of an arrow clip store: `worker_io.open_clips`), one line:
+`{**non_audio_fields(ref_ds[i]), 'response': transcript}` — VoiceBench's exact schema,
+consumed unchanged by their scorers.
 """
 
 import argparse
@@ -15,17 +16,17 @@ from datasets import load_from_disk
 from faster_whisper import BatchedInferencePipeline, WhisperModel
 
 try:
-    from ..worker_io import TARGET_SR, load_audio, write_progress
+    from ..worker_io import TARGET_SR, load_audio, open_clips, write_progress
 except ImportError:  # run as a script under the job venv: the shared helpers sit one level up, in workers/
     import sys
 
     sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from worker_io import TARGET_SR, load_audio, write_progress
+    from worker_io import TARGET_SR, load_audio, open_clips, write_progress
 
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--in_dir", required=True, help="Directory of model reply wavs ({i}.wav)")
+    p.add_argument("--in_dir", required=True, help="Model replies: a dir of {i}.wav or an arrow clip store")
     p.add_argument("--ref_ds", required=True, help="HF dataset of non-audio VoiceBench fields (index-aligned)")
     p.add_argument("--out_jsonl", required=True)
     p.add_argument("--model_size", default="large-v3-turbo")
@@ -43,9 +44,8 @@ def main():
     batched = BatchedInferencePipeline(model)
 
     ref_ds = load_from_disk(args.ref_ds)
-    valid = [
-        (i, ex) for i, ex in enumerate(ref_ds) if os.path.exists(os.path.join(args.in_dir, f"{i}.wav")) and mine(i)
-    ]
+    clips = open_clips(args.in_dir)
+    valid = [(i, ex) for i, ex in enumerate(ref_ds) if i in clips and mine(i)]
     print(f"Transcribing {len(valid)}/{len(ref_ds)} replies", flush=True)
 
     n = 0
@@ -55,7 +55,7 @@ def main():
     with open(args.out_jsonl, "w") as f, open(args.out_jsonl + ".idx", "w") as idx:
         for i, example in valid:
             idx.write(f"{i}\n")
-            audio = load_audio(os.path.join(args.in_dir, f"{i}.wav"))
+            audio = load_audio(clips[i])
             if audio.size < TARGET_SR // 100:
                 text = ""  # silent reply -> empty hypothesis (a benchmark miss), don't feed whisper garbage
             else:

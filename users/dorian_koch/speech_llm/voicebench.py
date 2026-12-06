@@ -36,6 +36,7 @@ from .knowledge_benchmark import (
     resolve_personaplex_weights,
     sharded_knowledge_inference,
 )
+from .lib.clip_store import open_clips
 from .speech_backends import MOSHI_BACKEND, offline_routing_kwargs
 from .hashing.label_free_hash import label_free_hash
 
@@ -287,9 +288,10 @@ def _inference_out_dir(
 
 class VoiceBenchMonologueResponses(Job):
     """Assemble VoiceBench's response JSONL from the model's INNER-MONOLOGUE TEXT (`<i>.txt` dumped by
-    moshi_engine.run_pairs) as the `response`, instead of ASR-of-reply -- matches the VoiceBench PAPER
-    protocol ("assess text responses, not speech transcription") + official src/models/moshi.py. Same
-    schema as VoiceBenchResponses ({**non_audio_fields, 'response': text}), index-aligned to out_ref.
+    moshi_engine.run_pairs, or the clip store's monologue column) as the `response`, instead of ASR-of-reply --
+    matches the VoiceBench PAPER protocol ("assess text responses, not speech transcription")
+    + official src/models/moshi.py.
+    Same schema as VoiceBenchResponses ({**non_audio_fields, 'response': text}), index-aligned to out_ref.
     Light CPU mini_task (no GPU / no ASR). moshi-family only (needs the run_pairs text dump)."""
 
     def __init__(self, *, in_dir: tk.Path, ref_ds: tk.Path, model_tag: str, subset: str):
@@ -304,19 +306,17 @@ class VoiceBenchMonologueResponses(Job):
 
     def run(self):
         import json
-        import os
         from datasets import load_from_disk
 
         ref = load_from_disk(self.ref_ds.get())
-        in_dir = self.in_dir.get()
+        clips = open_clips(self.in_dir.get())  # either layout: <i>.txt files or the store's monologue column
         n = empty = 0
         with open(self.out_jsonl.get(), "w") as f:
             for i, ex in enumerate(ref):
-                p = os.path.join(in_dir, f"{i}.txt")
-                mono = ""
-                if os.path.exists(p):
-                    with open(p, encoding="utf-8") as g:
-                        mono = g.read().strip()
+                try:
+                    mono = (clips.sidecar(i, "monologue") or "").strip()
+                except KeyError:  # arrow store without a row i
+                    mono = ""
                 if not mono:
                     empty += 1
                 row = {k: ex[k] for k in ex}

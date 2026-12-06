@@ -348,7 +348,7 @@ class ResolveOverlayCheckpoint(Job):
 _MIN_SCRATCH_BYTES = 20 * 1024**3
 
 
-#: storage="hf" reply scratch, packed into output/ at the end: node-local for an offline driver (``_scratch``), else
+#: knowledge-mode reply scratch, packed into output/ at the end: node-local for an offline driver (``_scratch``), else
 #: in the task's cwd (the job's work/ dir)
 CLIP_SCRATCH = "clip_scratch"
 #: The clip count of a node-local reply scratch, mirrored into the job's work/ dir (one small file) so the manager on
@@ -418,7 +418,7 @@ class SpeechInference(BackendInferenceMixin, Job):
     """Unified speech-LLM inference for the knowledge benchmark and Full-Duplex-Bench.
 
     ``mode="knowledge"``: enumerate ``*.wav`` in ``in_dir`` (optionally sharded ``[shard::num_shards]``),
-        produce one reply ``<name>.wav`` in ``out_dir``.
+        produce one reply per clip, packed into ``out_dir`` as one arrow clip store (``clip_store``, exact FLAC).
     ``mode="fdb"``: enumerate the FDB dataset clips for ``fdb_task`` into a manifest, produce
         ``<ind>/output.wav`` in ``out_dir``, then score with the benchmark's NeMo ASR.
     """
@@ -448,10 +448,9 @@ class SpeechInference(BackendInferenceMixin, Job):
         # transcription/grading/eval) after a lib-code fix that is NOT part of the hash. Excluded
         # at the default (1) so it is a no-op until bumped.
         "code_version": 1,
-        # Clip storage layout for knowledge mode: "wav" writes one reply <i>.wav (the original),
-        # "hf" writes a single arrow dataset. Excluded at the "wav" default so no existing job
-        # re-hashes. fdb mode ignores it -- its nested <ind>/output.wav layout is read directly by
-        # the benchmark's NeMo ASR, which we do not own.
+        # Clip storage layout for knowledge mode: "wav" wrote one reply <i>.wav, "hf" one arrow dataset. Since
+        # 2026-12-06 both write the arrow clip store (exact FLAC), a run()-side change: the knob only keeps hashes.
+        # Excluded at the "wav" default so no existing job re-hashes. fdb mode ignores it.
         "storage": "wav",
         # (fdb mode: since 2026-10-14 the output is ALWAYS a packed tree, file_tree_store; that is a run()-side
         # change with no knob, so no hash moves -- see _run_fdb.)
@@ -579,7 +578,7 @@ class SpeechInference(BackendInferenceMixin, Job):
             )
 
         assert storage in ("wav", "hf"), f"storage must be 'wav' or 'hf', got {storage!r}"
-        # fdb mode keeps "wav" here so no hash moves; its output layout is fixed in _run_fdb (a packed tree).
+        # Hash only (see __sis_hash_exclude__): every knowledge run packs a clip store, fdb mode a packed tree (_run_fdb).
         self.storage = storage if mode == "knowledge" else "wav"
         self.out_dir = self.output_path("speech_output", directory=True)
 
@@ -625,7 +624,7 @@ class SpeechInference(BackendInferenceMixin, Job):
         return self.venv_python_path.get() if self.venv_python_path is not None else None
 
     # --- Sisyphus observability (manager-side, runtime-only -> no hash change). Knowledge mode
-    # only: it writes a flat ``<i>.wav`` per input so one scandir counts progress. FDB writes
+    # only: its scratch holds a flat ``<i>.wav`` per input so one scandir counts progress. FDB writes
     # nested ``<ind>/output.wav`` (and is single-shard/fast), so no progress estimate there. ---
     @staticmethod
     def _count_wavs(d: str) -> int:
@@ -636,12 +635,12 @@ class SpeechInference(BackendInferenceMixin, Job):
             return 0
 
     def _progress_dir(self) -> str:
-        """Where clips are accumulating right now: under storage="hf" the scratch ``run`` packs at the end."""
+        """Where clips are accumulating right now: the scratch ``run`` packs at the end (output/ for a run started
+        before 2026-12-06 with storage="wav", which wrote its wavs there)."""
         from sisyphus import global_settings as gs
 
-        if self.storage == "hf":
-            return os.path.join(self._sis_path(gs.JOB_WORK_DIR), CLIP_SCRATCH)
-        return self.out_dir.get_path()
+        scratch = os.path.join(self._sis_path(gs.JOB_WORK_DIR), CLIP_SCRATCH)
+        return scratch if os.path.isdir(scratch) else self.out_dir.get_path()
 
     def _done_clips(self) -> int:
         """Clips written so far: the run's mirrored count (node-local scratch), else the wavs in ``_progress_dir``."""
@@ -719,7 +718,7 @@ class SpeechInference(BackendInferenceMixin, Job):
         return p
 
     def _run_knowledge(self):
-        """One reply per question clip of this shard, packed (storage="hf") into one arrow dataset in output/.
+        """One reply per question clip of this shard, packed into one arrow dataset in output/ (either ``storage``).
 
         The driver / streaming path still writes loose wavs, but into a scratch dir that is packed and dropped at the
         end, so every offline driver (and its job venv) stays untouched while the durable output costs ~3 inodes
@@ -730,12 +729,11 @@ class SpeechInference(BackendInferenceMixin, Job):
         node-local loses nothing. The streaming path keeps its scratch in the work dir (a retry resumes from it)."""
         final_dir = Path(self.out_dir.get())
         offline = self.offline_script is not None or self.offline_module is not None
-        if self.storage != "hf":
-            out_dir = final_dir
-        elif offline:
-            out_dir = self._scratch(CLIP_SCRATCH)
-        else:
-            out_dir = Path(CLIP_SCRATCH).absolute()
+        out_dir = self._scratch(CLIP_SCRATCH) if offline else Path(CLIP_SCRATCH).absolute()
+        if final_dir.is_dir() and any(final_dir.iterdir()) and not is_clip_dataset(final_dir):
+            # loose wavs of a storage="wav" run interrupted before 2026-12-06 (that path never resumed): start over
+            print(f"[clips] dropping the partial loose-wav output of an earlier attempt in {final_dir}", flush=True)
+            shutil.rmtree(final_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         final_dir.mkdir(parents=True, exist_ok=True)
 
@@ -779,7 +777,7 @@ class SpeechInference(BackendInferenceMixin, Job):
             plan = self._driver_shards()
             # The prefix semantics of max_clips hold per driver; a GPU fan-out would take N per sub-shard.
             assert len(plan) == 1 or getattr(self, "max_clips", None) is None, "max_clips needs a 1-GPU job"
-            stop_mirror = _mirror_progress(out_dir) if self.storage == "hf" else None
+            stop_mirror = _mirror_progress(out_dir)
             try:
                 if len(plan) == 1:
                     shard, num_shards, _env = plan[0]
@@ -791,8 +789,7 @@ class SpeechInference(BackendInferenceMixin, Job):
                     # cwd stays the job dir: the drivers' paths are job-relative
                     run_cmds_per_gpu(workers, log_label="offline driver", worker_cwd=False)
             finally:
-                if stop_mirror is not None:
-                    stop_mirror()
+                stop_mirror()
             self._pack_clips(out_dir, final_dir)
             return
         wav_files = sorted(in_path.glob("*.wav"))
@@ -820,9 +817,7 @@ class SpeechInference(BackendInferenceMixin, Job):
         return args
 
     def _pack_clips(self, scratch: Path, final_dir: Path) -> None:
-        """Under storage="hf", fold the scratch wavs (+ monologue/trace sidecars) into one dataset."""
-        if self.storage != "hf":
-            return
+        """Fold the scratch wavs (+ monologue/trace sidecars) into one dataset (exact FLAC rows: ``write_clips``)."""
         clips = open_clips(scratch)
         # Zero clips means the run produced nothing -- almost always an empty/missing input rather
         # than a model that legitimately said nothing for every single prompt. Writing an empty

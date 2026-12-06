@@ -233,6 +233,9 @@ class _WavDirClips(Mapping):
                 if m:
                     self._index[int(m.group(1))] = entry.path
 
+    def __contains__(self, key):
+        return int(key) in self._index  # Mapping's default reads the wav
+
     def __getitem__(self, key):
         import soundfile as sf
 
@@ -262,6 +265,9 @@ class _ArrowClips(Mapping):
 
         self._ds = load_from_disk(str(path))
         self._row_of = {int(v): row for row, v in enumerate(self._ds[COL_INDEX])}
+
+    def __contains__(self, key):
+        return int(key) in self._row_of  # Mapping's default decodes the clip
 
     def __getitem__(self, key):
         row = self._ds[self._row_of[int(key)]]
@@ -337,6 +343,24 @@ def materialise_clips(src, out_dir) -> None:
             mono = row[COL_MONOLOGUE]
             if mono is not None and str(mono):
                 (out_dir / f"{i}.txt").write_text(str(mono))
+
+
+def write_clips_merged(out_path, in_paths) -> None:
+    """One clip store at ``out_path`` holding the clips and sidecars of ``in_paths``, each in either layout (a copy).
+
+    For shard sets of mixed layout, which ``merge_clip_datasets`` (arrow only) cannot link. Raises on an index two
+    shards share (``write_clips``).
+    """
+    stores = [open_clips(p) for p in in_paths]
+    side = {"monologue": {}, "trace": {}}
+    for clips in stores:
+        for i in clips:
+            for kind, got in side.items():
+                text = clips.sidecar(i, kind)
+                if text is not None:
+                    got[i] = text
+    items = ((i, *clips[i]) for clips in stores for i in clips)
+    write_clips(out_path, items, monologues=side["monologue"], traces=side["trace"])
 
 
 def _as_declared(ds):

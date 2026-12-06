@@ -7,7 +7,9 @@ unmodified. As files it costs ~6 inodes per item, ~1,300 per task -- 306K inodes
 ~3, and every reader gets a real directory back for the duration of its run (``tree_root``).
 
 Layout: one row per regular file, ``relpath`` (POSIX, relative to the tree root) and ``data`` (the file's bytes,
-verbatim). Bytes, not decoded audio: unpacking reproduces every file byte for byte, so the benchmark code sees exactly
+verbatim). Since 2026-12-06 a PCM_16 ``.wav`` is stored as exact FLAC instead (``data`` = the FLAC, ``wav_head`` /
+``wav_tail`` = the WAV bytes around its sample data; null on verbatim rows and absent in older trees), only when it
+rebuilds byte for byte. Either way unpacking reproduces every file byte for byte, so the benchmark code sees exactly
 what it would have seen on the original tree. Directories are implied by the paths (an empty directory is not
 representable; ``pack_tree`` refuses one rather than dropping it silently).
 
@@ -23,14 +25,25 @@ bytes on 2026-10-13, and the MFDB eval only failed much later, in another job. P
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
+try:
+    from ..workers.clip_codec import wav_to_flac
+except ImportError:  # run as a script (``python file_tree_store.py unpack``: evalstats, guards): no package
+    sys.path.append(str(Path(__file__).resolve().parent.parent / "workers"))
+    from clip_codec import wav_to_flac
+
 COL_RELPATH = "relpath"
 COL_DATA = "data"
+#: Set only on a ``.wav`` row stored as FLAC: the file is ``wav_head`` + the FLAC's int16 frames + ``wav_tail``.
+COL_WAV_HEAD = "wav_head"
+COL_WAV_TAIL = "wav_tail"
 
 #: Bytes per staged part. Arrow's binary offsets are int32, so one chunk may not exceed 2 GiB; parts are flushed far
 #: below that, which also bounds the memory a pack holds (one part's file bytes).
@@ -66,10 +79,52 @@ def _walk(src: Path) -> list[str]:
     return out
 
 
+def _wav_data_offset(raw: bytes) -> int | None:
+    """Offset of the sample bytes in a RIFF/WAVE file (the ``data`` chunk's payload), else None."""
+    if len(raw) < 12 or raw[:4] != b"RIFF" or raw[8:12] != b"WAVE":
+        return None
+    pos = 12
+    while pos + 8 <= len(raw):
+        size = int.from_bytes(raw[pos + 4 : pos + 8], "little")
+        if raw[pos : pos + 4] == b"data":
+            return pos + 8
+        pos += 8 + size + (size & 1)
+    return None
+
+
+def _flac_frames(flac: bytes) -> bytes:
+    """The interleaved little-endian int16 frames a PCM_16 FLAC holds (a PCM_16 WAV's sample bytes)."""
+    import numpy as np
+    import soundfile as sf
+
+    x, _ = sf.read(io.BytesIO(flac), dtype="int16", always_2d=True)
+    return x.astype(np.dtype("<i2"), copy=False).tobytes()
+
+
+def wav_as_flac(raw: bytes) -> tuple[bytes, bytes, bytes] | None:
+    """``(flac, head, tail)`` with ``head + frames(flac) + tail == raw`` for a PCM_16 WAV, else None (kept verbatim)."""
+    off = _wav_data_offset(raw)
+    flac = wav_to_flac(raw) if off is not None else None
+    if flac is None:
+        return None
+    frames = _flac_frames(flac)
+    head, tail = raw[:off], raw[off + len(frames) :]
+    return (flac, head, tail) if head + frames + tail == raw else None
+
+
+def _file_bytes(row) -> bytes:
+    """A row's file bytes: ``data`` verbatim, or the WAV rebuilt from its FLAC row."""
+    head = row.get(COL_WAV_HEAD)
+    if head is None:
+        return row[COL_DATA]
+    return head + _flac_frames(row[COL_DATA]) + row[COL_WAV_TAIL]
+
+
 def pack_tree(src_dir, out_path, *, validate_json: bool = True) -> int:
     """Pack every regular file under ``src_dir`` into an arrow dataset at ``out_path``; returns the file count.
 
     ``validate_json``: ``json.loads`` every ``*.json`` first and raise naming the file (NUL holes, truncation).
+    A PCM_16 ``.wav`` is stored as exact FLAC (``wav_as_flac``), anything else verbatim.
     The dataset is re-read and compared byte for byte against the source before this returns.
     That re-read is served from the page cache, so it is not a storage check; the copy to ``out_path`` is verified
     uncached and recorded in ``SHA256SUMS`` (``output_checksums``).
@@ -93,14 +148,21 @@ def pack_tree(src_dir, out_path, *, validate_json: bool = True) -> int:
         if bad:
             raise ValueError(f"{len(bad)} invalid json file(s) under {src}: {bad[:5]}")
 
-    features = Features({COL_RELPATH: Value("string"), COL_DATA: Value("binary")})
+    features = Features(
+        {
+            COL_RELPATH: Value("string"),
+            COL_DATA: Value("binary"),
+            COL_WAV_HEAD: Value("binary"),
+            COL_WAV_TAIL: Value("binary"),
+        }
+    )
     out_path = str(out_path)
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
     # Staging honours $TMPDIR (node-local on SLURM): the parts never land on the volume being written to.
     tmpdir = tempfile.mkdtemp(prefix="pack_tree.")
     loaded = []
     try:
-        parts, rows, used = [], {COL_RELPATH: [], COL_DATA: []}, 0
+        parts, rows, used = [], {c: [] for c in features}, 0
 
         def flush():
             nonlocal rows, used
@@ -108,14 +170,18 @@ def pack_tree(src_dir, out_path, *, validate_json: bool = True) -> int:
                 part = os.path.join(tmpdir, f"part{len(parts):05d}")
                 Dataset.from_dict(rows, features=features).save_to_disk(part)
                 parts.append(part)
-            rows, used = {COL_RELPATH: [], COL_DATA: []}, 0
+            rows, used = {c: [] for c in features}, 0
 
         for r in rels:
             data = (src / r).read_bytes()
+            flac = wav_as_flac(data) if r.endswith(".wav") else None
+            data, head, tail = flac if flac is not None else (data, None, None)
             if used and used + len(data) > _MAX_BYTES_PER_PART:
                 flush()
             rows[COL_RELPATH].append(r)
             rows[COL_DATA].append(data)
+            rows[COL_WAV_HEAD].append(head)
+            rows[COL_WAV_TAIL].append(tail)
             used += len(data)
         if not parts:
             save_to_disk_checksummed(Dataset.from_dict(rows, features=features), out_path)
@@ -134,12 +200,13 @@ def pack_tree(src_dir, out_path, *, validate_json: bool = True) -> int:
 
 
 def iter_tree(path):
-    """Yield ``(relpath, bytes)`` for every file of a packed tree, sequentially (one row live at a time)."""
+    """Yield ``(relpath, bytes)`` for every file of a packed tree, sequentially (one row live at a time); a FLAC row
+    yields its original WAV bytes."""
     from datasets import load_from_disk
 
     ds = load_from_disk(str(path))
     for row in ds:
-        yield row[COL_RELPATH], row[COL_DATA]
+        yield row[COL_RELPATH], _file_bytes(row)
 
 
 def verify_tree(path, src_dir) -> str | None:

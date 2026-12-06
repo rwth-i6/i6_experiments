@@ -186,6 +186,9 @@
   "env": "setup",
   "graph": true
  },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_inference_audio_flac.py": {
+  "env": "setup"
+ },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_inference_progress.py": {
   "env": "setup"
  },
