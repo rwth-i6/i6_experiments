@@ -64,7 +64,8 @@ import json  # noqa: E402
 FAKE = """
 import json, os, socket, sys, time
 port = int(sys.argv[sys.argv.index("--port") + 1])
-json.dump({"TIKTOKEN_RS_CACHE_DIR": os.environ.get("TIKTOKEN_RS_CACHE_DIR")}, open(os.environ["FAKE_VLLM_OUT"], "w"))
+d = os.environ.get("TIKTOKEN_RS_CACHE_DIR")
+json.dump({"TIKTOKEN_RS_CACHE_DIR": d, "exists": bool(d) and os.path.isdir(d)}, open(os.environ["FAKE_VLLM_OUT"], "w"))
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 s.bind(("localhost", port))
@@ -92,15 +93,20 @@ def served_cache_dir(preset):
     with common.vllm_server("openai/gpt-oss-120b"):
         pass
     assert os.environ.get("TIKTOKEN_RS_CACHE_DIR") == preset, "vllm_server changed the caller's environment"
-    return json.load(open(os.environ["FAKE_VLLM_OUT"]))["TIKTOKEN_RS_CACHE_DIR"]
+    with open(os.environ["FAKE_VLLM_OUT"]) as f:
+        seen = json.load(f)
+    # tiktoken-rs never creates the dir: a missing one fails every gpt-oss request with HTTP 500
+    assert seen["exists"], f"the server started without its tiktoken-rs cache dir {seen['TIKTOKEN_RS_CACHE_DIR']!r}"
+    return seen["TIKTOKEN_RS_CACHE_DIR"]
 
 
 try:
     got = served_cache_dir(None)
     assert got == f"/tmp/tiktoken-rs-cache-{getpass.getuser()}", f"vLLM got TIKTOKEN_RS_CACHE_DIR={got!r}"
-    assert served_cache_dir("/x/job/tiktoken_rs_cache") == "/x/job/tiktoken_rs_cache", "the caller's dir was overridden"
+    job_dir = os.path.join(tempfile.mkdtemp(dir="/tmp"), "job", "tiktoken_rs_cache")  # a dir nobody created yet
+    assert served_cache_dir(job_dir) == job_dir, "the caller's dir was overridden"
 finally:
     for k, v in saved.items():
         os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-print(f"[ok] vLLM gets a per-user tiktoken-rs cache ({got}); a caller's own dir wins")
+print(f"[ok] vLLM gets a per-user tiktoken-rs cache ({got}), created before the server starts; a caller's own dir wins")
 print("\nALL CHECKS PASSED")

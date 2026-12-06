@@ -324,10 +324,12 @@ def vllm_server(
     # gpt-oss's harmony tokenizer (tiktoken-rs) caches its vocab in /tmp/tiktoken-rs-cache, one dir for every user of
     # a node: a dir another user created there refuses ours (test node 2026-11-30, HTTP 500 on every request). So a
     # per-user dir, downloaded once per node; a caller's own TIKTOKEN_RS_CACHE_DIR (HumDialJudge: per job) wins.
+    # tiktoken-rs does not create the dir: a missing one is the same HTTP 500 on every request (seen 2026-12-06).
     server_env = {
         "TIKTOKEN_RS_CACHE_DIR": os.environ.get("TIKTOKEN_RS_CACHE_DIR")
         or f"/tmp/tiktoken-rs-cache-{getpass.getuser()}"
     }
+    os.makedirs(server_env["TIKTOKEN_RS_CACHE_DIR"], exist_ok=True)
     # Tensor-parallel over every GPU the job was handed. On a 1-GPU allocation this is
     # exactly the old command; on a 4-GPU one the weights are split 4 ways, which is both faster
     # and what makes the big judges fit a 80 GB card WITHOUT the max_model_len workaround (kept as
