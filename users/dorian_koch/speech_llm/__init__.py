@@ -45,8 +45,9 @@ _MOVED = {
 }  # fmt: skip
 
 
+# As moshi_family/_moved.py; not imported: off sys.path in a sisyphus worker, and its __init__ pulls in torch.
 class _MovedFinder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
-    """``speech_llm.<old>`` -> the moved module itself (one module object); ``-m`` runs the new one."""
+    """``speech_llm.<old>`` -> the moved module itself (one module object, its own ``__name__`` / ``__spec__``)."""
 
     def find_spec(self, fullname, path=None, target=None):
         pkg, _, name = fullname.rpartition(".")
@@ -61,11 +62,11 @@ class _MovedFinder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
 
     def create_module(self, spec):
         module = importlib.import_module(self._new(spec.name))
-        spec.loader_state = module.__spec__  # the import system overwrites __spec__: exec_module puts it back
+        spec.loader_state = (module.__spec__, module.__name__)  # the import system rebinds __spec__: put it back
         return module
 
     def exec_module(self, module):
-        module.__spec__ = module.__spec__.loader_state
+        module.__spec__, module.__name__ = module.__spec__.loader_state
 
     def get_code(self, fullname):  # ``python -m <old name>``: run the new module as __main__
         return compile(f"import runpy\nrunpy.run_module({self._new(fullname)!r}, run_name='__main__', alter_sys=True)",
