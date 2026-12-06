@@ -31,6 +31,8 @@ start earlier by u <= the silence before the cut point, seeded by the row id. Ch
      0 < u <= 1 s, keeps the codes the exact frame slice, re-bases turns and words to the new start,
      records ``pre_roll_sec`` in channel_info and summary.json, and ``--pre_roll_sec 0`` is
      bit-identical to no flag.
+  8. ``short_intruders`` in summary.json counts only the rows kept after ``--drop_channel_collisions``
+     (the same blip episode once separated, once with every word on one channel: 1 row containing, not 2).
 
 Setup root, setup .venv, CPU, ~30 s:
     CUDA_HOME=/usr .venv/bin/python
@@ -489,6 +491,29 @@ print(
     f"previous segment; real slicer: row starts {[r['span_start_sec'] for r in r_none]} -> "
     f"{[round(r['span_start_sec'], 2) for r in r_pre]}, codes/turns/words re-based, summary {pr}; 0 == no flag"
 )
+
+
+# ---- 8. intruder counts cover kept rows only ------------------------------------------------------
+# The blip episode twice: as is, and with every word on channel a (a channel collision). With
+# --drop_channel_collisions the second row is dropped, so summary.json's short_intruders must count
+# one row containing the blip, not two (it counted dropped rows until 2026-12-06).
+asr_coll = {
+    **asr,
+    "channels": [
+        {**asr["channels"][0], "words": sorted(all_words, key=lambda w: w["start"])},
+        {**asr["channels"][1], "words": []},
+    ],
+}
+ep_coll = dict(ep, item_id="ep_coll", episode_id="ep_coll", asr_json=json.dumps(asr_coll))
+coll_dir = os.path.join(tmp, "episodes_coll")
+Dataset.from_dict({n: [ep[n], ep_coll[n]] for n in feats}, features=feats).save_to_disk(
+    os.path.join(coll_dir, "parts", "part_00000")
+)
+r_coll, s_coll = run_slicer_on(coll_dir, "coll_on", "--min_intruder_sec", "1.0", "--drop_channel_collisions")
+assert s_coll["channel_collisions"]["n_dropped"] == 1 and len(r_coll) == s_coll["n_dialogues"] == 1, s_coll
+si = s_coll["short_intruders"]
+assert si["n_rows_containing"] == 1 and si["words_inside"] == want_inside, si
+print(f"[8] a collision-dropped dialogue is not counted among the intruder rows: {si}")
 
 
 def preroll_no_silence_cap(start, segments, pre_roll_sec, seed_key):

@@ -1,6 +1,7 @@
 """Guard: knowledge concatenation reads its rows through the shared row read (``train_data_common``).
 
-``moshi_family.corpora.knowledge_concat.knowledge_concat_stream`` once carried its own copy of the read (codes decode,
+``moshi_family.corpora.knowledge_concat.knowledge_concat_stream`` (with its helpers ``_check_stream_columns`` /
+``_read_pieces``) once carried its own copy of the read (codes decode,
 stored user-variant draw, prompt and voice columns). It now calls ``read_stored_dialogue`` / ``read_prompt_and_voice``.
 Driven for real on a toy codes corpus (``check_haru_sft_anchor.corpus``, one prompt and voice for every row):
 
@@ -11,9 +12,9 @@ Driven for real on a toy codes corpus (``check_haru_sft_anchor.corpus``, one pro
      prompt and voice are the assistant side's. Without ``user_augment``: clean, ``user_aug`` None.
      Covers drawn and clean pieces, gap and barge junctions.
   3. LIST PROMPTS. A per-read prompt LIST column is refused (one prompt per item, shared by its pieces).
-  CAN FAIL (``--mutant``, each a mutation of the real stream's source): ``aug_off`` (variants never drawn),
-  ``swap_read`` (the stored other channel read as the assistant), ``prompt_other`` (prompt and voice of the other side),
-  ``list_ok`` (list prompt column accepted).
+  CAN FAIL (``--mutant``, each a mutation of the real stream's or its helpers' source):
+  ``aug_off`` (variants never drawn), ``swap_read`` (the stored other channel read as the assistant),
+  ``prompt_other`` (prompt and voice of the other side), ``list_ok`` (list prompt column accepted).
 
 moshi_family venv, CPU, ~30 s (setup root or a worktree view)::
 
@@ -49,6 +50,12 @@ MUTANTS = {
     ),
     "list_ok": ('raise ValueError(f"knowledge concat: {system_prompt_key!r} is a per-read prompt list")', "pass"),
 }
+
+
+def _stream_funcs(kc) -> tuple:
+    return kc.knowledge_concat_stream, kc._check_stream_columns, kc._read_pieces
+
+
 N_ROWS, F, FR, WINDOW, FILLER = 12, 75, 12.5, 300, 40
 
 
@@ -172,7 +179,8 @@ def main() -> int:
     mutant = ap.parse_args().mutant
     from moshi_family.corpora import knowledge_concat as kc
 
-    src = textwrap.dedent(inspect.getsource(kc.knowledge_concat_stream))
+    # the stream and the helpers it reads rows and checks columns through (mutated and re-executed together)
+    src = "\n\n".join(textwrap.dedent(inspect.getsource(f)) for f in _stream_funcs(kc))
     if mutant:
         old, new = MUTANTS[mutant]
         assert src.count(old) == 1, old
