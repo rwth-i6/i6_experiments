@@ -34,8 +34,6 @@ sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 os.environ.setdefault("HF_DATASETS_DISABLE_PROGRESS_BARS", "1")
 
-from i6_experiments.users.dorian_koch.speech_llm.lib.clip_store import repack_wav_dir  # noqa: E402  (sys.path)
-
 WORK = SETUP / "work/i6_experiments/users/dorian_koch/speech_llm"
 
 #: Where clip dirs actually live, by kind. ``merge`` dirs hold symlinks into ``shard`` dirs, which
@@ -101,6 +99,8 @@ def candidates(kinds):
 
 
 def main():
+    from i6_experiments.users.dorian_koch.speech_llm.lib.clip_store import repack_wav_dir  # after the sys.path setup
+
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--kind", action="append", choices=sorted(KINDS), help="repeatable; default: merge only")
     p.add_argument("--apply", action="store_true", help="actually repack (default is a dry run)")
@@ -125,7 +125,7 @@ def main():
         try:
             # A merge dir is symlinks by construction; that is the case we are here for.
             res = repack_wav_dir(d, dry_run=not args.apply, follow_symlinks=True)
-        except Exception as exc:  # noqa: BLE001 -- one bad dir must not abandon the rest
+        except Exception as exc:
             totals["failed"] += 1
             print(f"[FAIL] {d}: {type(exc).__name__}: {exc}", flush=True)
             continue

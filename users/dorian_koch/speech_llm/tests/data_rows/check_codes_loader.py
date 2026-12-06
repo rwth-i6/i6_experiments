@@ -383,13 +383,14 @@ def main():
     # spelling that yields a list of structs, and is what `ALIGNMENT_FEATURE` has always used.
     # The schema is lifted from the job by AST rather than restated here: a restatement is exactly
     # what would have stayed green.
-    from datasets import Dataset, Features, List, Sequence, Value  # noqa: F401  (List, Value: the eval'd schema's names)
+    from datasets import Dataset, Features, List, Sequence, Value
 
     run_fn = next(n for n in cls.body if isinstance(n, _ast.FunctionDef) and n.name == "run")
     feats_assign = next(
         n for n in run_fn.body if isinstance(n, _ast.Assign) and getattr(n.targets[0], "id", None) == "feats"
     )
-    feats = eval(compile(_ast.Expression(feats_assign.value), "<feats>", "eval"))
+    names = {"Features": Features, "List": List, "Sequence": Sequence, "Value": Value}  # the eval'd schema's names
+    feats = eval(compile(_ast.Expression(feats_assign.value), "<feats>", "eval"), names)
 
     def _encode(features):
         """One row in the shape the producer really builds: alignments as a LIST OF DICTS."""

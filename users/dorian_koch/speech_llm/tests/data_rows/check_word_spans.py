@@ -174,7 +174,7 @@ _LEX_SRC = Path(
     os.path.join(os.getcwd(), "recipe/i6_experiments/users/dorian_koch/speech_llm/row_filters.py")
 ).read_text()
 _lex_ns = {"re": re, "hashlib": __import__("hashlib"), "json": json}
-exec(  # noqa: S102 -- the module's own lexicon block + helpers, verbatim
+exec(
     _LEX_SRC[_LEX_SRC.index("SAFETY_LEXICONS = {") : _LEX_SRC.index("def _side_text")], _lex_ns
 )
 PATS = {c: p for c, p in _lex_ns["lexicon_patterns"]("explicit_v1").items() if c in ("profanity", "sexual")}

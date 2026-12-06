@@ -208,8 +208,8 @@ def ctc_model_def(*, epoch: int, in_dim: Dim, target_dim: Dim) -> Model:
     """Function is run within RETURNN."""
     from returnn.config import get_global_config
 
-    in_dim, epoch  # noqa
-    config = get_global_config()  # noqa
+    del in_dim, epoch
+    config = get_global_config()
     enc_aux_logits = config.typed_value("aux_loss_layers")
     num_enc_layers = config.int("num_enc_layers", 12)
     # real input is raw audio, internally it does logmel
@@ -286,7 +286,7 @@ def ctc_training(*, model: Model, data: rf.Tensor, data_spatial_dim: Dim, target
     """Function is run within RETURNN."""
     from returnn.config import get_global_config
 
-    config = get_global_config()  # noqa
+    config = get_global_config()
     aux_loss_layers = config.typed_value("aux_loss_layers")
     aux_loss_scales = config.typed_value("aux_loss_scales", ([1.0] * len(aux_loss_layers)) if aux_loss_layers else None)
     aed_loss_scale = config.float("aed_loss_scale", 1.0)

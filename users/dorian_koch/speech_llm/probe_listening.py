@@ -128,7 +128,7 @@ def _encode_clip(wav_path: str, clip_seconds: float) -> str | None:
             sphn.write_opus(p, data if data.shape[0] > 1 else data[0], sr)
             with open(p, "rb") as f:
                 return base64.b64encode(f.read()).decode("ascii")
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"[listen] could not encode {wav_path}: {e!r}", flush=True)
         return None
 

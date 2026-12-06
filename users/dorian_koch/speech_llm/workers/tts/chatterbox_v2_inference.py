@@ -31,6 +31,7 @@ attempts, ASR text), ``words`` (turn, segment, speaker, lang, text, start, end o
 language segments, audio, error rate, regeneration shares; wall times.
 """
 
+import importlib
 from collections.abc import Callable, Iterator
 from typing import ClassVar
 import argparse
@@ -46,8 +47,8 @@ from datasets import Audio, Dataset, Features, Sequence, Value, load_from_disk
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # workers/: clip_codec, asr_worker_client
 
-import chatterbox_fast  # noqa: E402  (the siblings: run as a script)
-import chatterbox_fast_mtl  # noqa: E402
+import chatterbox_fast
+import chatterbox_fast_mtl
 import chatterbox_inference as v1
 import chatterbox_v2_core as core
 from clip_codec import wav_to_flac
@@ -564,7 +565,7 @@ def build_and_save(
 
 @torch.inference_mode()
 def main():
-    import torchcodec  # noqa: F401  (fail early: FFmpeg / NPP on LD_LIBRARY_PATH, see ChatterboxInference)
+    importlib.import_module("torchcodec")  # fail early: FFmpeg / NPP on LD_LIBRARY_PATH, see ChatterboxInference
 
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--in_hf", required=True)

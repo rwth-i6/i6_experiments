@@ -25,6 +25,7 @@ Shadowing: the Sisyphus worker exports the recipe tree on PYTHONPATH, and one co
 every sys.path entry that carries a bare ``moshi.py`` so the real ``moshi/`` package wins.
 """
 
+import importlib
 import os
 import sys
 
@@ -45,4 +46,4 @@ torch.cuda.manual_seed_all = lambda _ignored=None: _orig_cuda_manual_seed_all(_S
 
 print(f"[moshi_seeded_server] forcing RNG seed = {_SEED}", file=sys.stderr, flush=True)
 
-import moshi.server  # noqa: E402,F401  -- importing runs the server (bare main() at module scope)
+importlib.import_module("moshi.server")  # importing runs the server (bare main() at module scope)

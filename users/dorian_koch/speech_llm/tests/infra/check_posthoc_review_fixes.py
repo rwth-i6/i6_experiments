@@ -222,7 +222,7 @@ def check_arrow_cache(mutant: str | None) -> None:
         m.ChatterboxTurboTTS = None
         sys.modules.setdefault(name, m)
     try:
-        import torchaudio  # noqa: F401
+        importlib.import_module("torchaudio")
     except ImportError:
         sys.modules["torchaudio"] = types.ModuleType("torchaudio")
     import chatterbox_v2_inference as inf
@@ -344,7 +344,7 @@ def main() -> int:
     for fn in CASES:
         try:
             fn(mutant)
-        except Exception as e:  # noqa: BLE001 -- a crash in one case is that case's failure
+        except Exception as e:
             check(False, f"{fn.__name__} raised {type(e).__name__}: {e}")
     print(f"{len(FAILS)} FAILED" if FAILS else "ALL PASS", flush=True)
     return 1 if FAILS else 0

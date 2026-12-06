@@ -267,7 +267,7 @@ class OpenYapEpisodeIngest(Job):
                 f"{p.get('ok', 0)}/{p.get('total', 0)} conversations ({p.get('failed', 0)} failed), "
                 f"{p.get('audio_hours', 0)} h"
             )
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
 
     def run(self):

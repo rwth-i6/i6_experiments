@@ -96,7 +96,7 @@ try:
         f"      (200k steps -> {len(long_sched)} ckpts, "
         f"~{projected_checkpoint_mb(len(long_sched), adapter_mb=LORA_R128_ADAPTER_MB) / 1000:.1f} GB)"
     )
-except Exception as e:  # noqa: BLE001
+except Exception as e:
     check("an over-budget run still returns a schedule (guidance, not a limit)", False, repr(e))
 
 print()

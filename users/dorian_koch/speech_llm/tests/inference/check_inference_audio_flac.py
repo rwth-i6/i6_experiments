@@ -280,7 +280,7 @@ def check_knowledge(root: Path, fails: list) -> None:
                 and m.sidecar(i, "monologue") == f"reply {i}.wav"
                 for i in range(6)
             )
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             ok = f"{type(e).__name__}: {e}"[:120]
         if ok is not True:
             fails.append(f"knowledge: merge of {combo} shards does not read back as the 6 clips + monologues ({ok})")
@@ -594,7 +594,7 @@ def run_all() -> list:
         for check in (check_knowledge, check_fdb, check_mtr, check_mtr_jobs):
             try:
                 check(root, fails)
-            except Exception as e:  # noqa: BLE001  (a crash is a failure too, reported with the others)
+            except Exception as e:
                 fails.append(f"{check.__name__} crashed: {type(e).__name__}: {e}"[:300])
     return fails
 

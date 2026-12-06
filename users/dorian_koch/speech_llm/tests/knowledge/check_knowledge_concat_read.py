@@ -37,7 +37,7 @@ import numpy as np
 
 HARU_TESTS = os.path.join(os.getcwd(), "recipe/speech_llm/full_duplex/moshi_family/haru/tests")
 sys.path.insert(0, HARU_TESTS)
-import _haru_paths  # noqa: E402, F401  (check_haru_duplex, check_haru_sft_anchor)
+import _haru_paths as _haru_paths  # noqa: E402  (check_haru_duplex, check_haru_sft_anchor)
 import check_haru_sft_anchor as anc  # noqa: E402
 
 FAILS: list[str] = []

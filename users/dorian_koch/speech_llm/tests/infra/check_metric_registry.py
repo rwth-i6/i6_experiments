@@ -41,7 +41,7 @@ def check(max_rows=MAX_ROWS) -> dict:
     for d in dirs:
         try:
             namer = M.Namer(M.Layout.from_run_dir(d), strict=True)
-        except Exception as e:  # noqa: BLE001 -- reported, not raised
+        except Exception as e:
             problems.append(f"{d}: layout: {type(e).__name__}: {e}")
             continue
         for p in sorted(glob.glob(os.path.join(d, "metrics.*.jsonl"))):
@@ -59,7 +59,7 @@ def check(max_rows=MAX_ROWS) -> dict:
                     n_rows += 1
                     try:
                         out = namer.translate(row, stream)
-                    except Exception as e:  # noqa: BLE001
+                    except Exception as e:
                         problems.append(f"{os.path.relpath(p, W)}: {type(e).__name__}: {e}")
                         continue
                     dropped = len(row) - len(out)

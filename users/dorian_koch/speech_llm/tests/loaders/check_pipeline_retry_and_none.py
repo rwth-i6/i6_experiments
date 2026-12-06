@@ -65,7 +65,7 @@ def check_none_hparams():
     for hp in ({"aug_clip_peak": None}, {"save_steps": None}):  # one at a time: each must hold on its own
         try:
             got = launcher_reads(rendered(hp))
-        except Exception as e:  # noqa: BLE001 -- the old code's TypeError / ValueError is the failure being guarded
+        except Exception as e:
             got = f"{type(e).__name__}: {e}"
         check(got == (None, ()), f"{hp} -> (None, ()) (got {got!r})")
     check(launcher_reads(rendered({})) == (None, ()), "absent keys -> (None, ())")
@@ -103,7 +103,7 @@ def check_clone_retry(tmp):
             head = git("rev-parse", "HEAD", cwd=out)
             ok = head == sha and os.path.isfile(os.path.join(out, "README")) and not os.path.exists(out + ".gitclone")
             why = f"HEAD {head[:8]}"
-        except Exception as e:  # noqa: BLE001 -- the old code's CalledProcessError is the failure being guarded
+        except Exception as e:
             ok, why = False, f"{type(e).__name__}: {e}"
         check(ok, f"{cls.__name__}: retry over a partial clone ends at the pinned commit ({why})")
 

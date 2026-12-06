@@ -95,7 +95,7 @@ def run_in(tmp, job):
     try:
         job.run()
         return None
-    except Exception as e:  # noqa: BLE001 -- the pre-fix crash is the failure this reports
+    except Exception as e:
         return e
     finally:
         os.chdir(cwd)

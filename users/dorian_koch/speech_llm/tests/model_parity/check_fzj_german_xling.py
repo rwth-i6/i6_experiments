@@ -20,6 +20,7 @@ level), so a stub module stands in; nothing here calls into it. Run from the set
     recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_fzj_german_xling.py
 """
 
+import importlib
 import ast
 import io
 import os
@@ -36,7 +37,7 @@ sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
 os.chdir(SETUP)  # sisyphus loads ./settings.py
 os.environ.setdefault("CUDA_HOME", "/usr")
 try:
-    import tree  # noqa: F401  (probe: stubbed when missing)
+    importlib.import_module("tree")  # probe: stubbed when missing
 except ImportError:
     sys.modules["tree"] = types.ModuleType("tree")
 

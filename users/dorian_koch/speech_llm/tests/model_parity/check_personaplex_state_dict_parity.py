@@ -45,7 +45,7 @@ try:
     CKPT = hf_hub_download(
         "nvidia/personaplex-7b-v1", loaders.MOSHI_NAME, cache_dir=HF_HUB_CACHE, local_files_only=True
     )
-except Exception as exc:  # noqa: BLE001
+except Exception as exc:
     # Not a pass: a missing checkpoint leaves the strict-load invariant unchecked.
     sys.exit(f"SKIP-AS-FAIL: PersonaPlex checkpoint not in the HF cache ({exc!r})")
 print(f"[ok] checkpoint                          {CKPT}")

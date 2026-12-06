@@ -118,7 +118,7 @@ class InteractionBenchData(Job):
             with open(part, "wb") as fh:
                 fh.write(data)
             return ""
-        except Exception as e:  # noqa: BLE001 -- any network error is a retry
+        except Exception as e:
             return repr(e)
 
     __sis_hash_exclude__: ClassVar[dict] = {"base_dir": None}

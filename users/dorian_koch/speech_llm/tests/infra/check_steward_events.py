@@ -88,7 +88,7 @@ def call(fn, job):
     try:
         fn(job)
         return None
-    except Exception as e:  # noqa: BLE001 -- the stand-in job may upset the Zeyer handler; the writer must still run
+    except Exception as e:
         return e
 
 
@@ -212,7 +212,7 @@ def main():
         ok = se.record(
             FakeJob("i6_experiments/users/x/Probe.zzzzzzzzzzzz", os.path.join(bad, "work")), "error", root=bad
         )
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         err = e
     check("an unwritable events dir does not raise into the manager", err is None and ok is False, err)
     # the 2026-12-05 leak: the live root, a stand-in job in a temp work dir -> nothing written there

@@ -201,7 +201,7 @@ class PodcastWorkIndex(Job):
                     with urllib.request.urlopen(req, timeout=120) as r:
                         xml = r.read()
                 root = ET.fromstring(xml)
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 # FATAL, not `continue`. A feed that fails silently produces a SMALLER corpus that
                 # looks entirely healthy -- fewer shards, every one of them green -- and the cause
                 # is a single line in a log nobody reads. Measured 2026-09-19: the RWTH egress
@@ -943,7 +943,7 @@ class PodcastEpisodeIngest(Job):
             with open(os.path.join(self.out_dir.get(), "progress.json")) as f:
                 p = json.load(f)
             return f"{p.get('ok', 0)} ok / {p.get('failed', 0)} failed, {p.get('episode_hours', 0)} ep-h"
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
 
     def run(self):
@@ -1246,7 +1246,7 @@ class PodcastDialogueSlice(Job):
                 c = s["channel_collisions"]
                 out += f", {c['n_dropped']} collision rows ({c['dropped_hours']} h) dropped"
             return out
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
 
     def run(self):

@@ -120,7 +120,7 @@ def check_d4(d, clips, mutant):
     try:
         again = run_on(m, d, clips, 1, "d4_again")
         err = None
-    except Exception as e:  # noqa: BLE001 -- the unfixed path crashes on the batch mismatch
+    except Exception as e:
         again, err = None, repr(e)[:120]
     check(again == fresh, f"1 D4: B=1 after B=3 on one model (same .pt voice) == a fresh B=1 model ({err or 'ran'})")
 
@@ -315,7 +315,7 @@ def check_d10(td: Path, mutant):
     tarfile.TarFile.extractall = racing
     try:
         got, err = engine.extract_tgz_once(tgz, "voices"), None
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         got, err = None, repr(e)
     finally:
         tarfile.TarFile.extractall = real
@@ -540,7 +540,7 @@ def check_d12(mutant):
         sp = sentencepiece.SentencePieceProcessor(
             hf_hub_download("nvidia/personaplex-7b-v1", loaders.TEXT_TOKENIZER_NAME)
         )
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         print(f"SKIP 5c (no PersonaPlex tokenizer: {e!r:.80})")
         return
     ids = list(range(-2, sp.get_piece_size() + 2))

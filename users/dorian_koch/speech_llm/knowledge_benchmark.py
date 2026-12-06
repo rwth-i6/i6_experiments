@@ -1023,7 +1023,7 @@ class LLMGrading(Job):
                         # raises on an invalid verdict -> retried, then counted (schema v2)
                         grade = parse_judge_reply(resp.choices[0].message.content, numeric_quality=True)
                         break
-                    except Exception as e:  # noqa: BLE001 -- any failure is retryable here
+                    except Exception as e:
                         last_err = f"{type(e).__name__}: {e}"[:200]
                         if attempt + 1 < JUDGE_MAX_ATTEMPTS:
                             time.sleep(JUDGE_RETRY_BACKOFF_S * (2**attempt))

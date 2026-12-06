@@ -345,7 +345,7 @@ def _s3_worker(q, s3, err: list) -> None:
             side.wait_event(ev)
             try:
                 s3(batch)
-            except Exception as e:  # noqa: BLE001 -- re-raised by the caller
+            except Exception as e:
                 err.append(e)
 
 

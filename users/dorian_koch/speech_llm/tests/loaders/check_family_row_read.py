@@ -29,6 +29,7 @@ moshi_family venv, CPU, ~1 min::
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_family_row_read.py [--mutant M]'
 """
 
+import importlib
 import argparse
 import hashlib
 import os
@@ -39,7 +40,7 @@ import numpy as np
 
 HARU_TESTS = os.path.join(os.getcwd(), "recipe/speech_llm/full_duplex/moshi_family/haru/tests")
 sys.path.insert(0, HARU_TESTS)
-import _haru_paths  # noqa: E402, F401  (check_haru_duplex, check_haru_sft_anchor)
+import _haru_paths as _haru_paths  # noqa: E402  (check_haru_duplex, check_haru_sft_anchor)
 import check_haru_sft_anchor as anc  # noqa: E402
 from check_haru_duplex import FAILS, check, tiny_model  # noqa: E402
 
@@ -272,7 +273,7 @@ def main() -> int:
     ap.add_argument("--mutant", choices=["voice_early", "voice_unswapped", "coin_always", "aug_side", "split_fork"])
     args = ap.parse_args()
     # PersonaPlex binds the shared names at import; a mutant forks only the family that looks them up per call
-    import moshi_family.personaplex.train_data  # noqa: F401  (binds before the mutant)
+    importlib.import_module("moshi_family.personaplex.train_data")  # binds before the mutant
 
     if args.mutant:
         apply_mutant(args.mutant)

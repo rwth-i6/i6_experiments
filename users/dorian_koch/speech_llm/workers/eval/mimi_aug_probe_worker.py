@@ -242,7 +242,7 @@ def _bench_one(codec: _Codec, x, sr, prefix, bench: dict):
             bench[f"{prefix}_quantizer_b1_ms"] = (
                 bench[f"{prefix}_encode_b1_ms"] - bench[f"{prefix}_encode_to_latent_b1_ms"]
             )
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             bench[f"{prefix}_encode_to_latent_error"] = f"{type(e).__name__}: {e}"[:120]
 
 
@@ -253,7 +253,7 @@ def _cost_benchmark(codec: _Codec, load, idx, end, sr) -> dict:
     for _i in idx:
         try:
             _c = load(_i)[:end]
-        except Exception:  # noqa: BLE001
+        except Exception:
             continue
         if _c.shape[0] >= sr:
             _x0 = _c
@@ -490,7 +490,7 @@ def main():
     for i in idx:
         try:
             x = load(i)[:end]
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             print(f"[probe] row {i} unreadable ({type(e).__name__}), skipped", flush=True)
             continue
         if x.shape[0] < sr:  # under a second: nothing to measure

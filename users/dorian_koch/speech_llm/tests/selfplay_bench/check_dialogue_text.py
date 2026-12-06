@@ -116,7 +116,7 @@ def rand_reply(rng):
 def outcome(fn, *a):
     try:
         return ("ok", fn(*a))
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         return (type(e).__name__, str(e))
 
 

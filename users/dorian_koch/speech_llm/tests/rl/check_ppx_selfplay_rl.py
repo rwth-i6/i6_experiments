@@ -510,8 +510,7 @@ def check_dialogue_imports():
         "CAN FAIL: selfplay_bench without the parse_reply import is caught",
         "parse_reply" not in _dialogue_bindings(dropped),
     )
-    dropped = reward_src.replace("    from dialogue_text import parse_judge_reply as parse_reply  # noqa: F401  "
-                                 "(re-exported)\n", "")
+    dropped = reward_src.replace("    from dialogue_text import parse_judge_reply as parse_reply\n", "")
     assert dropped != reward_src, "mutation anchor moved in selfplay_reward.py"
     check("CAN FAIL: selfplay_reward missing parse_reply in one branch is caught",
           not _try_branches_cover(dropped, {"EMPTY_TRANSCRIPT", "two_sided_transcript", "parse_reply"}))  # fmt: skip

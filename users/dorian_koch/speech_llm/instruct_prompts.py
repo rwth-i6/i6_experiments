@@ -164,6 +164,8 @@ class InstructPromptPrep(VllmRowJob):
     counted verbatim); ``examples.jsonl``: up to 25 kept and 25 dropped rows per source, verbatim."""
 
     def run(self):
+        """Judge every row with a served LLM (``call``, 3 tries, a failure drops the row), save the kept rows,
+        ``stats.json`` and ``examples.jsonl``."""
         import time
         from collections import Counter, defaultdict
 
@@ -197,7 +199,7 @@ class InstructPromptPrep(VllmRowJob):
                             return {"keep": False, "reason": "llm_empty_rewrite"}
                         return {"keep": keep, "reason": str(d.get("reason") or "").strip(), "question": q,
                                 "reference": ref}  # fmt: skip
-                    except Exception as e:  # noqa: BLE001 -- retried, then counted as a drop
+                    except Exception as e:
                         err = repr(e)
                 return {"keep": False, "reason": f"llm_fail: {err[:80]}"}
 
@@ -379,6 +381,8 @@ class InstructThreadPrep(VllmRowJob):
     reasons verbatim (counted); ``examples.jsonl``: up to 40 kept and 40 dropped threads, verbatim."""
 
     def run(self):
+        """Judge every thread with a served LLM (``call``, 3 tries, a failure or a turn-count mismatch drops the
+        thread), save the kept turns, ``stats.json`` and ``examples.jsonl``."""
         import time
         from collections import Counter, defaultdict
 
@@ -400,6 +404,7 @@ class InstructThreadPrep(VllmRowJob):
             client = OpenAI(api_key="EMPTY", base_url=url, timeout=300)
 
             def call(turns):
+                """One thread -> ``{keep, reason, turns}`` (3 tries; a malformed turn list is ``llm_bad_turns``)."""
                 conv = "\n\n".join(
                     f"User turn {k + 1}: {t['question']}\nWritten reply {k + 1}: {t['answer']}"
                     for k, t in enumerate(turns)
@@ -428,7 +433,7 @@ class InstructThreadPrep(VllmRowJob):
                             "reason": str(d.get("reason") or "").strip(),
                             "turns": out if keep else [],
                         }
-                    except Exception as e:  # noqa: BLE001 -- retried, then counted as a drop
+                    except Exception as e:
                         err = repr(e)
                 return {"keep": False, "reason": f"llm_fail: {err[:80]}", "turns": []}
 

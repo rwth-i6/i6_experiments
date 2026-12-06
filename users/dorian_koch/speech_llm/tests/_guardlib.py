@@ -66,7 +66,7 @@ def expect_fail(fn, text):
     """``fn()`` must raise with ``text`` in the message or its cause (``datasets`` wraps generator errors)."""
     try:
         fn()
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         chain, x = [], e
         while x is not None:
             chain.append(str(x))

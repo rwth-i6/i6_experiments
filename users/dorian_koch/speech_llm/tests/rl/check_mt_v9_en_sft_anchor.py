@@ -25,6 +25,7 @@ Run from the setup root (or a worktree view; loads the graph, ~2 min):
     recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_mt_v9_en_sft_anchor.py
 """
 
+import importlib
 import logging
 import os
 import sys
@@ -35,7 +36,7 @@ sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-import sisyphus.job  # noqa: E402, F401  (sisyphus before the recipe)
+importlib.import_module("sisyphus.job")  # sisyphus before the recipe
 
 from speech_llm.full_duplex.rl_spec.components import AnchorMix, SftAnchor  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl import track_rl_v2 as m  # noqa: E402

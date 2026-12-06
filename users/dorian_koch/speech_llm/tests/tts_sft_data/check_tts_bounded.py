@@ -19,6 +19,7 @@ Run from the setup root (~5 s):
     recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_tts_bounded.py
 """
 
+import importlib
 import json
 import math
 import os
@@ -40,7 +41,7 @@ for name in ("chatterbox_fast", "chatterbox_fast_mtl", "chatterbox", "chatterbox
     m.ChatterboxTurboTTS = None
     sys.modules.setdefault(name, m)
 try:
-    import torchaudio  # noqa: F401  (probe: stubbed when missing)
+    importlib.import_module("torchaudio")  # probe: stubbed when missing
 except ImportError:
     sys.modules["torchaudio"] = types.ModuleType("torchaudio")
 

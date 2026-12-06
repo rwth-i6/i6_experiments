@@ -7,6 +7,7 @@ dialogue-instruction prompt templates chosen deterministically per example to ma
 style diversity and avoid the "That would be …" monoculture.
 """
 
+import importlib
 from sisyphus import Job, Task, tk
 import contextlib
 import os
@@ -613,7 +614,7 @@ def make_dialogue_gen(
     or regenerated on its own, and adding template N+1 does not touch the N that already exist.
     """
     if adapter_name == "service":
-        from . import personaplex_service_data  # noqa: F401  (registers the "service" adapter)
+        importlib.import_module(".personaplex_service_data", __package__)  # registers the "service" adapter
     adapter = DATASET_ADAPTER_REGISTRY[adapter_name]
     _local_done = [0]
 

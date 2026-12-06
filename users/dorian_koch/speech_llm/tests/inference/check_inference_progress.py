@@ -20,7 +20,7 @@ sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-from sisyphus import global_settings as gs  # noqa: E402
+from sisyphus import global_settings as gs
 
 from i6_experiments.users.dorian_koch.speech_llm.speech_inference import CLIP_SCRATCH, SpeechInference
 

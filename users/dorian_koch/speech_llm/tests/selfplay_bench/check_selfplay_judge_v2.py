@@ -11,7 +11,7 @@ nests its bootstrap wrongly still produces a plausible number. Each item drives 
   2. HASH. ``SelfPlayScenarioSet`` / ``SelfPlayJudgeV2`` hashes move when a scenario / the rubric TEXT changes (plain
      ``Job.hash`` would not: the digest attribute is what carries it).
   3. JOB -> WORKER. ``SelfPlayScenarioSet.run`` on 96 fake voices writes 192 rows the real self-play worker reads:
-     ``selfplay._side_prompt(row, side, "spj2")`` gives each side its own prompt, voice codes round-trip.
+     ``selfplay_bench.side_prompt(row, side, "spj2")`` gives each side its own prompt, voice codes round-trip.
   4. PARSER. ``parse_judge_reply`` accepts a valid reply (with reasoning text around it) and caps reasons; rejects a
      missing metric, float / bool / string / out-of-range scores and empty reasons. CAN FAIL: the naive
      ``int(d[m]["score"])`` parser accepts 4 of those 5 malformed replies.
@@ -149,7 +149,7 @@ check(c1._sis_id() != c2._sis_id(), "an edited coherence rubric moves the cohere
 
 # ------------------------------------------------------------------ 3
 print("[3] scenario-set job -> self-play worker", flush=True)
-from moshi_family.personaplex import selfplay as sp_worker  # noqa: E402
+from moshi_family.duplex.selfplay_bench import side_prompt  # noqa: E402
 
 tmp = tempfile.mkdtemp(prefix="spj2_guard_")
 vpath = os.path.join(tmp, "voices")
@@ -161,8 +161,8 @@ job.run()
 ds = load_from_disk(os.path.join(tmp, "set"))
 check(len(ds) == 192, "192 rows written")
 row = ds[0]
-pa = sp_worker._side_prompt(row, "a", b.SPJ2_LEVEL)
-pb = sp_worker._side_prompt(row, "b", b.SPJ2_LEVEL)
+pa = side_prompt(row, "a", b.SPJ2_LEVEL)
+pb = side_prompt(row, "b", b.SPJ2_LEVEL)
 check(
     pa == f"{PERSONA_MINIMAL} {sc_v1[0][2]}" and pb == f"{PERSONA_MINIMAL} {sc_v1[0][3]}",
     "worker reads each side's prompt",

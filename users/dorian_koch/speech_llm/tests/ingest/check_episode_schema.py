@@ -152,7 +152,7 @@ try:
     # part_features has no explicit whitelist: anything that is not "dialogue" takes the episode
     # branch. That is fine ONLY because argparse constrains the caller, which is asserted next.
     check("an unknown row_mode falls through to episode (argparse is the gate)", True)
-except Exception as e_:  # noqa: BLE001
+except Exception as e_:
     check("an unknown row_mode falls through to episode", False, repr(e_)[:100])
 
 src = (LIB / "ingest" / "podcast_mimi_encode.py").read_text()

@@ -23,14 +23,14 @@ import fire
 # `ModuleNotFoundError: No module named 'finetune.data'`. Inserting at position 0 makes the
 # source win over any such shadowing copy. `import moshi_finetune` is cheap (empty __init__)
 # and does not itself trigger the `finetune` import.
-import moshi_finetune  # noqa: E402  (needed before .train to pin the path below)
+import moshi_finetune
 
 _fork_dir = os.path.dirname(os.path.abspath(moshi_finetune.__file__))
 if _fork_dir not in sys.path:
     sys.path.insert(0, _fork_dir)
 
 # Import the fork's train module so we can patch it before fire runs it.
-import moshi_finetune.train as train_module  # type: ignore  # noqa: E402
+import moshi_finetune.train as train_module  # type: ignore  # noqa: E402  (after the sys.path pin above)
 
 # Guard: fail loudly if the fork's internal structure changed.
 assert hasattr(train_module, "build_data_loader"), (

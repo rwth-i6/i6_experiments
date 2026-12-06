@@ -48,7 +48,7 @@ from moshi_finetune.annotate import (
 )
 
 # whisper_timestamped patch lives in annotate; re-import so it's wired up
-import whisper_timestamped  # noqa: F401 -- side-effect import
+import whisper_timestamped as whisper_timestamped  # side-effect import
 import importlib
 
 from datasets import load_from_disk, Dataset, Features, List, Value, Audio

@@ -118,7 +118,7 @@ def mixing_tags(md: types.ModuleType, peek: bool) -> list | str:
             ds.load_seqs(i, i + 1)
             out.append((ds.get_tag(i), int(ds.get_data(i, "data").shape[0])))
             i += 1
-    except Exception as e:  # noqa: BLE001 -- the refusal (or the old late crash) is what this case reads
+    except Exception as e:
         return repr(e)
     return out
 
@@ -240,7 +240,7 @@ def main() -> int:
     for fn in CASES:
         try:
             fn(mutant)
-        except Exception as e:  # noqa: BLE001 -- a crash in one case is that case's failure
+        except Exception as e:
             check(False, f"{fn.__name__} raised {type(e).__name__}: {e}")
     print(f"{len(FAILS)} FAILED" if FAILS else "ALL PASS", flush=True)
     return 1 if FAILS else 0

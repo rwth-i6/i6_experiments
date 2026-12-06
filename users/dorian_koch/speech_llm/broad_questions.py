@@ -214,7 +214,7 @@ class VerifyBroadQuestions(VllmRowJob):
                         )
                         d = json.loads(resp.choices[0].message.content)
                         return {"keep": d.get("keep") is True, "reason": str(d.get("reason") or "").strip()}
-                    except Exception as e:  # noqa: BLE001 -- retried, then counted as a drop
+                    except Exception as e:
                         err = repr(e)
                 return {"keep": False, "reason": f"llm_fail: {err[:80]}"}
 

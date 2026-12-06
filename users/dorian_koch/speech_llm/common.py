@@ -1112,7 +1112,7 @@ def progress_watcher(count, path: str = "progress.json", every: float = 20.0):
                     if cur is not None and cur != last[0]:
                         write_progress(cur[0], cur[1], path)
                         last[0] = cur
-                except Exception:  # noqa: BLE001 -- see the docstring
+                except Exception:
                     pass
 
         def loop():

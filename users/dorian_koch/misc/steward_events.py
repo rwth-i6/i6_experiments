@@ -103,7 +103,7 @@ def record(job, state: str, *, root: str | None = None, log_task: str = "run") -
     """Append one event for ``job`` in ``state`` ("error" | "finished") unless already recorded; True if written."""
     try:
         return _record(job, state, root=root or ROOT, log_task=log_task)
-    except Exception:  # noqa: BLE001 -- never break the manager
+    except Exception:
         return False
 
 

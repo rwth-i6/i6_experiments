@@ -195,7 +195,7 @@ def run_checks(mod, corpus: dict) -> list[str]:
             job.wav_dir = FakeTkPath(tmp)
             try:
                 built = job._build_row(w)
-            except Exception as e:  # noqa: BLE001 -- a mutant may raise; that is a failure, not a crash
+            except Exception as e:
                 slice_bad.append((row["id"], repr(e)[:80]))
                 continue
         slice_bad.extend(

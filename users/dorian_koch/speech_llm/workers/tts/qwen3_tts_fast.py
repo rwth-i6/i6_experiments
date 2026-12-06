@@ -468,7 +468,7 @@ def _decode_worker(jq, run_dec, err: list) -> None:
             side.wait_event(ev)
             try:
                 run_dec(batch)
-            except Exception as e:  # noqa: BLE001 -- re-raised by the caller
+            except Exception as e:
                 err.append(e)
 
 

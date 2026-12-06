@@ -28,6 +28,7 @@ Run from the setup root:
     recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_qwen3_tts_backend.py
 """
 
+import importlib
 import json
 import os
 import shutil
@@ -46,7 +47,7 @@ for name in ("chatterbox_fast", "chatterbox_fast_mtl", "chatterbox", "chatterbox
     m.ChatterboxTurboTTS = None
     sys.modules.setdefault(name, m)
 try:
-    import torchaudio  # noqa: F401  (probe: stubbed when missing)
+    importlib.import_module("torchaudio")  # probe: stubbed when missing
 except ImportError:
     sys.modules["torchaudio"] = types.ModuleType("torchaudio")
 
@@ -265,16 +266,16 @@ with tempfile.TemporaryDirectory() as tmp:
     try:
         p = check_plan(tmp)
         check_synth(p)
-    except Exception as e:  # noqa: BLE001 -- a guard failure, reported below
+    except Exception as e:
         bad.append(f"plan/synth raised {type(e).__name__}: {e}")
     check_worker(tmp)
 try:
     check_decode()
-except Exception as e:  # noqa: BLE001 -- a guard failure, reported below
+except Exception as e:
     bad.append(f"decode raised {type(e).__name__}: {e}")
 try:
     check_capture_no_autograd()
-except Exception as e:  # noqa: BLE001 -- a guard failure, reported below
+except Exception as e:
     bad.append(f"capture check raised {type(e).__name__}: {e}")
 for b in bad:
     print("FAIL", b)

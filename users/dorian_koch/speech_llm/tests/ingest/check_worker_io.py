@@ -349,7 +349,7 @@ def last_speech_short_clips():
             y = (0.3 * rng.standard_normal(length)).astype(np.float32)
             try:
                 got = worker_io.last_speech(y, sr)
-            except Exception as e:  # noqa: BLE001 -- the old behaviour: IndexError from np.percentile([])
+            except Exception as e:
                 got = e
             check(got == 0.0, f"sr {sr}: a {length}-sample clip (< one hop) -> 0.0", f"(got {got!r})")
         try:

@@ -1,3 +1,4 @@
+import importlib
 import torch
 import torchaudio
 from chatterbox.tts_turbo import ChatterboxTurboTTS
@@ -563,10 +564,10 @@ def main():
     global SPEAKER_ALIAS
 
     try:
-        import torchcodec
+        importlib.import_module("torchcodec")
     except Exception:
         print("torchcodec could not be imported. If on slurm cluster, run ml load FFmpeg")
-    import torchcodec  # noqa: F401  fail-early check that FFmpeg + torchcodec load
+    importlib.import_module("torchcodec")  # fail-early check that FFmpeg + torchcodec load
     # fail early. If this fails, its likely that the user doesn't have ffmpeg installed, or its broken somehow.
     # use InstallFFmpeg job here
 

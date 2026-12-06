@@ -107,7 +107,7 @@ def main():
     try:
         file_tree_store.pack_tree(f"{base}/src", f"{base}/tree_retry")
         ok = True
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         ok, detail = False, repr(e)
     else:
         detail = ""

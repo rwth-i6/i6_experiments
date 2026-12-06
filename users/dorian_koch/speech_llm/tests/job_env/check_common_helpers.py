@@ -324,7 +324,7 @@ for name in _HEAVY:
     stub = types.ModuleType(name)
     # MagicMock, not SimpleNamespace: the module body *calls* these (Features(...), Value("string")),
     # so every stubbed attribute has to be callable and chainable.
-    stub.__getattr__ = lambda _attr: MagicMock()  # noqa: B023
+    stub.__getattr__ = lambda _attr: MagicMock()
     sys.modules[name] = stub
 
 worker_src = (
@@ -393,7 +393,7 @@ _HEAVY2 = ["torch", "torchaudio", "chatterbox", "chatterbox.tts_turbo", "dataset
 _saved2 = {name: sys.modules.get(name) for name in _HEAVY2}
 for name in _HEAVY2:
     stub = types.ModuleType(name)
-    stub.__getattr__ = lambda _attr: MagicMock()  # noqa: B023
+    stub.__getattr__ = lambda _attr: MagicMock()
     sys.modules[name] = stub
 
 bench_src = (

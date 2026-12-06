@@ -74,7 +74,7 @@ def main():
         written = {}
         W._write_dialogue = lambda out_dir, i, sr, spk_dir, tracks, utts, s2p, pt: written.__setitem__(
             i, (tracks, utts, s2p)
-        )  # noqa: E731
+        )
         examples = [(100 + k, [dict(t) for t in d], None) for k, d in enumerate(DIALOGUES)]
         W.process_dialogues_batched(model, examples, "cuda", str(VOICES), "/nonexistent", {})
         if gen.calls:
@@ -99,7 +99,7 @@ def main():
             legacy = {}
             W._write_dialogue = lambda out_dir, i, sr_, spk_dir, tracks, utts, s2p, pt: legacy.__setitem__(
                 i, (utts, s2p)
-            )  # noqa: E731
+            )
             W.process_dialogue(model, [dict(t) for t in d], "cuda", str(VOICES), W.silence_length_sampler,
                                "/nonexistent", 100 + k)  # fmt: skip
             l_utts, l_s2p = legacy[100 + k]

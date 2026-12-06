@@ -401,7 +401,7 @@ def pseudo0h_frontend_single_stream_train_step(*, model, extern_data, **_kwargs_
     from returnn.util.collect_outputs_dict import CollectOutputsDict
     from i6_experiments.users.zeyer.experiments.exp2024_04_23_baselines import aed as _aed
 
-    config = get_global_config()  # noqa
+    config = get_global_config()
     aug_opts = config.typed_value("pseudo0h_aug") or {}
     consist = config.typed_value("pseudo0h_consistency") or {}  # {"blocks": [3, 4], "scale": 0.5}
     consts = _host_constants(
