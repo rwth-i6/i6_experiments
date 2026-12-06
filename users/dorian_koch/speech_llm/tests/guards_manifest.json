@@ -1030,7 +1030,8 @@
   "env": "module"
  },
  "recipe/speech_llm/full_duplex/rl_spec/tests/check_rlv2_judge_context.py": {
-  "env": "setup"
+  "env": "setup",
+  "graph": true
  },
  "recipe/speech_llm/full_duplex/rl_spec/tests/check_rlv2_disabled_arms.py": {
   "env": "setup",
@@ -1531,5 +1532,8 @@
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_e501_review_fixes.py": {
   "env": "setup",
   "timeout": 300
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_recipe_assert_side_effects.py": {
+  "env": "setup"
  }
 }
