@@ -186,6 +186,8 @@ def _part_lines(lab0: str, p: dict) -> list[str]:
         return [
             f"{m.get('scenario', m.get('dimension'))} success {_num(m['success_rate'], '{:.3f}')} lat {_num(m.get('avg_latency'), '{:.2f}')}"
         ]
+    if {"thresholds", "kept", "n_train", "n_heldout"} <= set(p):  # RlVoicePool
+        return [_voice_pool(p)]
     if isinstance(p.get("labels"), dict):
         return _label_lines(p)
     if isinstance(p.get("rows"), list) and p["rows"] and isinstance(p["rows"][0], dict) and "run" in p["rows"][0]:
@@ -229,6 +231,20 @@ def _corpus(shards: list[dict]) -> str:
     return (
         f"corpus {len(shards)} shards: {tot['n_calls']} calls, {tot['hours']:.1f} h, "
         f"words {tot['words_a']}/{tot['words_b']}, {tot['frames']} frames"
+    )
+
+
+def _voice_pool(p: dict) -> str:
+    """One line for an RlVoicePool summary: kept / train / held-out voices, drops, speaker-model thresholds."""
+    n_kept = sum((p.get("kept") or {}).values())
+    n_cand = sum((p.get("candidates") or {}).values())
+    skipped = ", ".join(f"{v} {k}" for k, v in (p.get("skipped") or {}).items())
+    n_priv = sum((p.get("dropped_privacy") or {}).values())
+    n_bal = sum((p.get("dropped_balance") or {}).values())
+    thr = ", ".join(f"{k} {v}" for k, v in (p.get("thresholds") or {}).items())
+    return (
+        f"voice pool: kept {n_kept}/{n_cand} candidates (train {p['n_train']}, held-out {p['n_heldout']}); "
+        f"skipped {skipped or 0}, dropped {n_priv} privacy + {n_bal} balance; max cos thresholds {thr}"
     )
 
 

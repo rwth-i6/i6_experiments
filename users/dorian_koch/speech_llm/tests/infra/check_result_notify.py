@@ -160,6 +160,18 @@ def check_reader_renders_the_live_log():
     shard = {"n_calls": 2, "hours": 1.5, "words_a": 10, "words_b": 20, "frames": 300}
     text, ok = read_results.render({"tag": "c", "summary": {"shard_00": shard, "shard_01": shard}})
     assert ok and "2 shards: 4 calls, 3.0 h, words 20/40, 600 frames" in text, text
+    pool = {
+        "thresholds": {"ecapa": 0.57, "wespeaker": 0.635},
+        "skipped": {"inactive": 3},
+        "candidates": {"a/female": 10, "a/male": 20},
+        "kept": {"a/female": 8, "a/male": 15},
+        "dropped_privacy": {"a/male": 1},
+        "dropped_balance": {"a/male": 4},
+        "n_train": 20,
+        "n_heldout": 3,
+    }
+    text, ok = read_results.render({"tag": "voice_pool/x", "summary": {"summary": pool}})
+    assert ok and "kept 23/30" in text and "held-out 3" in text and "ecapa 0.57" in text, text
     print(f"[ok] read_results renders all {len(recs)} records of RESULTS.jsonl; an unknown shape is flagged")
 
 
