@@ -30,7 +30,7 @@ if _fork_dir not in sys.path:
     sys.path.insert(0, _fork_dir)
 
 # Import the fork's train module so we can patch it before fire runs it.
-import moshi_finetune.train as train_module  # type: ignore
+import moshi_finetune.train as train_module  # type: ignore  # noqa: E402
 
 # Guard: fail loudly if the fork's internal structure changed.
 assert hasattr(train_module, "build_data_loader"), (
@@ -39,7 +39,7 @@ assert hasattr(train_module, "build_data_loader"), (
 )
 
 # Import our arrow-capable loader.
-from i6_experiments.users.dorian_koch.speech_llm.legacy_fork.moshi_arrow_dataset import (
+from i6_experiments.users.dorian_koch.speech_llm.legacy_fork.moshi_arrow_dataset import (  # noqa: E402
     build_data_loader as arrow_build_data_loader,
 )
 

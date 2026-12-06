@@ -20,7 +20,7 @@ SETUP = os.path.abspath(__file__).rsplit("/recipe/", 1)[0]  # the setup or workt
 sys.path.insert(0, f"{SETUP}/recipe/speech_llm/full_duplex")
 sys.path.insert(0, f"{SETUP}/recipe")
 
-from moshi_family.moshi_engine import MoshiModel
+from moshi_family.moshi_engine import MoshiModel  # noqa: E402
 
 PAD_ID, EPAD_ID = 3, 0          # run_inference.py skips exactly {0, 3} when printing
 CLIPS = "/home/tt201262/setups/2026-01-speech-llm/output/rehearsal_v1/user_audio"
@@ -32,7 +32,7 @@ model = MoshiModel("kyutai/moshiko-pytorch-bf16", device="cuda", batch_size=N_CL
 sr = model.sample_rate
 tok = model.state.text_tokenizer
 
-from i6_experiments.users.dorian_koch.speech_llm.lib.clip_store import open_clips
+from i6_experiments.users.dorian_koch.speech_llm.lib.clip_store import open_clips  # noqa: E402
 clips = open_clips(CLIPS)
 idxs = sorted(clips.keys())[:N_CLIPS]
 print(f"[probe] {len(idxs)} prompts from {CLIPS}", flush=True)

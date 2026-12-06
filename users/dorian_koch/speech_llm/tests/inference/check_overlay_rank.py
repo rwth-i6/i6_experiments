@@ -28,8 +28,8 @@ sys.path.insert(0, "recipe/sisyphus")
 os.environ.setdefault("CUDA_HOME", "/usr")
 logging.disable(logging.WARNING)
 
-from sisyphus import tk
-from sisyphus.loader import config_manager
+from sisyphus import tk  # noqa: E402
+from sisyphus.loader import config_manager  # noqa: E402
 
 CONFIG = "recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"
 

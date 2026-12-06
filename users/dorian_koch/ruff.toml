@@ -16,7 +16,8 @@
 line-length = 120
 target-version = "py312"
 
-# Excluded: upstream snapshots we have not changed since importing them (Haru's model and codec, BayLing's and
+# Excluded: upstream snapshots we have not changed since importing them (the generated MRQA copy,
+# check_mrqa_faithful.py guards it; Haru's model and codec, BayLing's and
 # Lychee's runtimes, FLM-Audio) and other users' directories. Forked upstream code we change (the Moshi,
 # PersonaPlex and MoshiRAG stacks) is ours: linted, its old findings in the legacy list below.
 extend-exclude = [
@@ -32,6 +33,7 @@ extend-exclude = [
     "**/full_duplex/flmaudio/**",
     "**/sis_recipe/schmitt/**",
     "**/sis_recipe/datasets/**",
+    "**/speech_llm/lib/mrqa_upstream.py",
     "**/sis_recipe/train/**",
     # frozen pre-de-dup copy, the old side of a parity guard
     "**/moshirag/tests/moshirag_reference/**",
@@ -55,16 +57,15 @@ max-statements = 80
 [lint.per-file-ignores]
 # Guards are linear scripts of numbered checks: no complexity limits there.
 "**/tests/**" = ["C901", "PLR0912", "PLR0915"]
-# C408 (dict()/list() calls) is off in teammate code (Schmitt); dense_combiner.py is a RETURNN copy (below).
-"**/full_duplex/model/schmitt/**" = ["C408"]
+# Teammate code (Schmitt): not ours to restyle, so these rules are off there. dense_combiner.py is a RETURNN copy (below).
+"**/full_duplex/model/schmitt/**" = ["C408", "C901", "RUF005", "RUF007", "RUF012", "RUF022", "RUF046", "RUF059"]
 # LEGACY: rules a file broke when the standard was adopted. Fix a file, then delete its line; phases
 # take the worst first. New files never get a line here.
-# Left on purpose: E402 where a sys.path/env bootstrap must run before the import (scripts, guards), and
-# lib/mrqa_upstream.py (B006/B007/SIM114: a generated verbatim upstream copy, check_mrqa_faithful.py guards it).
+# E402 after a sys.path/env bootstrap that must run first (scripts, guards) is a per-line `# noqa: E402`, not a line here.
 "**/dorian_koch/e2026_09_16__fzj_dlm/fzj_dlm.py" = ["C901", "PLR0912", "PLR0915"]
 "**/dorian_koch/e2026_09_16__fzj_dlm/pseudo0h.py" = ["C901", "PLR0915"]
 "**/dorian_koch/jobs/ScliteToWerDistributionGraph.py" = ["PLR0915"]
-"**/dorian_koch/misc/automl.py" = ["C901", "E402", "PLR0912"]
+"**/dorian_koch/misc/automl.py" = ["C901", "PLR0912"]
 "**/dorian_koch/speech_llm/audex_speech_s2s.py" = ["C901"]
 "**/dorian_koch/speech_llm/broad_questions.py" = ["C901"]
 "**/dorian_koch/speech_llm/workers/tts/chatterbox_fast_mtl.py" = ["C901"]
@@ -75,30 +76,12 @@ max-statements = 80
 "**/dorian_koch/speech_llm/knowledge_benchmark.py" = ["PLR0915"]
 "**/dorian_koch/speech_llm/workers/tts/knowledge_voice_convert.py" = ["PLR0915"]
 "**/dorian_koch/speech_llm/workers/eval/mimi_aug_probe_worker.py" = ["C901", "PLR0915"]
-"**/dorian_koch/speech_llm/legacy_fork/moshi_finetune_launcher.py" = ["E402"]
 "**/dorian_koch/speech_llm/moshirag_qa_bench.py" = ["C901"]
-"**/dorian_koch/speech_llm/lib/mrqa_upstream.py" = ["B006", "B007", "SIM114", "E501"]
 "**/dorian_koch/speech_llm/probe_listening.py" = ["C901"]
 "**/dorian_koch/speech_llm/workers/tts/qwen3_tts_fast.py" = ["C901"]
 "**/dorian_koch/speech_llm/rl_finetune.py" = ["C901", "PLR0915"]
 "**/dorian_koch/speech_llm/selfplay_bench.py" = ["C901"]
-"**/dorian_koch/speech_llm/tests/graph_hashing/check_grader_provenance.py" = ["E402"]
-"**/dorian_koch/speech_llm/tests/inference/check_overlay_rank.py" = ["E402"]
-"**/dorian_koch/speech_llm/tests/job_env/check_torchcodec_libs.py" = ["E402"]
-"**/dorian_koch/speech_llm/tests/probe_base_epad.py" = ["E402"]
 "**/dorian_koch/speech_llm/train_metrics_plot.py" = ["C901"]
-"**/dorian_koch/speech_llm/tools/unused_artifacts.py" = ["E402"]
-"**/full_duplex/analysis_tools/train_stream_replay.py" = ["E402"]
-"**/full_duplex/model/schmitt/mimi_codes.py" = ["RUF012", "RUF022"]
-"**/full_duplex/model/schmitt/moshi_data.py" = ["RUF012", "RUF046"]
-"**/full_duplex/model/schmitt/rf/custom_missing_load_funcs/moshi.py" = ["C901"]
-"**/full_duplex/model/schmitt/rf/definitions/test_moshi_lm.py" = ["RUF005", "RUF059"]
-"**/full_duplex/model/schmitt/rf/recognition/moshi/callback.py" = ["RUF022"]
-"**/full_duplex/model/schmitt/rf/recognition/moshi/forward_step.py" = ["RUF005", "RUF022"]
-"**/full_duplex/model/schmitt/rf/recognition/moshi/generate.py" = ["RUF005", "RUF022"]
-"**/full_duplex/model/schmitt/rf/train_steps/moshi_ce.py" = ["RUF005", "RUF022"]
-"**/full_duplex/model/schmitt/test_turn_events.py" = ["RUF005"]
-"**/full_duplex/model/schmitt/turn_events.py" = ["RUF005", "RUF007"]
 "**/full_duplex/moshi_family/audex/finetune_launcher.py" = ["C901", "PLR0915"]
 "**/full_duplex/moshi_family/duplex/reply.py" = ["C901"]
 "**/full_duplex/moshi_family/haru/finetune_launcher.py" = ["C901", "PLR0915"]
@@ -133,11 +116,8 @@ max-statements = 80
 "**/full_duplex/moshi_family/models/lm.py" = ["C901", "PLR0912", "PLR0915"]
 "**/full_duplex/moshi_family/moshirag/models/lm.py" = ["C901"]
 "**/full_duplex/moshi_family/moshirag/stt/stt.py" = ["C901", "PLR0912"]
-"**/full_duplex/moshi_family/personaplex/models/loaders.py" = ["B904", "E402"]
 "**/full_duplex/moshi_family/run_inference.py" = ["C901", "PLR0912"]
 "**/full_duplex/moshi_family/utils/compile.py" = ["C901"]
 
 # E501 LEGACY (shrinks only): files still over 120 columns (all others wrapped 2026-12-06). Fix a file's long lines,
-# then delete its line; new files never get one. lib/mrqa_upstream.py (verbatim upstream copy) carries E501 in its line above.
-"**/dorian_koch/jobs/sqsh_venv.py" = ["E501"]
-"**/dorian_koch/speech_llm/lib/sft_names.py" = ["E501"]
+# then delete its line; new files never get one.

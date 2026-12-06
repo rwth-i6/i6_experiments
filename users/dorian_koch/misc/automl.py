@@ -1,12 +1,12 @@
 
 
 print("starting imports")
-import numpy as np
+import numpy as np  # noqa: E402
 print("skopt")
-from skopt import Optimizer
-from skopt.acquisition import _gaussian_acquisition
-from skopt.space import Real, Integer, Categorical
-from skopt.plots import _evenly_sample
+from skopt import Optimizer  # noqa: E402
+from skopt.acquisition import _gaussian_acquisition  # noqa: E402
+from skopt.space import Real, Integer, Categorical  # noqa: E402
+from skopt.plots import _evenly_sample  # noqa: E402
 print("done with imports")
 
 

@@ -88,7 +88,8 @@ case $name in
     if [[ $# -gt 0 ]]; then
       exec env VIRTUAL_ENV="$mnt" PATH="$mnt/bin:$PATH" bash "$@"
     fi
-    exec env VIRTUAL_ENV="$mnt" bash --rcfile <(printf '[ -f ~/.bashrc ] && . ~/.bashrc\nexport PATH=%q:"$PATH"\nPS1="(%s) $PS1"\n' "$mnt/bin" "${root##*/}")
+    exec env VIRTUAL_ENV="$mnt" bash --rcfile \
+      <(printf '[ -f ~/.bashrc ] && . ~/.bashrc\nexport PATH=%q:"$PATH"\nPS1="(%s) $PS1"\n' "$mnt/bin" "${root##*/}")
     ;;
   *) exec "$mnt/bin/$name" "$@" ;;
 esac

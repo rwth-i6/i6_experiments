@@ -40,13 +40,13 @@ def check(cond, msg):
 
 
 # --- 1. Both graders stamp themselves, via ONE shared helper so they cannot drift.
-from i6_experiments.users.dorian_koch.speech_llm.knowledge_benchmark import (
+from i6_experiments.users.dorian_koch.speech_llm.knowledge_benchmark import (  # noqa: E402
     GRADER_SCHEMA_VERSIONS,
     JUDGE_SAMPLING,
     _grader_block,
     parse_judge_reply,
 )
-from i6_experiments.users.dorian_koch.speech_llm.quick_knowledge_eval import summarize
+from i6_experiments.users.dorian_koch.speech_llm.quick_knowledge_eval import summarize  # noqa: E402
 
 rows = [
     {"category": "unknown", "binary_correct": 1, "quality_score": 5},
@@ -101,7 +101,7 @@ except AssertionError:
 
 # --- 2. History is identified from the producing job class, so no re-run was needed to label it.
 sys.path.insert(0, ".")
-import read_benchmarks as rb
+import read_benchmarks as rb  # noqa: E402
 
 with tempfile.TemporaryDirectory() as td:
     for job, expect in (("LLMGrading", "llm_judge"), ("AliasMatchGrading", "alias_match")):
