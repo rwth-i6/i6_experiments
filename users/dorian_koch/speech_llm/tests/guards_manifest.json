@@ -752,6 +752,9 @@
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/knowledge/test_broad_knowledge.py": {
   "env": "module"
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/knowledge/test_channel_copy.py": {
+  "env": "module"
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/rollouts/test_episodes.py": {
   "env": "module"
  },
