@@ -159,9 +159,11 @@ def analyse(src: str, core_src: str | None = None) -> tuple[dict, list[str], dic
             problems.append(f"SETUP_OPT_OUTS[{k!r}] gives no reason")
 
     impl = {}
-    # fp32_master_weights
+    # fp32_master_weights (a knob holder the module defines, e.g. rl/launcher's _Knobs, only carries the value)
+    own_classes = {n.name for n in tree.body if isinstance(n, ast.ClassDef)}
     impl["fp32_master_weights"] = any(
         "fp32_master_weights" in _kw(c)
+        and _name(c.func) not in own_classes
         and not (
             isinstance(_kw(c)["fp32_master_weights"], ast.Constant) and _kw(c)["fp32_master_weights"].value is False
         )
@@ -298,7 +300,7 @@ def verdict(src: str, core_src: str | None = None) -> list[str]:
 MUTATIONS = [
     (
         "rl/launcher.py",
-        "            fp32_master_weights=fp32_master_weights,\n",
+        "            fp32_master_weights=k.fp32_master_weights,\n",
         "",
         "bug 1: RL without fp32 master weights",
         "fp32_master_weights: neither",
