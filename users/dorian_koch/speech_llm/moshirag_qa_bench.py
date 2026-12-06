@@ -425,6 +425,67 @@ def summarize(rows: list[dict], sources=SOURCES) -> dict:
     return out
 
 
+def _chat_with_retries(client, model: str, prompt: str, max_new_tokens: int, temperature: float, seed: int) -> str:
+    """One judge chat completion's text.
+
+    Transport retries are ours (a dropped connection is not a verdict);
+    everything after the reply arrives is upstream's.
+    """
+    from openai import APIConnectionError, APIStatusError, APITimeoutError
+
+    for k in range(5):
+        try:
+            resp = client.chat.completions.create(
+                model=model,
+                messages=[{"role": "user", "content": [{"type": "text", "text": prompt}]}],
+                max_tokens=max_new_tokens,
+                temperature=temperature,
+                reasoning_effort="low",
+                seed=seed,
+            )
+            break
+        except (APIConnectionError, APITimeoutError) as e:
+            err = e
+        except APIStatusError as e:
+            if e.status_code < 500:
+                raise
+            err = e
+        time.sleep(2.0 * 2**k)
+    else:
+        raise err
+    return resp.choices[0].message.content
+
+
+def _verdict_reread(score, reply: str, unwrap: bool) -> tuple[bool | None, int | None]:
+    """-> (verdict from upstream's substring fallback?, full-reply verdict) of a SimpleQA / LlamaQ judge ``reply``.
+
+    Fallback: a verdict decided by upstream's substring match ("incorrect"/"correct" anywhere in the first line)
+    rather than its explicit "the score is [..]" -- counted, never changed; None when ``score`` is not 0/1.
+    Full reply, NOT upstream: the LAST explicit verdict anywhere in the reply (summary ``acc_fullreply*``),
+    else ``score``. Upstream reads only line 1 and Gemma reasons first, so its substring fallback misreads e.g.
+    "... is not incorrect ... the score is [Correct]" as 0 (14% of fallback verdicts, smoke).
+    """
+    from .lib import mrqa_upstream as up
+
+    fallback = None
+    if score in (0, 1):
+        first = up.first_line(unwrap_fence(reply) if unwrap else reply)
+        fallback = re.search(_EXPLICIT_VERDICT, first) is None
+    found = re.findall(_EXPLICIT_VERDICT, unwrap_fence(reply) or "")
+    full = (1 if found[-1] == "Correct" else 0) if found else score
+    return fallback, full
+
+
+def _keyword_delay(r: dict, keyword: str) -> tuple:
+    """-> (keyword as found in the monologue tokens, its delay in steps after the question ends or None)."""
+    from .lib import mrqa_upstream as up
+
+    step, _, keyword = up.get_keyword_step_delay(tokens=r["model_text"], keyword=keyword)
+    if keyword and step >= 0 and step - r["question_end_step"] >= 0:
+        return keyword, step - r["question_end_step"]
+    return keyword, None
+
+
 class MRQAScore(Job):
     """Grade every reply with upstream's judges, served by a local vLLM ``judge_llm``.
 
@@ -478,15 +539,8 @@ class MRQAScore(Job):
 
         return job_progress_fraction(self, ("progress.json",))
 
-    def run(self):
-        """Judge every response per text source (monologue, ASR, reference) with moshi-rag's upstream rules
-        (``mrqa_upstream``) on a local vLLM judge; writes per-row results and the summary. Transport errors are
-        retried here, everything after a reply arrives is upstream's."""
-        from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
-
-        from .lib import mrqa_upstream as up
-        from .common import map_concurrent, vllm_server
-
+    def _load_rows(self) -> list[dict]:
+        """The response rows, each with ``texts``: its monologue, Whisper transcript (if ``asr``) and reference."""
         with open(self.responses.get()) as fh:
             rows = [json.loads(line) for line in fh]
         asr = {}
@@ -502,6 +556,18 @@ class MRQAScore(Job):
                 "asr": asr.get(r["index"], ""),
                 "reference": r["reference_text"],
             }
+        return rows
+
+    def run(self):
+        """Judge every response per text source (monologue, ASR, reference) with moshi-rag's upstream rules
+        (``mrqa_upstream``) on a local vLLM judge; writes per-row results and the summary. Transport errors are
+        retried here, everything after a reply arrives is upstream's."""
+        from openai import OpenAI
+
+        from .lib import mrqa_upstream as up
+        from .common import map_concurrent, vllm_server
+
+        rows = self._load_rows()
 
         if os.path.exists("progress.json"):  # an earlier attempt's marker would read as this attempt's progress
             os.remove("progress.json")
@@ -515,29 +581,7 @@ class MRQAScore(Job):
                 def generate(prompt, temperature, max_new_tokens):
                     seed = self.judge_seed + attempt[0]
                     attempt[0] += 1
-                    # Transport retries are ours (a dropped connection is not a verdict); everything after the
-                    # reply arrives is upstream's.
-                    for k in range(5):
-                        try:
-                            resp = client.chat.completions.create(
-                                model=self.judge_llm,
-                                messages=[{"role": "user", "content": [{"type": "text", "text": prompt}]}],
-                                max_tokens=max_new_tokens,
-                                temperature=temperature,
-                                reasoning_effort="low",
-                                seed=seed,
-                            )
-                            break
-                        except (APIConnectionError, APITimeoutError) as e:
-                            err = e
-                        except APIStatusError as e:
-                            if e.status_code < 500:
-                                raise
-                            err = e
-                        time.sleep(2.0 * 2**k)
-                    else:
-                        raise err
-                    content = resp.choices[0].message.content
+                    content = _chat_with_retries(client, self.judge_llm, prompt, max_new_tokens, temperature, seed)
                     log.append(content)
                     return up.first_line(unwrap_fence(content) if self.unwrap_fence else content)
 
@@ -551,27 +595,18 @@ class MRQAScore(Job):
                     log: list = []
                     scores[src] = up.run_judge(make_generate(log), kind, r["question"], r["texts"][src], variants)
                     raw[src] = log
-                    # A verdict decided by upstream's substring fallback ("incorrect"/"correct" anywhere in the
-                    # first line) rather than its explicit "the score is [..]" -- counted, never changed.
-                    if kind in ("simple_qa", "llama_questions") and scores[src] in (0, 1) and log:
-                        first = up.first_line(unwrap_fence(log[-1]) if self.unwrap_fence else log[-1])
-                        fallback[src] = re.search(_EXPLICIT_VERDICT, first) is None
-                    # NOT upstream: the LAST explicit verdict anywhere in the reply (summary ``acc_fullreply*``).
-                    # Upstream reads only line 1 and Gemma reasons first, so its substring fallback misreads e.g.
-                    # "... is not incorrect ... the score is [Correct]" as 0 (14% of fallback verdicts, smoke).
-                    full[src] = scores[src]
                     if kind in ("simple_qa", "llama_questions") and log:
-                        found = re.findall(_EXPLICIT_VERDICT, unwrap_fence(log[-1]) or "")
-                        if found:
-                            full[src] = 1 if found[-1] == "Correct" else 0
+                        fb, full[src] = _verdict_reread(scores[src], log[-1], self.unwrap_fence)
+                        if fb is not None:
+                            fallback[src] = fb
+                    else:
+                        full[src] = scores[src]
                 log = []
                 keyword = up.run_judge(make_generate(log), "keyword", r["question"], r["monologue"], variants)
                 raw["keyword"] = log
                 kd = None
                 if keyword:
-                    step, _, keyword = up.get_keyword_step_delay(tokens=r["model_text"], keyword=keyword)
-                    if keyword and step >= 0 and step - r["question_end_step"] >= 0:
-                        kd = step - r["question_end_step"]
+                    keyword, kd = _keyword_delay(r, keyword)
                 return {
                     "scores": scores,
                     "raw": raw,

@@ -38,6 +38,61 @@ class GaussianProcessOptimizer:
         new_points = self.optimizer.ask(n_points, strategy="cl_mean")
         return [dict(zip([dim.name for dim in self.search_space], vals)) for vals in new_points]
 
+def _acq_settings(res):
+    """-> (n_random, acq_func, acq_func_kwargs) of an optimizer result, with skopt's plot defaults."""
+    # skopt's own plot_gaussian_process defaults, for a result without recorded specs
+    n_random, acq_func, acq_func_kwargs = None, None, None
+    if res.specs is not None and "args" in res.specs:
+        n_random = res.specs["args"].get('n_random_starts', None)
+        acq_func = res.specs["args"].get("acq_func", "EI")
+        acq_func_kwargs = res.specs["args"].get("acq_func_kwargs", {})
+
+    if acq_func_kwargs is None:
+        acq_func_kwargs = {}
+    if acq_func is None or acq_func == "gp_hedge":
+        acq_func = "EI"
+    if n_random is None:
+        n_random = len(res.x_iters) - len(res.models)
+    return n_random, acq_func, acq_func_kwargs
+
+
+def _plot_acquisition(ax_ei, x, x_model, model, curr_func_vals, acq_func, acq_func_kwargs, *, fill, show_next_point):
+    """The (negated) acquisition function on ``ax_ei``, optionally filled and with its minimum marked."""
+    acq = _gaussian_acquisition(
+        x_model,
+        model,
+        y_opt=np.min(curr_func_vals),
+        acq_func=acq_func,
+        acq_func_kwargs=acq_func_kwargs,
+    )
+    next_x = x[np.argmin(acq)]
+    next_acq = acq[np.argmin(acq)]
+    acq = -acq
+    next_acq = -next_acq
+    ax_ei.plot(x, acq, "b", label=str(acq_func) + "(x)")
+    if fill:
+        ax_ei.fill_between(x.ravel(), 0, acq.ravel(), alpha=0.3, color='blue')
+
+    if show_next_point and next_x is not None:
+        ax_ei.plot(next_x, next_acq, "bo", markersize=6, label="Next query point")
+
+
+def _legend(ax, ax_ei=None):
+    """One legend: on ``ax``, or merged from both axes onto the twin ``ax_ei`` when given."""
+    if ax_ei is not None:
+        lines, labels = ax.get_legend_handles_labels()
+        lines2, labels2 = ax_ei.get_legend_handles_labels()
+        ax_ei.legend(
+            lines + lines2,
+            labels + labels2,
+            loc="best",
+            prop={'size': 6},
+            numpoints=1,
+        )
+    else:
+        ax.legend(loc="best", prop={'size': 6}, numpoints=1)
+
+
 # from scikit-optimize
 def plot_gaussian_process(
     res,
@@ -55,6 +110,11 @@ def plot_gaussian_process(
     show_observations=True,
     show_mu=True,
 ):
+    """skopt's ``plot_gaussian_process`` for one dimension ``dim`` of a multi-dimensional space:
+    the other dimensions are held at ``start_point`` (one value per dimension, ``dim``'s is overwritten).
+
+    ``n_calls`` < 0 plots the last model, else the model after that many calls past the random starts.
+    """
     import matplotlib.pyplot as plt
     if ax is None:
         ax = plt.gca()
@@ -72,17 +132,7 @@ def plot_gaussian_process(
     x = np.array([x[dim] for x in x_full_data]) # , dtype=np.float64
     x_model = res.space.transform(x_full_data)
 
-    if res.specs is not None and "args" in res.specs:
-        n_random = res.specs["args"].get('n_random_starts', None)
-        acq_func = res.specs["args"].get("acq_func", "EI")
-        acq_func_kwargs = res.specs["args"].get("acq_func_kwargs", {})
-
-    if acq_func_kwargs is None:
-        acq_func_kwargs = {}
-    if acq_func is None or acq_func == "gp_hedge":
-        acq_func = "EI"
-    if n_random is None:
-        n_random = len(res.x_iters) - len(res.models)
+    n_random, acq_func, acq_func_kwargs = _acq_settings(res)
 
     if objective is not None:
         fx = np.array([objective(x_i) for x_i in x_full_data])
@@ -142,23 +192,8 @@ def plot_gaussian_process(
         ax_ei = ax
         plot_both = False
     if show_acq_func:
-        acq = _gaussian_acquisition(
-            x_model,
-            model,
-            y_opt=np.min(curr_func_vals),
-            acq_func=acq_func,
-            acq_func_kwargs=acq_func_kwargs,
-        )
-        next_x = x[np.argmin(acq)]
-        next_acq = acq[np.argmin(acq)]
-        acq = -acq
-        next_acq = -next_acq
-        ax_ei.plot(x, acq, "b", label=str(acq_func) + "(x)")
-        if not plot_both:
-            ax_ei.fill_between(x.ravel(), 0, acq.ravel(), alpha=0.3, color='blue')
-
-        if show_next_point and next_x is not None:
-            ax_ei.plot(next_x, next_acq, "bo", markersize=6, label="Next query point")
+        _plot_acquisition(ax_ei, x, x_model, model, curr_func_vals, acq_func, acq_func_kwargs,
+                          fill=not plot_both, show_next_point=show_next_point)
 
     if show_title:
         # make res.x into list of dim.name: val
@@ -171,18 +206,7 @@ def plot_gaussian_process(
     if dimension.prior == "log-uniform":
         ax.set_xscale("log")
     if show_legend:
-        if plot_both:
-            lines, labels = ax.get_legend_handles_labels()
-            lines2, labels2 = ax_ei.get_legend_handles_labels()
-            ax_ei.legend(
-                lines + lines2,
-                labels + labels2,
-                loc="best",
-                prop={'size': 6},
-                numpoints=1,
-            )
-        else:
-            ax.legend(loc="best", prop={'size': 6}, numpoints=1)
+        _legend(ax, ax_ei if plot_both else None)
 
     return ax
 

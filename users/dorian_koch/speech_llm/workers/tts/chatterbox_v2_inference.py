@@ -380,6 +380,21 @@ def plan_dialogue(raw, diag_id, cfg: dict, speaker_dir: str, seed_key=None) -> d
     }
 
 
+def _add_stress(items: list[dict], stress: "WorkerProc") -> None:
+    """Set ``tts_text`` (a Russian item) or ``tts_spans`` (a mixed item's Russian spans) to the stress-marked text."""
+    ru = [it for it in items if it["lang"] == "ru" and not it.get("spans")]
+    for it, st in zip(ru, stress.call("stress_many", texts=[it["text"] for it in ru]) if ru else []):
+        it["tts_text"] = st
+    mixed = [(it, k) for it in items for k, sp in enumerate(it.get("spans") or []) if sp["lang"] == "ru"]
+    if mixed:  # a mixed turn: its Russian spans stressed
+        for it in {id(it): it for it, _ in mixed}.values():
+            it["tts_spans"] = [dict(sp) for sp in it["spans"]]
+        for (it, k), st in zip(
+            mixed, stress.call("stress_many", texts=[it["spans"][k]["text"] for it, k in mixed])
+        ):
+            it["tts_spans"][k]["text"] = st
+
+
 def process_chunk(chunk, cfg, tts: Tts, ann: Annotators, speaker_dir, id_prefix, keep_cols, stats: dict,
                   stress: "WorkerProc | None" = None) -> list[dict]:  # fmt: skip
     """``chunk`` = [(diag_id, dialogue, passthrough, seed key | None)] -> its output rows (``FEATURES`` +
@@ -418,17 +433,7 @@ def process_chunk(chunk, cfg, tts: Tts, ann: Annotators, speaker_dir, id_prefix,
         return res
 
     if stress is not None:  # Russian TTS input with stress marks; the check still scores against the plain text
-        ru = [it for it in items if it["lang"] == "ru" and not it.get("spans")]
-        for it, st in zip(ru, stress.call("stress_many", texts=[it["text"] for it in ru]) if ru else []):
-            it["tts_text"] = st
-        mixed = [(it, k) for it in items for k, sp in enumerate(it.get("spans") or []) if sp["lang"] == "ru"]
-        if mixed:  # a mixed turn: its Russian spans stressed
-            for it in {id(it): it for it, _ in mixed}.values():
-                it["tts_spans"] = [dict(sp) for sp in it["spans"]]
-            for (it, k), st in zip(
-                mixed, stress.call("stress_many", texts=[it["spans"][k]["text"] for it, k in mixed])
-            ):
-                it["tts_spans"][k]["text"] = st
+        _add_stress(items, stress)
     t0 = time.time()
     results = core.synthesize_checked(items, tts.synth, check, lambda it: core.per_lang(cfg["max_err"], it["lang"]),
                                       cfg["max_attempts"])  # fmt: skip

@@ -1097,6 +1097,33 @@ class LLMGrading(Job):
 # ---------------------------------------------------------------------------
 
 
+def _question_set(dataset_name: str, split: str, llm_name: str, max_examples: int | None) -> tk.Path:
+    """The benchmark questions: load -> LLM preprocess -> (optional) subsample, each stage registered."""
+    # 1. Load the full dataset
+    raw = LoadRawDataset(dataset_name=dataset_name, split=split)
+    tk.register_output("benchmark/raw_dataset", raw.out_hf)
+
+    # 2. LLM preprocessing on the FULL dataset (cached; reused across subsamples)
+    preprocess = llm_preprocess(in_hf=raw.out_hf, llm_name=llm_name)
+    tk.register_output("benchmark/preprocessed", preprocess.out_hf)
+
+    # 2b. Reproducible random subsample AFTER preprocessing, so changing the sample size/seed
+    # only re-runs this cheap step rather than the whole preprocess.
+    data = preprocess.out_hf
+    if max_examples is not None:
+        data = SubsampleDataset(in_hf=preprocess.out_hf, n=max_examples).out_hf
+        tk.register_output("benchmark/sampled", data)
+    return data
+
+
+def _grade(prefix: str, in_json: tk.Path, llm_name: str) -> LLMGrading:
+    """Grade a transcription with ``llm_name``; registers ``<prefix>/eval_results`` and ``<prefix>/summary``."""
+    grading = LLMGrading(in_json=in_json, llm_name=llm_name)
+    tk.register_output(f"{prefix}/eval_results", grading.out_eval)
+    tk.register_output(f"{prefix}/summary", grading.out_summary)
+    return grading
+
+
 def knowledge_benchmark_py(
     dataset_name: str = "triviaqa",
     split: str = "validation",
@@ -1219,21 +1246,7 @@ def knowledge_benchmark_py(
         tts_alias = f"benchmark/{data_label}/tts_output"
         _bench = bench_out_prefix("llm_judge", data_n, asr=asr)
     else:
-        # 1. Load the full dataset
-        raw = LoadRawDataset(dataset_name=dataset_name, split=split)
-        tk.register_output("benchmark/raw_dataset", raw.out_hf)
-
-        # 2. LLM preprocessing on the FULL dataset (cached; reused across subsamples)
-        preprocess = llm_preprocess(in_hf=raw.out_hf, llm_name=llm_name)
-        tk.register_output("benchmark/preprocessed", preprocess.out_hf)
-
-        # 2b. Reproducible random subsample AFTER preprocessing, so changing the sample size/seed
-        # only re-runs this cheap step rather than the whole preprocess.
-        data = preprocess.out_hf
-        if max_examples is not None:
-            data = SubsampleDataset(in_hf=preprocess.out_hf, n=max_examples).out_hf
-            tk.register_output("benchmark/sampled", data)
-
+        data = _question_set(dataset_name, split, llm_name, max_examples)
         # Registered under the grader and sample size, so `ls output/benchmark` shows the partition.
         _bench = bench_out_prefix("llm_judge", max_examples, asr=asr)
 
@@ -1267,9 +1280,7 @@ def knowledge_benchmark_py(
 
         qa = AudexSpeechQA(in_dir=tts.out_dir, reference_data=data)
         tk.register_output(f"{_bench}/{tag}/transcription", qa.out_json)
-        grading = LLMGrading(in_json=qa.out_json, llm_name=llm_name)
-        tk.register_output(f"{_bench}/{tag}/eval_results", grading.out_eval)
-        tk.register_output(f"{_bench}/{tag}/summary", grading.out_summary)
+        _grade(f"{_bench}/{tag}", qa.out_json, llm_name)
         return
 
     # --- base Audex-2B native SPEECH-to-SPEECH cascade (true apples-to-apples: pays the speech round-trip
@@ -1291,9 +1302,7 @@ def knowledge_benchmark_py(
             asr=asr,
         )
         tk.register_output(f"{_bench}/{tag}/transcription", transcription.out_json)
-        grading = LLMGrading(in_json=transcription.out_json, llm_name=llm_name)
-        tk.register_output(f"{_bench}/{tag}/eval_results", grading.out_eval)
-        tk.register_output(f"{_bench}/{tag}/summary", grading.out_summary)
+        _grade(f"{_bench}/{tag}", transcription.out_json, llm_name)
         return
 
     # --- model-dependent stages (namespaced by tag) -------------------------
@@ -1388,19 +1397,14 @@ def knowledge_benchmark_py(
     KNOWLEDGE_QUESTION_SETS[f"{_bench}/{tag}"] = (data, tts)
 
     # 7. LLM grading
-    grading = LLMGrading(in_json=transcription.out_json, llm_name=llm_name)
-    KNOWLEDGE_GRADINGS[f"{_bench}/{tag}"] = grading
-    tk.register_output(f"{_bench}/{tag}/eval_results", grading.out_eval)
-    tk.register_output(f"{_bench}/{tag}/summary", grading.out_summary)
+    KNOWLEDGE_GRADINGS[f"{_bench}/{tag}"] = _grade(f"{_bench}/{tag}", transcription.out_json, llm_name)
 
     # Optional: ALSO score the INNER-MONOLOGUE TEXT (VoiceBench-paper protocol) alongside ASR-of-reply,
     # under a *_monologue tag, so both are reported (moshi-family only -- needs the run_pairs text dump).
     if monologue:
         mono_t = MonologueTranscription(in_dir=moshi_out, reference_data=data)
         tk.register_output(f"{_bench}/{tag}_monologue/transcription", mono_t.out_json)
-        mono_g = LLMGrading(in_json=mono_t.out_json, llm_name=llm_name)
-        tk.register_output(f"{_bench}/{tag}_monologue/eval_results", mono_g.out_eval)
-        tk.register_output(f"{_bench}/{tag}_monologue/summary", mono_g.out_summary)
+        _grade(f"{_bench}/{tag}_monologue", mono_t.out_json, llm_name)
 
     # Optional: also score the RETRIEVED REFERENCE strings directly (the oracle ceiling of retrieval
     # vs. how well the model verbalizes them). Only meaningful for a RAG backend -- its engine writes a
@@ -1408,6 +1412,4 @@ def knowledge_benchmark_py(
     if grade_references:
         ref_transcription = ReferenceStringTranscription(in_dir=moshi_out, reference_data=data)
         tk.register_output(f"{_bench}/{tag}_references/transcription", ref_transcription.out_json)
-        ref_grading = LLMGrading(in_json=ref_transcription.out_json, llm_name=llm_name)
-        tk.register_output(f"{_bench}/{tag}_references/eval_results", ref_grading.out_eval)
-        tk.register_output(f"{_bench}/{tag}_references/summary", ref_grading.out_summary)
+        _grade(f"{_bench}/{tag}_references", ref_transcription.out_json, llm_name)

@@ -440,6 +440,38 @@ def decode(model, codes: list[torch.Tensor], ref_codes: list[torch.Tensor]) -> l
     return out
 
 
+def _decode_pool(model, items: list[dict], batch: list, dec_batch: int, out: list) -> None:
+    """Decode a pool of finished ``(item index, frames)`` shortest first, ``dec_batch`` at a time, into ``out``."""
+    batch.sort(key=lambda p: p[1].shape[0])
+    for a in range(0, len(batch), dec_batch):
+        grp = batch[a : a + dec_batch]
+        ws = decode(model, [c for _, c in grp], [items[i]["prompt"].ref_code for i, _ in grp])
+        for (i, _), w in zip(grp, ws):
+            out[i] = np.asarray(w, np.float32)
+
+
+def _check_codec_range(i: int, fr: torch.Tensor, nbins: int) -> None:
+    """Raise if item ``i``'s frames hold a codec id outside ``[0, nbins)``."""
+    if fr.numel() and (int(fr.max()) >= nbins or int(fr.min()) < 0):
+        raise RuntimeError(f"qwen3_tts_fast: item {i} has codec ids outside [0, {nbins})")
+
+
+def _decode_worker(jq, run_dec, err: list) -> None:
+    """Decode side thread: ``run_dec(batch)`` for each ``(event, batch)`` from ``jq`` on its own CUDA stream until None.
+
+    Each batch waits for its event (recorded on the talker stream); exceptions land in ``err`` for the caller.
+    """
+    side = torch.cuda.Stream()
+    with torch.inference_mode(), torch.cuda.stream(side):
+        while (job := jq.get()) is not None:
+            ev, batch = job
+            side.wait_event(ev)
+            try:
+                run_dec(batch)
+            except Exception as e:  # noqa: BLE001 -- re-raised by the caller
+                err.append(e)
+
+
 @torch.inference_mode()
 def synthesize(model, items: list[dict], *, slots: int = 64, dec_batch: int = 8, dec_pool: int = 64,
                overlap: bool = True, gen: dict | None = None, timing: dict | None = None,
@@ -471,12 +503,7 @@ def synthesize(model, items: list[dict], *, slots: int = 64, dec_batch: int = 8,
 
     def run_dec(batch):
         ts = time.time()
-        batch.sort(key=lambda p: p[1].shape[0])
-        for a in range(0, len(batch), dec_batch):
-            grp = batch[a : a + dec_batch]
-            ws = decode(model, [c for _, c in grp], [items[i]["prompt"].ref_code for i, _ in grp])
-            for (i, _), w in zip(grp, ws):
-                out[i] = np.asarray(w, np.float32)
+        _decode_pool(model, items, batch, dec_batch, out)
         tm["decode_s"] += time.time() - ts
         if time.time() - last[0] > log_every:
             last[0] = time.time()
@@ -485,17 +512,6 @@ def synthesize(model, items: list[dict], *, slots: int = 64, dec_batch: int = 8,
 
     jq: queue.Queue = queue.Queue()
     err = []
-
-    def worker():
-        side = torch.cuda.Stream()
-        with torch.inference_mode(), torch.cuda.stream(side):
-            while (job := jq.get()) is not None:
-                ev, batch = job
-                side.wait_event(ev)
-                try:
-                    run_dec(batch)
-                except Exception as e:  # noqa: BLE001 -- re-raised by the caller
-                    err.append(e)
 
     def flush():
         if not pend:
@@ -512,8 +528,7 @@ def synthesize(model, items: list[dict], *, slots: int = 64, dec_batch: int = 8,
     nbins = model.model.talker.code_predictor.config.vocab_size
 
     def done(i, fr):
-        if fr.numel() and (int(fr.max()) >= nbins or int(fr.min()) < 0):
-            raise RuntimeError(f"qwen3_tts_fast: item {i} has codec ids outside [0, {nbins})")
+        _check_codec_range(i, fr, nbins)
         if codes_out is not None:
             codes_out[i] = fr.cpu()
         pend.append((i, fr))
@@ -525,7 +540,7 @@ def synthesize(model, items: list[dict], *, slots: int = 64, dec_batch: int = 8,
     overlap = overlap and torch.cuda.is_available() and dec.K.is_cuda
     if overlap:
         dec.precapture()
-        th = threading.Thread(target=worker, daemon=True)
+        th = threading.Thread(target=_decode_worker, args=(jq, run_dec, err), daemon=True)
         th.start()
     tm["capture_s"] = time.time() - t1
     try:

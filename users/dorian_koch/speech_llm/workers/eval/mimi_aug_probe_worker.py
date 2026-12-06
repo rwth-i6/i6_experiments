@@ -139,7 +139,7 @@ def si_sdr(ref, est):
 
 
 # --------------------------------------------------------------------------------------------
-def main():
+def _parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("--corpus", required=True, help="annotated corpus dir (load_from_disk)")
     p.add_argument("--out_json", required=True)
@@ -149,86 +149,110 @@ def main():
     p.add_argument("--duration_sec", type=float, default=60.0)
     p.add_argument("--hf_repo", default="kyutai/moshiko-pytorch-bf16")
     p.add_argument("--device", default="cuda")
-    args = p.parse_args()
+    return p.parse_args()
 
-    from datasets import load_from_disk
-    from moshi_family.models.loaders import CheckpointInfo
 
-    torch.manual_seed(args.seed)
-    rng = np.random.default_rng(args.seed)
+def _load_channel(table, i, col, sr):
+    """Row ``i``'s audio column ``col`` as mono float32 at ``sr``."""
+    cell = table.column(col)[i].as_py()
+    raw = cell["bytes"] if isinstance(cell, dict) else cell
+    y, sr0 = sf.read(io.BytesIO(raw), dtype="float32", always_2d=False)
+    if y.ndim > 1:
+        y = y.mean(axis=1)
+    if sr0 != sr:
+        import sphn
 
-    ci = CheckpointInfo.from_hf_repo(args.hf_repo)
-    mimi = ci.get_mimi(device=args.device)
-    sr = int(mimi.sample_rate)
-    print(f"[probe] mimi loaded: sr={sr} frame_rate={mimi.frame_rate}", flush=True)
+        y = sphn.resample(y.astype(np.float32), sr0, sr)
+    return np.asarray(y, dtype=np.float32)
 
-    table = load_from_disk(args.corpus).data.table
-    total = table.num_rows
-    # RANDOM sample with a stated seed: every corpus here is a shard merge in sorted key order, so
-    # range(N) reads one template rather than the corpus.
-    idx = random.Random(args.seed).sample(range(total), min(args.n_rows, total))
-    print(f"[probe] sampling {len(idx)} of {total} rows at random (seed {args.seed})", flush=True)
 
-    def load_channel(i, col):
-        cell = table.column(col)[i].as_py()
-        raw = cell["bytes"] if isinstance(cell, dict) else cell
-        y, sr0 = sf.read(io.BytesIO(raw), dtype="float32", always_2d=False)
-        if y.ndim > 1:
-            y = y.mean(axis=1)
-        if sr0 != sr:
-            import sphn
+class _Codec:
+    """Mimi encode / decode of one mono waveform on ``device``."""
 
-            y = sphn.resample(y.astype(np.float32), sr0, sr)
-        return np.asarray(y, dtype=np.float32)
+    def __init__(self, mimi, device):
+        self.mimi = mimi
+        self.device = device
 
-    cols = table.column_names
-    a_col = "audio_assistant" if "audio_assistant" in cols else None
-    if a_col is None:
-        raise SystemExit(f"no audio_assistant column; have {cols}")
-
-    end = int(args.duration_sec * sr)
-
-    def enc(x):
-        w = torch.from_numpy(x[None, None, :]).float().to(args.device)
+    def enc(self, x):
+        w = torch.from_numpy(x[None, None, :]).float().to(self.device)
         with torch.no_grad():
-            return mimi.encode(w)[0].cpu()
+            return self.mimi.encode(w)[0].cpu()
 
-    def dec(c):
+    def dec(self, c):
         with torch.no_grad():
-            return mimi.decode(c[None].to(args.device))[0, 0].cpu().numpy().astype(np.float32)
+            return self.mimi.decode(c[None].to(self.device))[0, 0].cpu().numpy().astype(np.float32)
 
-    # ---- COST BENCHMARK -- done properly, separate from the distance loop ----------------------
-    # The first version of this probe reported decode as 23x CHEAPER than encode (23.1 ms vs
-    # 538.6 ms). That contradicts the architecture -- mimi's encoder and decoder are near mirrors,
-    # both transformers run over the same 750 frames, and the only genuinely asymmetric piece is the
-    # quantizer (argmin search in, embedding lookup out), which is a few GFLOP. In neural codecs the
-    # decoder is usually the MORE expensive half, so a 23x decoder advantage runs backwards from
-    # expectation.
-    #
-    # It rested on an unvalidated assumption: the decoded LENGTH was never checked. Both audio
-    # metrics truncate to min(len(a), len(b)), so a short decode would be fast AND produce entirely
-    # plausible numbers -- and would also inflate the code-change FLOOR by comparing a misaligned
-    # signal. So: assert the length, discard warmup, and synchronise BEFORE each timer as well as
-    # after (otherwise a timer absorbs whatever was still queued from the previous call).
-    def _sync():
-        if args.device == "cuda":
+    def sync(self):
+        if self.device == "cuda":
             torch.cuda.synchronize()
 
-    def _time(fn, reps=10, warmup=3):
-        for _ in range(warmup):
-            fn()
-        _sync()
-        t0 = time.perf_counter()
-        for _ in range(reps):
-            fn()
-        _sync()
-        return 1000.0 * (time.perf_counter() - t0) / reps
 
+def _time(fn, sync, reps=10, warmup=3):
+    """Mean ms per call of ``fn`` after ``warmup`` calls, with ``sync`` before AND after the timed reps."""
+    for _ in range(warmup):
+        fn()
+    sync()
+    t0 = time.perf_counter()
+    for _ in range(reps):
+        fn()
+    sync()
+    return 1000.0 * (time.perf_counter() - t0) / reps
+
+
+# ---- COST BENCHMARK -- done properly, separate from the distance loop ----------------------
+# The first version of this probe reported decode as 23x CHEAPER than encode (23.1 ms vs
+# 538.6 ms). That contradicts the architecture -- mimi's encoder and decoder are near mirrors,
+# both transformers run over the same 750 frames, and the only genuinely asymmetric piece is the
+# quantizer (argmin search in, embedding lookup out), which is a few GFLOP. In neural codecs the
+# decoder is usually the MORE expensive half, so a 23x decoder advantage runs backwards from
+# expectation.
+#
+# It rested on an unvalidated assumption: the decoded LENGTH was never checked. Both audio
+# metrics truncate to min(len(a), len(b)), so a short decode would be fast AND produce entirely
+# plausible numbers -- and would also inflate the code-change FLOOR by comparing a misaligned
+# signal. So: assert the length, discard warmup, and synchronise BEFORE each timer as well as
+# after (otherwise a timer absorbs whatever was still queued from the previous call).
+def _bench_one(codec: _Codec, x, sr, prefix, bench: dict):
+    """Encode (batch 1 and 2) / decode timings and the decode length check of ``x`` into ``bench[prefix_*]``."""
+    mimi = codec.mimi
+    w1 = torch.from_numpy(x[None, None, :]).float().to(codec.device)
+    # Batch 2 is what TRAINING actually does: encode_stereo_window passes the two channels as
+    # [2, 1, T]. Reporting only batch 1 overstates the per-window cost of the real path.
+    w2 = torch.cat([w1, w1], dim=0)
+    with torch.no_grad():
+        codes1 = mimi.encode(w1)
+        bench[f"{prefix}_seconds"] = round(x.shape[0] / sr, 3)
+        bench[f"{prefix}_encode_b1_ms"] = _time(lambda: mimi.encode(w1), codec.sync)
+        bench[f"{prefix}_encode_b2_ms"] = _time(lambda: mimi.encode(w2), codec.sync)
+        bench[f"{prefix}_decode_b1_ms"] = _time(lambda: mimi.decode(codes1), codec.sync)
+
+        # THE ASSERT. If this fails, every distance in this report is computed on misaligned
+        # signals and the whole measurement is void.
+        dec = mimi.decode(codes1)
+        bench[f"{prefix}_decode_out_samples"] = int(dec.shape[-1])
+        bench[f"{prefix}_encode_in_samples"] = int(w1.shape[-1])
+        bench[f"{prefix}_decode_length_ratio"] = float(dec.shape[-1]) / float(w1.shape[-1])
+
+        # Split the encode: encode_to_latent(quantize=False) is SEANet + transformer, so the
+        # difference from a full encode isolates the RVQ argmin -- the one asymmetric piece.
+        try:
+            bench[f"{prefix}_encode_to_latent_b1_ms"] = _time(
+                lambda: mimi.encode_to_latent(w1, quantize=False), codec.sync
+            )
+            bench[f"{prefix}_quantizer_b1_ms"] = (
+                bench[f"{prefix}_encode_b1_ms"] - bench[f"{prefix}_encode_to_latent_b1_ms"]
+            )
+        except Exception as e:  # noqa: BLE001
+            bench[f"{prefix}_encode_to_latent_error"] = f"{type(e).__name__}: {e}"[:120]
+
+
+def _cost_benchmark(codec: _Codec, load, idx, end, sr) -> dict:
+    """Benchmark the first readable row >= 1 s (``row_*``) and a full ``end``-sample window (``window_*``)."""
     bench = {}
     _x0 = None
     for _i in idx:
         try:
-            _c = load_channel(_i, a_col)[:end]
+            _c = load(_i)[:end]
         except Exception:  # noqa: BLE001
             continue
         if _c.shape[0] >= sr:
@@ -246,37 +270,8 @@ def main():
     # scaling is visible instead of assumed.
     _full = np.resize(_x0, end).astype(np.float32) if _x0.shape[0] < end else _x0[:end]
 
-    def _bench_one(x, prefix):
-        w1 = torch.from_numpy(x[None, None, :]).float().to(args.device)
-        # Batch 2 is what TRAINING actually does: encode_stereo_window passes the two channels as
-        # [2, 1, T]. Reporting only batch 1 overstates the per-window cost of the real path.
-        w2 = torch.cat([w1, w1], dim=0)
-        with torch.no_grad():
-            codes1 = mimi.encode(w1)
-            bench[f"{prefix}_seconds"] = round(x.shape[0] / sr, 3)
-            bench[f"{prefix}_encode_b1_ms"] = _time(lambda: mimi.encode(w1))
-            bench[f"{prefix}_encode_b2_ms"] = _time(lambda: mimi.encode(w2))
-            bench[f"{prefix}_decode_b1_ms"] = _time(lambda: mimi.decode(codes1))
-
-            # THE ASSERT. If this fails, every distance in this report is computed on misaligned
-            # signals and the whole measurement is void.
-            dec = mimi.decode(codes1)
-            bench[f"{prefix}_decode_out_samples"] = int(dec.shape[-1])
-            bench[f"{prefix}_encode_in_samples"] = int(w1.shape[-1])
-            bench[f"{prefix}_decode_length_ratio"] = float(dec.shape[-1]) / float(w1.shape[-1])
-
-            # Split the encode: encode_to_latent(quantize=False) is SEANet + transformer, so the
-            # difference from a full encode isolates the RVQ argmin -- the one asymmetric piece.
-            try:
-                bench[f"{prefix}_encode_to_latent_b1_ms"] = _time(lambda: mimi.encode_to_latent(w1, quantize=False))
-                bench[f"{prefix}_quantizer_b1_ms"] = (
-                    bench[f"{prefix}_encode_b1_ms"] - bench[f"{prefix}_encode_to_latent_b1_ms"]
-                )
-            except Exception as e:  # noqa: BLE001
-                bench[f"{prefix}_encode_to_latent_error"] = f"{type(e).__name__}: {e}"[:120]
-
-    _bench_one(_x0, "row")
-    _bench_one(_full, "window")
+    _bench_one(codec, _x0, sr, "row", bench)
+    _bench_one(codec, _full, sr, "window", bench)
 
     print("[probe] cost benchmark:", json.dumps(bench, indent=1), flush=True)
     for _p in ("row", "window"):
@@ -288,87 +283,65 @@ def main():
                 "would be computed on misaligned signals -- refusing to report numbers. "
                 "Fix the round trip first."
             )
+    return bench
 
-    acc = {
-        k: {
-            "floor": [],
-            "signal": [],
-            "penalty": [],
-            "floor_b0": [],
-            "signal_b0": [],
-            "penalty_b0": [],
-            "mel_codec": [],
-            "mel_aug": [],
-            "mel_chain": [],
-            "sdr_codec": [],
-            "sdr_chain": [],
-        }
-        for k in AUGS
-    }
-    timing = {"encode_ms": [], "decode_ms": [], "aug_ms": {k: [] for k in AUGS}}
-    n_used = 0
 
-    for i in idx:
-        try:
-            x = load_channel(i, a_col)[:end]
-        except Exception as e:  # noqa: BLE001
-            print(f"[probe] row {i} unreadable ({type(e).__name__}), skipped", flush=True)
-            continue
-        if x.shape[0] < sr:  # under a second: nothing to measure
-            continue
-        n_used += 1
+def _measure_row(codec: _Codec, x, sr, rng, acc: dict, timing: dict):
+    """FLOOR / SIGNAL / PENALTY and the audio distances of one window ``x`` for every augmentation."""
+    enc, dec = codec.enc, codec.dec
+    t0 = time.perf_counter()
+    c0 = enc(x)
+    codec.sync()
+    timing["encode_ms"].append(1000 * (time.perf_counter() - t0))
 
+    t0 = time.perf_counter()
+    x_rt = dec(c0)
+    codec.sync()
+    timing["decode_ms"].append(1000 * (time.perf_counter() - t0))
+
+    c_rt = enc(x_rt)
+    f_all, f_b = code_agreement(c0, c_rt)
+    mel_c = mel_l1(x, x_rt, sr)
+    sdr_c = si_sdr(x, x_rt)
+
+    for name, fn in AUGS.items():
+        # One realisation per (row, aug), applied to both arms: PENALTY is d(E(A(x)), E(A(D(c0)))) with the SAME
+        # A, so a stochastic aug (noise, RIR) must not draw a fresh noise vector / room for the stored arm.
+        aug_seed = int(rng.integers(2**63))
         t0 = time.perf_counter()
-        c0 = enc(x)
-        torch.cuda.synchronize() if args.device == "cuda" else None
-        timing["encode_ms"].append(1000 * (time.perf_counter() - t0))
+        xa = fn(x, np.random.default_rng(aug_seed), sr)
+        timing["aug_ms"][name].append(1000 * (time.perf_counter() - t0))
+        xa_s = fn(x_rt, np.random.default_rng(aug_seed), sr)
 
-        t0 = time.perf_counter()
-        x_rt = dec(c0)
-        torch.cuda.synchronize() if args.device == "cuda" else None
-        timing["decode_ms"].append(1000 * (time.perf_counter() - t0))
+        ca_ideal = enc(xa)
+        ca_stored = enc(xa_s)
 
-        c_rt = enc(x_rt)
-        f_all, f_b = code_agreement(c0, c_rt)
-        mel_c = mel_l1(x, x_rt, sr)
-        sdr_c = si_sdr(x, x_rt)
+        s_all, s_b = code_agreement(c0, ca_ideal)
+        p_all, p_b = code_agreement(ca_ideal, ca_stored)
 
-        for name, fn in AUGS.items():
-            # One realisation per (row, aug), applied to both arms: PENALTY is d(E(A(x)), E(A(D(c0)))) with the SAME
-            # A, so a stochastic aug (noise, RIR) must not draw a fresh noise vector / room for the stored arm.
-            aug_seed = int(rng.integers(2**63))
-            t0 = time.perf_counter()
-            xa = fn(x, np.random.default_rng(aug_seed), sr)
-            timing["aug_ms"][name].append(1000 * (time.perf_counter() - t0))
-            xa_s = fn(x_rt, np.random.default_rng(aug_seed), sr)
+        d = acc[name]
+        d["floor"].append(1.0 - f_all)
+        d["signal"].append(1.0 - s_all)
+        d["penalty"].append(1.0 - p_all)
+        d["floor_b0"].append(1.0 - f_b[0])
+        d["signal_b0"].append(1.0 - s_b[0])
+        d["penalty_b0"].append(1.0 - p_b[0])
+        d["mel_codec"].append(mel_c)
+        d["mel_aug"].append(mel_l1(x, xa, sr))
+        d["mel_chain"].append(mel_l1(xa, dec(ca_stored), sr))
+        d["sdr_codec"].append(sdr_c)
+        d["sdr_chain"].append(si_sdr(xa, dec(ca_stored)))
 
-            ca_ideal = enc(xa)
-            ca_stored = enc(xa_s)
 
-            s_all, s_b = code_agreement(c0, ca_ideal)
-            p_all, p_b = code_agreement(ca_ideal, ca_stored)
+def _mean(v):
+    return float(np.mean(v)) if v else float("nan")
 
-            d = acc[name]
-            d["floor"].append(1.0 - f_all)
-            d["signal"].append(1.0 - s_all)
-            d["penalty"].append(1.0 - p_all)
-            d["floor_b0"].append(1.0 - f_b[0])
-            d["signal_b0"].append(1.0 - s_b[0])
-            d["penalty_b0"].append(1.0 - p_b[0])
-            d["mel_codec"].append(mel_c)
-            d["mel_aug"].append(mel_l1(x, xa, sr))
-            d["mel_chain"].append(mel_l1(xa, dec(ca_stored), sr))
-            d["sdr_codec"].append(sdr_c)
-            d["sdr_chain"].append(si_sdr(xa, dec(ca_stored)))
 
-        if n_used % 8 == 0:
-            print(f"[probe] {n_used}/{len(idx)} rows done", flush=True)
-
-    def m(v):
-        return float(np.mean(v)) if v else float("nan")
-
+def _summary(args, idx, n_used, sr, bench: dict, acc: dict, timing: dict) -> dict:
+    """The out_json content: settings, the cost benchmark, unwarmed loop timings and per-augmentation means."""
+    m = _mean
     enc_ms, dec_ms = m(timing["encode_ms"]), m(timing["decode_ms"])
-    out = {
+    return {
         "corpus": args.corpus,
         "n_rows_sampled": len(idx),
         "n_rows_used": n_used,
@@ -404,10 +377,12 @@ def main():
             for k, v in acc.items()
         },
     }
-    os.makedirs(os.path.dirname(args.out_json) or ".", exist_ok=True)
-    with open(args.out_json, "w") as f:
-        json.dump(out, f, indent=1)
 
+
+def _report(args, n_used, bench: dict, out: dict) -> list:
+    """The out_txt lines: cost per window, then the FLOOR / SIGNAL / PENALTY table."""
+    enc_ms = out["timing_ms_per_window_unwarmed"]["encode"]
+    dec_ms = out["timing_ms_per_window_unwarmed"]["decode"]
     L = []
     L.append(f"mimi augmentation probe -- {n_used} windows of {args.duration_sec}s, seed {args.seed}")
     L.append(f"corpus: {args.corpus}")
@@ -459,6 +434,78 @@ def main():
     L.append("what the augmentation itself does. P/S near or above 1 means the extra codec round trip")
     L.append("moves the codes as much as the augmentation does, and decode->augment->encode is not a")
     L.append("faithful substitute for augmenting the waveform.")
+    return L
+
+
+def main():
+    args = _parse_args()
+
+    from datasets import load_from_disk
+    from moshi_family.models.loaders import CheckpointInfo
+
+    torch.manual_seed(args.seed)
+    rng = np.random.default_rng(args.seed)
+
+    ci = CheckpointInfo.from_hf_repo(args.hf_repo)
+    mimi = ci.get_mimi(device=args.device)
+    sr = int(mimi.sample_rate)
+    print(f"[probe] mimi loaded: sr={sr} frame_rate={mimi.frame_rate}", flush=True)
+
+    table = load_from_disk(args.corpus).data.table
+    total = table.num_rows
+    # RANDOM sample with a stated seed: every corpus here is a shard merge in sorted key order, so
+    # range(N) reads one template rather than the corpus.
+    idx = random.Random(args.seed).sample(range(total), min(args.n_rows, total))
+    print(f"[probe] sampling {len(idx)} of {total} rows at random (seed {args.seed})", flush=True)
+
+    cols = table.column_names
+    a_col = "audio_assistant" if "audio_assistant" in cols else None
+    if a_col is None:
+        raise SystemExit(f"no audio_assistant column; have {cols}")
+
+    def load(i):
+        return _load_channel(table, i, a_col, sr)
+
+    end = int(args.duration_sec * sr)
+    codec = _Codec(mimi, args.device)
+    bench = _cost_benchmark(codec, load, idx, end, sr)
+
+    acc_keys = (
+        "floor",
+        "signal",
+        "penalty",
+        "floor_b0",
+        "signal_b0",
+        "penalty_b0",
+        "mel_codec",
+        "mel_aug",
+        "mel_chain",
+        "sdr_codec",
+        "sdr_chain",
+    )
+    acc = {k: {key: [] for key in acc_keys} for k in AUGS}
+    timing = {"encode_ms": [], "decode_ms": [], "aug_ms": {k: [] for k in AUGS}}
+    n_used = 0
+
+    for i in idx:
+        try:
+            x = load(i)[:end]
+        except Exception as e:  # noqa: BLE001
+            print(f"[probe] row {i} unreadable ({type(e).__name__}), skipped", flush=True)
+            continue
+        if x.shape[0] < sr:  # under a second: nothing to measure
+            continue
+        n_used += 1
+        _measure_row(codec, x, sr, rng, acc, timing)
+        if n_used % 8 == 0:
+            print(f"[probe] {n_used}/{len(idx)} rows done", flush=True)
+
+    out = _summary(args, idx, n_used, sr, bench, acc, timing)
+    os.makedirs(os.path.dirname(args.out_json) or ".", exist_ok=True)
+    with open(args.out_json, "w") as f:
+        json.dump(out, f, indent=1)
+
+    L = _report(args, n_used, bench, out)
     with open(args.out_txt, "w") as f:
         f.write("\n".join(L) + "\n")
     print("\n".join(L), flush=True)

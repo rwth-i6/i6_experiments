@@ -147,6 +147,61 @@ COHERENCE_COLUMNS = (
 )
 
 
+def _coherence_table(coh: dict, acc: dict) -> list[str]:
+    """HTML rows of the coherence-vs-step table: probe accuracy plus every ``COHERENCE_COLUMNS`` metric per step."""
+    head = ['<table class="coh"><tr><th>step</th><th>probe acc</th>']
+    for _, lab, _f in COHERENCE_COLUMNS:
+        head.append(f"<th>{_esc(lab)}</th>")
+    head.append("</tr>")
+    for step in sorted(coh):
+        a = acc.get(step)
+        head.append(f"<tr><td>{step}</td><td>{('%.1f%%' % (100 * a)) if a is not None else '&mdash;'}</td>")
+        c = coh[step] or {}
+        for key, _lab, fmt in COHERENCE_COLUMNS:
+            v = c.get(key)
+            head.append(f"<td>{fmt.format(v) if isinstance(v, (int, float)) else '&mdash;'}</td>")
+        head.append("</tr>")
+    head.append("</table>")
+    return head
+
+
+def _question_html(q: int, shown_steps: list, rows_by_step: dict, audio: dict, clip_seconds: float) -> list[str]:
+    """HTML of question ``q``: its text and gold answer, then per shown step the verdict, reply audio and text."""
+    body = []
+    gold = question = ""
+    for step in shown_steps:
+        rr = rows_by_step.get(step) or []
+        if q < len(rr):
+            gold = rr[q].get("answer", "")
+            question = rr[q].get("question", "")
+            break
+    body.append(f'<div class="q"><h3>Q{q}</h3>')
+    if question:
+        body.append(f'<p class="ask">{_esc(question)}</p>')
+    body.append(f'<p class="gold">gold: <b>{_esc(gold)}</b></p>')
+    for step in shown_steps:
+        rr = rows_by_step.get(step) or []
+        row = rr[q] if q < len(rr) else {}
+        ok = row.get("binary_correct")
+        mark = "&#10003;" if ok == 1 else ("&#10007;" if ok == 0 else "&mdash;")
+        cls = "ok" if ok == 1 else ("no" if ok == 0 else "")
+        body.append(f'<div class="step"><span class="s">step {step}</span> ')
+        body.append(f'<span class="mark {cls}">{mark}</span>')
+        b64 = None
+        d = audio.get(step)
+        if d:
+            wav = os.path.join(d, f"{q:03d}.wav")
+            if os.path.exists(wav):
+                b64 = _encode_clip(wav, clip_seconds)
+        if b64:
+            body.append(f'<audio controls preload="none" src="data:audio/ogg;base64,{b64}"></audio>')
+        mono = row.get("monologue", "")
+        body.append(f'<div class="mono">{_esc(mono) if mono else "<i>(no text)</i>"}</div>')
+        body.append("</div>")
+    body.append("</div>")
+    return body
+
+
 class ProbeListeningReport(Job):
     """One self-contained HTML page per run: reply audio + transcripts + coherence, step by step.
 
@@ -237,19 +292,7 @@ class ProbeListeningReport(Job):
             '<p class="note">If accuracy falls while these stay flat, the model still speaks and '
             "has <b>forgotten</b>. If they degrade with it, the output itself is breaking.</p>"
         )
-        head.append('<table class="coh"><tr><th>step</th><th>probe acc</th>')
-        for _, lab, _f in COHERENCE_COLUMNS:
-            head.append(f"<th>{_esc(lab)}</th>")
-        head.append("</tr>")
-        for step in sorted(coh):
-            a = acc.get(step)
-            head.append(f"<tr><td>{step}</td><td>{('%.1f%%' % (100 * a)) if a is not None else '&mdash;'}</td>")
-            c = coh[step] or {}
-            for key, _lab, fmt in COHERENCE_COLUMNS:
-                v = c.get(key)
-                head.append(f"<td>{fmt.format(v) if isinstance(v, (int, float)) else '&mdash;'}</td>")
-            head.append("</tr>")
-        head.append("</table>")
+        head += _coherence_table(coh, acc)
 
         if not audio:
             head.append(
@@ -272,37 +315,7 @@ class ProbeListeningReport(Job):
         rows_by_step = {r["step"]: r.get("rows", []) for r in recs}
         body = []
         for q in q_idx:
-            gold = question = ""
-            for step in shown_steps:
-                rr = rows_by_step.get(step) or []
-                if q < len(rr):
-                    gold = rr[q].get("answer", "")
-                    question = rr[q].get("question", "")
-                    break
-            body.append(f'<div class="q"><h3>Q{q}</h3>')
-            if question:
-                body.append(f'<p class="ask">{_esc(question)}</p>')
-            body.append(f'<p class="gold">gold: <b>{_esc(gold)}</b></p>')
-            for step in shown_steps:
-                rr = rows_by_step.get(step) or []
-                row = rr[q] if q < len(rr) else {}
-                ok = row.get("binary_correct")
-                mark = "&#10003;" if ok == 1 else ("&#10007;" if ok == 0 else "&mdash;")
-                cls = "ok" if ok == 1 else ("no" if ok == 0 else "")
-                body.append(f'<div class="step"><span class="s">step {step}</span> ')
-                body.append(f'<span class="mark {cls}">{mark}</span>')
-                b64 = None
-                d = audio.get(step)
-                if d:
-                    wav = os.path.join(d, f"{q:03d}.wav")
-                    if os.path.exists(wav):
-                        b64 = _encode_clip(wav, self.clip_seconds)
-                if b64:
-                    body.append(f'<audio controls preload="none" src="data:audio/ogg;base64,{b64}"></audio>')
-                mono = row.get("monologue", "")
-                body.append(f'<div class="mono">{_esc(mono) if mono else "<i>(no text)</i>"}</div>')
-                body.append("</div>")
-            body.append("</div>")
+            body += _question_html(q, shown_steps, rows_by_step, audio, self.clip_seconds)
         head.extend(body)
         head.append("</section>")
         return "\n".join(head), {str(k): v for k, v in coh.items()}

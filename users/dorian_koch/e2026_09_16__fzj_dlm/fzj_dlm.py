@@ -21,7 +21,7 @@ Import, from the setup root (loads the config, links finished jobs, submits noth
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from sisyphus import tk
 
@@ -270,8 +270,85 @@ def py():
 
     prefix = get_setup_prefix_for_module(__name__)
 
-    # Record the task / model / config the builder hands its CTC+LM recog (imported at call time from the
-    # module), to reuse them verbatim for a plain CTC recog below instead of re-deriving them.
+    winner_model, ctc_lm_kwargs = _record_winner(prefix)
+
+    # Plain CTC (no LM, no prior) for the result table, 2026-09-16.
+    _ctc_only_recog_batched(
+        prefix=f"{prefix}/aed/{WINNER_NAME}/ctc-only-batched",
+        task=ctc_lm_kwargs["task"],
+        ctc_model=ctc_lm_kwargs["ctc_model"],
+        aux_ctc_layer=ctc_lm_kwargs["aux_ctc_layer"],
+        num_shards=ctc_lm_kwargs["num_shards"],
+        extra_config=ctc_lm_kwargs.get("extra_config"),
+    )
+
+    german_stages = _german_stages()
+    _german_arm_b_stages(prefix, winner_model, german_stages)
+    _german_arm_c_stages(prefix, winner_model, german_stages, ctc_lm_kwargs)
+    _dlm_data_stages(prefix, ctc_lm_kwargs)
+
+    if PSEUDO0H_PILOTS:
+        from .pseudo0h import register_pseudo0h_pilots
+
+        register_pseudo0h_pilots(prefix=f"{prefix}/pseudo0h")
+
+    # Continue training the winner with TTS audio added. Independent of the DLM
+    # line above: it only adds jobs, and it touches none of tts_data's module state, so the hypothesis
+    # bundles now running keep their hashes.
+    if WINNER_PLUS_TTS:
+        from .winner_plus_tts import train_winner_plus_tts
+
+        train_winner_plus_tts(prefix=f"{prefix}/winner-plus-tts", winner_model=winner_model)
+
+    resumed_exps, final_exps = _winner_plus_tts_arms(prefix, winner_model)
+
+    # Plain CTC for the two resumed arms at their final epoch -- the one row of the LS paper table that
+    # train_winner_plus_tts does not produce (same call as the winner's / the cold start's ctc-only row).
+    for _tag, _exp in final_exps.items():
+        import dataclasses as _dcx
+
+        _ctc_only_recog_batched(
+            prefix=f"{prefix}/winner-plus-tts/ctc-only-{_tag}-final",
+            task=ctc_lm_kwargs["task"],
+            ctc_model=_dcx.replace(ctc_lm_kwargs["ctc_model"], checkpoint=_exp.get_last_fixed_epoch().checkpoint),
+            aux_ctc_layer=ctc_lm_kwargs["aux_ctc_layer"],
+            num_shards=ctc_lm_kwargs["num_shards"],
+            extra_config=ctc_lm_kwargs.get("extra_config"),
+        )
+
+    if FT_HYPS_WER:
+        _ft_hyps_wer(prefix, ctc_lm_kwargs, final_exps)
+    for _ep in EVAL_FINETUNE_EPOCHS:
+        _eval_finetune_epoch(prefix, ctc_lm_kwargs, _ep)
+    _dlm_sum_recogs(prefix, winner_model, resumed_exps)
+
+    if EVAL_ALBERT_BIG_ASR:
+        # Albert's EncL24-DecL8 injection ASR (his ep38) with OUR DLM and the matched baselines.
+        # Same SPM as ours, so no vocab work; his checkpoint is a pinned raw path with no creator,
+        # i.e. his training never enters our graph. See albert_big_asr.py for the full rationale.
+        from .albert_big_asr import eval_albert_big_asr, ALBERT_BIG_ASR_CKPT
+
+        eval_albert_big_asr(
+            prefix=f"{prefix}/albert-big-asr",
+            ctc_lm_kwargs=ctc_lm_kwargs,
+            dlm=_get_dlm(OUR_TRAINED_DLM, model_dim=1280),
+            dlm_tag=f"dlm-ours-ep{OUR_TRAINED_DLM_EPOCH:03d}",
+            ckpt_path=pinned_path(ALBERT_BIG_ASR_CKPT),
+        )
+
+    if LOQ_EVAL_WINNER:
+        _loq_eval_winner(prefix=f"{prefix}/loq-eval", ctc_lm_kwargs=ctc_lm_kwargs)
+
+    if LOQ_EVAL_ALBERT_ASR:
+        _loq_eval_albert_asr(prefix=f"{prefix}/loq-eval-albert")
+
+
+def _record_winner(prefix: str) -> Tuple[Any, Dict[str, Any]]:
+    """Build the winner via its builder -> (winner model, the kwargs of its one CTC+LM recog call).
+
+    Records the task / model / config the builder hands its CTC+LM recog (imported at call time from the module),
+    to reuse them verbatim for a plain CTC recog and the other evals instead of re-deriving them.
+    """
     import unittest.mock
     from i6_experiments.users.zeyer.experiments.exp2024_04_23_baselines.recog_ext import ctc_lm_batched as _ctc_lm
 
@@ -286,20 +363,13 @@ def py():
         winner_model = _train_winner(prefix)
     # every row below reuses this one call's task and model: a second call would make that choice ambiguous
     assert len(ctc_lm_calls) == 1, f"expected one CTC+LM recog call from the builder, got {len(ctc_lm_calls)}"
-    ctc_lm_kwargs = ctc_lm_calls[0]
+    return winner_model, ctc_lm_calls[0]
 
-    # Plain CTC (no LM, no prior) for the result table, 2026-09-16.
-    _ctc_only_recog_batched(
-        prefix=f"{prefix}/aed/{WINNER_NAME}/ctc-only-batched",
-        task=ctc_lm_kwargs["task"],
-        ctc_model=ctc_lm_kwargs["ctc_model"],
-        aux_ctc_layer=ctc_lm_kwargs["aux_ctc_layer"],
-        num_shards=ctc_lm_kwargs["num_shards"],
-        extra_config=ctc_lm_kwargs.get("extra_config"),
-    )
 
-    _german_stages = {s.strip() for s in GERMAN_STAGE.split(",") if s.strip()}
-    assert _german_stages <= {
+def _german_stages() -> set:
+    """The German stages selected in ``GERMAN_STAGE`` (checked against the known ones)."""
+    stages = {s.strip() for s in GERMAN_STAGE.split(",") if s.strip()}
+    assert stages <= {
         "off",
         "surgery",
         "zeroshot",
@@ -310,9 +380,13 @@ def py():
         "deText+deAudio-long",
         "enarpa",
         "deAudio",
-    }, f"unknown German stage: {_german_stages}"
+    }, f"unknown German stage: {stages}"
+    return stages
 
-    if _german_stages & {"surgery", "zeroshot", "deText+enAudio-enSpm", "deAudio"}:
+
+def _german_arm_b_stages(prefix: str, winner_model, stages: set):
+    """German vocab surgery and the arm B family (text injection); deAudio / zeroshot: `_german_arm_c_stages`."""
+    if stages & {"surgery", "zeroshot", "deText+enAudio-enSpm", "deAudio"}:
         # Widen the winner's output layer to the German vocab (10,240 -> 10,243). Cheap (CPU) and a
         # prerequisite for arms B/C, so it is built as soon as any German stage is on -- running it
         # early de-risks the arm rather than discovering a broken checkpoint mid-training.
@@ -322,7 +396,7 @@ def py():
         _de_ckpt = get_surgered_winner_checkpoint(winner_checkpoint(winner_model), budget=GERMAN_BUDGET)
         tk.register_output(f"{prefix}/german/winner-vocab-extended.pt", _de_ckpt)
 
-    if "deText+enAudio-enSpm" in _german_stages:
+    if "deText+enAudio-enSpm" in stages:
         # Arm B -- THE CLAIM: English LS-960 audio + German text injection, from the surgered
         # checkpoint. See german_xling.train_german_arm_b for what differs from winner_plus_tts.
         from .german_xling import train_german_arm_b
@@ -331,7 +405,7 @@ def py():
             prefix=f"{prefix}/german", winner_model=winner_model, budget=GERMAN_BUDGET, smoke=GERMAN_SMOKE
         )
 
-    if "deText+enAudio" in _german_stages:
+    if "deText+enAudio" in stages:
         # 🔴 Arm B, RE-RUN CORRECTLY. Arm B as first run is INVALID: its
         # `glow_tts_text_spm_opts` pointed at the ENGLISH 10,240 SPM while its four other tokenizers
         # used the German 10,243, so the injection text went through a tokenizer that cannot encode
@@ -353,7 +427,7 @@ def py():
             german_dev=True,
         )
 
-    if "deText+deAudio" in _german_stages:
+    if "deText+deAudio" in stages:
         # 🔴 Arm B+C -- the replacement for deText-only, and the plan's optional
         # 4th arm: German paired audio AND German text injection, from the surgered checkpoint.
         #
@@ -379,7 +453,7 @@ def py():
             german_dev=True,
         )
 
-    if "deText+deAudio-long" in _german_stages:
+    if "deText+deAudio-long" in stages:
         # deText+deAudio trained 4x longer: nEp10 saw only ~13% of the injection text
         # (10 x 1/75) and its dev_de curve was flat from ep6 without overfitting. Two audio doses:
         # repeat 1 = 40 German-audio passes (same total as the nEp10 run), repeat 2 = 80 passes.
@@ -403,7 +477,7 @@ def py():
                 kenlm_5gram=_rep == 1,  # CTC + official MLS 5-gram, comparable to the published MLS decodes
             )
 
-    if "enarpa" in _german_stages:
+    if "enarpa" in stages:
         # German phone prior from the english_us_arpa aligner (german_xling `_DE_TABLES`, user 2026-09-22):
         # one procedure for both budgets, no audio beyond the pipeline's. Adds runs; the "selftrained"
         # arms stay for comparison. 1 h arms use the same recipes as 9 h (deText+deAudio repeat 4 =
@@ -424,7 +498,7 @@ def py():
             )
         train_german_arm_c(prefix=f"{prefix}/german", winner_model=winner_model, budget="1h", prior="enarpa")
 
-    if "deText-only" in _german_stages:
+    if "deText-only" in stages:
         # Arm B-zero: **no paired audio at all** -- the pseudo-encoder alone.
         #
         # Why: arm B scored 95.75 WER while demonstrably knowing German words, code-switching into
@@ -450,7 +524,10 @@ def py():
             german_dev=True,
         )
 
-    if "deAudio" in _german_stages:
+
+def _german_arm_c_stages(prefix: str, winner_model, stages: set, ctc_lm_kwargs: Dict[str, Any]):
+    """German arm C (MLS-de audio baseline, its sweep) and arm A (winner zero-shot on MLS-de)."""
+    if "deAudio" in stages:
         # Arm C -- the BASELINE: MLS-de paired audio at the same budget, no text injection.
         # This is the plan's one controlled comparison (B vs C); see train_german_arm_c for the
         # list of everything held fixed against arm B.
@@ -481,7 +558,7 @@ def py():
                     no_recog=True,
                 )
 
-    if "zeroshot" in _german_stages:
+    if "zeroshot" in stages:
         # Arm A: winner zero-shot on MLS-de test. Same recog helper and the same winner model object
         # as the English table above -- only `task` differs, which is what makes it a clean control.
         from .german_xling import get_mls_de_task
@@ -507,70 +584,64 @@ def py():
             ),
         )
 
-    if DLM_DATA_STAGE != "off":
-        from .dlm_on_winner import get_dlm_task_on_winner
 
-        _dlm_task, jobs = get_dlm_task_on_winner(
-            hyps_model=ctc_lm_kwargs["ctc_model"],
-            extra_config=ctc_lm_kwargs.get("extra_config"),
-            alias_prefix=f"{prefix}/dlm-data",
-        )
-        _dlm_hyp_jobs[:] = jobs
-        _dlm_task_ref[:] = [_dlm_task]
-        # smoke: bundle 01 = 2 LS-960 passes (ogg audio) + 6 LM-text shards (GlowTTS path), i.e. both code paths
-        register = {1: jobs[1]} if DLM_DATA_STAGE == "smoke" else dict(enumerate(jobs))
-        for b, job in register.items():
-            for key, outs in job.out_files.items():
-                for fn, path in outs.items():
-                    tk.register_output(f"{prefix}/dlm-data/hyps-batched-{b:02d}/{key}/{fn}", path)
-        if DLM_DATA_STAGE == "train":
-            from .dlm_on_winner import train_paper_best_dlm_4gpu
+def _dlm_data_stages(prefix: str, ctc_lm_kwargs: Dict[str, Any]):
+    """DLM data (the winner's hypotheses) and, with ``DLM_DATA_STAGE == "train"``, the DLM trainings on it."""
+    if DLM_DATA_STAGE == "off":
+        return
+    from .dlm_on_winner import get_dlm_task_on_winner
 
-            train_paper_best_dlm_4gpu(_dlm_task)
-            # Size-matched to the LM baseline (n32-d1024, ~422M): n1024 ~466M vs n1280 ~729M.
-            _dlm_n1024 = train_paper_best_dlm_4gpu(_dlm_task, model_dim=1024)
-            # Speed variant in parallel (packed + whole-step CUDA graph, same batches;
-            # dlm_on_winner.PACKED_GRAPHC_UPDATES),
-            # validated against the faithful run's curves and by the 1-GPU TrainStepBenchmarkJob parity/speed check.
-            from .dlm_on_winner import register_packed_graphc_benchmarks
+    _dlm_task, jobs = get_dlm_task_on_winner(
+        hyps_model=ctc_lm_kwargs["ctc_model"],
+        extra_config=ctc_lm_kwargs.get("extra_config"),
+        alias_prefix=f"{prefix}/dlm-data",
+    )
+    _dlm_hyp_jobs[:] = jobs
+    _dlm_task_ref[:] = [_dlm_task]
+    # smoke: bundle 01 = 2 LS-960 passes (ogg audio) + 6 LM-text shards (GlowTTS path), i.e. both code paths
+    register = {1: jobs[1]} if DLM_DATA_STAGE == "smoke" else dict(enumerate(jobs))
+    for b, job in register.items():
+        for key, outs in job.out_files.items():
+            for fn, path in outs.items():
+                tk.register_output(f"{prefix}/dlm-data/hyps-batched-{b:02d}/{key}/{fn}", path)
+    if DLM_DATA_STAGE == "train":
+        from .dlm_on_winner import train_paper_best_dlm_4gpu
 
-            # yOloeo4x5ajL (without dlm_ignore_empty_seqs) was cancelled: the capture's filler seqs entered the loss.
-            # With the fix the 1-GPU bench matches the faithful config (324 steps, |dce| max 0.002, 3x faster).
-            _dlm_n1024_fast = train_paper_best_dlm_4gpu(_dlm_task, model_dim=1024, packed_graphc=True)
-            register_packed_graphc_benchmarks(_dlm_n1024, _dlm_n1024_fast, prefix=f"{prefix}/dlm-n1024-speed")
+        train_paper_best_dlm_4gpu(_dlm_task)
+        # Size-matched to the LM baseline (n32-d1024, ~422M): n1024 ~466M vs n1280 ~729M.
+        _dlm_n1024 = train_paper_best_dlm_4gpu(_dlm_task, model_dim=1024)
+        # Speed variant in parallel (packed + whole-step CUDA graph, same batches;
+        # dlm_on_winner.PACKED_GRAPHC_UPDATES),
+        # validated against the faithful run's curves and by the 1-GPU TrainStepBenchmarkJob parity/speed check.
+        from .dlm_on_winner import register_packed_graphc_benchmarks
 
-            # TTS-free DLM data (Albert's proposal, 2026-09-22; user: full recipe, 2026-09-23): the LM-text
-            # hypotheses come from the winner's own pseudo-speech encoder instead of GlowTTS audio (tts_free.py).
-            # Built AFTER the TTS task, so its real-audio forwards are answered from the bundles above.
-            # One change vs `_dlm_n1024_fast` (qCrZHdzvGzel): the LM-text hypotheses.
-            if DLM_TTS_FREE:
-                _dlm_task_tf, jobs_tf = get_dlm_task_on_winner(
-                    hyps_model=ctc_lm_kwargs["ctc_model"],
-                    extra_config=ctc_lm_kwargs.get("extra_config"),
-                    alias_prefix=f"{prefix}/dlm-data-ttsfree",
-                    tts_free=True,
-                )
-                for b, job in enumerate(jobs_tf):
-                    for key, outs in job.out_files.items():
-                        for fn, path in outs.items():
-                            tk.register_output(f"{prefix}/dlm-data-ttsfree/hyps-batched-{b:02d}/{key}/{fn}", path)
-                train_paper_best_dlm_4gpu(
-                    _dlm_task_tf, model_dim=1024, packed_graphc=True, name_suffix="-winnerHyps-ttsFree-4gpu"
-                )
+        # yOloeo4x5ajL (without dlm_ignore_empty_seqs) was cancelled: the capture's filler seqs entered the loss.
+        # With the fix the 1-GPU bench matches the faithful config (324 steps, |dce| max 0.002, 3x faster).
+        _dlm_n1024_fast = train_paper_best_dlm_4gpu(_dlm_task, model_dim=1024, packed_graphc=True)
+        register_packed_graphc_benchmarks(_dlm_n1024, _dlm_n1024_fast, prefix=f"{prefix}/dlm-n1024-speed")
 
-    if PSEUDO0H_PILOTS:
-        from .pseudo0h import register_pseudo0h_pilots
+        # TTS-free DLM data (Albert's proposal, 2026-09-22; user: full recipe, 2026-09-23): the LM-text
+        # hypotheses come from the winner's own pseudo-speech encoder instead of GlowTTS audio (tts_free.py).
+        # Built AFTER the TTS task, so its real-audio forwards are answered from the bundles above.
+        # One change vs `_dlm_n1024_fast` (qCrZHdzvGzel): the LM-text hypotheses.
+        if DLM_TTS_FREE:
+            _dlm_task_tf, jobs_tf = get_dlm_task_on_winner(
+                hyps_model=ctc_lm_kwargs["ctc_model"],
+                extra_config=ctc_lm_kwargs.get("extra_config"),
+                alias_prefix=f"{prefix}/dlm-data-ttsfree",
+                tts_free=True,
+            )
+            for b, job in enumerate(jobs_tf):
+                for key, outs in job.out_files.items():
+                    for fn, path in outs.items():
+                        tk.register_output(f"{prefix}/dlm-data-ttsfree/hyps-batched-{b:02d}/{key}/{fn}", path)
+            train_paper_best_dlm_4gpu(
+                _dlm_task_tf, model_dim=1024, packed_graphc=True, name_suffix="-winnerHyps-ttsFree-4gpu"
+            )
 
-        register_pseudo0h_pilots(prefix=f"{prefix}/pseudo0h")
 
-    # Continue training the winner with TTS audio added. Independent of the DLM
-    # line above: it only adds jobs, and it touches none of tts_data's module state, so the hypothesis
-    # bundles now running keep their hashes.
-    if WINNER_PLUS_TTS:
-        from .winner_plus_tts import train_winner_plus_tts
-
-        train_winner_plus_tts(prefix=f"{prefix}/winner-plus-tts", winner_model=winner_model)
-
+def _winner_plus_tts_arms(prefix: str, winner_model) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """The resumed +TTS / no-TTS arms and the cold no-TTS arm -> (resumed arms, resumed + cold arms) by tag."""
     # The two resumed arms' ModelWithCheckpoints, for the follow-up evals below (hyps pass, our DLM).
     # Capturing a return value cannot re-hash anything.
     _resumed_exps = {}
@@ -615,153 +686,149 @@ def py():
         _final_exps["coldNoTts"] = train_winner_plus_tts(
             prefix=f"{prefix}/winner-plus-tts", winner_model=winner_model, with_tts=False
         )
+    return _resumed_exps, _final_exps
 
-    # Plain CTC for the two resumed arms at their final epoch -- the one row of the LS paper table that
-    # train_winner_plus_tts does not produce (same call as the winner's / the cold start's ctc-only row).
-    for _tag, _exp in _final_exps.items():
-        import dataclasses as _dcx
 
-        _ctc_only_recog_batched(
-            prefix=f"{prefix}/winner-plus-tts/ctc-only-{_tag}-final",
-            task=ctc_lm_kwargs["task"],
-            ctc_model=_dcx.replace(ctc_lm_kwargs["ctc_model"], checkpoint=_exp.get_last_fixed_epoch().checkpoint),
-            aux_ctc_layer=ctc_lm_kwargs["aux_ctc_layer"],
-            num_shards=ctc_lm_kwargs["num_shards"],
+def _ft_hyps_wer(prefix: str, ctc_lm_kwargs: Dict[str, Any], final_exps: Dict[str, Any]):
+    """Hypothesis-pass WER of the +TTS finetune and the final arms on LS-960 and GlowTTS audio (``FT_HYPS_WER``)."""
+    # The measurement the +TTS finetune was actually built to move: hypothesis-pass WER on REAL
+    # LS-960 audio and on GlowTTS audio. Reference pair (winner_plus_tts.py:7-9, random 20k seed 0,
+    # same augmentation): winner 2.22% / 14.53%, old RZ CTC 5.02% / 10.25%.
+    #
+    # 🔴 Do NOT substitute the LS dev/test recog numbers for the "LS audio" cell. Those are
+    # dev/test, unaugmented; this is a random 20k of LS-960 *train* decoded under
+    # GetCtcHypsCfgV6's dropout/specaug/mixup. Different population -- conflating them is how the
+    # 2.01% misreading happened.
+    #
+    # Cost control: `get_dlm_task_on_winner` builds the whole 12-bundle DLM-data pass, but
+    # Sisyphus only RUNS what a registered output needs, so registering bundle 01 alone leaves the
+    # other 11 unbuilt. Bundle 01 is the right one: `DLM_DATA_STAGE == "smoke"` already uses it
+    # because it carries both code paths -- 2 LS-960 ogg-audio passes and 6 LM-text/GlowTTS shards
+    # -- so one 4-GPU job yields both halves of the table. Each item is a FULL pass (LS 281,241
+    # seqs; text 538,910), not a shard, so the seed-0 20k sample is a proper random sample of the
+    # population rather than a slice of one length-sorted shard.
+    import dataclasses as _dc
+    from i6_core.returnn.training import PtCheckpoint as _PtCkpt
+    from .dlm_on_winner import get_dlm_task_on_winner as _get_dlm_task
+    from .winner_plus_tts import FINETUNE_TRAIN_JOB as _FT_JOB
+
+    _ft_hyps_model = _dc.replace(
+        ctc_lm_kwargs["ctc_model"],
+        checkpoint=_PtCkpt(pinned_path(f"{_FT_JOB}/output/models/epoch.{FT_HYPS_EPOCH:03d}.pt")),
+    )
+    _, _ft_hyp_jobs = _get_dlm_task(
+        hyps_model=_ft_hyps_model,
+        # Same recog model config as the winner's own hypothesis pass -- `pseudo_speech_enc` and
+        # friends. Omitting it builds the GlowTTS variant against a pseudo-encoder checkpoint
+        # (see the ep-eval note below, BatchedReturnnForwardJob.g1vY1m2utxfM).
+        extra_config=ctc_lm_kwargs.get("extra_config"),
+        alias_prefix=f"{prefix}/dlm-data-ft",
+    )
+    # 🔴 The UNCONTAMINATED re-measurement. Bundle 01's six GlowTTS shards are
+    # parts 3-62, and the finetune trained on the audio of parts 1-100 -- so its 7.42% GlowTTS
+    # number was measured on text it had already heard spoken, while the winner (which saw no
+    # TTS audio at all) was not. The confound runs in the direction that flatters our arm.
+    # Bundle 03 is parts 143-222: disjoint from 1-100, so this pair is clean. The WINNER's
+    # bundle 03 already exists on disk (`dlm-data/hyps-batched-03`), so only the finetune side
+    # costs a job. ⚠ Bundle 02 is parts 63-142 and straddles the boundary -- do not use it.
+    for _key, _outs in _ft_hyp_jobs[FT_HYPS_CLEAN_BUNDLE].out_files.items():
+        for _fn, _path in _outs.items():
+            tk.register_output(f"{prefix}/dlm-data-ft/hyps-batched-{FT_HYPS_CLEAN_BUNDLE:02d}/{_key}/{_fn}", _path)
+
+    for _key, _outs in _ft_hyp_jobs[1].out_files.items():
+        for _fn, _path in _outs.items():
+            tk.register_output(f"{prefix}/dlm-data-ft/hyps-batched-01/{_key}/{_fn}", _path)
+
+    # The same clean bundle-03 pass for the two RESUMED arms at their final epoch (the checkpoint
+    # their LS recogs use), so "+TTS resumed" vs "keep training, no TTS" is compared on the metric
+    # the TTS arm exists to move -- their LS dev/test tables cannot answer that. Winner reference:
+    # `dlm-data/hyps-batched-03`, same seeded sample via analysis/tts_hyps_wer.py.
+    for _tag, _exp in final_exps.items():
+        _m = _dc.replace(ctc_lm_kwargs["ctc_model"], checkpoint=_exp.get_last_fixed_epoch().checkpoint)
+        _, _jobs = _get_dlm_task(
+            hyps_model=_m,
             extra_config=ctc_lm_kwargs.get("extra_config"),
+            alias_prefix=f"{prefix}/dlm-data-ft-{_tag}",
         )
-
-    if FT_HYPS_WER:
-        # The measurement the +TTS finetune was actually built to move: hypothesis-pass WER on REAL
-        # LS-960 audio and on GlowTTS audio. Reference pair (winner_plus_tts.py:7-9, random 20k seed 0,
-        # same augmentation): winner 2.22% / 14.53%, old RZ CTC 5.02% / 10.25%.
-        #
-        # 🔴 Do NOT substitute the LS dev/test recog numbers for the "LS audio" cell. Those are
-        # dev/test, unaugmented; this is a random 20k of LS-960 *train* decoded under
-        # GetCtcHypsCfgV6's dropout/specaug/mixup. Different population -- conflating them is how the
-        # 2.01% misreading happened.
-        #
-        # Cost control: `get_dlm_task_on_winner` builds the whole 12-bundle DLM-data pass, but
-        # Sisyphus only RUNS what a registered output needs, so registering bundle 01 alone leaves the
-        # other 11 unbuilt. Bundle 01 is the right one: `DLM_DATA_STAGE == "smoke"` already uses it
-        # because it carries both code paths -- 2 LS-960 ogg-audio passes and 6 LM-text/GlowTTS shards
-        # -- so one 4-GPU job yields both halves of the table. Each item is a FULL pass (LS 281,241
-        # seqs; text 538,910), not a shard, so the seed-0 20k sample is a proper random sample of the
-        # population rather than a slice of one length-sorted shard.
-        import dataclasses as _dc
-        from i6_core.returnn.training import PtCheckpoint as _PtCkpt
-        from .dlm_on_winner import get_dlm_task_on_winner as _get_dlm_task
-        from .winner_plus_tts import FINETUNE_TRAIN_JOB as _FT_JOB
-
-        _ft_hyps_model = _dc.replace(
-            ctc_lm_kwargs["ctc_model"],
-            checkpoint=_PtCkpt(pinned_path(f"{_FT_JOB}/output/models/epoch.{FT_HYPS_EPOCH:03d}.pt")),
-        )
-        _, _ft_hyp_jobs = _get_dlm_task(
-            hyps_model=_ft_hyps_model,
-            # Same recog model config as the winner's own hypothesis pass -- `pseudo_speech_enc` and
-            # friends. Omitting it builds the GlowTTS variant against a pseudo-encoder checkpoint
-            # (see the ep-eval note below, BatchedReturnnForwardJob.g1vY1m2utxfM).
-            extra_config=ctc_lm_kwargs.get("extra_config"),
-            alias_prefix=f"{prefix}/dlm-data-ft",
-        )
-        # 🔴 The UNCONTAMINATED re-measurement. Bundle 01's six GlowTTS shards are
-        # parts 3-62, and the finetune trained on the audio of parts 1-100 -- so its 7.42% GlowTTS
-        # number was measured on text it had already heard spoken, while the winner (which saw no
-        # TTS audio at all) was not. The confound runs in the direction that flatters our arm.
-        # Bundle 03 is parts 143-222: disjoint from 1-100, so this pair is clean. The WINNER's
-        # bundle 03 already exists on disk (`dlm-data/hyps-batched-03`), so only the finetune side
-        # costs a job. ⚠ Bundle 02 is parts 63-142 and straddles the boundary -- do not use it.
-        for _key, _outs in _ft_hyp_jobs[FT_HYPS_CLEAN_BUNDLE].out_files.items():
+        for _key, _outs in _jobs[FT_HYPS_CLEAN_BUNDLE].out_files.items():
             for _fn, _path in _outs.items():
-                tk.register_output(f"{prefix}/dlm-data-ft/hyps-batched-{FT_HYPS_CLEAN_BUNDLE:02d}/{_key}/{_fn}", _path)
+                tk.register_output(
+                    f"{prefix}/dlm-data-ft-{_tag}/hyps-batched-{FT_HYPS_CLEAN_BUNDLE:02d}/{_key}/{_fn}", _path
+                )
 
-        for _key, _outs in _ft_hyp_jobs[1].out_files.items():
-            for _fn, _path in _outs.items():
-                tk.register_output(f"{prefix}/dlm-data-ft/hyps-batched-01/{_key}/{_fn}", _path)
 
-        # The same clean bundle-03 pass for the two RESUMED arms at their final epoch (the checkpoint
-        # their LS recogs use), so "+TTS resumed" vs "keep training, no TTS" is compared on the metric
-        # the TTS arm exists to move -- their LS dev/test tables cannot answer that. Winner reference:
-        # `dlm-data/hyps-batched-03`, same seeded sample via analysis/tts_hyps_wer.py.
-        for _tag, _exp in _final_exps.items():
-            _m = _dc.replace(ctc_lm_kwargs["ctc_model"], checkpoint=_exp.get_last_fixed_epoch().checkpoint)
-            _, _jobs = _get_dlm_task(
-                hyps_model=_m,
-                extra_config=ctc_lm_kwargs.get("extra_config"),
-                alias_prefix=f"{prefix}/dlm-data-ft-{_tag}",
-            )
-            for _key, _outs in _jobs[FT_HYPS_CLEAN_BUNDLE].out_files.items():
-                for _fn, _path in _outs.items():
-                    tk.register_output(
-                        f"{prefix}/dlm-data-ft-{_tag}/hyps-batched-{FT_HYPS_CLEAN_BUNDLE:02d}/{_key}/{_fn}", _path
-                    )
+def _eval_finetune_epoch(prefix: str, ctc_lm_kwargs: Dict[str, Any], ep: int):
+    """Plain CTC and CTC+AED+LM label-sync recogs of the +TTS finetune at epoch ``ep``, each with its result sink."""
+    # Same plain-CTC recog as the winner's `ctc-only-batched` row, on the finetune's epoch-N
+    # checkpoint, so the two numbers are directly comparable (winner: 1.78/3.95/1.92/4.34).
+    import dataclasses
+    from i6_core.returnn.training import PtCheckpoint
+    from i6_experiments.users.dorian_koch.speech_llm.result_notify import notify_result
+    from .winner_plus_tts import FINETUNE_TRAIN_JOB
 
-    for _ep in EVAL_FINETUNE_EPOCHS:
-        # Same plain-CTC recog as the winner's `ctc-only-batched` row, on the finetune's epoch-N
-        # checkpoint, so the two numbers are directly comparable (winner: 1.78/3.95/1.92/4.34).
-        import dataclasses
-        from i6_core.returnn.training import PtCheckpoint
-        from i6_experiments.users.dorian_koch.speech_llm.result_notify import notify_result
-        from .winner_plus_tts import FINETUNE_TRAIN_JOB
+    _ckpt = pinned_path(f"{FINETUNE_TRAIN_JOB}/output/models/epoch.{ep:03d}.pt")
+    _ft_model = dataclasses.replace(ctc_lm_kwargs["ctc_model"], checkpoint=PtCheckpoint(_ckpt))
+    _ctc_res = _ctc_only_recog_batched(
+        prefix=f"{prefix}/winner-plus-tts/ctc-only-ep{ep:03d}",
+        task=ctc_lm_kwargs["task"],
+        ctc_model=_ft_model,
+        aux_ctc_layer=ctc_lm_kwargs["aux_ctc_layer"],
+        num_shards=ctc_lm_kwargs["num_shards"],
+        extra_config=ctc_lm_kwargs.get("extra_config"),
+    )
+    # The winner's BEST configuration (1.36/2.93/1.56/3.24): CTC+AED+LM label-sync first-pass
+    # search, no prior. Same call as exp2026_05_28_tts_encoder_fzj.py:3064, only the checkpoint
+    # differs, so the numbers are directly comparable.
+    from i6_experiments.users.zeyer.experiments.exp2024_04_23_baselines.recog_ext.ctc_lm_batched import (
+        ctc_aed_lm_label_sync_recog_auto_scale_batched,
+    )
 
-        _ckpt = pinned_path(f"{FINETUNE_TRAIN_JOB}/output/models/epoch.{_ep:03d}.pt")
-        _ft_model = dataclasses.replace(ctc_lm_kwargs["ctc_model"], checkpoint=PtCheckpoint(_ckpt))
-        _ctc_res = _ctc_only_recog_batched(
-            prefix=f"{prefix}/winner-plus-tts/ctc-only-ep{_ep:03d}",
-            task=ctc_lm_kwargs["task"],
-            ctc_model=_ft_model,
-            aux_ctc_layer=ctc_lm_kwargs["aux_ctc_layer"],
-            num_shards=ctc_lm_kwargs["num_shards"],
-            extra_config=ctc_lm_kwargs.get("extra_config"),
-        )
-        # The winner's BEST configuration (1.36/2.93/1.56/3.24): CTC+AED+LM label-sync first-pass
-        # search, no prior. Same call as exp2026_05_28_tts_encoder_fzj.py:3064, only the checkpoint
-        # differs, so the numbers are directly comparable.
-        from i6_experiments.users.zeyer.experiments.exp2024_04_23_baselines.recog_ext.ctc_lm_batched import (
-            ctc_aed_lm_label_sync_recog_auto_scale_batched,
-        )
+    # 🔴 `pseudo_speech_enc` is REQUIRED here, and its absence is what broke this eval on
+    # 2026-09-18 (BatchedReturnnForwardJob.g1vY1m2utxfM, worker exit 1):
+    #   Unexpected key(s): 'pseudo_enc.embedding.weight', ...
+    #   Missing key(s):    'tts.glow_tts_model.*'   (563 keys)
+    # `aed_glowtts_model_def` branches on `config.bool("pseudo_speech_enc", False)`: without it the
+    # recog builds the **GlowTTS** variant while the checkpoint is a **pseudo-encoder** model.
+    # Plain CTC was unaffected because it never constructs the AED/TTS half.
+    # ⚠ This one key is sufficient: every *shape*-affecting key the model_def reads
+    # (`pseudo_enc_units`, `pseudo_enc_phone_states`, `pseudo_enc_channel_concat`,
+    # `pseudo_enc_start_layer`) is left at its default by the training config too. The remaining
+    # `pseudo_enc_*` keys there (durations, smoothing, specaug, the frozen table) only affect
+    # training-time behaviour or an initialiser the checkpoint overwrites.
+    _ls_extra_config = {**(ctc_lm_kwargs.get("extra_config") or {}), "pseudo_speech_enc": True}
+    _ls_res = ctc_aed_lm_label_sync_recog_auto_scale_batched(
+        prefix=f"{prefix}/winner-plus-tts/ctc+aed+lm-labelsync-ep{ep:03d}",
+        task=ctc_lm_kwargs["task"],
+        aed_ctc_model=_ft_model,
+        lm=ctc_lm_kwargs["lm"],
+        aux_ctc_layer=ctc_lm_kwargs["aux_ctc_layer"],
+        num_shards=ctc_lm_kwargs["num_shards"],
+        extra_config=_ls_extra_config,
+    )
+    # "Never miss a result" sink: a mini_task that fires exactly when these recogs finish,
+    # writing output/RESULTS/<tag> + a line in RESULTS.jsonl, so a landed WER cannot sit unread.
+    # This setup had no sink at all; the job lives in our own tree, so it is a free import.
+    # 🔴 ONE notification PER eval, deliberately not one bundling both.
+    # The first version passed {"ctc_only": ..., "ctc_aed_lm_labelsync": ...} together, so the
+    # sink depended on BOTH outputs -- and when the label-sync eval failed, the sink could never
+    # run, suppressing the plain-CTC number that HAD landed. That is exactly the failure this sink
+    # exists to prevent, reintroduced by bundling. Keep them independent.
+    _baselines = "Winner baselines (dev-clean/dev-other/test-clean/test-other):"
+    notify_result(
+        f"winner-plus-tts-ep{ep:03d}-ctc-only",
+        {"ctc_only": _ctc_res.output},
+        note=f"winner+TTS finetune epoch {ep}, plain CTC. {_baselines} 1.78/3.95/1.92/4.34.",
+    )
+    notify_result(
+        f"winner-plus-tts-ep{ep:03d}-labelsync",
+        {"ctc_aed_lm_labelsync": _ls_res.output},
+        note=(f"winner+TTS finetune epoch {ep}, CTC+AED+LM label-sync. {_baselines} 1.36/2.93/1.56/3.24."),
+    )
 
-        # 🔴 `pseudo_speech_enc` is REQUIRED here, and its absence is what broke this eval on
-        # 2026-09-18 (BatchedReturnnForwardJob.g1vY1m2utxfM, worker exit 1):
-        #   Unexpected key(s): 'pseudo_enc.embedding.weight', ...
-        #   Missing key(s):    'tts.glow_tts_model.*'   (563 keys)
-        # `aed_glowtts_model_def` branches on `config.bool("pseudo_speech_enc", False)`: without it the
-        # recog builds the **GlowTTS** variant while the checkpoint is a **pseudo-encoder** model.
-        # Plain CTC was unaffected because it never constructs the AED/TTS half.
-        # ⚠ This one key is sufficient: every *shape*-affecting key the model_def reads
-        # (`pseudo_enc_units`, `pseudo_enc_phone_states`, `pseudo_enc_channel_concat`,
-        # `pseudo_enc_start_layer`) is left at its default by the training config too. The remaining
-        # `pseudo_enc_*` keys there (durations, smoothing, specaug, the frozen table) only affect
-        # training-time behaviour or an initialiser the checkpoint overwrites.
-        _ls_extra_config = {**(ctc_lm_kwargs.get("extra_config") or {}), "pseudo_speech_enc": True}
-        _ls_res = ctc_aed_lm_label_sync_recog_auto_scale_batched(
-            prefix=f"{prefix}/winner-plus-tts/ctc+aed+lm-labelsync-ep{_ep:03d}",
-            task=ctc_lm_kwargs["task"],
-            aed_ctc_model=_ft_model,
-            lm=ctc_lm_kwargs["lm"],
-            aux_ctc_layer=ctc_lm_kwargs["aux_ctc_layer"],
-            num_shards=ctc_lm_kwargs["num_shards"],
-            extra_config=_ls_extra_config,
-        )
-        # "Never miss a result" sink: a mini_task that fires exactly when these recogs finish,
-        # writing output/RESULTS/<tag> + a line in RESULTS.jsonl, so a landed WER cannot sit unread.
-        # This setup had no sink at all; the job lives in our own tree, so it is a free import.
-        # 🔴 ONE notification PER eval, deliberately not one bundling both.
-        # The first version passed {"ctc_only": ..., "ctc_aed_lm_labelsync": ...} together, so the
-        # sink depended on BOTH outputs -- and when the label-sync eval failed, the sink could never
-        # run, suppressing the plain-CTC number that HAD landed. That is exactly the failure this sink
-        # exists to prevent, reintroduced by bundling. Keep them independent.
-        _baselines = "Winner baselines (dev-clean/dev-other/test-clean/test-other):"
-        notify_result(
-            f"winner-plus-tts-ep{_ep:03d}-ctc-only",
-            {"ctc_only": _ctc_res.output},
-            note=f"winner+TTS finetune epoch {_ep}, plain CTC. {_baselines} 1.78/3.95/1.92/4.34.",
-        )
-        notify_result(
-            f"winner-plus-tts-ep{_ep:03d}-labelsync",
-            {"ctc_aed_lm_labelsync": _ls_res.output},
-            note=(f"winner+TTS finetune epoch {_ep}, CTC+AED+LM label-sync. {_baselines} 1.36/2.93/1.56/3.24."),
-        )
+
+def _dlm_sum_recogs(prefix: str, winner_model, resumed_exps: Dict[str, Any]):
+    """The winner's (and the +TTS arms') DLM-sum recogs with the imported n1280 DLM and with ours."""
+    import unittest.mock
 
     # End-to-end check (2026-09-16): the same winner recogs with the 729M DLM (LfAv45zfWLtF).
     # The builder looks up _get_imported_dlm at call time, so swapping it makes the DLM-sum recogs
@@ -797,7 +864,7 @@ def py():
                 train_winner_plus_tts(
                     prefix=f"{prefix}/dlm-ours-ep{OUR_TRAINED_DLM_EPOCH:03d}/winner-plus-tts", winner_model=winner_model
                 )
-            for _tag in _resumed_exps:
+            for _tag in resumed_exps:
                 train_winner_plus_tts(
                     prefix=f"{prefix}/dlm-ours-ep{OUR_TRAINED_DLM_EPOCH:03d}/winner-plus-tts",
                     winner_model=winner_model,
@@ -806,26 +873,6 @@ def py():
                     flat_lr=WINNER_PLUS_TTS_RESUMED_LR,
                     with_tts=_tag == "plusTts",
                 )
-
-    if EVAL_ALBERT_BIG_ASR:
-        # Albert's EncL24-DecL8 injection ASR (his ep38) with OUR DLM and the matched baselines.
-        # Same SPM as ours, so no vocab work; his checkpoint is a pinned raw path with no creator,
-        # i.e. his training never enters our graph. See albert_big_asr.py for the full rationale.
-        from .albert_big_asr import eval_albert_big_asr, ALBERT_BIG_ASR_CKPT
-
-        eval_albert_big_asr(
-            prefix=f"{prefix}/albert-big-asr",
-            ctc_lm_kwargs=ctc_lm_kwargs,
-            dlm=_get_dlm(OUR_TRAINED_DLM, model_dim=1280),
-            dlm_tag=f"dlm-ours-ep{OUR_TRAINED_DLM_EPOCH:03d}",
-            ckpt_path=pinned_path(ALBERT_BIG_ASR_CKPT),
-        )
-
-    if LOQ_EVAL_WINNER:
-        _loq_eval_winner(prefix=f"{prefix}/loq-eval", ctc_lm_kwargs=ctc_lm_kwargs)
-
-    if LOQ_EVAL_ALBERT_ASR:
-        _loq_eval_albert_asr(prefix=f"{prefix}/loq-eval-albert")
 
 
 def _loq_eval_albert_asr(*, prefix: str):

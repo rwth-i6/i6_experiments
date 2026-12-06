@@ -214,6 +214,38 @@ def resolve_args(args: Sequence) -> Tuple[str, ...]:
     return tuple(str(a.get()) if hasattr(a, "get") else str(a) for a in args)
 
 
+def _overlay_args(module: str | None, lora_weights, lora_config) -> list[str]:
+    """The trained-weights flags: ``--overlay`` for a lib (``module``) driver, else ``--lora_weights`` [+ config]."""
+    cmd = []
+    if module is not None:
+        # Lib (moshi_family) drivers expose ONE uniform --overlay (a partial or full state-dict),
+        # covering both a LoRA adapter and the PersonaPlex trained_heads. The fork drivers instead
+        # take the --lora_weights/--lora_config pair. A LoRA adapter's config.json sits beside its
+        # lora.safetensors in the resolved overlay dir, so the lib driver finds it as a sibling.
+        cmd += ["--overlay", str(lora_weights)]
+    else:
+        cmd += ["--lora_weights", str(lora_weights)]
+        if lora_config is not None:
+            cmd += ["--lora_config", str(lora_config)]
+    return cmd
+
+
+def _seed_args(module: str | None, seed: int, extra_args: Sequence[str]) -> list[str]:
+    """``--seed`` for a lib driver (none if ``extra_args`` already carries the same seed); refused for a fork driver."""
+    cmd = []
+    # Only the LIB drivers (module=...) take --seed; offline_cli.build_parser adds it and
+    # seed_all() applies it to torch/CUDA/random/numpy. The FORK drivers (script_path=...) have
+    # their own argparse and would exit(2) on an unknown flag -- AFTER the GPU is allocated.
+    # Sending it unconditionally is exactly the class of failure check_offline_driver_cli.py
+    # exists to catch, so the module-vs-script distinction is load-bearing here.
+    assert module is not None, "seed is only supported by the lib (module) drivers; a fork driver would argparse-exit"
+    if "--seed" in extra_args:  # fdb_benchmark_py also injects it into the offline args (both hashed): pass it once
+        assert list(extra_args)[list(extra_args).index("--seed") + 1] == str(seed), (seed, extra_args)
+    else:
+        cmd += ["--seed", str(seed)]
+    return cmd
+
+
 def run_offline_driver(
     *,
     python_exe: str,
@@ -261,33 +293,13 @@ def run_offline_driver(
     if batch_size is not None:
         cmd += ["--batch_size", str(batch_size)]
     if lora_weights is not None:
-        if module is not None:
-            # Lib (moshi_family) drivers expose ONE uniform --overlay (a partial or full state-dict),
-            # covering both a LoRA adapter and the PersonaPlex trained_heads. The fork drivers instead
-            # take the --lora_weights/--lora_config pair. A LoRA adapter's config.json sits beside its
-            # lora.safetensors in the resolved overlay dir, so the lib driver finds it as a sibling.
-            cmd += ["--overlay", str(lora_weights)]
-        else:
-            cmd += ["--lora_weights", str(lora_weights)]
-            if lora_config is not None:
-                cmd += ["--lora_config", str(lora_config)]
+        cmd += _overlay_args(module, lora_weights, lora_config)
     if shard is not None and num_shards is not None:
         cmd += ["--shard", str(shard), "--num_shards", str(num_shards)]
     if oracle_dataset is not None:
         cmd += ["--oracle_dataset", str(oracle_dataset)]
     if seed is not None:
-        # Only the LIB drivers (module=...) take --seed; offline_cli.build_parser adds it and
-        # seed_all() applies it to torch/CUDA/random/numpy. The FORK drivers (script_path=...) have
-        # their own argparse and would exit(2) on an unknown flag -- AFTER the GPU is allocated.
-        # Sending it unconditionally is exactly the class of failure check_offline_driver_cli.py
-        # exists to catch, so the module-vs-script distinction is load-bearing here.
-        assert module is not None, (
-            "seed is only supported by the lib (module) drivers; a fork driver would argparse-exit"
-        )
-        if "--seed" in extra_args:  # fdb_benchmark_py also injects it into the offline args (both hashed): pass it once
-            assert list(extra_args)[list(extra_args).index("--seed") + 1] == str(seed), (seed, extra_args)
-        else:
-            cmd += ["--seed", str(seed)]
+        cmd += _seed_args(module, seed, extra_args)
     cmd += list(extra_args)
     from ..common import worker_env
 

@@ -3846,6 +3846,34 @@ def _hf_parquet_rows(repo: str, revision: str, path: str, columns: list[str], fn
     return rows
 
 
+def listener_brief_reject(w: dict, brief: str, check: str, details, ratings: list, level: str, a_name: str,
+                          held: list, *, has_persona: bool) -> str:  # fmt: skip
+    """The first reason a written listener brief is rejected (``""`` = kept); ``held`` = held-out scenario n-grams."""
+    import re
+
+    if not w:
+        return "not_written"
+    if w.get("skip") or not isinstance(w.get("A"), str):
+        return "skipped"
+    if LISTENER_NAME_FILTER and not listener_uses_name(brief, a_name):
+        return "name_not_used"
+    if any(r is None for r in ratings):
+        return "not_rated"
+    if not listener_details_ok(brief, details, LISTENER_LEVELS[level][3][0]):
+        return "details_not_in_brief"
+    if re.search(r"\b(you|your|yours)\b", check, re.I):
+        return "check_second_person"
+    if not all(listener_rating_ok(r) for r in ratings):
+        return "rating"
+    if not listener_length_ok(brief, level):
+        return "length"
+    if any(ngram_jaccard(word_ngrams(brief), h) > 0.2 for h in held):
+        return "near_spj2"
+    if not has_persona:
+        return "no_persona"
+    return ""
+
+
 class SelfPlayListenerSeeds(Job):
     """Seeds for the listener pools (``SelfPlayListenerPool``), per kind in a seeded order (``listener_seed_lists``):
     vent = EmpatheticDialogues situations with a negative emotion (``LISTENER_ED_NEGATIVE`` minus
@@ -4079,13 +4107,10 @@ class SelfPlayListenerPool(Job):
                                 "reasoning_effort": "high", "ref": [i, j]})  # fmt: skip
         return out
 
-    def assemble(self, chunk, a_names, wcalls, wouts, rcalls, routs) -> tuple[list, list, dict]:
-        """-> (kept ``(scenario tuple, names, grader_info, provenance)``, rejected rows, stats)."""
+    def _kept_personas(self, chunk, wcalls, wouts, rate: dict) -> tuple:
+        """-> (persona reject-reason counts, ``{level: [(persona text, name)]}`` in a seeded order per level)."""
         import collections
-        import re
 
-        rate = {tuple(c["ref"]): (o[0] if o else None) for c, o in zip(rcalls, routs)}
-        # personas first, per level: each kept scenario takes the next one of its level in a seeded order
         pwhy, personas = collections.Counter(), {lv: [] for lv in LISTENER_LEVELS}
         for i in range(len(chunk), len(wcalls)):
             names, lv = wcalls[i]["names"], wcalls[i]["level"]
@@ -4101,6 +4126,15 @@ class SelfPlayListenerPool(Job):
         rng = self._rng(3)
         for lv, ps in personas.items():
             personas[lv] = [ps[int(j)] for j in rng.permutation(len(ps))]
+        return pwhy, personas
+
+    def assemble(self, chunk, a_names, wcalls, wouts, rcalls, routs) -> tuple[list, list, dict]:
+        """-> (kept ``(scenario tuple, names, grader_info, provenance)``, rejected rows, stats)."""
+        import collections
+
+        rate = {tuple(c["ref"]): (o[0] if o else None) for c, o in zip(rcalls, routs)}
+        # personas first, per level: each kept scenario takes the next one of its level in a seeded order
+        pwhy, personas = self._kept_personas(chunk, wcalls, wouts, rate)
         held = [word_ngrams(s[2] + " " + s[3]) for s in SPJ2_SCENARIOS[self.held_out]]
         why, kept, rejected = collections.Counter(), [], []
         used, by_level = collections.Counter(), {lv: collections.Counter() for lv in LISTENER_LEVELS}
@@ -4113,28 +4147,8 @@ class SelfPlayListenerPool(Job):
             brief, check = (" ".join(str(w.get(k) or "").split()) for k in ("A", "check"))
             details = w.get("details")
             details = [" ".join(str(d).split()) for d in details] if isinstance(details, list) else details
-            if not w:
-                reason = "not_written"
-            elif w.get("skip") or not isinstance(w.get("A"), str):
-                reason = "skipped"
-            elif LISTENER_NAME_FILTER and not listener_uses_name(brief, a_names[i][0]):
-                reason = "name_not_used"
-            elif any(r is None for r in rs):
-                reason = "not_rated"
-            elif not listener_details_ok(brief, details, LISTENER_LEVELS[lv][3][0]):
-                reason = "details_not_in_brief"
-            elif re.search(r"\b(you|your|yours)\b", check, re.I):
-                reason = "check_second_person"
-            elif not all(listener_rating_ok(r) for r in rs):
-                reason = "rating"
-            elif not listener_length_ok(brief, lv):
-                reason = "length"
-            elif any(ngram_jaccard(word_ngrams(brief), h) > 0.2 for h in held):
-                reason = "near_spj2"
-            elif used[lv] >= len(personas[lv]):
-                reason = "no_persona"
-            else:
-                reason = ""
+            reason = listener_brief_reject(w, brief, check, details, rs, lv, a_names[i][0], held,
+                                           has_persona=used[lv] < len(personas[lv]))  # fmt: skip
             why[reason or "kept"] += 1
             by_level[lv][reason or "kept"] += 1
             flaws = [f for r in rs if isinstance(r, dict) for f in (r.get("flaws") or []) if isinstance(f, str)]

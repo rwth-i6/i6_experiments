@@ -340,6 +340,58 @@ def _augment(x: Tensor, *, spatial_dim: Dim, feat_dim: Dim, opts: Dict[str, Any]
     return x
 
 
+def _consistency_losses(
+    model,
+    collected_outputs,
+    enc_spatial_dim: Dim,
+    feats2,
+    feats2_spatial_dim: Dim,
+    *,
+    blocks: list,
+    scale: float,
+    normed: bool,
+):
+    """Encode the second randomization ``feats2``;
+    per block in ``blocks``, mark 1 - cosine (per frame) to the first view's output as loss ``consist_<block>``."""
+    from returnn.util.collect_outputs_dict import CollectOutputsDict
+
+    coll2 = CollectOutputsDict(allowed_key_patterns=[str(b - 1) for b in blocks])
+    _, enc2_spatial_dim = model.encode_from_features(feats2, in_spatial_dim=feats2_spatial_dim, collected_outputs=coll2)
+    for b in blocks:
+        h1 = collected_outputs[str(b - 1)]
+        h2, _ = rf.replace_dim(coll2[str(b - 1)], in_dim=enc2_spatial_dim, out_dim=enc_spatial_dim)
+        d = model.encoder.out_dim
+        cos = rf.reduce_sum(h1 * h2, axis=d) * rf.rsqrt(
+            rf.maximum(rf.reduce_sum(h1 * h1, axis=d) * rf.reduce_sum(h2 * h2, axis=d), 1e-8)
+        )
+        (1.0 - cos).mark_as_loss(f"consist_{b}", scale=scale, use_normalized_loss=normed)
+
+
+def _aux_ctc_losses(
+    model, collected_outputs, enc_spatial_dim: Dim, ctc_targets, ctc_targets_spatial_dim: Dim, *, layers, scales, normed
+):
+    """The encoder's aux CTC losses ``ctc_<layer>`` (zeyer's train step, unchanged); layers past the encoder skipped."""
+    for i, layer_idx in enumerate(layers):
+        if layer_idx > len(model.encoder.layers):
+            continue
+        aux_logits = getattr(model, f"enc_aux_logits_{layer_idx}")(collected_outputs[str(layer_idx - 1)])
+        aux_ctc_log_probs = rf.log_softmax(aux_logits, axis=model.wb_target_dim)
+        aux_loss = rf.ctc_loss(
+            logits=aux_ctc_log_probs,
+            logits_normalized=True,
+            targets=ctc_targets,
+            input_spatial_dim=enc_spatial_dim,
+            targets_spatial_dim=ctc_targets_spatial_dim,
+            blank_index=model.blank_idx,
+        )
+        aux_loss.mark_as_loss(
+            f"ctc_{layer_idx}",
+            scale=scales[i],
+            custom_inv_norm_factor=ctc_targets_spatial_dim.get_size_tensor(device=aux_ctc_log_probs.device),
+            use_normalized_loss=normed,
+        )
+
+
 def pseudo0h_frontend_single_stream_train_step(*, model, extern_data, **_kwargs_unused):
     """zeyer's ``aed_pseudo_enc_frontend_single_stream_train_step`` (exp2026_05_28_tts_encoder_fzj), unchanged except:
     the text branch's pseudo features pass through :func:`_augment` (config ``pseudo0h_aug``) in training,
@@ -421,38 +473,27 @@ def pseudo0h_frontend_single_stream_train_step(*, model, extern_data, **_kwargs_
 
     if consist_blocks:
         feats2, feats2_spatial_dim = _join(_text_view())
-        coll2 = CollectOutputsDict(allowed_key_patterns=[str(b - 1) for b in consist_blocks])
-        _, enc2_spatial_dim = model.encode_from_features(
-            feats2, in_spatial_dim=feats2_spatial_dim, collected_outputs=coll2
+        _consistency_losses(
+            model,
+            collected_outputs,
+            enc_spatial_dim,
+            feats2,
+            feats2_spatial_dim,
+            blocks=consist_blocks,
+            scale=consist.get("scale", 0.5),
+            normed=normed,
         )
-        for b in consist_blocks:
-            h1 = collected_outputs[str(b - 1)]
-            h2, _ = rf.replace_dim(coll2[str(b - 1)], in_dim=enc2_spatial_dim, out_dim=enc_spatial_dim)
-            d = model.encoder.out_dim
-            cos = rf.reduce_sum(h1 * h2, axis=d) * rf.rsqrt(
-                rf.maximum(rf.reduce_sum(h1 * h1, axis=d) * rf.reduce_sum(h2 * h2, axis=d), 1e-8)
-            )
-            (1.0 - cos).mark_as_loss(f"consist_{b}", scale=consist.get("scale", 0.5), use_normalized_loss=normed)
 
-    for i, layer_idx in enumerate(aux_loss_layers):
-        if layer_idx > len(model.encoder.layers):
-            continue
-        aux_logits = getattr(model, f"enc_aux_logits_{layer_idx}")(collected_outputs[str(layer_idx - 1)])
-        aux_ctc_log_probs = rf.log_softmax(aux_logits, axis=model.wb_target_dim)
-        aux_loss = rf.ctc_loss(
-            logits=aux_ctc_log_probs,
-            logits_normalized=True,
-            targets=ctc_targets,
-            input_spatial_dim=enc_spatial_dim,
-            targets_spatial_dim=ctc_targets_spatial_dim,
-            blank_index=model.blank_idx,
-        )
-        aux_loss.mark_as_loss(
-            f"ctc_{layer_idx}",
-            scale=aux_loss_scales[i],
-            custom_inv_norm_factor=ctc_targets_spatial_dim.get_size_tensor(device=aux_ctc_log_probs.device),
-            use_normalized_loss=normed,
-        )
+    _aux_ctc_losses(
+        model,
+        collected_outputs,
+        enc_spatial_dim,
+        ctc_targets,
+        ctc_targets_spatial_dim,
+        layers=aux_loss_layers,
+        scales=aux_loss_scales,
+        normed=normed,
+    )
 
     batch_dims = targets.remaining_dims(targets_spatial_dim)
     input_labels, (targets_w_eos_spatial_dim,) = rf.pad(

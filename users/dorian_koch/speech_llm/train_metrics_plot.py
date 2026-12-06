@@ -209,6 +209,26 @@ class TrainMetricsPlot(Job):
                 buckets[b] = cls._canonical([s for s, _ in pts], [v for _, v in pts])
         return buckets, note
 
+    @staticmethod
+    def _read_rows(path: str) -> tuple[list[dict], int]:
+        """``(rows with a step, count of malformed or step-less lines)`` of a metrics jsonl; blank lines skipped."""
+        rows, bad = [], 0
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    bad += 1
+                    continue
+                if row.get("step") is None:
+                    bad += 1
+                    continue
+                rows.append(row)
+        return rows, bad
+
     @classmethod
     def _parse(cls, path: str, numel_override: dict | None = None) -> dict:
         """Split one metrics file into its series: loss, probe, schedule and per-module.
@@ -226,66 +246,52 @@ class TrainMetricsPlot(Job):
         file_numel = None
         probe_errors = []
         probe_seconds = []
-        bad = 0
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    row = json.loads(line)
-                except json.JSONDecodeError:
-                    bad += 1
-                    continue
-                step = row.get("step")
-                if step is None:
-                    bad += 1
-                    continue
-                if row.get(KIND_KEY) == KNOWLEDGE_ERROR_KIND:
-                    probe_errors.append({"step": step, "error": row.get("error")})
-                elif row.get(KIND_KEY) == KNOWLEDGE_KIND:
-                    if row.get("knowledge_accuracy") is not None:
-                        acc_steps.append(step)
-                        acc_vals.append(float(row["knowledge_accuracy"]) * 100.0)
-                        qual_vals.append(float(row.get("knowledge_avg_quality", float("nan"))))
-                    if row.get("probe_seconds") is not None:
-                        probe_seconds.append(float(row["probe_seconds"]))
-                elif row.get("loss") is not None:
-                    loss_steps.append(step)
-                    loss_vals.append(float(row["loss"]))
-                    # lr is the rate actually applied. lr_scale alone is identical across arms with
-                    # different base LRs, which is exactly why it was never enough (see train_loop).
-                    if row.get("lr") is not None:
-                        lr_steps.append(step)
-                        lr_vals.append(float(row["lr"]))
-                    if row.get("grad_norm") is not None:
-                        gn_steps.append(step)
-                        gn_vals.append(float(row["grad_norm"]))
-                        if row.get("grad_clipped"):
-                            clipped_steps.append(step)
-                    if row.get("grad_clip") is not None:
-                        grad_clip = float(row["grad_clip"])
-                    if row.get("module_numel"):
-                        file_numel = row["module_numel"]
-                    if row.get("grad_rms_by_module"):
-                        rms_mod.append((step, row["grad_rms_by_module"]))
-                    if row.get("grad_norm_by_module"):
-                        raw_mod.append((step, row["grad_norm_by_module"]))
-                    if row.get("weight_delta_rel_by_module"):
-                        # Carry the ORIGIN the delta was measured from. A resumed run that predates
-                        # the persisted theta_0 re-based on the checkpoint it resumed from, so the
-                        # series changes meaning mid-file: a41 read 0.02605 at step 5,000 and
-                        # 0.00010 fifty steps later, which looks like the weights snapping back to
-                        # pretrained and is not that -- the ruler changed.
-                        #
-                        # ⚠ This CANNOT be repaired here. Converting ||theta - theta_5000|| into
-                        # ||theta - theta_0|| needs the VECTOR between the two origins, not its norm,
-                        # and norms do not compose. The fix is in the trainer (it now persists
-                        # theta_0); all a plot can honestly do is refuse to draw one line through two
-                        # origins. Runs recorded before that fix are split into segments below.
-                        rel_delta.append(
-                            (step, row["weight_delta_rel_by_module"], row.get("weight_delta_baseline_step"))
-                        )
+        rows, bad = cls._read_rows(path)
+        for row in rows:
+            step = row["step"]
+            if row.get(KIND_KEY) == KNOWLEDGE_ERROR_KIND:
+                probe_errors.append({"step": step, "error": row.get("error")})
+            elif row.get(KIND_KEY) == KNOWLEDGE_KIND:
+                if row.get("knowledge_accuracy") is not None:
+                    acc_steps.append(step)
+                    acc_vals.append(float(row["knowledge_accuracy"]) * 100.0)
+                    qual_vals.append(float(row.get("knowledge_avg_quality", float("nan"))))
+                if row.get("probe_seconds") is not None:
+                    probe_seconds.append(float(row["probe_seconds"]))
+            elif row.get("loss") is not None:
+                loss_steps.append(step)
+                loss_vals.append(float(row["loss"]))
+                # lr is the rate actually applied. lr_scale alone is identical across arms with
+                # different base LRs, which is exactly why it was never enough (see train_loop).
+                if row.get("lr") is not None:
+                    lr_steps.append(step)
+                    lr_vals.append(float(row["lr"]))
+                if row.get("grad_norm") is not None:
+                    gn_steps.append(step)
+                    gn_vals.append(float(row["grad_norm"]))
+                    if row.get("grad_clipped"):
+                        clipped_steps.append(step)
+                if row.get("grad_clip") is not None:
+                    grad_clip = float(row["grad_clip"])
+                if row.get("module_numel"):
+                    file_numel = row["module_numel"]
+                if row.get("grad_rms_by_module"):
+                    rms_mod.append((step, row["grad_rms_by_module"]))
+                if row.get("grad_norm_by_module"):
+                    raw_mod.append((step, row["grad_norm_by_module"]))
+                if row.get("weight_delta_rel_by_module"):
+                    # Carry the ORIGIN the delta was measured from. A resumed run that predates
+                    # the persisted theta_0 re-based on the checkpoint it resumed from, so the
+                    # series changes meaning mid-file: a41 read 0.02605 at step 5,000 and
+                    # 0.00010 fifty steps later, which looks like the weights snapping back to
+                    # pretrained and is not that -- the ruler changed.
+                    #
+                    # ⚠ This CANNOT be repaired here. Converting ||theta - theta_5000|| into
+                    # ||theta - theta_0|| needs the VECTOR between the two origins, not its norm,
+                    # and norms do not compose. The fix is in the trainer (it now persists
+                    # theta_0); all a plot can honestly do is refuse to draw one line through two
+                    # origins. Runs recorded before that fix are split into segments below.
+                    rel_delta.append((step, row["weight_delta_rel_by_module"], row.get("weight_delta_baseline_step")))
 
         # A resume is visible in the loss series (logged every few steps) long before the probe
         # series (every ~100), so the loss stream is the one to detect it on.

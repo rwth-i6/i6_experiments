@@ -324,14 +324,7 @@ class FisherToMoshiTrainData(Job):
         """
         import random
 
-        # One JSON object per line, each a lhotse MonoCut for a whole ~10 min conversation.
-        cuts = []
-        with open(self.cutset.get_path()) as fh:
-            for line in fh:
-                line = line.strip()
-                if line:
-                    cuts.append(json.loads(line))
-        assert cuts, f"empty Fisher cutset at {self.cutset.get_path()}"
+        cuts = self._read_cuts()
 
         # Shuffle so that a `max_windows`-capped run draws from across the whole corpus (many
         # speakers/topics) instead of the first N conversations in file order.
@@ -353,22 +346,9 @@ class FisherToMoshiTrainData(Job):
         for cut in cuts:
             if self.max_windows is not None and len(windows) >= self.max_windows:
                 break
-            agent_supervisions = [
-                sup for sup in cut.get("supervisions", []) if sup.get("speaker") == CUTSET_AGENT_SPEAKER
-            ]
+            agent_supervisions = self._channel_supervisions(cut, CUTSET_AGENT_SPEAKER)
             if not agent_supervisions:
                 continue
-            # Guard the role-naming contract at its seam: the speaker label we filter on must agree
-            # with the recording the supervision came from, so a future change to either side of the
-            # A/B <-> user/agent mapping fails loudly here instead of quietly training the model on
-            # the interlocutor's channel.
-            for sup in agent_supervisions:
-                rec_id = sup.get("recording_id", "")
-                assert rec_id.endswith(f"_{CUTSET_AGENT_SPEAKER}"), (
-                    f"supervision {sup.get('id')!r} is labelled speaker="
-                    f"{CUTSET_AGENT_SPEAKER!r} but belongs to recording {rec_id!r} -- the "
-                    f"Fisher channel<->role mapping changed upstream"
-                )
 
             conv_duration_sec = float(cut.get("duration", 0.0))
             windows_from_this_conv = 0
@@ -404,14 +384,7 @@ class FisherToMoshiTrainData(Job):
                 if whole:
                     window["duration"] = win_end - win_start
                 if getattr(self, "user_words", False):
-                    user_supervisions = [
-                        sup for sup in cut.get("supervisions", []) if sup.get("speaker") == CUTSET_USER_SPEAKER
-                    ]
-                    for sup in user_supervisions:
-                        assert sup.get("recording_id", "").endswith(f"_{CUTSET_USER_SPEAKER}"), (
-                            f"supervision {sup.get('id')!r} is labelled speaker={CUTSET_USER_SPEAKER!r} but belongs "
-                            f"to recording {sup.get('recording_id')!r} -- the Fisher channel<->role mapping changed"
-                        )
+                    user_supervisions = self._channel_supervisions(cut, CUTSET_USER_SPEAKER)
                     window["alignments_other"] = self._word_alignments(
                         user_supervisions, win_start, win_end, USER_WORDS_SPEAKER
                     )
@@ -424,6 +397,35 @@ class FisherToMoshiTrainData(Job):
 
         stats["windows"] = len(windows)
         return windows, stats
+
+    def _read_cuts(self) -> list[dict]:
+        """The cutset: one JSON object per line, each a lhotse MonoCut for a whole ~10 min conversation."""
+        cuts = []
+        with open(self.cutset.get_path()) as fh:
+            for line in fh:
+                line = line.strip()
+                if line:
+                    cuts.append(json.loads(line))
+        assert cuts, f"empty Fisher cutset at {self.cutset.get_path()}"
+        return cuts
+
+    @staticmethod
+    def _channel_supervisions(cut: dict, speaker: str) -> list[dict]:
+        """The supervisions of ``cut`` labelled ``speaker``.
+
+        Guards the role-naming contract at its seam: the speaker label we filter on must agree
+        with the recording the supervision came from, so a future change to either side of the
+        A/B <-> user/agent mapping fails loudly here instead of quietly training the model on
+        the interlocutor's channel.
+        """
+        sups = [sup for sup in cut.get("supervisions", []) if sup.get("speaker") == speaker]
+        for sup in sups:
+            rec_id = sup.get("recording_id", "")
+            assert rec_id.endswith(f"_{speaker}"), (
+                f"supervision {sup.get('id')!r} is labelled speaker={speaker!r} but belongs "
+                f"to recording {rec_id!r} -- the Fisher channel<->role mapping changed upstream"
+            )
+        return sups
 
     def _agent_word_alignments(self, agent_supervisions: list[dict], win_start: float, win_end: float) -> list[dict]:
         """The agent's words whose onset falls in ``[win_start, win_end)``, re-timed relative to

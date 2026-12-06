@@ -66,6 +66,47 @@ def _extract_speech_ids(token_ids, maps) -> list:
     return out
 
 
+def _link_audiogen_weights(gen_dir: str, qa_dir: str) -> None:
+    """Symlink checkpoint_folder_full's 2 weight shards into the audiogen checkpoint (idempotent).
+
+    The audiogen checkpoint SHARES checkpoint_folder_full's weights -- the repo ships only its config/index;
+    prepare_audiogen_vllm_checkpoint.sh symlinks full's 2 shards in.
+    Do the same so from_pretrained finds the weights the index.json references.
+    """
+    for shard in ("model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors"):
+        dst = os.path.join(gen_dir, shard)
+        if not os.path.lexists(dst):
+            os.symlink(os.path.join(qa_dir, shard), dst)
+
+
+def _decode_speech(decoder, ids: list):
+    """Speech codec ids -> ``(float32 wav, sample rate)`` via the bundled causal decoder; None if it emits nothing."""
+    import numpy as np
+
+    session = decoder.create_session(chunk_frames=_CAUSAL_CHUNK_FRAMES)
+    chunks, rates = [], set()
+    for sr, ch in [*session.push([[int(c)] for c in ids]), *session.flush()]:
+        chunks.append(np.asarray(ch).reshape(-1))
+        rates.add(int(sr))
+    if not chunks:
+        return None
+    assert len(rates) == 1, f"decoder reported several sample rates: {sorted(rates)}"
+    return np.concatenate(chunks).astype(np.float32), rates.pop()
+
+
+def _write_padded(path: str, w, sr: int, min_seconds: float) -> None:
+    """Write ``w`` at ``sr``, padded to ``min_seconds``; None/empty becomes a faint constant clip of that length."""
+    import numpy as np
+    import soundfile as sf
+
+    min_samples = int(min_seconds * sr)
+    if w is None or len(w) == 0:
+        w = np.zeros(min_samples, dtype=np.float32) + 1e-3
+    elif len(w) < min_samples:
+        w = np.pad(w, (0, min_samples - len(w)))
+    sf.write(path, w, sr)
+
+
 class AudexSpeechS2S(Job):
     """Base Audex-2B: question audio → its native audio-QA→audiogen→decoder cascade → reply wavs."""
 
@@ -102,8 +143,11 @@ class AudexSpeechS2S(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def run(self):
-        import numpy as np
-        import soundfile as sf
+        """Question wav -> audio-QA text -> audiogen codec tokens (CFG) -> decoder wav, per clip of this shard.
+
+        Replies are written at the decoder's own rate; an empty answer or decode becomes a faint pad clip
+        of ``MIN_TTS_FRAMES``, written once the shard's rate is known (16 kHz if nothing decoded).
+        """
         import torch
         from transformers import AutoModel, AutoModelForCausalLM, AutoTokenizer
         from transformers.generation.logits_process import (
@@ -117,13 +161,7 @@ class AudexSpeechS2S(Job):
         gen_dir = resolve("checkpoint_folder_audiogen")
         dec_dir = resolve("audex_causal_speech_decoder")
 
-        # The audiogen checkpoint SHARES checkpoint_folder_full's weights -- the repo ships only its
-        # config/index; prepare_audiogen_vllm_checkpoint.sh symlinks full's 2 shards in. Do the same
-        # (idempotent) so from_pretrained finds the weights the index.json references.
-        for _shard in ("model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors"):
-            _dst = os.path.join(gen_dir, _shard)
-            if not os.path.lexists(_dst):
-                os.symlink(os.path.join(qa_dir, _shard), _dst)
+        _link_audiogen_weights(gen_dir, qa_dir)
 
         # --- audiogen model (text -> speech codec tokens) + bundled decoder (tokens -> wav) ---
         gen_tok = AutoTokenizer.from_pretrained(gen_dir, trust_remote_code=True)
@@ -156,18 +194,7 @@ class AudexSpeechS2S(Job):
             ids = _extract_speech_ids(out[0, cond.input_ids.shape[-1] :].tolist(), maps)
             if not ids:
                 return None
-            session = decoder.create_session(chunk_frames=_CAUSAL_CHUNK_FRAMES)
-            chunks, rates = [], set()
-            for _sr, ch in session.push([[int(c)] for c in ids]):
-                chunks.append(np.asarray(ch).reshape(-1))
-                rates.add(int(_sr))
-            for _sr, ch in session.flush():
-                chunks.append(np.asarray(ch).reshape(-1))
-                rates.add(int(_sr))
-            if not chunks:
-                return None
-            assert len(rates) == 1, f"decoder reported several sample rates: {sorted(rates)}"
-            return np.concatenate(chunks).astype(np.float32), rates.pop()
+            return _decode_speech(decoder, ids)
 
         in_dir = self.in_dir.get()
         # Either clip layout; indices (not filenames) are the identity the downstream join uses.
@@ -183,12 +210,7 @@ class AudexSpeechS2S(Job):
         blank_names = []  # written at the decoder's rate once known, so every clip of a job has one rate
 
         def write(name, w, sr):
-            min_samples = int(min_seconds * sr)
-            if w is None or len(w) == 0:
-                w = np.zeros(min_samples, dtype=np.float32) + 1e-3
-            elif len(w) < min_samples:
-                w = np.pad(w, (0, min_samples - len(w)))
-            sf.write(os.path.join(out_dir, name), w, sr)
+            _write_padded(os.path.join(out_dir, name), w, sr, min_seconds)
 
         for k, idx in enumerate(indices):
             name = f"{idx}.wav"

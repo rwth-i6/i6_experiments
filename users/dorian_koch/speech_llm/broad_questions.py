@@ -259,6 +259,45 @@ def is_near_duplicate(words: frozenset, index: dict, sets: list, *, jaccard: flo
     return None
 
 
+class _QuestionIndex:
+    """Questions seen so far: normalised texts plus content-word sets indexed for ``is_near_duplicate``."""
+
+    def __init__(self):
+        from collections import defaultdict
+
+        self.texts: set = set()
+        self.sets: list = []
+        self.index: dict = defaultdict(set)
+
+    def add(self, q: str) -> None:
+        self.texts.add(norm(q))
+        w = content_words(q)
+        self.sets.append(w)
+        for x in w:
+            self.index[x].add(len(self.sets) - 1)
+
+    def match(self, q: str) -> str | None:
+        """-> ``"exact"`` (same normalised text), ``"near"`` (content words at Jaccard >= 0.8) or None."""
+        if norm(q) in self.texts:
+            return "exact"
+        if is_near_duplicate(content_words(q), self.index, self.sets) is not None:
+            return "near"
+        return None
+
+
+def _drop_within_duplicates(rows: list, counter) -> list:
+    """``rows`` without repeated normalised questions (first kept); counts drops in ``counter["duplicate_within"]``."""
+    seen, uniq = set(), []
+    for r in rows:
+        k = norm(r["question"])
+        if k in seen:
+            counter["duplicate_within"] += 1
+            continue
+        seen.add(k)
+        uniq.append(r)
+    return uniq
+
+
 class SplitBroadQuestions(Job):
     """Decontaminate and cap. ``heldout`` / ``train``: ``{source: verified out_hf}``; ``exclude``: HF datasets with a
     ``question`` column that no kept row may duplicate (normalised text, or content words at Jaccard >= 0.8). Held-out
@@ -292,38 +331,28 @@ class SplitBroadQuestions(Job):
         yield Task("run", mini_task=True)
 
     def run(self):
+        """Decontaminate, then cap: held-out rows first (they join the exclude index), then train per source.
+
+        One seeded rng serves every permutation in source order, so adding a source re-draws the later ones.
+        """
         from collections import Counter, defaultdict
 
         import numpy as np
         from datasets import Dataset, load_from_disk
 
-        texts, sets, index = set(), [], defaultdict(set)
-
-        def add(q):
-            texts.add(norm(q))
-            w = content_words(q)
-            sets.append(w)
-            for x in w:
-                index[x].add(len(sets) - 1)
-
+        seen_qs = _QuestionIndex()
         exclude_qs = []
         for p in self.exclude:
             exclude_qs += list(load_from_disk(str(p.get() if hasattr(p, "get") else p))["question"])
         for q in exclude_qs:
-            add(q)
+            seen_qs.add(q)
         stats, examples = defaultdict(Counter), []
 
         def clean(rows, label):
             out = []
             for r in rows:
                 q = r["question"]
-                hit = None
-                if norm(q) in texts:
-                    hit = "exact"
-                else:
-                    j = is_near_duplicate(content_words(q), index, sets)
-                    if j is not None:
-                        hit = "near"
+                hit = seen_qs.match(q)
                 if hit:
                     stats[label][f"contaminated_{hit}"] += 1
                     if len(examples) < 60:
@@ -340,18 +369,11 @@ class SplitBroadQuestions(Job):
             stats[f"heldout/{s}"]["kept"] = len(rows)
             held_all += rows
         for r in held_all:  # train must not duplicate any held-out row (any source)
-            add(r["question"])
+            seen_qs.add(r["question"])
         Dataset.from_list(held_all).save_to_disk(self.out_heldout.get_path())
         for s in sorted(self.train):
             rows = clean(list(load_from_disk(str(self.train[s].get()))), f"train/{s}")
-            seen, uniq = set(), []
-            for r in rows:  # within-split duplicates
-                k = norm(r["question"])
-                if k in seen:
-                    stats[f"train/{s}"]["duplicate_within"] += 1
-                    continue
-                seen.add(k)
-                uniq.append(r)
+            uniq = _drop_within_duplicates(rows, stats[f"train/{s}"])
             cap = self.n_train.get(s)
             if cap is not None and len(uniq) > cap:
                 uniq = [uniq[i] for i in sorted(rng.permutation(len(uniq))[:cap])]

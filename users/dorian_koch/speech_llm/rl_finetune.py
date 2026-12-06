@@ -14,7 +14,8 @@ lora.safetensors``), so an RL-tuned model evaluates through the unchanged
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import Any, ClassVar
+import dataclasses
 from pathlib import Path
 from sisyphus import Job, Task, tk
 
@@ -374,6 +375,429 @@ RL_LIB_ADAPTER = FinetuneAdapter(
 )
 
 
+@dataclasses.dataclass(frozen=True)
+class _SelfplayKnobs:
+    """Self-play / multi-task knobs of ``RLFinetune.__init__``."""
+
+    segment_source: str
+    quality_judge: str | None
+    grad_accum: int
+    num_samples: int
+    rows_per_call: int
+    init_lora: Any
+    selfplay_scenarios: Any
+    selfplay_policy: str
+    conversation_s: float
+    conversation_s_start: float | None
+    convs_per_call: int
+    judge_rubric: str
+    n_probe_scenarios: int
+    selfplay_reward: dict | None
+    selfplay_partner: dict | None
+    selfplay_stop_silent_s: float
+    selfplay_stop_min_s: float
+    selfplay_loss_norm_s: float | None
+    multitask: dict | None
+
+
+@dataclasses.dataclass(frozen=True)
+class _KnowledgeKnobs:
+    """Knowledge GRPO knobs of ``RLFinetune.__init__``: pool, probe, batching, reward shape."""
+
+    segment_source: str
+    quality_judge: str | None
+    lora_rank: int
+    family: str
+    knowledge_questions: Any
+    knowledge_audio: Any
+    knowledge_exclude: Any
+    n_probe: int
+    reward_transcript: str
+    rows_per_call: int
+    context_frames: int
+    probe_every: int
+    probe_samples: int
+    log_every: int
+    skip_zero_signal: bool
+    judge_max_model_len: int | None
+    advantage_split: bool
+    loss_norm: str
+    brevity_weight: float
+    lr_schedule: str
+    garbled_weight: float
+    ramble_weight: float
+    long_capture_s: float
+    long_capture_every: int
+    scale_std: bool
+    init_lora: Any
+    questions_per_episode: int
+    knowledge_reward: str
+    answer_end_pad_s: float
+
+
+@dataclasses.dataclass(frozen=True)
+class _KnowledgePoolKnobs:
+    """Broad-pool and judge-version knobs of ``RLFinetune.__init__``."""
+
+    knowledge_reward: str
+    knowledge_sources: tuple | None
+    knowledge_base_category: str | None
+    knowledge_balance: bool
+    n_probe_per_category: int
+    knowledge_judge_version: str
+    knowledge_judge_reasoning_tokens: int
+
+
+@dataclasses.dataclass(frozen=True)
+class _TextTeacherKnobs:
+    """Text-mode OPD knobs of ``RLFinetune.__init__``."""
+
+    segment_source: str
+    family: str
+    reward_transcript: str
+    skip_zero_signal: bool
+    init_lora: Any
+    questions_per_episode: int
+    text_teacher: str | None
+    text_teacher_weight: float
+    text_teacher_gate: Any
+    teacher_grade_questions: int
+    opd_only: bool
+    text_teacher_control_weight: float
+    text_teacher_hidden_weight: float
+    rollout_text_sampler: str
+
+
+@dataclasses.dataclass(frozen=True)
+class _AuxTaskKnobs:
+    """Overfit-cycle, aux-task and rollout-sampler knobs of ``RLFinetune.__init__``."""
+
+    segment_source: str
+    family: str
+    questions_per_episode: int
+    text_teacher: str | None
+    knowledge_train_cycle: int
+    aux_tasks: dict | None
+    question_draw_offset: int
+    aux_seed: int
+    aux_prompt_set: str
+    aux_echo_metric: str
+    rollout_text_sampler: str
+
+
+def _selfplay_rubric_payload(k: _SelfplayKnobs) -> dict | None:
+    """Check the self-play / multi-task knobs; -> the judge rubric payload shipped to the launcher (None otherwise)."""
+    if k.segment_source not in ("selfplay", "multitask"):
+        return None
+    # imported here, in the manager: the worker running write_config cannot import selfplay_bench (its import
+    # chain needs i6_core); the payload is pickled with the job and is not hashed (the hash has the digest)
+    from .selfplay_bench import (
+        SPJ2_REASON_CHARS,
+        SPJ2_RUBRICS,
+        judge_rubric_digest,
+        rubric_json_schema,
+        rubric_text_metrics,
+    )
+
+    assert k.judge_rubric in SPJ2_RUBRICS, k.judge_rubric
+    # selfplay_reward (the recipe's reward spec): "rubric" (spj2 or selfplay_bench.SP_REWARD_RUBRICS) + the
+    # keys of moshi_family.rl.rewards.selfplay_reward.DEFAULT_REWARD_SPEC (components, weights,
+    # transcript format /
+    # gap / source text, judge sampling), shipped to the launcher in the rubric JSON's "reward"
+    spec = dict(k.selfplay_reward or {})
+    rubric_name = spec.pop("rubric", k.judge_rubric)
+    assert k.selfplay_reward is None or k.judge_rubric == "spj2_judge_v1", "name the rubric in selfplay_reward"
+    unknown = set(spec) - {
+        "components",
+        "weights",
+        "transcript_format",
+        "transcript_gap_s",
+        "transcript_overlap_words",
+        "transcript_source",
+        "judge_temperature",
+        "judge_max_tokens",
+        "judge_attempts",
+        "rate_penalty",
+    }
+    assert not unknown, f"selfplay_reward: unknown keys {sorted(unknown)}"
+    text, metrics = rubric_text_metrics(rubric_name)
+    for c, m in (spec.get("components") or {}).items():
+        assert all(x in metrics for x in ([m["shared"]] if "shared" in m else [m["a"], m["b"]])), (c, m)
+    # default: the benchmark's rubric, schema and metric names, verbatim (the reward cannot drift from spj2)
+    payload = {
+        "name": rubric_name,
+        "digest": judge_rubric_digest(rubric_name),
+        "text": text,
+        "schema": rubric_json_schema(metrics),
+        "metrics": list(metrics),
+        "reason_chars": SPJ2_REASON_CHARS,
+        **({"reward": spec} if spec else {}),
+    }
+    assert k.selfplay_scenarios is not None and k.quality_judge, "self-play GRPO needs scenarios and the judge"
+    assert k.judge_rubric in SPJ2_RUBRICS, k.judge_rubric
+    assert k.selfplay_policy in ("shared", "two_lora"), k.selfplay_policy
+    if k.segment_source == "selfplay":
+        assert k.grad_accum % 2 == 0, "self-play: grad_accum counts (scenario, side) groups"
+        assert k.convs_per_call % k.num_samples == 0, (k.convs_per_call, k.num_samples)
+    assert k.init_lora is None or k.selfplay_policy == "shared", "init_lora with two_lora"
+    return payload
+
+
+def _check_selfplay_partner(selfplay_partner: dict | None, segment_source: str):
+    """``selfplay_partner``: self-play / multi-task only, known keys, augment only with the Mimi round trip."""
+    if selfplay_partner is None:
+        return
+    # moshi_family.rl.rollouts.partner_channel.DEFAULT_SPEC (validated in full by the launcher); noise_pool = a
+    # DnsNoisePool output (tk.Path: a dependency of this job)
+    assert segment_source in ("selfplay", "multitask"), "selfplay_partner: self-play or multi-task"
+    unknown = set(selfplay_partner) - {
+        "mimi_roundtrip",
+        "augment",
+        "noise_pool",
+        "noise_ref_dbfs",
+        "seed",
+        "span_mask",
+    }
+    assert not unknown, f"selfplay_partner: unknown keys {sorted(unknown)}"
+    assert selfplay_partner.get("mimi_roundtrip") or not selfplay_partner.get("augment"), "augment needs roundtrip"
+
+
+def _check_multitask(k: _SelfplayKnobs):
+    """``multitask`` (``segment_source="multitask"`` only): known keys, the axis cycle and the batch geometry."""
+    if k.segment_source == "multitask":
+        assert set(k.multitask or {}) <= {
+            "axis_cycle",
+            "selfplay",
+            "selfplay_judge",
+            "selfplay_judge_max_model_len",
+            "scorer_threads",
+            "max_staleness",
+        }, sorted(k.multitask)
+        sp = k.multitask["selfplay"]
+        assert set(sp) - {"asr"} == {"num_samples", "probe_samples", "reward_transcript"}, sorted(sp)
+        assert not sp.get("asr") or (
+            sp["asr"].get("backend") == "faster_whisper"
+            and set(sp["asr"]) <= {"backend", "model", "vad_threshold", "addon_python"}
+            and sp["reward_transcript"] == "asr"
+        ), sp["asr"]
+        cyc = list(k.multitask["axis_cycle"])
+        n_sp = cyc.count("selfplay")
+        assert len(cyc) == k.grad_accum and n_sp % 2 == 0 and cyc.count("knowledge") + n_sp == len(cyc), cyc
+        assert k.convs_per_call % sp["num_samples"] == 0, (k.convs_per_call, sp)
+        # one model, one batch: the two generators must step the same number of rows (moshi_family.rl.multitask)
+        assert 2 * k.convs_per_call == k.rows_per_call, (k.convs_per_call, k.rows_per_call)
+        assert k.multitask["selfplay_judge"] and k.selfplay_policy == "shared" and k.init_lora is None, k.multitask
+    else:
+        assert k.multitask is None, "multitask: segment_source='multitask' only"
+
+
+# The steps of ``RLFinetune.__init__``: functions of ``job``, not methods,
+# because ``RLFinetuneV2`` runs that ``__init__`` on a shadow object that is not an ``RLFinetune``.
+def _init_selfplay(job, k: _SelfplayKnobs):
+    """Self-play and multi-task knobs (checked; ``judge_rubric_payload`` built here, in the manager)."""
+    job.judge_rubric_payload = _selfplay_rubric_payload(k)
+    job.selfplay_scenarios = k.selfplay_scenarios
+    job.selfplay_policy = k.selfplay_policy
+    job.conversation_s = k.conversation_s
+    job.conversation_s_start = k.conversation_s_start
+    job.convs_per_call = k.convs_per_call
+    job.judge_rubric = k.judge_rubric
+    job.selfplay_reward = k.selfplay_reward
+    assert not k.selfplay_stop_silent_s or k.segment_source in ("selfplay", "multitask"), "selfplay_stop_silent_s"
+    job.selfplay_stop_silent_s = float(k.selfplay_stop_silent_s)
+    assert not k.selfplay_stop_min_s or k.selfplay_stop_silent_s, "selfplay_stop_min_s needs selfplay_stop_silent_s"
+    job.selfplay_stop_min_s = float(k.selfplay_stop_min_s)
+    # the constant loss normaliser's length (launcher loss_norm_len): None = conversation_s; pin it when the
+    # conversation length changes so the per-token weight does not (2026-10-26, MT-1k v2: 120 s at 60 s's weight)
+    assert k.selfplay_loss_norm_s is None or k.segment_source in ("selfplay", "multitask"), "selfplay_loss_norm_s"
+    job.selfplay_loss_norm_s = None if k.selfplay_loss_norm_s is None else float(k.selfplay_loss_norm_s)
+    _check_selfplay_partner(k.selfplay_partner, k.segment_source)
+    job.selfplay_partner = k.selfplay_partner
+    job.n_probe_scenarios = k.n_probe_scenarios
+    _check_multitask(k)
+    job.multitask = k.multitask
+
+
+def _init_knowledge(job, k: _KnowledgeKnobs):
+    """Knowledge GRPO knobs: the question pool, probe, rollout batching and the reward / advantage shape."""
+    if k.segment_source in ("knowledge", "multitask"):
+        assert k.knowledge_questions is not None and k.knowledge_audio is not None and k.quality_judge, (
+            "knowledge GRPO needs questions, their audio and the judge"
+        )
+    job.family = k.family
+    job.knowledge_questions = k.knowledge_questions
+    job.knowledge_audio = k.knowledge_audio
+    job.knowledge_exclude = k.knowledge_exclude
+    job.n_probe = k.n_probe
+    job.reward_transcript = k.reward_transcript
+    job.rows_per_call = k.rows_per_call
+    job.context_frames = k.context_frames
+    job.probe_every = k.probe_every
+    job.probe_samples = k.probe_samples
+    job.log_every = k.log_every
+    job.skip_zero_signal = k.skip_zero_signal
+    job.judge_max_model_len = k.judge_max_model_len
+    # knowledge GRPO: split advantage (correct z-scored + brevity mean-centred x 0.25) and Dr. GRPO's constant
+    # per-sequence loss normaliser ("constant"; "tokens" = the paper's 1/N)
+    job.advantage_split = k.advantage_split
+    assert k.loss_norm in ("tokens", "constant"), k.loss_norm
+    job.loss_norm = k.loss_norm
+    # knowledge reward: weight of the brevity component (-min(words, 40) / 40 on correct rollouts);
+    # 0 = correctness only
+    job.brevity_weight = k.brevity_weight
+    # after the warmup: "cosine" (to 0, as SFT) or "constant"
+    assert k.lr_schedule in ("cosine", "constant"), k.lr_schedule
+    job.lr_schedule = k.lr_schedule
+    # knowledge reward: weight of the garbled-reply penalty component (-1 per token-soup rollout); 0 = off
+    job.garbled_weight = k.garbled_weight
+    # knowledge reward: weight of the ramble penalty (-1 per rollout the judge flags as off-topic or looping);
+    # 0 = off
+    job.ramble_weight = k.ramble_weight
+    # knowledge GRPO: every long_capture_every-th step samples a long_capture_s reply window (0 = off). The KV
+    # context must hold lead-in + question (<= 20 s) + that window, or the long rollouts run on a sliding window.
+    assert (k.long_capture_s > 0) == (k.long_capture_every > 0), (k.long_capture_s, k.long_capture_every)
+    assert k.long_capture_s == 0 or k.context_frames >= (k.long_capture_s + 20.0) * 12.5, (
+        k.long_capture_s,
+        k.context_frames,
+    )
+    job.long_capture_s = k.long_capture_s
+    job.long_capture_every = k.long_capture_every
+    # knowledge GRPO: False = Dr. GRPO's unscaled advantage (correct only mean-centred,
+    # not divided by the group std)
+    assert k.scale_std or k.advantage_split, "scale_std=False needs advantage_split"
+    job.scale_std = k.scale_std
+    # knowledge GRPO from an SFT adapter: a consolidated lora.safetensors (same rank/scaling), merged into the
+    # frozen base (= pi_ref); checkpoints then hold the combined adapter at rank 2 x lora_rank
+    assert k.init_lora is None or k.family == "personaplex", "init_lora: PersonaPlex only"
+    job.init_lora = k.init_lora
+    job.overlay_lora_rank = k.lora_rank * (2 if k.init_lora is not None else 1)
+    # knowledge GRPO: questions per rollout (multi-question episodes; > 1 needs advantage_split, monologue,
+    # brevity 0) and the text silence that ends a reply
+    assert k.questions_per_episode == 1 or (k.advantage_split and k.reward_transcript == "monologue"), "episodes"
+    job.questions_per_episode = k.questions_per_episode
+    # the judge of the question->reply rollouts: "knowledge" (exact answer, TriviaQA) or "instruct" (1-5 rubric
+    # against a reference reply; the prompts are spoken requests, speech_llm.instruct_prompts)
+    # "instruct_mt" (2026-10-11): multi-turn instruct threads
+    # (instruct_prompts.InstructThreadPrep rows) as episodes,
+    # the last reply judged in context (moshi_family.rl.rewards.instruct_reward.InstructThreadReward)
+    assert k.knowledge_reward in ("knowledge", "instruct", "instruct_mt"), k.knowledge_reward
+    assert k.knowledge_reward != "instruct_mt" or (k.segment_source == "knowledge" and k.questions_per_episode == 1), (
+        "instruct_mt: the threads set the turns"
+    )
+    job.knowledge_reward = k.knowledge_reward
+    job.answer_end_pad_s = k.answer_end_pad_s
+
+
+def _init_knowledge_pools(job, k: _KnowledgePoolKnobs):
+    """Broad-spectrum knowledge pools and the correctness judge's version (checked)."""
+    # broad-spectrum pools (moshi_family.rl.data.knowledge_segments):
+    # further (category, questions, audio) sets next to
+    # knowledge_questions/_audio (labelled knowledge_base_category), category-balanced draws, a fixed probe shard of
+    # n_probe_per_category per category, and the correctness judge's prompt version (knowledge_reward.JUDGE_SYSTEMS)
+    sources = None if k.knowledge_sources is None else tuple(dict(x) for x in k.knowledge_sources)
+    if sources is not None:
+        for x in sources:
+            assert set(x) == {"category", "questions", "audio"}, sorted(x)
+        assert k.knowledge_base_category, "knowledge_sources: name the main pool's category (knowledge_base_category)"
+        assert len({x["category"] for x in sources} | {k.knowledge_base_category}) == len(sources) + 1
+    assert not (k.knowledge_balance or k.n_probe_per_category) or sources, "balance/probe shard: broad pools only"
+    assert k.knowledge_judge_version in ("v1", "v2_broad"), k.knowledge_judge_version
+    assert k.knowledge_judge_version == "v1" or k.knowledge_reward == "knowledge", k.knowledge_judge_version
+    job.knowledge_sources = sources
+    job.knowledge_base_category = k.knowledge_base_category
+    job.knowledge_balance = bool(k.knowledge_balance)
+    job.n_probe_per_category = int(k.n_probe_per_category)
+    job.knowledge_judge_version = k.knowledge_judge_version
+    assert k.knowledge_judge_reasoning_tokens >= 0, k.knowledge_judge_reasoning_tokens
+    assert not k.knowledge_judge_reasoning_tokens or k.knowledge_reward == "knowledge", k.knowledge_reward
+    job.knowledge_judge_reasoning_tokens = int(k.knowledge_judge_reasoning_tokens)
+
+
+def _init_text_teacher(job, k: _TextTeacherKnobs):
+    """Text-mode on-policy distillation knobs (checked)."""
+    # text-mode OPD (moshi_family.rl.rewards.text_teacher), ``text_teacher``:
+    #   "base_text": the frozen base LM in text-only mode, a per-token teacher on the reply's content tokens
+    #     (reverse KL x text_teacher_weight next to the GRPO loss);
+    #   "qctx_speech": the frozen init with the question in its system prompt, on every reply frame;
+    #   "qctx_traj": that teacher ROLLS OUT and the student learns its correct rollouts (forward KL on content /
+    #     control frames + the depformer-input hidden state).
+    # content / control frames + the depformer-input hidden state; Kim et al. 2026, arXiv 2610.34991)
+    assert k.text_teacher in (None, "base_text", "qctx_speech", "qctx_traj"), k.text_teacher
+    assert (k.text_teacher is None) == (float(k.text_teacher_weight) == 0.0), (k.text_teacher, k.text_teacher_weight)
+    assert k.text_teacher is None or (
+        k.family == "personaplex" and k.segment_source == "knowledge" and k.questions_per_episode == 1
+    ), "text_teacher: PersonaPlex single-question knowledge GRPO only"
+    job.text_teacher = k.text_teacher
+    job.text_teacher_weight = float(k.text_teacher_weight)
+    # ``text_teacher_gate``: a graded teacher pass's ``out_teacher_grades`` -- on a question the teacher got wrong
+    # only the PAD/EPAD frames are distilled (the judge reward is the only content signal there)
+    assert k.text_teacher_gate is None or k.text_teacher == "qctx_speech", "text_teacher_gate: qctx_speech only"
+    job.text_teacher_gate = k.text_teacher_gate
+    # ``teacher_grade_questions`` = N: no training; ONE rollout of released PersonaPlex with the question in the
+    # system prompt on each of the first N training draws, graded by this job's reward -> out_teacher_grades
+    assert not k.teacher_grade_questions or (
+        k.family == "personaplex" and k.segment_source == "knowledge" and k.questions_per_episode == 1
+        and k.text_teacher is None and k.init_lora is None and k.rollout_text_sampler == "released"
+        and k.reward_transcript == "asr"
+    ), (
+        "teacher_grade_questions: released PersonaPlex, single-question knowledge, ASR transcripts, released "
+        "sampler"
+    )  # fmt: skip
+    job.teacher_grade_questions = int(k.teacher_grade_questions)
+    # ``opd_only``: the GRPO advantage is zeroed, every group takes the distillation-only update (rollouts still
+    # judged and logged; moshi_family.rl.trainer.RLTrainerConfig.opd_only)
+    assert not k.opd_only or (k.text_teacher is not None and k.skip_zero_signal), (
+        "opd_only: needs text_teacher + skip_zero_signal"
+    )
+    job.opd_only = bool(k.opd_only)
+    assert k.text_teacher != "qctx_traj" or k.opd_only, "qctx_traj: distillation only (opd_only)"
+    assert k.text_teacher == "qctx_traj" or not (k.text_teacher_control_weight or k.text_teacher_hidden_weight), (
+        "text_teacher_control_weight / _hidden_weight: qctx_traj only"
+    )
+    job.text_teacher_control_weight = float(k.text_teacher_control_weight)
+    job.text_teacher_hidden_weight = float(k.text_teacher_hidden_weight)
+
+
+def _init_aux_tasks(job, k: _AuxTaskKnobs):
+    """Overfit cycle, auxiliary prompt tasks and the rollout text sampler (checked)."""
+    # ``knowledge_train_cycle`` = N: train on the first N pool questions, repeated (overfit diagnostics: does the
+    # loss fit questions it sees again?); the probe set stays held out
+    assert not k.knowledge_train_cycle or (k.segment_source == "knowledge" and k.questions_per_episode == 1), (
+        "knowledge_train_cycle: single-question knowledge GRPO only"
+    )
+    job.knowledge_train_cycle = int(k.knowledge_train_cycle)
+    # auxiliary prompt tasks (moshi_family.rl.data.aux_tasks): ``{"knowledge": w, "sysq": w, "echo":
+    # w}`` per-draw task
+    # weights; ``question_draw_offset``: training draws start at that pool index (continuing from an RL init)
+    assert k.aux_tasks is None or (
+        set(k.aux_tasks) <= {"knowledge", "sysq", "echo"} and sum(float(v) for v in k.aux_tasks.values()) > 0
+    ), k.aux_tasks
+    assert k.aux_tasks is None or (
+        k.family == "personaplex" and k.segment_source == "knowledge" and k.questions_per_episode == 1
+    ), "aux_tasks: PersonaPlex single-question knowledge GRPO only"
+    assert k.aux_tasks is not None or (k.question_draw_offset == 0 and k.aux_seed == 0), (
+        "draw offset / seed: aux_tasks only"
+    )
+    assert k.text_teacher is None or k.aux_tasks is None, "aux_tasks with text_teacher: not implemented"
+    job.aux_tasks = dict(sorted(k.aux_tasks.items())) if k.aux_tasks else None
+    job.question_draw_offset = int(k.question_draw_offset)
+    job.aux_seed = int(k.aux_seed)
+    # "fixed" = the probes' own wordings; "varied" = 10 training paraphrases per task (rl.data.aux_tasks,
+    # 2026-10-12)
+    assert k.aux_prompt_set in ("fixed", "varied") and (k.aux_prompt_set == "fixed" or k.aux_tasks), k.aux_prompt_set
+    job.aux_prompt_set = k.aux_prompt_set
+    # the echo reward: 1 - min(1, WER) ("wer", every run before 2026-10-16) or 1 - min(1, CER) ("cer"; from
+    # 2026-10-16: echo is rewarded with CER, not WER). Only meaningful with an echo task.
+    assert k.aux_echo_metric in ("wer", "cer") and (
+        k.aux_echo_metric == "wer" or float((k.aux_tasks or {}).get("echo", 0)) > 0
+    ), f"aux_echo_metric {k.aux_echo_metric!r}: 'cer' needs an echo task in aux_tasks"
+    job.aux_echo_metric = k.aux_echo_metric
+    # the rollout TEXT sampler: "released" = the model's own (T 0.7 / top-k 25), "t1" = T 1 without top-k / top-p,
+    # i.e. the pi GRPO trains (on-policy; Kolibri tech report). Rollouts and in-loop probes; audio unchanged.
+    assert k.rollout_text_sampler in ("released", "t1"), k.rollout_text_sampler
+    job.rollout_text_sampler = k.rollout_text_sampler
+
+
 class RLFinetune(Job):
     """GRPO post-training of a moshi_family model (LoRA policy over a frozen base).
 
@@ -631,207 +1055,76 @@ class RLFinetune(Job):
         # PersonaPlex runs knowledge or self-play GRPO; base Moshi the interactivity GRPO or (2026-10-02) knowledge GRPO
         assert family == "moshi" or segment_source in ("knowledge", "selfplay", "multitask"), (family, segment_source)
         assert segment_source not in ("selfplay", "multitask") or family == "personaplex", (family, segment_source)
-        self.judge_rubric_payload = None
-        if segment_source in ("selfplay", "multitask"):
-            # imported here, in the manager: the worker running write_config cannot import selfplay_bench (its import
-            # chain needs i6_core); the payload is pickled with the job and is not hashed (the hash has the digest)
-            from .selfplay_bench import (
-                SPJ2_REASON_CHARS,
-                SPJ2_RUBRICS,
-                judge_rubric_digest,
-                rubric_json_schema,
-                rubric_text_metrics,
-            )
-
-            assert judge_rubric in SPJ2_RUBRICS, judge_rubric
-            # selfplay_reward (the recipe's reward spec): "rubric" (spj2 or selfplay_bench.SP_REWARD_RUBRICS) + the
-            # keys of moshi_family.rl.rewards.selfplay_reward.DEFAULT_REWARD_SPEC (components, weights,
-            # transcript format /
-            # gap / source text, judge sampling), shipped to the launcher in the rubric JSON's "reward"
-            spec = dict(selfplay_reward or {})
-            rubric_name = spec.pop("rubric", judge_rubric)
-            assert selfplay_reward is None or judge_rubric == "spj2_judge_v1", "name the rubric in selfplay_reward"
-            unknown = set(spec) - {
-                "components",
-                "weights",
-                "transcript_format",
-                "transcript_gap_s",
-                "transcript_overlap_words",
-                "transcript_source",
-                "judge_temperature",
-                "judge_max_tokens",
-                "judge_attempts",
-                "rate_penalty",
-            }
-            assert not unknown, f"selfplay_reward: unknown keys {sorted(unknown)}"
-            text, metrics = rubric_text_metrics(rubric_name)
-            for c, m in (spec.get("components") or {}).items():
-                assert all(x in metrics for x in ([m["shared"]] if "shared" in m else [m["a"], m["b"]])), (c, m)
-            # default: the benchmark's rubric, schema and metric names, verbatim (the reward cannot drift from spj2)
-            self.judge_rubric_payload = {
-                "name": rubric_name,
-                "digest": judge_rubric_digest(rubric_name),
-                "text": text,
-                "schema": rubric_json_schema(metrics),
-                "metrics": list(metrics),
-                "reason_chars": SPJ2_REASON_CHARS,
-                **({"reward": spec} if spec else {}),
-            }
-            assert selfplay_scenarios is not None and quality_judge, "self-play GRPO needs scenarios and the judge"
-            assert judge_rubric in SPJ2_RUBRICS, judge_rubric
-            assert selfplay_policy in ("shared", "two_lora"), selfplay_policy
-            if segment_source == "selfplay":
-                assert grad_accum % 2 == 0, "self-play: grad_accum counts (scenario, side) groups"
-                assert convs_per_call % num_samples == 0, (convs_per_call, num_samples)
-            assert init_lora is None or selfplay_policy == "shared", "init_lora with two_lora"
-        self.selfplay_scenarios = selfplay_scenarios
-        self.selfplay_policy = selfplay_policy
-        self.conversation_s = conversation_s
-        self.conversation_s_start = conversation_s_start
-        self.convs_per_call = convs_per_call
-        self.judge_rubric = judge_rubric
-        self.selfplay_reward = selfplay_reward
-        assert not selfplay_stop_silent_s or segment_source in ("selfplay", "multitask"), "selfplay_stop_silent_s"
-        self.selfplay_stop_silent_s = float(selfplay_stop_silent_s)
-        assert not selfplay_stop_min_s or selfplay_stop_silent_s, "selfplay_stop_min_s needs selfplay_stop_silent_s"
-        self.selfplay_stop_min_s = float(selfplay_stop_min_s)
-        # the constant loss normaliser's length (launcher loss_norm_len): None = conversation_s; pin it when the
-        # conversation length changes so the per-token weight does not (2026-10-26, MT-1k v2: 120 s at 60 s's weight)
-        assert selfplay_loss_norm_s is None or segment_source in ("selfplay", "multitask"), "selfplay_loss_norm_s"
-        self.selfplay_loss_norm_s = None if selfplay_loss_norm_s is None else float(selfplay_loss_norm_s)
-        if selfplay_partner is not None:
-            # moshi_family.rl.rollouts.partner_channel.DEFAULT_SPEC (validated in full by the launcher); noise_pool = a
-            # DnsNoisePool output (tk.Path: a dependency of this job)
-            assert segment_source in ("selfplay", "multitask"), "selfplay_partner: self-play or multi-task"
-            unknown = set(selfplay_partner) - {
-                "mimi_roundtrip",
-                "augment",
-                "noise_pool",
-                "noise_ref_dbfs",
-                "seed",
-                "span_mask",
-            }
-            assert not unknown, f"selfplay_partner: unknown keys {sorted(unknown)}"
-            assert selfplay_partner.get("mimi_roundtrip") or not selfplay_partner.get("augment"), (
-                "augment needs roundtrip"
-            )
-        self.selfplay_partner = selfplay_partner
-        self.n_probe_scenarios = n_probe_scenarios
-        if segment_source == "multitask":
-            assert set(multitask or {}) <= {
-                "axis_cycle",
-                "selfplay",
-                "selfplay_judge",
-                "selfplay_judge_max_model_len",
-                "scorer_threads",
-                "max_staleness",
-            }, sorted(multitask)
-            sp = multitask["selfplay"]
-            assert set(sp) - {"asr"} == {"num_samples", "probe_samples", "reward_transcript"}, sorted(sp)
-            assert not sp.get("asr") or (
-                sp["asr"].get("backend") == "faster_whisper"
-                and set(sp["asr"]) <= {"backend", "model", "vad_threshold", "addon_python"}
-                and sp["reward_transcript"] == "asr"
-            ), sp["asr"]
-            cyc = list(multitask["axis_cycle"])
-            n_sp = cyc.count("selfplay")
-            assert len(cyc) == grad_accum and n_sp % 2 == 0 and cyc.count("knowledge") + n_sp == len(cyc), cyc
-            assert convs_per_call % sp["num_samples"] == 0, (convs_per_call, sp)
-            # one model, one batch: the two generators must step the same number of rows (moshi_family.rl.multitask)
-            assert 2 * convs_per_call == rows_per_call, (convs_per_call, rows_per_call)
-            assert multitask["selfplay_judge"] and selfplay_policy == "shared" and init_lora is None, multitask
-        else:
-            assert multitask is None, "multitask: segment_source='multitask' only"
-        self.multitask = multitask
-        if segment_source in ("knowledge", "multitask"):
-            assert knowledge_questions is not None and knowledge_audio is not None and quality_judge, (
-                "knowledge GRPO needs questions, their audio and the judge"
-            )
-        self.family = family
-        self.knowledge_questions = knowledge_questions
-        self.knowledge_audio = knowledge_audio
-        self.knowledge_exclude = knowledge_exclude
-        self.n_probe = n_probe
-        self.reward_transcript = reward_transcript
-        self.rows_per_call = rows_per_call
-        self.context_frames = context_frames
-        self.probe_every = probe_every
-        self.probe_samples = probe_samples
-        self.log_every = log_every
-        self.skip_zero_signal = skip_zero_signal
-        self.judge_max_model_len = judge_max_model_len
-        # knowledge GRPO: split advantage (correct z-scored + brevity mean-centred x 0.25) and Dr. GRPO's constant
-        # per-sequence loss normaliser ("constant"; "tokens" = the paper's 1/N)
-        self.advantage_split = advantage_split
-        assert loss_norm in ("tokens", "constant"), loss_norm
-        self.loss_norm = loss_norm
-        # knowledge reward: weight of the brevity component (-min(words, 40) / 40 on correct rollouts);
-        # 0 = correctness only
-        self.brevity_weight = brevity_weight
-        # after the warmup: "cosine" (to 0, as SFT) or "constant"
-        assert lr_schedule in ("cosine", "constant"), lr_schedule
-        self.lr_schedule = lr_schedule
-        # knowledge reward: weight of the garbled-reply penalty component (-1 per token-soup rollout); 0 = off
-        self.garbled_weight = garbled_weight
-        # knowledge reward: weight of the ramble penalty (-1 per rollout the judge flags as off-topic or looping);
-        # 0 = off
-        self.ramble_weight = ramble_weight
-        # knowledge GRPO: every long_capture_every-th step samples a long_capture_s reply window (0 = off). The KV
-        # context must hold lead-in + question (<= 20 s) + that window, or the long rollouts run on a sliding window.
-        assert (long_capture_s > 0) == (long_capture_every > 0), (long_capture_s, long_capture_every)
-        assert long_capture_s == 0 or context_frames >= (long_capture_s + 20.0) * 12.5, (long_capture_s, context_frames)
-        self.long_capture_s = long_capture_s
-        self.long_capture_every = long_capture_every
-        # knowledge GRPO: False = Dr. GRPO's unscaled advantage (correct only mean-centred,
-        # not divided by the group std)
-        assert scale_std or advantage_split, "scale_std=False needs advantage_split"
-        self.scale_std = scale_std
-        # knowledge GRPO from an SFT adapter: a consolidated lora.safetensors (same rank/scaling), merged into the
-        # frozen base (= pi_ref); checkpoints then hold the combined adapter at rank 2 x lora_rank
-        assert init_lora is None or family == "personaplex", "init_lora: PersonaPlex only"
-        self.init_lora = init_lora
-        self.overlay_lora_rank = lora_rank * (2 if init_lora is not None else 1)
-        # knowledge GRPO: questions per rollout (multi-question episodes; > 1 needs advantage_split, monologue,
-        # brevity 0) and the text silence that ends a reply
-        assert questions_per_episode == 1 or (advantage_split and reward_transcript == "monologue"), "episodes"
-        self.questions_per_episode = questions_per_episode
-        # the judge of the question->reply rollouts: "knowledge" (exact answer, TriviaQA) or "instruct" (1-5 rubric
-        # against a reference reply; the prompts are spoken requests, speech_llm.instruct_prompts)
-        # "instruct_mt" (2026-10-11): multi-turn instruct threads
-        # (instruct_prompts.InstructThreadPrep rows) as episodes,
-        # the last reply judged in context (moshi_family.rl.rewards.instruct_reward.InstructThreadReward)
-        assert knowledge_reward in ("knowledge", "instruct", "instruct_mt"), knowledge_reward
-        assert knowledge_reward != "instruct_mt" or (segment_source == "knowledge" and questions_per_episode == 1), (
-            "instruct_mt: the threads set the turns"
+        _init_selfplay(
+            self,
+            _SelfplayKnobs(
+                segment_source=segment_source,
+                quality_judge=quality_judge,
+                grad_accum=grad_accum,
+                num_samples=num_samples,
+                rows_per_call=rows_per_call,
+                init_lora=init_lora,
+                selfplay_scenarios=selfplay_scenarios,
+                selfplay_policy=selfplay_policy,
+                conversation_s=conversation_s,
+                conversation_s_start=conversation_s_start,
+                convs_per_call=convs_per_call,
+                judge_rubric=judge_rubric,
+                n_probe_scenarios=n_probe_scenarios,
+                selfplay_reward=selfplay_reward,
+                selfplay_partner=selfplay_partner,
+                selfplay_stop_silent_s=selfplay_stop_silent_s,
+                selfplay_stop_min_s=selfplay_stop_min_s,
+                selfplay_loss_norm_s=selfplay_loss_norm_s,
+                multitask=multitask,
+            ),
         )
-        self.knowledge_reward = knowledge_reward
-        self.answer_end_pad_s = answer_end_pad_s
-        # broad-spectrum pools (moshi_family.rl.data.knowledge_segments):
-        # further (category, questions, audio) sets next to
-        # knowledge_questions/_audio (labelled knowledge_base_category), category-balanced draws, a fixed probe shard of
-        # n_probe_per_category per category, and the correctness judge's prompt version (knowledge_reward.JUDGE_SYSTEMS)
-        if knowledge_sources is not None:
-            knowledge_sources = tuple(dict(x) for x in knowledge_sources)
-            for x in knowledge_sources:
-                assert set(x) == {"category", "questions", "audio"}, sorted(x)
-            assert knowledge_base_category, "knowledge_sources: name the main pool's category (knowledge_base_category)"
-            assert (
-                len({x["category"] for x in knowledge_sources} | {knowledge_base_category})
-                == len(knowledge_sources) + 1
-            )
-        assert not (knowledge_balance or n_probe_per_category) or knowledge_sources, (
-            "balance/probe shard: broad pools only"
+        _init_knowledge(
+            self,
+            _KnowledgeKnobs(
+                segment_source=segment_source,
+                quality_judge=quality_judge,
+                lora_rank=lora_rank,
+                family=family,
+                knowledge_questions=knowledge_questions,
+                knowledge_audio=knowledge_audio,
+                knowledge_exclude=knowledge_exclude,
+                n_probe=n_probe,
+                reward_transcript=reward_transcript,
+                rows_per_call=rows_per_call,
+                context_frames=context_frames,
+                probe_every=probe_every,
+                probe_samples=probe_samples,
+                log_every=log_every,
+                skip_zero_signal=skip_zero_signal,
+                judge_max_model_len=judge_max_model_len,
+                advantage_split=advantage_split,
+                loss_norm=loss_norm,
+                brevity_weight=brevity_weight,
+                lr_schedule=lr_schedule,
+                garbled_weight=garbled_weight,
+                ramble_weight=ramble_weight,
+                long_capture_s=long_capture_s,
+                long_capture_every=long_capture_every,
+                scale_std=scale_std,
+                init_lora=init_lora,
+                questions_per_episode=questions_per_episode,
+                knowledge_reward=knowledge_reward,
+                answer_end_pad_s=answer_end_pad_s,
+            ),
         )
-        assert knowledge_judge_version in ("v1", "v2_broad"), knowledge_judge_version
-        assert knowledge_judge_version == "v1" or knowledge_reward == "knowledge", knowledge_judge_version
-        self.knowledge_sources = knowledge_sources
-        self.knowledge_base_category = knowledge_base_category
-        self.knowledge_balance = bool(knowledge_balance)
-        self.n_probe_per_category = int(n_probe_per_category)
-        self.knowledge_judge_version = knowledge_judge_version
-        assert knowledge_judge_reasoning_tokens >= 0, knowledge_judge_reasoning_tokens
-        assert not knowledge_judge_reasoning_tokens or knowledge_reward == "knowledge", knowledge_reward
-        self.knowledge_judge_reasoning_tokens = int(knowledge_judge_reasoning_tokens)
+        _init_knowledge_pools(
+            self,
+            _KnowledgePoolKnobs(
+                knowledge_reward=knowledge_reward,
+                knowledge_sources=knowledge_sources,
+                knowledge_base_category=knowledge_base_category,
+                knowledge_balance=knowledge_balance,
+                n_probe_per_category=n_probe_per_category,
+                knowledge_judge_version=knowledge_judge_version,
+                knowledge_judge_reasoning_tokens=knowledge_judge_reasoning_tokens,
+            ),
+        )
         self.adapter = RL_LIB_ADAPTER
         self.launcher_fixes = launcher_fixes
         self.train_perf = train_perf
@@ -852,83 +1145,41 @@ class RLFinetune(Job):
 
             quality_asr_python = fdb_asr_venv()
         self.quality_asr_python = quality_asr_python
-        # text-mode OPD (moshi_family.rl.rewards.text_teacher), ``text_teacher``:
-        #   "base_text": the frozen base LM in text-only mode, a per-token teacher on the reply's content tokens
-        #     (reverse KL x text_teacher_weight next to the GRPO loss);
-        #   "qctx_speech": the frozen init with the question in its system prompt, on every reply frame;
-        #   "qctx_traj": that teacher ROLLS OUT and the student learns its correct rollouts (forward KL on content /
-        #     control frames + the depformer-input hidden state).
-        # content / control frames + the depformer-input hidden state; Kim et al. 2026, arXiv 2610.34991)
-        assert text_teacher in (None, "base_text", "qctx_speech", "qctx_traj"), text_teacher
-        assert (text_teacher is None) == (float(text_teacher_weight) == 0.0), (text_teacher, text_teacher_weight)
-        assert text_teacher is None or (
-            family == "personaplex" and segment_source == "knowledge" and questions_per_episode == 1
-        ), "text_teacher: PersonaPlex single-question knowledge GRPO only"
-        self.text_teacher = text_teacher
-        self.text_teacher_weight = float(text_teacher_weight)
-        # ``text_teacher_gate``: a graded teacher pass's ``out_teacher_grades`` -- on a question the teacher got wrong
-        # only the PAD/EPAD frames are distilled (the judge reward is the only content signal there)
-        assert text_teacher_gate is None or text_teacher == "qctx_speech", "text_teacher_gate: qctx_speech only"
-        self.text_teacher_gate = text_teacher_gate
-        # ``teacher_grade_questions`` = N: no training; ONE rollout of released PersonaPlex with the question in the
-        # system prompt on each of the first N training draws, graded by this job's reward -> out_teacher_grades
-        assert not teacher_grade_questions or (
-            family == "personaplex" and segment_source == "knowledge" and questions_per_episode == 1
-            and text_teacher is None and init_lora is None and rollout_text_sampler == "released"
-            and reward_transcript == "asr"
-        ), (
-            "teacher_grade_questions: released PersonaPlex, single-question knowledge, ASR transcripts, released "
-            "sampler"
-        )  # fmt: skip
-        self.teacher_grade_questions = int(teacher_grade_questions)
-        # ``opd_only``: the GRPO advantage is zeroed, every group takes the distillation-only update (rollouts still
-        # judged and logged; moshi_family.rl.trainer.RLTrainerConfig.opd_only)
-        assert not opd_only or (text_teacher is not None and skip_zero_signal), (
-            "opd_only: needs text_teacher + skip_zero_signal"
+        _init_text_teacher(
+            self,
+            _TextTeacherKnobs(
+                segment_source=segment_source,
+                family=family,
+                reward_transcript=reward_transcript,
+                skip_zero_signal=skip_zero_signal,
+                init_lora=init_lora,
+                questions_per_episode=questions_per_episode,
+                text_teacher=text_teacher,
+                text_teacher_weight=text_teacher_weight,
+                text_teacher_gate=text_teacher_gate,
+                teacher_grade_questions=teacher_grade_questions,
+                opd_only=opd_only,
+                text_teacher_control_weight=text_teacher_control_weight,
+                text_teacher_hidden_weight=text_teacher_hidden_weight,
+                rollout_text_sampler=rollout_text_sampler,
+            ),
         )
-        self.opd_only = bool(opd_only)
-        assert text_teacher != "qctx_traj" or opd_only, "qctx_traj: distillation only (opd_only)"
-        assert text_teacher == "qctx_traj" or not (text_teacher_control_weight or text_teacher_hidden_weight), (
-            "text_teacher_control_weight / _hidden_weight: qctx_traj only"
+        _init_aux_tasks(
+            self,
+            _AuxTaskKnobs(
+                segment_source=segment_source,
+                family=family,
+                questions_per_episode=questions_per_episode,
+                text_teacher=text_teacher,
+                knowledge_train_cycle=knowledge_train_cycle,
+                aux_tasks=aux_tasks,
+                question_draw_offset=question_draw_offset,
+                aux_seed=aux_seed,
+                aux_prompt_set=aux_prompt_set,
+                aux_echo_metric=aux_echo_metric,
+                rollout_text_sampler=rollout_text_sampler,
+            ),
         )
-        self.text_teacher_control_weight = float(text_teacher_control_weight)
-        self.text_teacher_hidden_weight = float(text_teacher_hidden_weight)
-        # ``knowledge_train_cycle`` = N: train on the first N pool questions, repeated (overfit diagnostics: does the
-        # loss fit questions it sees again?); the probe set stays held out
-        assert not knowledge_train_cycle or (segment_source == "knowledge" and questions_per_episode == 1), (
-            "knowledge_train_cycle: single-question knowledge GRPO only"
-        )
-        self.knowledge_train_cycle = int(knowledge_train_cycle)
-        # auxiliary prompt tasks (moshi_family.rl.data.aux_tasks): ``{"knowledge": w, "sysq": w, "echo":
-        # w}`` per-draw task
-        # weights; ``question_draw_offset``: training draws start at that pool index (continuing from an RL init)
-        assert aux_tasks is None or (
-            set(aux_tasks) <= {"knowledge", "sysq", "echo"} and sum(float(v) for v in aux_tasks.values()) > 0
-        ), aux_tasks
-        assert aux_tasks is None or (
-            family == "personaplex" and segment_source == "knowledge" and questions_per_episode == 1
-        ), "aux_tasks: PersonaPlex single-question knowledge GRPO only"
-        assert aux_tasks is not None or (question_draw_offset == 0 and aux_seed == 0), (
-            "draw offset / seed: aux_tasks only"
-        )
-        assert text_teacher is None or aux_tasks is None, "aux_tasks with text_teacher: not implemented"
-        self.aux_tasks = dict(sorted(aux_tasks.items())) if aux_tasks else None
-        self.question_draw_offset = int(question_draw_offset)
-        self.aux_seed = int(aux_seed)
-        # "fixed" = the probes' own wordings; "varied" = 10 training paraphrases per task (rl.data.aux_tasks,
-        # 2026-10-12)
-        assert aux_prompt_set in ("fixed", "varied") and (aux_prompt_set == "fixed" or aux_tasks), aux_prompt_set
-        self.aux_prompt_set = aux_prompt_set
-        # the echo reward: 1 - min(1, WER) ("wer", every run before 2026-10-16) or 1 - min(1, CER) ("cer"; from
-        # 2026-10-16: echo is rewarded with CER, not WER). Only meaningful with an echo task.
-        assert aux_echo_metric in ("wer", "cer") and (
-            aux_echo_metric == "wer" or float((aux_tasks or {}).get("echo", 0)) > 0
-        ), f"aux_echo_metric {aux_echo_metric!r}: 'cer' needs an echo task in aux_tasks"
-        self.aux_echo_metric = aux_echo_metric
-        # the rollout TEXT sampler: "released" = the model's own (T 0.7 / top-k 25), "t1" = T 1 without top-k / top-p,
-        # i.e. the pi GRPO trains (on-policy; Kolibri tech report). Rollouts and in-loop probes; audio unchanged.
-        assert rollout_text_sampler in ("released", "t1"), rollout_text_sampler
-        self.rollout_text_sampler = rollout_text_sampler
         self.max_steps = max_steps
         self.grad_accum = grad_accum
         self.num_samples = num_samples

@@ -427,6 +427,40 @@ def merge_clip_datasets(out_path, in_paths, *, link: bool = False) -> None:
     merged.save_to_disk(str(out_path))
 
 
+def _read_wav_dir(clips: _WavDirClips) -> tuple[list, dict, dict]:
+    """Every clip of a wav dir as ``(items [(i, audio, sr)], monologues {i: str}, traces {i: str})``."""
+    items, monologues, traces = [], {}, {}
+    for i in clips:
+        audio, sr = clips[i]
+        items.append((i, audio, sr))
+        mono = clips.sidecar(i, "monologue")
+        if mono is not None:
+            monologues[i] = mono
+        trace = clips.sidecar(i, "trace")
+        if trace is not None:
+            traces[i] = trace
+    return items, monologues, traces
+
+
+def _round_trip_error(ds, items: list, monologues: dict, traces: dict) -> str | None:
+    """The first way the written rows ``ds`` differ from ``items`` and their sidecars (bit-exact), or None."""
+    if len(ds) != len(items):
+        return f"wrote {len(ds)} clips, expected {len(items)}"
+    row_of = {int(v): r for r, v in enumerate(ds[COL_INDEX])}
+    for i, audio, sr in items:
+        if i not in row_of:
+            return f"clip {i} missing from the written dataset"
+        row = ds[row_of[i]]
+        got = decode_row(row)
+        if int(row[COL_SR]) != sr or got.shape != audio.shape or not np.array_equal(got, audio):
+            return f"clip {i} does not round-trip -- refusing to delete originals"
+        if (row[COL_MONOLOGUE] if row[COL_MONOLOGUE] is not None else None) != monologues.get(i):
+            return f"clip {i} monologue sidecar does not round-trip"
+        if (row[COL_TRACE] if row[COL_TRACE] is not None else None) != traces.get(i):
+            return f"clip {i} trace sidecar does not round-trip"
+    return None
+
+
 def repack_wav_dir(path, *, dry_run=True, follow_symlinks=False):
     """Rewrite a finished ``{i}.wav`` dir as one arrow dataset, in place. Returns a stats dict.
 
@@ -485,16 +519,7 @@ def repack_wav_dir(path, *, dry_run=True, follow_symlinks=False):
         stats["action"] = "would-repack"
         return stats
 
-    items, monologues, traces = [], {}, {}
-    for i in clips:
-        audio, sr = clips[i]
-        items.append((i, audio, sr))
-        mono = clips.sidecar(i, "monologue")
-        if mono is not None:
-            monologues[i] = mono
-        trace = clips.sidecar(i, "trace")
-        if trace is not None:
-            traces[i] = trace
+    items, monologues, traces = _read_wav_dir(clips)
 
     assert len(items) == stats["clips"], "clip count changed between listing and read"
 
@@ -522,26 +547,11 @@ def repack_wav_dir(path, *, dry_run=True, follow_symlinks=False):
     from datasets import load_from_disk
 
     ds = numpy_rows(load_from_disk(str(tmp)))  # not .with_format("numpy"): it strips audio_flac's trailing NULs
-    if len(ds) != len(items):
-        shutil.rmtree(tmp)
-        raise ValueError(f"{path}: wrote {len(ds)} clips, expected {len(items)}")
-    row_of = {int(v): r for r, v in enumerate(ds[COL_INDEX])}
-    for i, audio, sr in items:
-        if i not in row_of:
-            shutil.rmtree(tmp)
-            raise ValueError(f"{path}: clip {i} missing from the written dataset")
-        row = ds[row_of[i]]
-        got = decode_row(row)
-        if int(row[COL_SR]) != sr or got.shape != audio.shape or not np.array_equal(got, audio):
-            shutil.rmtree(tmp)
-            raise ValueError(f"{path}: clip {i} does not round-trip -- refusing to delete originals")
-        if (row[COL_MONOLOGUE] if row[COL_MONOLOGUE] is not None else None) != monologues.get(i):
-            shutil.rmtree(tmp)
-            raise ValueError(f"{path}: clip {i} monologue sidecar does not round-trip")
-        if (row[COL_TRACE] if row[COL_TRACE] is not None else None) != traces.get(i):
-            shutil.rmtree(tmp)
-            raise ValueError(f"{path}: clip {i} trace sidecar does not round-trip")
+    err = _round_trip_error(ds, items, monologues, traces)
     del ds
+    if err is not None:
+        shutil.rmtree(tmp)
+        raise ValueError(f"{path}: {err}")
 
     # Only now is it safe to drop the originals. Files (and symlinks) only -- a subdirectory here is
     # something this function did not write and does not understand, so leave it alone.

@@ -373,24 +373,8 @@ class CompareTwoScliteWerDistributions(Job):
         assert set(all_vals[0].keys()) == set(all_vals[1].keys()), "seq tags do not match"
         return all_vals
 
-    def run(self):
-        """Per-sequence WER of the two sclite reports, then their differences (``out_plot``) and ratios
-        (``out_ratio_plot``) as histograms weighted by reference length; ``ignore_perfect_seqs`` drops sequences
-        with WER 0 in both."""
-        if isinstance(self.plot_title, DelayedBase):
-            self.plot_title = self.plot_title.get()
-        import matplotlib.pyplot as plt
-        import matplotlib.colors as mcolors
-        import os
-
-        # remove current plots
-        if os.path.exists(self.out_plot):
-            os.remove(self.out_plot)
-        if os.path.exists(self.out_ratio_plot):
-            os.remove(self.out_ratio_plot)
-
-        all_vals = self.read_report_dirs()
-
+    def _paired_wers(self, all_vals: list[dict]) -> tuple[list, int]:
+        """-> (``[(ref length, (wer0, wer1))]`` per sequence, number skipped by ``ignore_perfect_seqs``)."""
         values = []  # (weight, (wer0, wer1))
         num_wers_ignored = 0
         for seq_tag in list(all_vals[0].keys()):
@@ -411,33 +395,12 @@ class CompareTwoScliteWerDistributions(Job):
 
             # print(f"seq {seq_tag}: {wer0:.2f} -> {wer1:.2f} ({wer_diff:.2f}, {wer_ratio:.2f})")
             print(f"seq {seq_tag}: {wer0:.2f} -> {wer1:.2f}")
+        return values, num_wers_ignored
 
-        if self.ignore_perfect_seqs:
-            print(
-                f"Ignored {num_wers_ignored} (of {len(all_vals[0].keys())}) because they were perfect and "
-                "ignore_perfect_seqs=True"
-            )
-
-        values_diff = []  # (value, weight)
-        values_ratio = []
-        for weight, (wer0, wer1) in values:
-            wer_diff = wer1 - wer0
-
-            values_diff.append((wer_diff, weight))
-
-            if abs(wer0) > 1e-8:
-                wer_ratio = wer1 / wer0 - 1.0  # do -1.0 so we can just reuse the code for the wer diff
-                values_ratio.append((wer_ratio, weight))
-            elif wer0 == 0 and wer1 == 0:
-                wer_ratio = 0.0
-            else:
-                wer_ratio = math.nan
-
-        self.make_plot(values_diff, f"WER differences +-{self.x_extents}", self.out_plot, self.x_extents)
-        self.make_plot(
-            values_ratio, "relative WER difference", self.out_ratio_plot, self.x_extents / 100, is_ratio=True
-        )
-
+    def _plot_pair_maps(self, values: list) -> None:
+        """The (wer0, wer1) pairs as hexbin, 2D histogram, scatter and jittered scatter, weighted by ref length."""
+        import matplotlib.pyplot as plt
+        import matplotlib.colors as mcolors
         import numpy as np
 
         # Unpack the data
@@ -511,6 +474,52 @@ class CompareTwoScliteWerDistributions(Job):
         plt.ylim(0, LIM)
         plt.grid()
         plt.savefig(self.out_plot_scatter3_gauss)
+
+    def run(self):
+        """Per-sequence WER of the two sclite reports, then their differences (``out_plot``) and ratios
+        (``out_ratio_plot``) as histograms weighted by reference length; ``ignore_perfect_seqs`` drops sequences
+        with WER 0 in both."""
+        if isinstance(self.plot_title, DelayedBase):
+            self.plot_title = self.plot_title.get()
+        import os
+
+        # remove current plots
+        if os.path.exists(self.out_plot):
+            os.remove(self.out_plot)
+        if os.path.exists(self.out_ratio_plot):
+            os.remove(self.out_ratio_plot)
+
+        all_vals = self.read_report_dirs()
+
+        values, num_wers_ignored = self._paired_wers(all_vals)
+
+        if self.ignore_perfect_seqs:
+            print(
+                f"Ignored {num_wers_ignored} (of {len(all_vals[0].keys())}) because they were perfect and "
+                "ignore_perfect_seqs=True"
+            )
+
+        values_diff = []  # (value, weight)
+        values_ratio = []
+        for weight, (wer0, wer1) in values:
+            wer_diff = wer1 - wer0
+
+            values_diff.append((wer_diff, weight))
+
+            if abs(wer0) > 1e-8:
+                wer_ratio = wer1 / wer0 - 1.0  # do -1.0 so we can just reuse the code for the wer diff
+                values_ratio.append((wer_ratio, weight))
+            elif wer0 == 0 and wer1 == 0:
+                wer_ratio = 0.0
+            else:
+                wer_ratio = math.nan
+
+        self.make_plot(values_diff, f"WER differences +-{self.x_extents}", self.out_plot, self.x_extents)
+        self.make_plot(
+            values_ratio, "relative WER difference", self.out_ratio_plot, self.x_extents / 100, is_ratio=True
+        )
+
+        self._plot_pair_maps(values)
 
 
 class SclitePrintExamples(Job):

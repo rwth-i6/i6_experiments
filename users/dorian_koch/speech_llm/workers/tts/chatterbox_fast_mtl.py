@@ -333,6 +333,22 @@ class ContinuousMtlT3:
         return cf.continuous_run(self, conds, texts, seeds, on_done, harvest_every, cut)
 
 
+def _s3_worker(q, s3, err: list) -> None:
+    """S3Gen side thread: run ``s3(batch)`` for each ``(event, batch)`` from ``q`` on its own CUDA stream until None.
+
+    Each batch waits for its event (recorded on the decode stream); exceptions land in ``err`` for the caller.
+    """
+    side = torch.cuda.Stream()
+    with torch.inference_mode(), torch.cuda.stream(side):
+        while (job := q.get()) is not None:
+            ev, batch = job
+            side.wait_event(ev)
+            try:
+                s3(batch)
+            except Exception as e:  # noqa: BLE001 -- re-raised by the caller
+                err.append(e)
+
+
 def synthesize(model, items: list[dict], *, slots: int = 64, s3_batch: int = 16, s3_pool: int = 64,
                log_every: float = 60.0, timing: dict | None = None, flow_autocast: torch.dtype | None = None,
                overlap: bool = True, decode_kw: dict | None = None) -> list:  # fmt: skip
@@ -376,17 +392,6 @@ def synthesize(model, items: list[dict], *, slots: int = 64, s3_batch: int = 16,
     q: queue.Queue = queue.Queue()
     err = []
 
-    def worker():
-        side = torch.cuda.Stream()
-        with torch.inference_mode(), torch.cuda.stream(side):
-            while (job := q.get()) is not None:
-                ev, batch = job
-                side.wait_event(ev)
-                try:
-                    s3(batch)
-                except Exception as e:  # noqa: BLE001 -- re-raised by the caller
-                    err.append(e)
-
     def flush():
         if not pend:
             return
@@ -408,7 +413,7 @@ def synthesize(model, items: list[dict], *, slots: int = 64, s3_batch: int = 16,
     th = None
     if overlap:
         dec.precapture()
-        th = threading.Thread(target=worker, daemon=True)
+        th = threading.Thread(target=_s3_worker, args=(q, s3, err), daemon=True)
         th.start()
     try:
         dec.run([it["cond"].t3 for it in items], toks, [it["seed"] for it in items], on_done=done)
