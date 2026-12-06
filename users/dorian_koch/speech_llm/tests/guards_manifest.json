@@ -1003,6 +1003,11 @@
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/asr/test_speaker_sim.py": {
   "env": "module"
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/asr/check_speaker_sim_tf32.py": {
+  "env": "venv:moshi_family_venv_v1",
+  "gpu": true,
+  "timeout": 900
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/rollouts/test_mix_match.py": {
   "env": "module"
  },
