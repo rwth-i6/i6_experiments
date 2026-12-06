@@ -18,6 +18,14 @@ through its real code. Each case also runs against a mutant that restores the ol
 
   6. OFFLINE TAIL. ``moshi_offline_inference.tail_window`` with a ``tail_check_s`` under one sample raises (same
      ``pcm[-0:]`` defect as case 1, in the offline script). Mutant ``offline_tail``.
+  7. T5 DIMS. MoshiRAG's ``T5Conditioner.__init__`` (stub tokenizer/encoder) builds for every name in ``MODELS``, its
+     projection taking the model's HF ``d_model`` (flan-t5-xl 2048, -xxl 4096; the table had keys flan-t5-3b/-11b, a
+     KeyError, inherited from audiocraft). Mutant ``t5_dims``.
+  8. TENSOR ATTRIBUTES. ``ConditionAttributes.tensor_attributes`` lists the tensor conditions, not the text ones
+     (inherited from Kyutai moshi). Mutant ``tensor_attrs``.
+  9. PAD EMPTY. The canonical ``BaseConditioner.forward`` (via ``TensorConditioner``) pads a 0-length condition to
+     length 1, masked, the learnt padding (it built a 0-length tensor; inherited from Kyutai moshi). MoshiRAG's own
+     ``forward`` keeps length 0 on purpose (``check_moshirag_dedup_parity``). Mutant ``pad_len``.
 
 (``check_ppx_selfplay_rl``'s NaN-swallowing running max: its own ``worse`` check line in ``check_logprob``;
 ``check_moshi_rl_logprob`` and ``check_ppx_rl_logprob`` share the same ``worse``.)
@@ -263,10 +271,69 @@ def check_offline_tail(mutant: str | None) -> None:
     check(err is not None and "tail_check_s" in err, f"6 offline tail: tail_check_s=0 raises ({err})")
 
 
+# --------------------------------------------------------------------------------------------------- 7.-9. conditioners
+def check_t5_dims(mutant: str | None) -> None:
+    import torch
+
+    from moshi_family.moshirag.conditioners import text
+
+    class _Stub:  # stands in for the HF tokenizer and encoder: no download
+        @classmethod
+        def from_pretrained(cls, _name):
+            return torch.nn.Linear(1, 1)
+
+    class T5(text.T5Conditioner):
+        ENCODER_CLS = TOKENIZER_CLS = _Stub
+
+    small = {"t5-small": 512, "t5-base": 768, "t5-large": 1024}  # d_model, HF config.json
+    d_model = {**small, "t5-3b": 1024, "t5-11b": 1024, **{f"google/flan-{k}": v for k, v in small.items()}}
+    old = {**d_model, "google/flan-t5-3b": 1024, "google/flan-t5-11b": 1024}
+    d_model.update({"google/flan-t5-xl": 2048, "google/flan-t5-xxl": 4096})
+    got = {}
+    off = contextlib.nullcontext()
+    with patched(text.T5Conditioner, "MODELS_DIMS", old) if mutant == "t5_dims" else off:
+        for name in T5.MODELS:
+            try:
+                got[name] = T5(name, output_dim=8, device="cpu").output_proj.in_features
+            except KeyError as e:
+                got[name] = f"KeyError {e}"
+    bad = {k: v for k, v in got.items() if v != d_model.get(k)}
+    check(set(got) == set(d_model) and not bad, f"7 t5 dims: every MODELS name builds with its d_model (wrong: {bad})")
+
+
+def check_tensor_attributes(mutant: str | None) -> None:
+    import torch
+
+    from moshi_family.conditioners import base
+
+    t = base.TensorCondition.from_tensor(torch.zeros(1, 2, 3))
+    old = property(lambda self: self.text.keys())
+    off = contextlib.nullcontext()
+    with patched(base.ConditionAttributes, "tensor_attributes", old) if mutant == "tensor_attrs" else off:
+        got = list(base.ConditionAttributes(text={"desc": "x"}, tensor={"voice": t}).tensor_attributes)
+    check(got == ["voice"], f"8 tensor attributes: the tensor conditions ({got})")
+
+
+def check_pad_empty(mutant: str | None) -> None:
+    import torch
+
+    from moshi_family.conditioners import base
+    from moshi_family.conditioners.tensors import TensorConditioner
+
+    c = TensorConditioner(dim=3, output_dim=4, device="cpu")
+    empty = base.TensorCondition(torch.zeros(2, 0, 3), torch.zeros(2, 0, dtype=torch.bool))
+    with mutant_if(mutant == "pad_len", base.BaseConditioner, "forward", "torch.zeros(B, 1, C", "torch.zeros(B, T, C"):
+        cond, mask = c(c.prepare(empty))
+    ok = tuple(cond.shape) == (2, 1, 4) and not mask.any()
+    ok = ok and torch.equal(cond, c.learnt_padding.expand(2, 1, 4))
+    check(ok, f"9 pad empty: a 0-length condition becomes 1 masked padding step ({tuple(cond.shape)})")
+
+
 CASES = {
     check_zero_tail: ["zero_tail"], check_timing_window: ["timing_unclipped"], check_duplicate_ids: ["dup_ids"],
     check_fractional_score: ["frac_score", "bool_score"], check_arrow_cache: ["cache_leak"],
-    check_offline_tail: ["offline_tail"],
+    check_offline_tail: ["offline_tail"], check_t5_dims: ["t5_dims"], check_tensor_attributes: ["tensor_attrs"],
+    check_pad_empty: ["pad_len"],
 }  # fmt: skip
 
 
