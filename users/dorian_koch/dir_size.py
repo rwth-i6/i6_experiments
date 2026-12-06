@@ -169,6 +169,8 @@ def save_baseline(dirs: dict, path: str = BASELINE) -> None:
         with os.fdopen(fd, "w") as f:
             json.dump({"note": note, "dirs": dict(sorted(dirs.items()))}, f, indent=1)
             f.write("\n")
+        # mkstemp is 0600: keep the old file's mode (a fresh baseline is world-readable like the rest of the repo)
+        os.chmod(tmp, os.stat(path).st_mode & 0o7777 if os.path.exists(path) else 0o644)
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):

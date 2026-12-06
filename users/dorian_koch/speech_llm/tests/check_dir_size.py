@@ -97,6 +97,15 @@ def check_mutants() -> None:
         assert ds.load_baseline(path) == {big: 26}, "failed write destroyed the baseline"
         assert sorted(x for x in os.listdir(d) if x.endswith(".tmp") or x == "baseline.json") == ["baseline.json"]
 
+        # the rewrite keeps the old file's mode (mkstemp makes 0600); a new file is 0644
+        os.chmod(path, 0o664)
+        ds.save_baseline({big: 25}, path)
+        assert os.stat(path).st_mode & 0o777 == 0o664, "rewriting the baseline changed its mode"
+        os.unlink(path)
+        ds.save_baseline({big: 25}, path)
+        assert os.stat(path).st_mode & 0o777 == 0o644, "a new baseline is not 0644"
+        ds.save_baseline({big: 26}, path)
+
         # on main itself the baseline is compared with the previous commit, not with itself
         repo = os.path.join(d, "repo")
         os.makedirs(repo)

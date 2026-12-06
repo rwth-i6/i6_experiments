@@ -22,6 +22,14 @@ from moshi.models import loaders
 from moshi.run_inference import InferenceState
 
 
+def tail_window(tail_check_s: float, sr: int) -> int:
+    """Samples in the truncation-check window; under one raises (``pcm[-0:]`` would check the whole reply)."""
+    n = round(tail_check_s * sr)
+    if n < 1:
+        raise ValueError(f"tail_check_s={tail_check_s} is under one sample at {sr} Hz: no tail to check")
+    return n
+
+
 def main():
     p = argparse.ArgumentParser(description="Offline batched Moshi inference")
     p.add_argument("--in_dir", required=True, help="Directory of question (TTS) wavs named <i>.wav")
@@ -111,7 +119,7 @@ def main():
 
     done = 0
     truncated = 0
-    tail_n = round(args.tail_check_s * sr)
+    tail_n = tail_window(args.tail_check_s, sr)
     speech_threshold = 0.02  # float PCM peak above this is speech (Moshi silence ~0.0006)
     for start in range(0, len(wavs), bs):
         batch = wavs[start : start + bs]

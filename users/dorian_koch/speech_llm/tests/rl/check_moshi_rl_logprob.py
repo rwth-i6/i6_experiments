@@ -92,6 +92,11 @@ class StubTok:
         return -1
 
 
+def worse(acc: float, d: float) -> float:
+    """The running maximum discrepancy, NaN once any is NaN (``max(acc, nan)`` keeps ``acc``: a NaN log-prob passed)."""
+    return float("nan") if acc != acc or d != d else max(acc, d)
+
+
 def make_state():
     torch.manual_seed(0)
     lm = LMModel(device="cpu", dtype=torch.float64, **KW).eval()
@@ -181,7 +186,7 @@ def main():
         with torch.no_grad():
             logp, mask = gen.text_logprobs(b.codes)
         slp = b.stats["_sample_logp"]
-        worst = max(worst, float(((logp - slp).abs() * (mask & (y != TEXT_PADDING_ID))).max()))
+        worst = worse(worst, float(((logp - slp).abs() * (mask & (y != TEXT_PADDING_ID))).max()))
     check("parity", worst < 1e-5, f"max |tf - sample| = {worst:.2e}")
     check("text row", textrow)
 

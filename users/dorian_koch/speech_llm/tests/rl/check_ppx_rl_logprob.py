@@ -90,6 +90,11 @@ class StubTok:
         return f"▁w{i}"
 
 
+def worse(acc: float, d: float) -> float:
+    """The running maximum discrepancy, NaN once any is NaN (``max(acc, nan)`` keeps ``acc``: a NaN log-prob passed)."""
+    return float("nan") if acc != acc or d != d else max(acc, d)
+
+
 def make_generator():
     lm = LMModel(device="cpu", dtype=torch.float64, **KW).eval()
     for n, p in lm.named_parameters():  # as in the launcher: only LoRA / the backbone train, never embeddings
@@ -155,7 +160,7 @@ def run(mutant: str | None = None):
         # the sampler's log-probs: recompute them for this batch's rows from the recorded sample (rows = q x G)
         slp = b.stats["_sample_logp"]
         mask = mask & (codes[:, TARGET_ROW] != TEXT_PADDING_ID)
-        worst = max(worst, float(((logp - slp).abs() * mask).max()))
+        worst = worse(worst, float(((logp - slp).abs() * mask).max()))
     return worst, textrow, shapes, gen, segs
 
 

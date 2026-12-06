@@ -16,7 +16,11 @@ through its real code. Each case also runs against a mutant that restores the ol
   5. ARROW CACHE. ``chatterbox_v2_inference.build_and_save`` whose ``save_to_disk`` raises leaves the scratch dir
      empty (and a good save too). Mutant ``cache_leak``.
 
-(``check_ppx_selfplay_rl``'s NaN-swallowing running max: its own ``worse`` check line in ``check_logprob``.)
+  6. OFFLINE TAIL. ``moshi_offline_inference.tail_window`` with a ``tail_check_s`` under one sample raises (same
+     ``pcm[-0:]`` defect as case 1, in the offline script). Mutant ``offline_tail``.
+
+(``check_ppx_selfplay_rl``'s NaN-swallowing running max: its own ``worse`` check line in ``check_logprob``;
+``check_moshi_rl_logprob`` and ``check_ppx_rl_logprob`` share the same ``worse``.)
 
 Setup venv, CPU, ~30 s, from the setup root or a worktree view::
 
@@ -244,9 +248,25 @@ def check_arrow_cache(mutant: str | None) -> None:
     check(err == "disk full" and left == [], f"5 arrow cache: a failed save raises and leaves no cache ({left})")
 
 
+# ---------------------------------------------------------------------------------------------------- 6. offline tail
+def check_offline_tail(mutant: str | None) -> None:
+    sys.path.insert(0, str(SPEECH_LLM.parent))  # users/dorian_koch/, where the script lives
+    import moshi_offline_inference as mo
+
+    check(mo.tail_window(0.01, 24000) == 240, "6 offline tail: a tail of 0.01 s is 240 samples")
+    err = None
+    with mutant_if(mutant == "offline_tail", mo, "tail_window", "n < 1", "n < 0"):
+        try:
+            mo.tail_window(0.0, 24000)
+        except ValueError as e:
+            err = str(e)
+    check(err is not None and "tail_check_s" in err, f"6 offline tail: tail_check_s=0 raises ({err})")
+
+
 CASES = {
     check_zero_tail: ["zero_tail"], check_timing_window: ["timing_unclipped"], check_duplicate_ids: ["dup_ids"],
     check_fractional_score: ["frac_score", "bool_score"], check_arrow_cache: ["cache_leak"],
+    check_offline_tail: ["offline_tail"],
 }  # fmt: skip
 
 
