@@ -287,7 +287,8 @@ def _render_personaplex_lora_config(
         'train_scope: "full"\n' if full else f'train_scope: "lora"\nlora_rank: {job.lora_rank}\nlora_scaling: 2.0\n'
     )
     return (
-        f"""# PersonaPlex {"full" if full else "LoRA"} finetune config (moshi_family.personaplex.finetune_launcher, train_scope={train_scope})
+        f"""# PersonaPlex {"full" if full else "LoRA"} finetune config (moshi_family.personaplex.finetune_launcher, \
+train_scope={train_scope})
 hf_repo_id: "{hf_repo_id}"
 {_train_data_yaml(job, supports_mix=False)}
 out_dir: "{job.out_rundir.get()}"
@@ -442,10 +443,11 @@ def _ppx_optimizer_yaml(hp: dict, who: str) -> str:
 
 
 def _ppx_distill_yaml(hp: dict, who: str, *, full: bool) -> str:
-    """``distill_alpha`` (SALAD-style distillation, ``moshi_family.training.salad_teacher``) as YAML, "" when unset or 0; refused
-    (ValueError) for a full finetune, the knowledge mix, length bucketing, the user-text head or any per-frame loss
-    weight, none of which the teacher pass or the KL implements."""
-    # SALAD-style distillation from a privileged-context speech teacher (2026-12-05; moshi_family.training.salad_teacher): the
+    """``distill_alpha`` (SALAD-style distillation, ``moshi_family.training.salad_teacher``) as YAML, "" when unset or
+    0; refused (ValueError) for a full finetune, the knowledge mix, length bucketing, the user-text head or any
+    per-frame loss weight, none of which the teacher pass or the KL implements."""
+    # SALAD-style distillation from a privileged-context speech teacher (2026-12-05;
+    # moshi_family.training.salad_teacher): the
     # distilled content frames' text CE x (1 - alpha) + alpha x forward KL to the LoRA-off init with the heard user
     # words
     # in its system prompt. Rendered only when set and nonzero (absent = off, every config before).
@@ -455,7 +457,8 @@ def _ppx_distill_yaml(hp: dict, who: str, *, full: bool) -> str:
     if not 0.0 < alpha <= 1.0:
         raise ValueError(f"{who}: distill_alpha must be in (0, 1], got {alpha}")
     if full or hp.get("knowledge_data") or hp.get("length_bucket_pool") or hp.get("user_text_loss_weight") is not None:
-        raise ValueError(f"{who}: distill_alpha needs LoRA, the plain loader (no knowledge mix, no length bucketing) and "
+        raise ValueError(f"{who}: distill_alpha needs LoRA, the plain loader (no knowledge mix, no length bucketing) "
+                         "and "
                          "no user-text head")  # fmt: skip
     # the KL carries no per-frame weight, so none of the weights the CE it replaces could carry (review 2026-12-05)
     weighted = [k for k in ("floor_weight", "turn_tail_weight", "train_row_weights", "train_word_spans", "train_censor")
@@ -927,7 +930,8 @@ general_eval_data: "{_gen}"
 do_eval: {str(getattr(job, "eval_data", None) is not None).lower()}
 eval_data: "{job.eval_data.get() if getattr(job, "eval_data", None) is not None else ""}"
 eval_freq: {hp.get("eval_freq", 100)}
-knowledge_probe_data: "{job.knowledge_probe_data.get() if getattr(job, "knowledge_probe_data", None) is not None else ""}"
+knowledge_probe_data: \
+"{job.knowledge_probe_data.get() if getattr(job, "knowledge_probe_data", None) is not None else ""}"
 knowledge_probe_every: {hp.get("knowledge_probe_every", 100)}
 knowledge_probe_batch_size: {hp.get("knowledge_probe_batch_size", 4)}
 knowledge_probe_capture_s: {_yaml_float(hp.get("knowledge_probe_capture_s", 20.0))}
@@ -1057,17 +1061,18 @@ def _render_haru_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: i
     knob comes from ``job.hparams`` and the required ones have no default here: ``voice_dir`` (the voice pool, a
     ``tk.Path``), ``lr``, ``warmup_steps``, ``grad_accum``, ``audio_weight``, ``text_pad_weight``, the text layout
     (``text_segment_gap`` / ``text_at`` / ``text_offset``: ``rl_spec.components.HARU_TEXT_LAYOUT``), ``lead_in_frames``,
-    ``max_s``, ``save_every``; optional ``micro_batch``, ``lr_schedule``, ``weight_decay``, ``grad_clip``, ``lora_scaling``,
-    ``word_overlap``, ``eval_every``, ``heldout_every``, ``heldout_max``, ``heldout_seed``, the user-stream augmentation
-    (``aug_{gain,noise,echo_reverb,telephone,codec}_prob``, ``aug_clip_peak``, ``aug_noise_dir`` a ``tk.Path``),
-    ``item_rng`` (``"stream"`` / ``"per_item"`` / ``"per_item_rank"``: ``row_item_stream``; absent = ``"stream"``,
+    ``max_s``, ``save_every``; optional ``micro_batch``, ``lr_schedule``, ``weight_decay``, ``grad_clip``,
+    ``lora_scaling``, ``word_overlap``, ``eval_every``, ``heldout_every``, ``heldout_max``, ``heldout_seed``, the
+    user-stream augmentation (``aug_{gain,noise,echo_reverb,telephone,codec}_prob``, ``aug_clip_peak``,
+    ``aug_noise_dir`` a ``tk.Path``), ``item_rng`` (``"stream"`` / ``"per_item"`` / ``"per_item_rank"``:
+    ``row_item_stream``; absent = ``"stream"``,
     written only when set, so arms without it keep their hash), ``resume_failed_rows`` (``row_item_stream``'s
     ``failed_rows_log``; absent = off), ``ddp_no_sync`` (one gradient all-reduce per step: ``TrainConfig.ddp_no_sync``;
     absent = off), ``fp32_master_keep_dtype`` (the fp32 master step through separate master params, so DDP keeps
-    all-reducing the LoRA: ``TrainConfig.fp32_master_keep_dtype``; absent = off), ``user_web`` (the user track through ``rl.rollouts.web_channel``, a spec dict rendered as JSON; instead of
-    ``aug_*``), ``item_workers`` (the CPU half of the reads in a process pool: an int or ``"auto"``; needs a per-item
-    ``item_rng``), ``stop_at_step`` (stop there, the LR schedule still over ``max_steps``; absent = run to
-    ``max_steps``), the user-text channel (``user_text_channel`` +
+    all-reducing the LoRA: ``TrainConfig.fp32_master_keep_dtype``; absent = off), ``user_web`` (the user track through
+    ``rl.rollouts.web_channel``, a spec dict rendered as JSON; instead of ``aug_*``), ``item_workers`` (the CPU half of
+    the reads in a process pool: an int or ``"auto"``; needs a per-item ``item_rng``), ``stop_at_step`` (stop there, the
+    LR schedule still over ``max_steps``; absent = run to ``max_steps``), the user-text channel (``user_text_channel`` +
     ``user_text_{delay_frames,loss_weight,pad_weight,eop,in_init_scale,out_init_scale,detach_steps,lr}``:
     ``moshi_family.training.user_text_channel``; absent = off) and the run-side
     ``gradient_checkpointing`` / ``log_every``. Every optional knob is written only when set, so arms without it keep
@@ -1077,18 +1082,51 @@ def _render_haru_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: i
             "text_at", "text_offset", "lead_in_frames", "max_s", "save_every")  # fmt: skip
     missing = [k for k in need if k not in hp]
     assert not missing, f"Haru lib: hparams lacks {missing}"
-    known = set(need) | {"micro_batch", "lr_schedule", "weight_decay", "grad_clip", "lora_scaling", "word_overlap",
-                         "eval_every", "heldout_every", "heldout_max", "heldout_seed", "aug_gain_prob", "aug_noise_prob",
-                         "aug_echo_reverb_prob", "aug_telephone_prob", "aug_codec_prob", "aug_clip_peak",
-                         "aug_noise_dir", "gradient_checkpointing", "log_every", "item_rng",
-                         "resume_failed_rows", "ddp_no_sync", "fp32_master_keep_dtype", "stop_at_step", "user_text_channel",
-                         "user_text_delay_frames", "user_text_loss_weight", "user_text_pad_weight", "user_text_eop", "user_text_in_init_scale",
-                         "user_text_lr", "user_web", "user_text_out_init_scale", "user_text_detach_steps",
-                         "item_workers"}  # fmt: skip
+    known = set(need) | {
+        "micro_batch",
+        "lr_schedule",
+        "weight_decay",
+        "grad_clip",
+        "lora_scaling",
+        "word_overlap",
+        "eval_every",
+        "heldout_every",
+        "heldout_max",
+        "heldout_seed",
+        "aug_gain_prob",
+        "aug_noise_prob",
+        "aug_echo_reverb_prob",
+        "aug_telephone_prob",
+        "aug_codec_prob",
+        "aug_clip_peak",
+        "aug_noise_dir",
+        "gradient_checkpointing",
+        "log_every",
+        "item_rng",
+        "resume_failed_rows",
+        "ddp_no_sync",
+        "fp32_master_keep_dtype",
+        "stop_at_step",
+        "user_text_channel",
+        "user_text_delay_frames",
+        "user_text_loss_weight",
+        "user_text_pad_weight",
+        "user_text_eop",
+        "user_text_in_init_scale",
+        "user_text_lr",
+        "user_web",
+        "user_text_out_init_scale",
+        "user_text_detach_steps",
+        "item_workers",
+    }
     unknown = sorted(set(hp) - known)
     assert not unknown, f"Haru lib: unknown hparams {unknown}"
-    assert (hp.get("aug_noise_prob") or 0) == 0 or hp.get("aug_noise_dir") is not None, "aug_noise_prob needs aug_noise_dir"
-    assert hp.get("item_rng", "stream") in ("stream", "per_item", "per_item_rank"), f"Haru lib: item_rng {hp.get('item_rng')!r}"
+    assert (hp.get("aug_noise_prob") or 0) == 0 or hp.get("aug_noise_dir") is not None, (
+        "aug_noise_prob needs aug_noise_dir"
+    )
+    assert hp.get("item_rng", "stream") in ("stream", "per_item", "per_item_rank"), (
+        f"Haru lib: item_rng {hp.get('item_rng')!r}"
+    )
     assert not hp.get("resume_failed_rows") or hp.get("item_rng") in ("per_item", "per_item_rank"), (
         "Haru lib: resume_failed_rows needs a per-item item_rng")
     assert hp.get("user_web") is None or not any((hp.get(f"aug_{a}_prob") or 0) > 0 for a in
@@ -1124,9 +1162,17 @@ def _render_haru_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: i
             return "null"
         return _yaml_float(v) if isinstance(v, float) else str(v)
 
-    lines = [f'hf_repo_id: "{hf_repo_id}"', _train_data_yaml(job, supports_mix=True), f'out_dir: "{job.out_rundir.get()}"',
-             f"max_steps: {max_steps}", f"lora_rank: {job.lora_rank}", f"seed: {getattr(job, 'seed', 0)}",
-             "fp32_master_weights: true", "resume_data_position: true", "stable_softmax: true"]  # fmt: skip
+    lines = [
+        f'hf_repo_id: "{hf_repo_id}"',
+        _train_data_yaml(job, supports_mix=True),
+        f'out_dir: "{job.out_rundir.get()}"',
+        f"max_steps: {max_steps}",
+        f"lora_rank: {job.lora_rank}",
+        f"seed: {getattr(job, 'seed', 0)}",
+        "fp32_master_weights: true",
+        "resume_data_position: true",
+        "stable_softmax: true",
+    ]
     lines += [f"{k}: {val(k)}" for k in sorted(hp)]
     return "# Haru-4B instruction SFT config (moshi_family.haru.finetune_launcher schema)\n" + "\n".join(lines) + "\n"
 

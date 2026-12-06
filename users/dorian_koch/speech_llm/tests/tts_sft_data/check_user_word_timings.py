@@ -21,8 +21,8 @@ labels a channel's words by its signal), the real ``knowledge_codes`` worker (CP
      the assistant text row unchanged; a corpus WITHOUT user timings is refused by ``--user_words`` and by
      ``persona_item_builder(user_text_delay=)``.
   BACKFILL (2026-10-13; an existing corpus gets the user words as NEW jobs): a4 the add-on user
-     pass (``annotate_user_only``, ``MoshiAnnotateUserWords``) over an assistant-only annotated dataset gives exactly the
-     ``alignments_other`` / ``other_ok`` the one-pass ``annotate_user`` build gives; c6 ``knowledge_user_words``
+     pass (``annotate_user_only``, ``MoshiAnnotateUserWords``) over an assistant-only annotated dataset gives exactly
+     the ``alignments_other`` / ``other_ok`` the one-pass ``annotate_user`` build gives; c6 ``knowledge_user_words``
      (``KnowledgeAttachUserWords``) on the assistant-only codes build + that sidecar = the ``--user_words`` codes build,
      every column and the schema; c7 a sidecar not row-aligned with its annotated corpus is refused.
 ``--selftest``: each stage's mutants (a new declaration pinned off, the default flipped off, ``run()`` not passing the

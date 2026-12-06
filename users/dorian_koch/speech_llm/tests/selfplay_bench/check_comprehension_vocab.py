@@ -22,7 +22,8 @@ writes a plausible pool. Each item drives the real job:
   must fail.
 
 Setup venv, login node, ~30 s (NLTK wordnet + names zips in ``selfplay_bench.NLTK_DATA_DIR``, sha256-pinned):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_comprehension_vocab.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_comprehension_vocab.py
 """
 
 import json
@@ -198,8 +199,10 @@ def checks(tmp) -> None:
 
 if __name__ == "__main__":
     POOL = b.ComprehensionScenarioPool  # item 5 swaps the module attribute for a spy
-    MUTANTS = {"no_exclude": lambda: setattr(POOL, "__sis_hash_exclude__", {}),
-               "no_digest": lambda: setattr(POOL, "hash", classmethod(lambda cls, a: super(POOL, cls).hash(a)))}  # fmt: skip
+    MUTANTS = {
+        "no_exclude": lambda: setattr(POOL, "__sis_hash_exclude__", {}),
+        "no_digest": lambda: setattr(POOL, "hash", classmethod(lambda cls, a: super(POOL, cls).hash(a))),
+    }
     name = sys.argv[sys.argv.index("--mutant") + 1] if "--mutant" in sys.argv[:-1] else None
     if name in MUTANTS:  # a broken hash: item 3 must fail
         MUTANTS[name]()

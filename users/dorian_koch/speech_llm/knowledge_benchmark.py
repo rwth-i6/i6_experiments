@@ -733,7 +733,8 @@ The assistant's response (transcribed via ASR): {transcription}
 
 Grade the response:
 1. binary: Is the response correct? (1 = correct, 0 = incorrect)
-2. quality: Rate overall quality 1-5 (1=wrong/gibberish, 2=partially relevant, 3=approximately correct, 4=correct but verbose, 5=concise and correct)
+2. quality: Rate overall quality 1-5 (1=wrong/gibberish, 2=partially relevant, 3=approximately correct, 4=correct but \
+verbose, 5=concise and correct)
 
 Return ONLY JSON: {{"binary": 0 or 1, "quality": 1-5, "reasoning": "brief explanation"}}"""
 
@@ -926,7 +927,8 @@ class LLMGrading(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def completed_fraction(self):
-        """Rows done / rows: ``progress.json`` + the ``.ticks`` of the ``datasets.map`` workers (``common.tick_progress``)."""
+        """Rows done / rows: ``progress.json`` + the ``.ticks`` of the ``datasets.map`` workers
+        (``common.tick_progress``)."""
         from .common import job_progress_fraction
 
         return job_progress_fraction(self, ("progress.json",))
@@ -1196,9 +1198,10 @@ def knowledge_benchmark_py(
             accuracies are the per-set numbers. None (default) = the original path, unchanged.
         asr: the reply ASR. "default" = :data:`KNOWLEDGE_DEFAULT_ASR` (Parakeet v3) for new replies, faster-whisper
             ``whisper_model`` for replies whose inference job existed on 2026-10-29 (``knowledge_whisper_tags``: they
-            keep their hash and table; keyed by the inference job, so renaming an arm changes nothing); None = Whisper; a ``PARAKEET_MODELS`` entry = Parakeet. Changes only the transcription
-            and grading jobs (the inference job is shared), so a Parakeet re-score of an existing tag runs ASR +
-            grading only. Each ASR writes its own table: never compare tags scored with different ASR.
+            keep their hash and table; keyed by the inference job, so renaming an arm changes nothing); None = Whisper;
+            a ``PARAKEET_MODELS`` entry = Parakeet. Changes only the transcription and grading jobs (the inference job
+            is shared), so a Parakeet re-score of an existing tag runs ASR + grading only. Each ASR writes its own
+            table: never compare tags scored with different ASR.
     """
     from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import (
         chatterbox_venv,

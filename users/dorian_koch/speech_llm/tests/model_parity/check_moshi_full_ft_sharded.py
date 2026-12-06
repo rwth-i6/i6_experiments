@@ -15,15 +15,16 @@ point drives the real code (``moshi_finetune_launcher._select_trainable`` / ``_c
   [3] SAVE. ``checkpoint_<step>/resume/COMPLETE.json`` + ``consolidated/model.safetensors``; no ``trainer_state.pt``
       (nothing gathers the optimizer).
   [4] READ. ``speech_inference.expected_checkpoint_glob(run, "full", step)`` (what ``ResolveOverlayCheckpoint`` and the
-      checkpoint evals wait for) finds the checkpoint with its ``consolidated/model.safetensors``, and ``build.overlay_state_dict`` (the eval / export overlay of a
-      full finetune) loads them into an unwrapped base-Moshi LM: every key fits, every parameter == the trained master
-      in bf16.
+      checkpoint evals wait for) finds the checkpoint with its ``consolidated/model.safetensors``, and
+      ``build.overlay_state_dict`` (the eval / export overlay of a full finetune) loads them into an unwrapped
+      base-Moshi LM: every key fits, every parameter == the trained master in bf16.
   [5] RESUME. A fresh model restores step, fp32 masters, AdamW moments and each rank's RNG state exactly.
   [6] CAN FAIL: without the key (an old arm) the parameters are bf16 and the checkpoints the gathered class, so [2]
       would flag a launcher that ignored the key.
 
 CPU, gloo, no GPU, ~1 min (setup ``.venv``):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_moshi_full_ft_sharded.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_moshi_full_ft_sharded.py
 """
 
 import glob

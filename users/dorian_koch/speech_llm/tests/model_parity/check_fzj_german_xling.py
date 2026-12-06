@@ -16,7 +16,8 @@
 
 Imports the recipe module on RZ: the setup venv lacks ``dm-tree`` (returnn.frontend imports ``tree`` at module
 level), so a stub module stands in; nothing here calls into it. Run from the setup root, CPU, seconds:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_fzj_german_xling.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_fzj_german_xling.py
 """
 
 import ast
@@ -107,10 +108,14 @@ def main():
     job_p = gx.get_surgered_winner_checkpoint(p).creator
     job_c = gx.get_surgered_winner_checkpoint(PtCheckpoint(p)).creator
     ck = job_p.checkpoint  # sisyphus keeps a copy of the argument, not the object
-    check("[2] a tk.Path checkpoint stays a tk.Path with its creator (dependency edge kept)",
-          isinstance(ck, tk.Path) and ck.get_path() == p.get_path() and ck.creator is not None
-          and ck.creator._sis_id() == p.creator._sis_id(),
-          f"got {type(job_p.checkpoint).__name__} {job_p.checkpoint!r}, creator {getattr(ck, 'creator', None)}")  # fmt: skip
+    check(
+        "[2] a tk.Path checkpoint stays a tk.Path with its creator (dependency edge kept)",
+        isinstance(ck, tk.Path)
+        and ck.get_path() == p.get_path()
+        and ck.creator is not None
+        and ck.creator._sis_id() == p.creator._sis_id(),
+        f"got {type(job_p.checkpoint).__name__} {job_p.checkpoint!r}, creator {getattr(ck, 'creator', None)}",
+    )
     check("[2] ...and a PtCheckpoint over it gives the same job (no existing hash moves)",
           job_p._sis_id() == job_c._sis_id(), f"{job_p._sis_id()} vs {job_c._sis_id()}")  # fmt: skip
 
@@ -131,12 +136,15 @@ def main():
     from i6_experiments.users.zeyer.experiments.exp2024_04_23_baselines.recog_ext import aed_ctc_batched as actc
 
     def suppress(*paths):
-        """Run a SuppressRecog block that calls these patched paths (as `_train_asr_base_multigpu` does) -> the error."""
+        """Run a SuppressRecog block that calls these patched paths (as `_train_asr_base_multigpu` does) -> the
+        error."""
         try:
             with gx.SuppressRecog():
                 for name in paths:
-                    {"exp": rb.recog_training_exp_batched,
-                     "headline": actc.aed_ctc_timesync_recog_recomb_auto_scale_batched}[name]("x", task=None)  # fmt: skip
+                    {
+                        "exp": rb.recog_training_exp_batched,
+                        "headline": actc.aed_ctc_timesync_recog_recomb_auto_scale_batched,
+                    }[name]("x", task=None)
             return None
         except AssertionError as e:
             return e

@@ -151,7 +151,8 @@ class PersonaHeldoutSet(Job):
                 with open(path, "w") as f:
                     json.dump(sorted(train_eps), f)
                 print(
-                    f"[heldout-set] excluding {len(train_eps)} of {len(eps)} episodes (split {s['fraction']}, seed {s['seed']})"
+                    f"[heldout-set] excluding {len(train_eps)} of {len(eps)} episodes (split {s['fraction']}, seed "
+                    f"{s['seed']})"
                 )
                 cmd += ["--exclude_episodes_file", path]
         else:
@@ -236,7 +237,8 @@ class PersonaHeldoutTurnPos(Job):
     settings apply (one for every checkpoint of the job). ``evals``: ``{label: (weights, lora_rank)}`` -- weights a
     ``checkpoint_path`` or None = base, lora_rank None for a full finetune. Output dir: ``results.json`` (per label,
     metric, bucket: mean, ci95, n_frames, n_windows) and ``per_window.<label>.jsonl`` (per-bucket sums / counts, for
-    paired comparisons). ``stable_softmax_from_config``: as :class:`PersonaHeldoutLoss`'s (hash-excluded default False)."""
+    paired comparisons). ``stable_softmax_from_config``: as :class:`PersonaHeldoutLoss`'s (hash-excluded default
+    False)."""
 
     __sis_hash_exclude__: ClassVar[dict] = {"stable_softmax_from_config": False}
 

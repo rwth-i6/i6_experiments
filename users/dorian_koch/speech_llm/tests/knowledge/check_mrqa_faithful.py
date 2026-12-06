@@ -9,7 +9,8 @@ denominator (first-line truncation, None on empty answers, -1 on unparseable ver
 Shown able to fail: ``--self-test`` flips one character of a ported prompt in memory and asserts the check fires.
 
 Run from the setup root (needs internet for the pinned clone, or pass ``--upstream DIR`` of an existing checkout):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_mrqa_faithful.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_mrqa_faithful.py
 """
 
 import argparse
@@ -196,7 +197,8 @@ def main():
     if errs:
         sys.exit(1)
     print(
-        f"ok: mrqa_upstream.py matches {up.UPSTREAM_REPO}@{up.UPSTREAM_COMMIT[:10]} (13 segments, 5 prompts) + behaviour"
+        f"ok: mrqa_upstream.py matches {up.UPSTREAM_REPO}@{up.UPSTREAM_COMMIT[:10]} (13 segments, 5 prompts) + "
+        "behaviour"
     )
 
 

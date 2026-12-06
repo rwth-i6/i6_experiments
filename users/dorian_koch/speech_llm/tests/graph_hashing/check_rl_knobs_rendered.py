@@ -16,7 +16,8 @@ render (must pass), the guard on the job's existing ``output/config.yaml`` (knob
 ran -- reported, not fatal) and whether today's render differs from that file.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_rl_knobs_rendered.py [--graph]
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_rl_knobs_rendered.py [--graph]
 """
 
 import os

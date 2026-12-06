@@ -44,7 +44,9 @@ def copies(text):
 #: real round-trip texts ("cause" -> "because", "60mm" -> "60 mm"), and its decisions are frozen in 586 finished
 #: ChatterboxInferenceV2 outputs: switching would need a code_version bump that re-hashes all of them and their
 #: consumers (2026-11-30, decided: keep it as this named exception). Do not add entries; new scoring uses text_scoring.
-EXCEPTIONS = {"recipe/i6_experiments/users/dorian_koch/speech_llm/workers/tts/speech_text_norm.py": ["EnglishTextNormalizer"]}
+EXCEPTIONS = {
+    "recipe/i6_experiments/users/dorian_koch/speech_llm/workers/tts/speech_text_norm.py": ["EnglishTextNormalizer"]
+}
 
 print("[1] one definition of each")
 MUTANT = "def alias_match(prediction: str, answer: str, aliases) -> tuple[int, int]:\n    return 0, 1\n"
@@ -65,7 +67,8 @@ _extra = dict(found, **{"x/pasted.py": ["alias_match"]})
 check(_extra != EXCEPTIONS and {k: v for k, v in found.items() if k not in EXCEPTIONS} == {},
       "CAN FAIL: a copy outside the exception list is not excused")
 check(
-    copies(Path(HOME).read_text()) == ["EnglishTextNormalizer", "alias_match", "normalize_answer"], "text_scoring has them"
+    copies(Path(HOME).read_text()) == ["EnglishTextNormalizer", "alias_match", "normalize_answer"], "text_scoring has "
+        "them"
 )
 
 print("[2] stdlib-only import, py3.9")

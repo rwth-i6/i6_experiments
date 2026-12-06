@@ -23,7 +23,8 @@ their config, hash and behaviour. Mirrors ``check_fast_train_policy.py``:
 
 The hash side of "no existing arm moves" is ``hash_snapshot.py`` over the whole graph; this guard proves
 the mechanism. Run from the setup root, ~15 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_launcher_fix_policy.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_launcher_fix_policy.py
 """
 
 import ast
@@ -257,10 +258,14 @@ def run_checks(fix_hparams):
                 if k in DEFAULT_CHANGED:
                     # absent = the shared core's default since 2026-12-01 (finetune_core.read_resume_data_position)
                     check(
-                        v is True and k in defaults and defaults[k] is None and "RESUME_DATA_POSITION_DEFAULT = True" in CORE_SRC
-                        and f"read_resume_data_position(cfg.get(\"{k}\")" in "".join((LIB / LAUNCHER_OF[fam]).read_text().split()),
+                        v is True
+                        and k in defaults
+                        and defaults[k] is None
+                        and "RESUME_DATA_POSITION_DEFAULT = True" in CORE_SRC
+                        and f'read_resume_data_position(cfg.get("{k}")'
+                        in "".join((LIB / LAUNCHER_OF[fam]).read_text().split()),
                         f"{fam}: {LAUNCHER_OF[fam]} reads {k!r} through the core's helper, absent = on (2026-12-01)",
-                    )  # fmt: skip
+                    )
                     continue
                 check(
                     k in defaults and defaults[k] == OLD_BEHAVIOUR[k] and v != OLD_BEHAVIOUR[k],

@@ -362,7 +362,8 @@ def process_dialogues_batched(model, examples, device, speaker_dir, out_dir, con
 
 
 def _select_hf_rows(args):
-    """(dataset, id_base): ``--in_hf`` cut to its shard and per-GPU sub-shard; ``id_base`` = the first row's global id."""
+    """(dataset, id_base): ``--in_hf`` cut to its shard and per-GPU sub-shard; ``id_base`` = the first row's global
+    id."""
     print(f"Loading dialogues from Hugging Face dataset at {args.in_hf}...")
     dataset = load_from_disk(args.in_hf)
     print("Dataset loaded successfully!")
@@ -475,7 +476,8 @@ def _arg_parser() -> argparse.ArgumentParser:
         "--in_jsonl",
         type=str,
         required=False,
-        help="Path to input JSONL file. Input JSONL file is a line separated list of json arrays that contain dialogues",
+        help="Path to input JSONL file. Input JSONL file is a line separated list of json arrays that contain "
+             "dialogues",
     )
     parser.add_argument(
         "--limit",
@@ -487,19 +489,22 @@ def _arg_parser() -> argparse.ArgumentParser:
         "--in_hf",
         type=str,
         required=False,
-        help="Path to input in Hugging Face dataset format. If provided, will ignore --in_jsonl and read dialogues from the Hugging Face dataset",
+        help="Path to input in Hugging Face dataset format. If provided, will ignore --in_jsonl and read dialogues "
+             "from the Hugging Face dataset",
     )
     parser.add_argument(
         "--in_hf_shard",
         type=int,
         required=False,
-        help="If --in_hf is provided and the dataset is sharded, provide the shard index to read from. If not provided, will read from the first shard (index 0)",
+        help="If --in_hf is provided and the dataset is sharded, provide the shard index to read from. If not "
+             "provided, will read from the first shard (index 0)",
     )
     parser.add_argument(
         "--in_hf_num_shards",
         type=int,
         required=False,
-        help="If --in_hf is provided and the dataset is sharded, provide the total number of shards. If not provided, will assume the dataset is not sharded",
+        help="If --in_hf is provided and the dataset is sharded, provide the total number of shards. If not provided, "
+             "will assume the dataset is not sharded",
     )
     parser.add_argument(
         "--sub_shard",
@@ -513,13 +518,15 @@ def _arg_parser() -> argparse.ArgumentParser:
         "--out_dir",
         type=str,
         required=True,
-        help="Directory to save output audio. Each line in the input text file will be saved as a directory that contains the audio channel for every speaker",
+        help="Directory to save output audio. Each line in the input text file will be saved as a directory that "
+             "contains the audio channel for every speaker",
     )
     parser.add_argument(
         "--out_hf",
         type=str,
         required=False,
-        help="Path to save output in Hugging Face dataset format. If not provided, will not save in Hugging Face format",
+        help="Path to save output in Hugging Face dataset format. If not provided, will not save in Hugging Face "
+             "format",
     )
     parser.add_argument(
         "--speaker_directory",

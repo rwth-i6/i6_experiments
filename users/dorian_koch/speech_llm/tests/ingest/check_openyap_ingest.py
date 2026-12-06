@@ -1,5 +1,5 @@
-"""Guard: the Open Yap ingest (``moshi_family/ingest/openyap_common.py`` + ``openyap_ingest_main.py``) produces EPISODE rows
-the JRE pipeline's downstream stages read correctly.
+"""Guard: the Open Yap ingest (``moshi_family/ingest/openyap_common.py`` + ``openyap_ingest_main.py``) produces EPISODE
+rows the JRE pipeline's downstream stages read correctly.
 
 WHY. Open Yap skips diarization / separation / ASR, so four things the JRE path gets from its own stages are
 built here instead, each a silent-corruption risk: (a) the archive is streamed, never extracted -- a conversation
@@ -15,9 +15,9 @@ Checked:
      < gap and splits at >= gap; ``conversation_turns`` merges both speakers sorted; ``bin_pack`` / ``seeded_unit``
      are deterministic and balanced.
   3. ``normalize_per_track`` brings a -45 LUFS track (true peak -16 dBFS, like the first archive conversation) to
-     -24 +-0.5 LU with ONE gain (>= 99% of samples at one output/input ratio; the rest is the limiter) and no boosted sample above -1 dBFS; a
-     track below ``min_lufs`` is untouched. Can fail: the one-gain ``per_channel`` mode (peak cap) misses the target
-     by > 3 LU on the same track -- the reason per_track exists.
+     -24 +-0.5 LU with ONE gain (>= 99% of samples at one output/input ratio; the rest is the limiter) and no boosted
+     sample above -1 dBFS; a track below ``min_lufs`` is untouched. Can fail: the one-gain ``per_channel`` mode (peak
+     cap) misses the target by > 3 LU on the same track -- the reason per_track exists.
   4. The real worker (subprocess, CPU mimi, our ffmpeg) on a 2-conversation synthetic archive: the part's columns are
      exactly ``part_features("episode")``; frames = 12.5 Hz x duration; labels = vendor speaker ids in track order;
      asr channel 0 = track a's words; the recorded per-track output loudness is -24 +-1 LU; one reference clip for
@@ -361,12 +361,32 @@ def main():
     def sliced_words_ok(in_dir):
         sl = os.path.join(tmp, "slice_" + os.path.basename(in_dir))
         subprocess.run(
-            [sys.executable, os.path.join(LIB, "moshi_family", "ingest", "podcast_slice_main.py"), "--in_dir", in_dir,
-             "--out_dir", sl, "--repo_src", DUPLEXCHAT_SRC[0], "--gap_seconds", "5", "--max_single_speaker_ratio", "0.8",
-             "--min_duration_seconds", "10", "--max_duration_seconds", "600", "--min_dialogues_per_episode", "1",
-             "--rows_per_part", "100"],
-            env=env, check=True, stdout=subprocess.DEVNULL,
-        )  # fmt: skip
+            [
+                sys.executable,
+                os.path.join(LIB, "moshi_family", "ingest", "podcast_slice_main.py"),
+                "--in_dir",
+                in_dir,
+                "--out_dir",
+                sl,
+                "--repo_src",
+                DUPLEXCHAT_SRC[0],
+                "--gap_seconds",
+                "5",
+                "--max_single_speaker_ratio",
+                "0.8",
+                "--min_duration_seconds",
+                "10",
+                "--max_duration_seconds",
+                "600",
+                "--min_dialogues_per_episode",
+                "1",
+                "--rows_per_part",
+                "100",
+            ],
+            env=env,
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
         rows_s = [r for p in sorted(glob.glob(os.path.join(sl, "parts", "part_*"))) for r in load_from_disk(p)]
         ok = bool(rows_s)
         for r in rows_s:

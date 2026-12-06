@@ -5,8 +5,9 @@ writer and the guards import it without the TTS venv, and the worker runs it as 
 **Language segments.** A turn is a list of ``{"lang", "text"}`` segments; one segment is a normal turn, several are a
 turn that switches language. Writers mark a switch inline, ``Das heißt <en>to commute</en> auf Englisch.``: the
 untagged text is in the turn's language, each ``<xx>...</xx>`` span in ``xx``. :func:`parse_segments` turns that into
-segments (closing punctuation after a switch stays with the segment it closes), :func:`plain_text` removes the tags. The tags never reach a model's text stream: the TTS output's
-``turns.text`` is the plain text, and the languages live in the separate ``segments`` column.
+segments (closing punctuation after a switch stays with the segment it closes), :func:`plain_text` removes the tags. The
+tags never reach a model's text stream: the TTS output's ``turns.text`` is the plain text, and the languages live in the
+separate ``segments`` column.
 """
 
 from __future__ import annotations
@@ -501,10 +502,11 @@ def render(plan: dict, results: list[dict], sr: int, segment_gap: float,
     plan_dialogue``: ``turns``, ``segs``, ``items``, ``gaps``) from its segment results (``synthesize_checked``'s, with
     ``words`` in seconds from each segment's start). Every segment's leading and trailing silence is trimmed (so a
     turn starts with speech and the pause before it is exactly the planned gap: Chatterbox Multilingual leads with up to
-    1 s of silence, measured 2026-11-17), long silences inside a clip shortened (:func:`cap_pauses`), a turn's segments joined with :func:`boundary_pause` between, each turn brought to
-    ``loudness_dbfs`` (:func:`level_to`); turns follow ``chatterbox_inference``'s timeline (``pre_silence``, then the turn, then its
-    gap; a negative gap overlaps the next turn, never before this turn's start). Times in the rows are seconds on the
-    dialogue timeline; ``turns.text`` is the plain text (:func:`turn_plain_text`)."""
+    1 s of silence, measured 2026-11-17), long silences inside a clip shortened (:func:`cap_pauses`), a turn's segments
+    joined with :func:`boundary_pause` between, each turn brought to ``loudness_dbfs`` (:func:`level_to`); turns follow
+    ``chatterbox_inference``'s timeline (``pre_silence``, then the turn, then its gap; a negative gap overlaps the next
+    turn, never before this turn's start). Times in the rows are seconds on the dialogue timeline; ``turns.text`` is the
+    plain text (:func:`turn_plain_text`)."""
     import numpy as np
 
     by_turn: dict[int, list] = {}
@@ -531,10 +533,21 @@ def render(plan: dict, results: list[dict], sr: int, segment_gap: float,
             clip, cuts = cap_pauses(r["wav"][a:b], sr)
             chunks.append(clip)
             s0 = pos / sr
-            seg_rows.append({"turn": ti, "lang": it["lang"], "text": it["text"], "start": s0, "end": s0 + len(clip) / sr,
-                             "err": r["err"], "wer": r.get("wer", r["err"]), "cer": r.get("cer", r["err"]),
-                             "attempts": r["attempts"], "asr_text": r["asr_text"],
-                             "rate": float(r.get("rate", 0.0))})  # fmt: skip
+            seg_rows.append(
+                {
+                    "turn": ti,
+                    "lang": it["lang"],
+                    "text": it["text"],
+                    "start": s0,
+                    "end": s0 + len(clip) / sr,
+                    "err": r["err"],
+                    "wer": r.get("wer", r["err"]),
+                    "cer": r.get("cer", r["err"]),
+                    "attempts": r["attempts"],
+                    "asr_text": r["asr_text"],
+                    "rate": float(r.get("rate", 0.0)),
+                }
+            )
             for w in r["words"]:
                 ws, we = shift_time(w["start"] - a / sr, cuts), shift_time(w["end"] - a / sr, cuts)
                 if we <= 0 or ws >= len(clip) / sr:
@@ -561,7 +574,8 @@ def render(plan: dict, results: list[dict], sr: int, segment_gap: float,
         pieces.append((turn["speaker"], start, wav))
         turn_rows.append({"speaker": turn["speaker"], "start_time": start / sr, "end_time": (start + len(wav)) / sr,
                           "text": turn_plain_text(turn), "lang": main_lang(plan["segs"][ti]),
-                          # "interrupted" = a cut was PLANNED (n_keep is not None); the audio stays uncut when the cut falls at or after the
+                          # "interrupted" = a cut was PLANNED (n_keep is not None);
+                          # the audio stays uncut when the cut falls at or after the
                           # last recognized word, or n_keep == 0. Kept: changing it would change finished jobs' outputs.
                           # separately; changing it now would change finished jobs' outputs.
                           "interrupted": n_keep is not None})  # fmt: skip

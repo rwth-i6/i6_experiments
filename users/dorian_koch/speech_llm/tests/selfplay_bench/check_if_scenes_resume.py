@@ -1,4 +1,5 @@
-"""Guard: ``SelfPlayPersonaIfScenes`` rejects ill-formed requirements also after a resume (state review 2026-11-07, #21).
+"""Guard: ``SelfPlayPersonaIfScenes`` rejects ill-formed requirements also after a resume (state review 2026-11-07,
+#21).
 
 ``parse_scenes`` marks a scenario whose B requirements are ill-formed (``build_if_prompt_b`` not ok) on the job
 (``_bad_requirement``), and ``rule_reject`` drops it as ``bad_requirement``. Before: (a) the generation cache kept only
@@ -19,7 +20,8 @@ The real ``SelfPlayPersonaIfScenes.run`` on a fake server (``vllm_server`` / ``o
   [4] a cache entry without its reply (written before the fix) is requested again, not reused unparsed
 
 Run from the setup root (seconds, no GPU):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_if_scenes_resume.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_if_scenes_resume.py
 """
 
 import contextlib
@@ -78,7 +80,8 @@ class _Client:
             scen = []
             for j, (q, (a, b)) in enumerate(zip(reqs, pairs)):
                 bad = q.startswith("BADREQ") or (flaky and j == 0)
-                s = {"request": j + 1, "name": "x", "prompt_a": f"Your name is {a}. You answer questions about anything.",
+                s = {"request": j + 1, "name": "x", "prompt_a": f"Your name is {a}. You answer questions about "
+                                                                "anything.",
                      "b_who": f"Your name is {b}.", "b_ask": "Ask for " + q,
                      "b_requirements": ["use the word “owl”"] if bad else ["it is spoken"]}  # fmt: skip
                 if flaky and j == 1:

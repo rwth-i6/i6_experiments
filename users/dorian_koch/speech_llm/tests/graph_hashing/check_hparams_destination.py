@@ -42,7 +42,8 @@ Four halves, because each is a way the fix could rot:
     that read exactly like its correct neighbours.
 
 Run from the setup root (~1 min, one config load, no GPU):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_hparams_destination.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_hparams_destination.py
 """
 
 import inspect

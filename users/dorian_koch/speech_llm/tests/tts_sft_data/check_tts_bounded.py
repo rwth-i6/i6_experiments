@@ -15,7 +15,8 @@ depend on its group (``chatterbox_v2_inference``, ``tts``), against the real mod
 Each block is also run against a mutation that must make it fail (``MUTANTS``).
 
 Run from the setup root (~5 s):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_tts_bounded.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_tts_bounded.py
 """
 
 import json
@@ -119,8 +120,11 @@ def check_sliced_calls() -> list[str]:
         if max(sliced_calls) > inf.ANN_CALL or len(sliced_calls) < 2:
             bad.append(f"{backend}: a worker call got {max(sliced_calls)} clips (limit {inf.ANN_CALL})")
     a = _annotators("parakeet")
-    if a.words(wavs, SR, refs, "en", [None] * len(wavs)) != _annotators("parakeet").words(wavs, SR, refs, "en", [None] * len(wavs)) \
-            or max(a.parakeet.calls) > inf.ANN_CALL:  # fmt: skip
+    if (
+        a.words(wavs, SR, refs, "en", [None] * len(wavs))
+        != _annotators("parakeet").words(wavs, SR, refs, "en", [None] * len(wavs))
+        or max(a.parakeet.calls) > inf.ANN_CALL
+    ):
         bad.append("words: unbounded or unstable Parakeet calls")
     return bad
 
@@ -192,14 +196,21 @@ def check_seed_by_part() -> list[str]:
         if alone != grouped or len(alone) != 5:
             bad.append("seed_by_part: a shard's seeds differ alone vs inside a group")
         ds = load_from_disk(f"{tmp}/A")
-        old = [_seeds(inf.plan_dialogue(d, i, cfg, str(vd))) for ch in inf.iter_chunks(ds, 3, [], 4) for i, d, _, _ in ch]
+        old = [
+            _seeds(inf.plan_dialogue(d, i, cfg, str(vd))) for ch in inf.iter_chunks(ds, 3, [], 4) for i, d, _, _ in ch
+        ]
         want = [_seeds(inf.plan_dialogue(json.loads(ds[k]["dialogue"]), 3 + k, cfg, str(vd))) for k in range(5)]
         if old != want:
             bad.append("without a seed key the seeds are no longer the row index's")
     sis_job.created_jobs.clear()
-    kw = {"venv_python_path": tk.Path("/x/py"), "annotate_python_path": tk.Path("/x/an"), "speaker_dir": tk.Path("/x/v"),
-              "parakeet_python_path": tk.Path("/x/pk"),
-              "in_hfs": [tk.Path("/x/a")], "in_prefixes": ["a_"]}  # fmt: skip
+    kw = {
+        "venv_python_path": tk.Path("/x/py"),
+        "annotate_python_path": tk.Path("/x/an"),
+        "speaker_dir": tk.Path("/x/v"),
+        "parakeet_python_path": tk.Path("/x/pk"),
+        "in_hfs": [tk.Path("/x/a")],
+        "in_prefixes": ["a_"],
+    }
     h0 = tts.ChatterboxInferenceV2(**kw)._sis_id()
     sis_job.created_jobs.clear()
     h1 = tts.ChatterboxInferenceV2(**kw, seed_by_part=False)._sis_id()
@@ -254,15 +265,28 @@ def _slices_every(valid, n):
 
 MUTANTS = {
     "one call per chunk": (check_sliced_calls, awc, {"call_slices": lambda valid, per_call=0: [(0, len(valid))]}),
-    "slices by clip count, not transcribable clips": (check_sliced_calls, awc, {
-        "call_slices": lambda valid, per_call=None: [(a, min(a + inf.ANN_CALL, len(valid))) for a in range(0, len(valid), inf.ANN_CALL)]}),
-    "slices of 255 transcribable clips (a forward batch split across calls)": (check_sliced_calls, awc, {
-        "call_slices": lambda valid, per_call=255: _slices_every(valid, 255)}),
-    "parakeet edge from the input rate": (check_sliced_calls, inf, {
-        "parakeet_valid": lambda pcms, sr: [len(p) >= int(0.1 * sr) for p in pcms]}),
+    "slices by clip count, not transcribable clips": (
+        check_sliced_calls,
+        awc,
+        {
+            "call_slices": lambda valid, per_call=None: [
+                (a, min(a + inf.ANN_CALL, len(valid))) for a in range(0, len(valid), inf.ANN_CALL)
+            ]
+        },
+    ),
+    "slices of 255 transcribable clips (a forward batch split across calls)": (
+        check_sliced_calls,
+        awc,
+        {"call_slices": lambda valid, per_call=255: _slices_every(valid, 255)},
+    ),
+    "parakeet edge from the input rate": (
+        check_sliced_calls,
+        inf,
+        {"parakeet_valid": lambda pcms, sr: [len(p) >= int(0.1 * sr) for p in pcms]},
+    ),
     "seed key = index in the whole group": (check_seed_by_part, tts, {"concat_group_inputs": _concat_global}),
     "no cut check at planning": (check_cut_before_first_word, inf.core, {"turn_cut_units": lambda turn, lang: None}),
-}  # fmt: skip
+}
 
 if __name__ == "__main__":
     fails = check_sliced_calls() + check_seed_by_part() + check_cut_before_first_word()

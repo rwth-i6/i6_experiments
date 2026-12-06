@@ -18,7 +18,8 @@ approximation, because every one of these is silent when wrong:
     curve would ever reveal.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_anchor_regularizers.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_anchor_regularizers.py
 """
 
 import os

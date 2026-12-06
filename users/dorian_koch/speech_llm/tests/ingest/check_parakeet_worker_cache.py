@@ -13,7 +13,8 @@ illegal access poisons the CUDA context: a 32 x 10 s batch, ``empty_cache``, a 3
   [2] CAN FAIL: the same with the graph decoder switched back on crashes (illegal memory access)
 
 Run from the setup root on a GPU, in the NeMo venv (~2 min):
-    CUDA_HOME=/usr <fdb_asr_venv python> recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_parakeet_worker_cache.py
+    CUDA_HOME=/usr <fdb_asr_venv python>
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_parakeet_worker_cache.py
 """
 
 import importlib.util

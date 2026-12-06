@@ -28,7 +28,8 @@ base Moshi) only under ``resume_data_position``. Since 2026-12-01 every launcher
 or a loader that cannot seek, restarts it): the core helper is driven below, with a mutant default.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_loader_resume.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_loader_resume.py
 """
 
 import os
@@ -330,8 +331,8 @@ def seek_problems(src):
 
 def forwards_seek(src) -> list:
     """[] if the adapter's ``make_loader(skip_batches)`` passes ``skip_batches=skip_batches`` to every loader it calls
-    (a callee named ``*loader``, ``*loader_factory`` or ``micro_batches``); else what is wrong. The core computes the seek, the adapter must
-    not drop it."""
+    (a callee named ``*loader``, ``*loader_factory`` or ``micro_batches``); else what is wrong. The core computes the
+    seek, the adapter must not drop it."""
     import ast
 
     fns = [n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == "make_loader"]
@@ -341,13 +342,21 @@ def forwards_seek(src) -> list:
     def name(f):
         return f.id if isinstance(f, ast.Name) else (f.attr if isinstance(f, ast.Attribute) else "")
 
-    loaders = [c for c in ast.walk(fns[0]) if isinstance(c, ast.Call) and (name(c.func).endswith(("loader", "loader_factory")) or name(c.func) == "micro_batches")]
+    loaders = [
+        c
+        for c in ast.walk(fns[0])
+        if isinstance(c, ast.Call)
+        and (name(c.func).endswith(("loader", "loader_factory")) or name(c.func) == "micro_batches")
+    ]
     if not loaders:
         return ["make_loader builds no loader"]
     bad = [
         c.lineno
         for c in loaders
-        if not any(k.arg == "skip_batches" and isinstance(k.value, ast.Name) and k.value.id == "skip_batches" for k in c.keywords)
+        if not any(
+            k.arg == "skip_batches" and isinstance(k.value, ast.Name) and k.value.id == "skip_batches"
+            for k in c.keywords
+        )
     ]
     return [f"line {ln}: a loader call without skip_batches=skip_batches" for ln in bad]
 
@@ -381,12 +390,17 @@ def check_every_launcher_seeks_by_steps_times_grad_accum():
             check(not fwd, f"{r}: make_loader passes its skip_batches to every loader call {fwd or ''}")
     for r, old, new, what in (
         ("moshirag_finetune_launcher.py", "skip_batches=skip_batches", "skip_batches=0", "MoshiRAG drops the seek"),
-        ("audex/finetune_launcher.py", "seed=k.seed, skip_batches=skip_batches", "seed=k.seed", "an Audex loader without it"),
+        ("audex/finetune_launcher.py", "seed=k.seed, skip_batches=skip_batches", "seed=k.seed", "an Audex loader "
+            "without it"),
     ):
         check(old in srcs[r] and forwards_seek(srcs[r].replace(old, new, 1)), f"can fail: {what} is flagged")
     # Can fail: the core with its seek undone or seeking before the checkpoint scan.
     for old, new, what in (
-        ("make_loader(skip_batches=skip)", "make_loader(skip_batches=0)", "the core builds the loader without the seek"),
+        (
+            "make_loader(skip_batches=skip)",
+            "make_loader(skip_batches=0)",
+            "the core builds the loader without the seek",
+        ),
         ("start_step = ckpts.resume()", "start_step = 0", "the core seeks with no checkpoint scan"),
     ):
         check(old in core and seek_problems(core.replace(old, new, 1)), f"can fail: {what} is flagged")

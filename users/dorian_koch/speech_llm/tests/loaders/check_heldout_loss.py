@@ -201,7 +201,9 @@ def launcher_loss_step(cfg: dict, model, **over):
             emit_epad=cfg.get("emit_epad"),
             text_epad_weight=None if cfg.get("text_epad_weight") is None else float(cfg["text_epad_weight"]),
             text_pad_weight=0.3 if cfg.get("text_pad_weight") is None else float(cfg["text_pad_weight"]),
-            user_semantic_weight=None if cfg.get("user_semantic_weight") is None else float(cfg["user_semantic_weight"]),
+            user_semantic_weight=None
+            if cfg.get("user_semantic_weight") is None
+            else float(cfg["user_semantic_weight"]),
         ),
         "floor_weight": None,  # the held-out rows carry no floor weight (documented difference)
         "depformer_skip_masked": bool(cfg.get("depformer_skip_masked", False)),
@@ -417,10 +419,21 @@ def anchor_step(mod):
 
 
 step8, plain8 = anchor_step(HL), HL.make_loss_step(_ForwardTrain(core), device="cpu", dep_q=core.dep_q, settings=s8)
-loader8 = build_data_loader(set_dirs["train_sample"], tok8, batch_size=1, seed=0, system_prompt_key="context",
-                            voice_codes_key="voice_codes", swap_channels=False, stored_user_augment=False, infinite=False,
-                            train_row_weights=w8, train_word_spans=sp8, train_word_weight=0.0,
-                            train_word_pad_frames=1)  # fmt: skip
+loader8 = build_data_loader(
+    set_dirs["train_sample"],
+    tok8,
+    batch_size=1,
+    seed=0,
+    system_prompt_key="context",
+    voice_codes_key="voice_codes",
+    swap_channels=False,
+    stored_user_augment=False,
+    infinite=False,
+    train_row_weights=w8,
+    train_word_spans=sp8,
+    train_word_weight=0.0,
+    train_word_pad_frames=1,
+)
 batches8 = list(itertools.islice(loader8, 4))
 worst8, moved8, weighted8 = 0.0, 0.0, 0
 for b in batches8:

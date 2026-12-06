@@ -9,7 +9,8 @@
    run against a deliberately wrong flat slice to show it can fail.
 3. `window_select=None` still yields one untouched row per dialogue (the a49 path).
 
-Usage (setup root): CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_window_select.py
+Usage (setup root): CUDA_HOME=/usr .venv/bin/python
+recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_window_select.py
 """
 
 import json

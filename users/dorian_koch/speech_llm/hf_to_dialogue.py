@@ -694,10 +694,8 @@ def make_dialogue_gen(
                     "n_extra_facts": len(extras or []),
                 }
                 break
-            print(
-                f"Attempt {attempt + 1} failed (uid={spec['uid']!r}): "
-                f"first speaker={parsed[0].get('speaker') if isinstance(parsed, list) and parsed else repr(parsed)[:120]!r}"
-            )
+            first_speaker = parsed[0].get("speaker") if isinstance(parsed, list) and parsed else repr(parsed)[:120]
+            print(f"Attempt {attempt + 1} failed (uid={spec['uid']!r}): first speaker={first_speaker!r}")
             print(f"  Generated: {json.dumps(parsed)[:300]}")
         else:
             # All attempts failed — mark row as None so HfToDialogue.run() can filter and count
@@ -841,6 +839,10 @@ class HfToDialogue(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def run(self):
+        """Generate a dialogue per row with a vLLM server, drop failed rows and save the dataset.
+
+        Raises when more than 1% of rows fail or hit max_tokens.
+        """
         with vllm_server(self.llm_name, max_model_len=DIALOGUE_MAX_MODEL_LEN) as llm_url:
             print("Now loading dataset")
             dataset = load_from_disk(self.dataset_split_path.get())
@@ -887,7 +889,8 @@ class HfToDialogue(Job):
             num_truncated = sum(1 for row in dataset if row.get("truncated"))
             if num_truncated > 0:
                 print(
-                    f"Truncated by max_tokens: {num_truncated}/{len(dataset)} ({100 * num_truncated / len(dataset):.1f}%)"
+                    f"Truncated by max_tokens: {num_truncated}/{len(dataset)} "
+                    f"({100 * num_truncated / len(dataset):.1f}%)"
                 )
             if num_truncated > len(dataset) * 0.01:
                 raise ValueError(

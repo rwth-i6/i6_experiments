@@ -206,19 +206,46 @@ feats = part_features("episode")
 ep = {n: ([] if isinstance(t, Sequence) else _defaults[t.dtype]) for n, t in feats.items()}
 turns = [("A", 2.3, 7.0), ("B", 7.0, 12.0), ("A", 12.0, 17.0)]  # one dialogue, 2.3 s .. 17 s
 ep.update(
-    item_id="ep#0", episode_id="ep", source="rss", feed="feed", span_start_sec=0.0, duration_sec=f / 12.5,
-    n_codebooks=k, n_frames=f, frame_rate=12.5, sample_rate=24000, asr_json=None,
-    codes_a=clean[0].reshape(-1), codes_b=clean[1].reshape(-1), codes_a_aug=va1.reshape(-1), codes_b_aug=vb1.reshape(-1),
-    n_user_aug=3, user_aug_json=json.dumps(meta1),
+    item_id="ep#0",
+    episode_id="ep",
+    source="rss",
+    feed="feed",
+    span_start_sec=0.0,
+    duration_sec=f / 12.5,
+    n_codebooks=k,
+    n_frames=f,
+    frame_rate=12.5,
+    sample_rate=24000,
+    asr_json=None,
+    codes_a=clean[0].reshape(-1),
+    codes_b=clean[1].reshape(-1),
+    codes_a_aug=va1.reshape(-1),
+    codes_b_aug=vb1.reshape(-1),
+    n_user_aug=3,
+    user_aug_json=json.dumps(meta1),
     diar_turns_json=json.dumps([{"speaker": s, "start": t0, "end": t1} for s, t0, t1 in turns]),
 )
 ep_dir, dlg_dir = os.path.join(tmp, "episodes"), os.path.join(tmp, "dialogues")
-Dataset.from_dict({n: [v] for n, v in ep.items()}, features=feats).save_to_disk(os.path.join(ep_dir, "parts", "part_00000"))
+Dataset.from_dict({n: [v] for n, v in ep.items()}, features=feats).save_to_disk(
+    os.path.join(ep_dir, "parts", "part_00000")
+)
 (duplexchat,) = glob.glob("work/i6_core/tools/git/CloneGitRepositoryJob.*/output/DuplexChat/src")[:1]
 subprocess.run(
-    [sys.executable, os.path.abspath("recipe/speech_llm/full_duplex/moshi_family/ingest/podcast_slice_main.py"),
-     "--in_dir", ep_dir, "--out_dir", dlg_dir, "--repo_src", os.path.abspath(duplexchat), "--min_dialogues_per_episode", "0"],
-    check=True, cwd=tmp, env={**os.environ, "PYTHONPATH": os.path.abspath("recipe/speech_llm/full_duplex")},
+    [
+        sys.executable,
+        os.path.abspath("recipe/speech_llm/full_duplex/moshi_family/ingest/podcast_slice_main.py"),
+        "--in_dir",
+        ep_dir,
+        "--out_dir",
+        dlg_dir,
+        "--repo_src",
+        os.path.abspath(duplexchat),
+        "--min_dialogues_per_episode",
+        "0",
+    ],
+    check=True,
+    cwd=tmp,
+    env={**os.environ, "PYTHONPATH": os.path.abspath("recipe/speech_llm/full_duplex")},
 )
 (dlg,) = load_from_disk(os.path.join(dlg_dir, "parts", "part_00000"))
 d0, d1 = int(np.floor(2.3 * 12.5)), int(np.ceil(17.0 * 12.5))
@@ -255,7 +282,9 @@ for _ in range(N):
 assert abs(hits[0] / N - CLEAN_PROB) < 0.03, hits
 assert all(abs(h / N - (1 - CLEAN_PROB) / 3) < 0.03 for h in hits[1:]), hits
 drawn = [draw_stored_user_stream(table, 0, clean[0], rng, side="assistant") for _ in range(20)]
-assert any(any(np.array_equal(u, va1[v]) for v in range(3)) for u in drawn), "side='assistant' did not read its variants"
+assert any(any(np.array_equal(u, va1[v]) for v in range(3)) for u in drawn), (
+    "side='assistant' did not read its variants"
+)
 Dataset.from_list(
     [dict(row, codes_assistant_aug=np.zeros(0, np.int16), codes_user_aug=np.zeros(0, np.int16), n_user_aug=0)]
 ).save_to_disk(os.path.join(tmp, "none"))
@@ -264,7 +293,8 @@ try:
     raise RuntimeError("a row without variants was accepted")
 except ValueError:
     pass
-print(f"[3] draw: clean/variants {hits} (clean_prob {CLEAN_PROB:.3f}); side='assistant' reads its column; no variants -> error")
+print(f"[3] draw: clean/variants {hits} (clean_prob {CLEAN_PROB:.3f}); side='assistant' reads its column; no variants "
+      "-> error")
 
 voice = np.random.default_rng(1).integers(0, 2048, size=(8, 50))
 al = [

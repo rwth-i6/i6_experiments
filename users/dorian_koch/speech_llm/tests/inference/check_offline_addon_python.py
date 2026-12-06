@@ -7,7 +7,8 @@ tried to run it. Checks the real specs through the real ``inference_harness.reso
 ``SpeechInference`` uses; the negative control (the variable file) must not count as runnable.
 
 Run from the setup root (needs the add-on venv built):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_offline_addon_python.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_offline_addon_python.py
 """
 
 import os

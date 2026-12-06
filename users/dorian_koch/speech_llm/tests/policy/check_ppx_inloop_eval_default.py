@@ -9,8 +9,8 @@ existed before (``AB2H_PRE_INLOOP_EVAL``) at 09-23. Each way this could rot is a
 
   [1] every ``_ppx_arm`` (``tp.PPX_ARMS`` / ``tp.PPX_POLICY``): in-loop eval iff (policy >= the rule, 1 GPU, not
       opted out) -- then ``eval_data`` IS the shared held-out set and the hparams carry the cadence; else no eval
-      unless the arm is registered in ``tp.PPX_INLOOP_EVAL_OWN_SET`` (its own ``eval_data``, the same cadence). p6 and ab2_accum4 have it; the LR sweep and the five earlier ab2_*
-      do not (their hashes: hash_snapshot, 0 moved).
+      unless the arm is registered in ``tp.PPX_INLOOP_EVAL_OWN_SET`` (its own ``eval_data``, the same cadence). p6 and
+      ab2_accum4 have it; the LR sweep and the five earlier ab2_* do not (their hashes: hash_snapshot, 0 moved).
   [2] ``ablation_2h``: every arm not in ``AB2H_PRE_INLOOP_EVAL`` is at ``AB2H_EVAL_POLICY`` and has the eval; the
       pinned set is exactly the arms that existed on 2026-09-25 (a new arm silently added there would lose it).
   [3] rendered configs (the adapter's real ``render_config``): ``ab2_accum4`` vs the baseline ``lrsweep_x1`` differ
@@ -20,7 +20,8 @@ existed before (``AB2H_PRE_INLOOP_EVAL``) at 09-23. Each way this could rot is a
   [4] CAN FAIL: the same arm declared at 09-24, or on 2 GPUs, gets NO eval (the gate is real, not always-on).
 
 Run from the setup root (~2 min, one config load, no GPU):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_ppx_inloop_eval_default.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_ppx_inloop_eval_default.py
 """
 
 import difflib
@@ -107,7 +108,8 @@ check(set(ab2h.AB2H_PRE_INLOOP_EVAL) == PINNED_0925, "AB2H_PRE_INLOOP_EVAL == th
 for name, run in sorted(ab2h.AB2H_RUNS.items()):
     if name in ab2h.AB2H_PRE_INLOOP_EVAL:
         continue
-    check(runs._policy_applies(tp.PPX_POLICY[name], ab2h.AB2H_EVAL_POLICY) and has_eval(run), f"{name}: >= 09-25 epoch, in-loop eval")
+    check(runs._policy_applies(tp.PPX_POLICY[name], ab2h.AB2H_EVAL_POLICY) and has_eval(run), f"{name}: >= 09-25 "
+        "epoch, in-loop eval")
 
 print("[3] rendered configs")
 
@@ -122,10 +124,11 @@ diff_keys = {k for k in set(cx1) | set(cacc) if cx1.get(k) != cacc.get(k)}
 allowed = {"max_steps", "grad_accum", "warmup_steps", "save_every", "out_dir", *CAD, "eval_data"}
 check(diff_keys <= allowed, f"ab2_accum4 vs lrsweep_x1 differ only in {sorted(diff_keys)}")
 check(
-    cacc["max_steps"] * cacc["grad_accum"] * cacc["per_gpu_batch"] == cx1["max_steps"] * cx1["grad_accum"] * cx1["per_gpu_batch"],
+    cacc["max_steps"] * cacc["grad_accum"] * cacc["per_gpu_batch"]
+    == cx1["max_steps"] * cx1["grad_accum"] * cx1["per_gpu_batch"],
     f"same rows read: {cacc['max_steps']} x {cacc['grad_accum']} x {cacc['per_gpu_batch']} == "
     f"{cx1['max_steps']} x {cx1['grad_accum']} x {cx1['per_gpu_batch']}",
-)  # fmt: skip
+)
 check(
     abs(cacc["warmup_steps"] / cacc["max_steps"] - cx1["warmup_steps"] / cx1["max_steps"]) < 1e-3
     and (cacc["lr_temporal"], cacc["lr_depformer"]) == (cx1["lr_temporal"], cx1["lr_depformer"]),

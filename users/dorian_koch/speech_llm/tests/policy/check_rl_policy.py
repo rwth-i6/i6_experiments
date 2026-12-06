@@ -8,8 +8,8 @@ On the REAL graph and the real builders:
   [1] epochs: 09-29 < 10-16 <= POLICY_LATEST, known; ``rl_policy_hparams`` is {} at 09-29 and both keys at 10-16;
       an unknown date raises.
   [2] every builder (rl_know_run, rl_instr_run, rl_instr_mt_run, rl_sp_run, rl_mt_run) at POLICY_LATEST yields t1 +
-      num_beams 1 + the rl_grpo launcher fixes + ``declared_policy``; at 09-29 with a declared arm's spec it returns THAT
-      graph job (same object: the pin is exact); an explicit key beats the rule.
+      num_beams 1 + the rl_grpo launcher fixes + ``declared_policy``; at 09-29 with a declared arm's spec it returns
+      THAT graph job (same object: the pin is exact); an explicit key beats the rule.
   [2b] echo CER (2026-10-16: echo RL is rewarded with CER, not WER): an arm with
       an echo aux task gets ``aux_echo_metric="cer"`` at POLICY_LATEST and "wer" at 09-29; a non-echo arm at LATEST
       gets no key (job default "wer"); an explicit "wer" wins; every declared echo arm in the graph is "wer".
@@ -97,13 +97,15 @@ def builders(policy_kw):
 
 def latest_checks(sink):
     for name, job in builders({"policy": runs.POLICY_LATEST}).items():
+        fixes = job.launcher_fixes
+        shown = "preset" if fixes == runs.launcher_fix_hparams(runs.POLICY_LATEST, "rl_grpo") else fixes
         check(
             job.rollout_text_sampler == "t1"
             and job.quality_asr_num_beams == 1
             and job.launcher_fixes == runs.launcher_fix_hparams(runs.POLICY_LATEST, "rl_grpo")
             and job.declared_policy == runs.POLICY_LATEST,
             f"{name} at POLICY_LATEST: sampler {job.rollout_text_sampler}, num_beams {job.quality_asr_num_beams}, "
-            f"launcher fixes {'preset' if job.launcher_fixes == runs.launcher_fix_hparams(runs.POLICY_LATEST, 'rl_grpo') else job.launcher_fixes}",
+            f"launcher fixes {shown}",
             sink,
         )
 
@@ -137,7 +139,8 @@ latest_checks(None)
 for name, job in builders({"policy": OLD}).items():
     check(
         id(job) in graph_ids and job.rollout_text_sampler == "released" and job.quality_asr_num_beams == 5,
-        f"{name} at 09-29 with the declared spec = the graph job {os.path.basename(job._sis_path())} (released, beams 5)",
+        f"{name} at 09-29 with the declared spec = the graph job {os.path.basename(job._sis_path())} (released, beams "
+        "5)",
     )
 know = {k: v for k, v in asr_b04.items() if k not in ("policy", "transcript")}
 j = tpr.rl_know_run(ART, "asr", policy=runs.POLICY_LATEST, rollout_text_sampler="released", **know)
@@ -192,7 +195,8 @@ by = {}
 for _, p in DECLARED:
     by[p] = by.get(p, 0) + 1
 print(f"       RLFinetune by declared policy: {dict(sorted(by.items()))}")
-#: the pre-10-16 arms that state t1 themselves: the T1 ablations (continuation + from released) and the continuation's smoke
+#: the pre-10-16 arms that state t1 themselves: the T1 ablations (continuation + from released) and the continuation's
+#: smoke
 EXPECTED_OLD_T1 = 3
 #: arms declared at 10-16 (first: the question-in-prompt distillation smokes + the teacher grading pass, 2026-10-16) get
 #: t1 + greedy reward Whisper from the policy; only the grading pass states the released sampler (gap-ladder rung B's)

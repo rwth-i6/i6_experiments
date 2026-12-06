@@ -13,7 +13,8 @@ What must hold for that to be a pure speed change:
      order with each row's own score, and the vLLM path runs MTR_JUDGE_CONCURRENCY calls at once.
 
 Recipe venv, login node, a few seconds:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_map_concurrent.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_map_concurrent.py
 """
 
 import contextlib
@@ -68,7 +69,8 @@ assert p.peak == 50, f"peak in flight {p.peak}, wanted 50"
 p1 = Probe()
 assert common.map_concurrent(p1, items[:20], concurrency=1) == [x * x for x in items[:20]]
 assert p1.peak == 1, p1.peak
-print(f"[1-2] 200 items: input order kept (completions were out of order), peak in flight {p.peak}; concurrency=1 is serial")
+print(f"[1-2] 200 items: input order kept (completions were out of order), peak in flight {p.peak}; concurrency=1 is "
+      "serial")
 
 # ---- 3 ----
 def boom(x):
@@ -113,7 +115,9 @@ class _Completions:
         text = messages[-1]["content"]
         rid = int(text.split("ROW")[1].split()[0])
         state(rid)  # delay + in-flight count
-        return types.SimpleNamespace(choices=[types.SimpleNamespace(message=types.SimpleNamespace(content=str(rid % 2)))])
+        return types.SimpleNamespace(
+            choices=[types.SimpleNamespace(message=types.SimpleNamespace(content=str(rid % 2)))]
+        )
 
 
 class _Client:

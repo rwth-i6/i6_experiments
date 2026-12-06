@@ -6,7 +6,8 @@ wavs and the merge's links dangle silently (the first re-read fails months later
 into it is kept by ``--kind shard``, an unreferenced finished shard is a candidate, and an explicit ``--dir`` of the
 held shard is refused. Can fail: with ``merge_referenced_dirs`` returning nothing, the held shard becomes a candidate.
 
-Run from the setup root: ``CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_repack_clips.py``
+Run from the setup root: ``CUDA_HOME=/usr .venv/bin/python
+recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_repack_clips.py``
 """
 
 import os

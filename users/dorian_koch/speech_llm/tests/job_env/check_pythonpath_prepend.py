@@ -19,7 +19,8 @@ that appends, and [3] on an in-memory copy of ``selfplay_bench.py`` with the old
 be flagged.
 
 Run from the setup root, no GPU, ~2 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_pythonpath_prepend.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_pythonpath_prepend.py
 """
 
 import os
@@ -256,13 +257,17 @@ def main():
             print(f"[{'ok' if ok else 'FAIL'}] can fail: {what:46s} -> {len(hit)}/{len(callers(tmp))} callers flagged")
         key = "i6_experiments/users/dorian_koch/speech_llm/selfplay_bench.py"
         new = 'env["PYTHONPATH"] = prepend_pythonpath(_moshi_pythonpath(), env.get("PYTHONPATH"))'
-        old = 'env["PYTHONPATH"] = _moshi_pythonpath() + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")'
+        old = (
+            'env["PYTHONPATH"] = _moshi_pythonpath() + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else '
+            '"")'
+        )
         assert new in src[key], "self-test: selfplay_bench no longer calls prepend_pythonpath -- update the mutation"
         got = check_source({key: src[key].replace(new, old, 1)})
         ok = bool(got)
         failed |= not ok
         print(
-            f"[{'ok' if ok else 'FAIL'}] can fail: {'the old hand-rolled line put back':46s} -> {(got or ['NOT flagged'])[0][:100]}"
+            f"[{'ok' if ok else 'FAIL'}] can fail: {'the old hand-rolled line put back':46s} -> "
+            f"{(got or ['NOT flagged'])[0][:100]}"
         )
     if failed:
         sys.exit(1)

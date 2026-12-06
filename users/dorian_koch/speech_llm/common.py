@@ -553,8 +553,8 @@ class TorchcodecWorker:
 
     @classmethod
     def apply(cls, job, *, venv_python: tk.Path, ffmpeg_path: tk.Path) -> None:
-        """Route ``job``'s worker through ``venv_python`` (needs ``datasets``, torchcodec and CUDA NPP; the launcher puts
-        the manager's site-packages last on ``sys.path`` for the worker's own tooling)."""
+        """Route ``job``'s worker through ``venv_python`` (needs ``datasets``, torchcodec and CUDA NPP; the launcher
+        puts the manager's site-packages last on ``sys.path`` for the worker's own tooling)."""
         if isinstance(job._sis_worker_wrapper, cls):
             return
         job.add_input(venv_python)
@@ -1180,9 +1180,9 @@ def job_progress_fraction(
 
 def manifest_progress_fraction(manifest: str, done_glob: str, skip_suffix: str | None = None) -> "float | None":
     """Manager-side: the progress of a worker that turns each entry of the JSON list ``manifest`` into one file, as
-    (files matching ``done_glob``, except those ending in ``skip_suffix``: a file in flight) / (entries). For workers that write no {done, total} marker but resume by file
-    (``sft_voice_design.py gen``, ``sft_parler_voices.py``). None while the manifest is missing or empty.
-    :return: fraction in [0, 1], or None
+    (files matching ``done_glob``, except those ending in ``skip_suffix``: a file in flight) / (entries). For workers
+    that write no {done, total} marker but resume by file (``sft_voice_design.py gen``, ``sft_parler_voices.py``). None
+    while the manifest is missing or empty. :return: fraction in [0, 1], or None
     """
     import glob
     import json

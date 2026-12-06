@@ -15,7 +15,8 @@ those heavy modules stubbed -- the same "exec the real source" approach `check_l
 uses -- so the assertions still run against the shipped text rather than a copy.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_common_helpers.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_common_helpers.py
 """
 
 import os
@@ -307,8 +308,17 @@ else:
 # --- chatterbox_inference: reproducibility-critical helpers -------------------------------------
 
 # chatterbox_fast / _mtl: the batched Turbo / Multilingual V3 paths the worker imports as siblings when run as a script
-_HEAVY = ["torch", "torchaudio", "chatterbox", "chatterbox.tts_turbo", "datasets", "clip_codec", "worker_io", "chatterbox_fast",
-          "chatterbox_fast_mtl"]  # fmt: skip
+_HEAVY = [
+    "torch",
+    "torchaudio",
+    "chatterbox",
+    "chatterbox.tts_turbo",
+    "datasets",
+    "clip_codec",
+    "worker_io",
+    "chatterbox_fast",
+    "chatterbox_fast_mtl",
+]
 _saved = {name: sys.modules.get(name) for name in _HEAVY}
 for name in _HEAVY:
     stub = types.ModuleType(name)
@@ -461,8 +471,9 @@ from i6_experiments.users.dorian_koch.speech_llm import common as _c  # noqa: E4
 _token = f"guardmsss{os.getpid()}x{random.randrange(10**9)}"
 _cmd = [sys.executable, "-c", f"import time; print('starting', flush=True); time.sleep(600)  # {_token}"]
 try:
-    with _c.managed_subprocess_server(_cmd, port=_c.pick_free_port(39000), ready_substrings=["never"], log_prefix="guard",
-                                      max_wait=2):  # fmt: skip
+    with _c.managed_subprocess_server(
+        _cmd, port=_c.pick_free_port(39000), ready_substrings=["never"], log_prefix="guard", max_wait=2
+    ):
         failures.append("managed_subprocess_server yielded for a server that never became ready")
 except TimeoutError:
     pass

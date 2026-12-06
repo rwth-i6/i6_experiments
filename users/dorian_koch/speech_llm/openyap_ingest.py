@@ -192,8 +192,9 @@ class OpenYapShards(Job):
 class OpenYapEpisodeIngest(Job):
     """One shard of Open Yap conversations -> whole-conversation code rows in ``PodcastEpisodeIngest``'s EPISODE
     schema (``podcast_mimi_encode.part_features("episode")``), so ``PodcastCodesIndex``, ``PodcastDialogueSlice``,
-    ``VoicePromptCodes`` and ``EpisodeEdgeRows`` read them unchanged. Worker ``moshi_family/ingest/openyap_ingest_main.py``
-    (module docstring: decode, word-derived segments, reference clips, loudness, offline encode, variants).
+    ``VoicePromptCodes`` and ``EpisodeEdgeRows`` read them unchanged. Worker
+    ``moshi_family/ingest/openyap_ingest_main.py`` (module docstring: decode, word-derived segments, reference clips,
+    loudness, offline encode, variants).
 
     Hashed: the archive, the shard file, ``gap`` (segment rule), ``loudness_norm``, ``user_augment`` (+
     ``noise_pool``), ``mimi_encode_mode`` (offline only: the streaming chunked encode is wrong),
@@ -262,7 +263,10 @@ class OpenYapEpisodeIngest(Job):
         try:
             with open(os.path.join(self.out_dir.get(), "progress.json")) as f:
                 p = json.load(f)
-            return f"{p.get('ok', 0)}/{p.get('total', 0)} conversations ({p.get('failed', 0)} failed), {p.get('audio_hours', 0)} h"
+            return (
+                f"{p.get('ok', 0)}/{p.get('total', 0)} conversations ({p.get('failed', 0)} failed), "
+                f"{p.get('audio_hours', 0)} h"
+            )
         except Exception:  # noqa: BLE001
             return None
 

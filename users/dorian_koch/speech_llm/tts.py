@@ -220,9 +220,10 @@ class ChatterboxInference(Job):
         Sisyphus hands every later construction of that hash the first-built object: within one graph the first
         construction decides the path.
 
-        ``language``: a Chatterbox language id (``de``, ``zh``, ... the 23 of ``chatterbox.mtl_tts.SUPPORTED_LANGUAGES``)
-        synthesizes with Chatterbox Multilingual V3 (``chatterbox_fast_mtl``, batched; ~21x upstream's one-at-a-time
-        speed with the same Parakeet WER on German). Default None = Turbo (English); hash-excluded at None."""
+        ``language``: a Chatterbox language id (``de``, ``zh``, ... the 23 of
+        ``chatterbox.mtl_tts.SUPPORTED_LANGUAGES``) synthesizes with Chatterbox Multilingual V3
+        (``chatterbox_fast_mtl``, batched; ~21x upstream's one-at-a-time speed with the same Parakeet WER on German).
+        Default None = Turbo (English); hash-excluded at None."""
         self.in_json = in_json
         self.in_hf = in_hf
         assert (in_json is not None) ^ (in_hf is not None), "Must provide exactly one of in_json or in_hf"
@@ -392,7 +393,8 @@ def concat_group_inputs(paths: list[str], out: str) -> str:
 
 def split_group_output(path: str, prefixes: list[str], outs: list[str]) -> None:
     """The worker's output of a grouped run back into one dataset per input (input order kept), ids
-    ``<prefix>dialogue_<k>`` with ``k`` counted within the input, so a part looks the same whatever it was grouped with."""
+    ``<prefix>dialogue_<k>`` with ``k`` counted within the input, so a part looks the same whatever it was grouped
+    with."""
     from datasets import load_from_disk
 
     ds = load_from_disk(path)
@@ -416,22 +418,26 @@ class ChatterboxInferenceV2(Job):
 
     ``annotators`` (default ``chatterbox_v2_core.DEFAULT_ANNOTATORS``: Parakeet v3, Qwen3 for zh / ja / yue): per
     language the ``check`` backend (its transcript, normalised as ``speech_text_norm``, against the segment's text:
-    ``metric``: ``cer`` (default) or ``wer``) and the ``words`` backend; the job also caps the TTS process at the card minus
-    16 GB for the annotators and halves its decoder batches on CUDA out of memory instead of failing. A segment above ``max_err`` (per language, ``*`` default) is
-    synthesized again with a new seed, up to ``max_attempts`` in all, and the best attempt kept (attempt 0 = the seed a
-    run without regeneration uses); a segment shorter than ``min_check_tokens`` reference tokens is scored but never
-    regenerated (default ``chatterbox_v2_core.DEFAULT_MIN_CHECK_TOKENS``). ``pace``: ``{speaker: {lang | "*": [lo,
-    hi]}}`` speaking-rate bands (words / s, characters / s for zh / ja / yue, over the sounding span); a segment of at
-    least ``min_pace_units`` outside its band is regenerated like an error. ``exaggeration``: ``{speaker | "*": value or
-    [lo, hi]}``, a range drawn once per speaker and dialogue (a turn's own ``exaggeration`` wins); ``mtl_decode``:
+    ``metric``: ``cer`` (default) or ``wer``) and the ``words`` backend; the job also caps the TTS process at the card
+    minus 16 GB for the annotators and halves its decoder batches on CUDA out of memory instead of failing. A segment
+    above ``max_err`` (per language, ``*`` default) is synthesized again with a new seed, up to ``max_attempts`` in all,
+    and the best attempt kept (attempt 0 = the seed a run without regeneration uses); a segment shorter than
+    ``min_check_tokens`` reference tokens is scored but never regenerated (default
+    ``chatterbox_v2_core.DEFAULT_MIN_CHECK_TOKENS``). ``pace``: ``{speaker: {lang | "*": [lo, hi]}}`` speaking-rate
+    bands (words / s, characters / s for zh / ja / yue, over the sounding span); a segment of at least
+    ``min_pace_units`` outside its band is regenerated like an error. ``exaggeration``: ``{speaker | "*": value or [lo,
+    hi]}``, a range drawn once per speaker and dialogue (a turn's own ``exaggeration`` wins); ``mtl_decode``:
     Multilingual V3's sampling (``cfg_weight``, ``temperature``, ``min_p``, ``top_p``, ``repetition_penalty``; upstream
     defaults 0.5, 0.8, 0.05, 1.0, 1.2). Every segment's edge silence is trimmed, so the pause before a turn is the
     sampled gap only; ``stress_python_path`` (``venvs.ru_stress_venv``): Russian TTS input gets stress marks as
     upstream's tokenizer would add them (``ru_stress_worker.py``); ``cross_lang_cfg``: guidance weight for a segment
-    whose language differs from its voice prompt's (upstream's advice against accent transfer: 0) (``gaps``: ``{next speaker | "*": [mean, std, lo, hi]}``, default
-    ``chatterbox_v2_core.DEFAULT_GAPS``: the user's pause varies widely, the assistant's little; a turn with ``<cut/>`` is interrupted there: cut after
-    its last word before the marker, the next turn overlapping it by ``cut_overlap`` seconds); every turn is levelled to ``loudness_dbfs`` (speech RMS; None: as synthesized). Output columns: ``chatterbox_v2_inference``'s docstring; ``out_stats``: per
-    language error rates, regeneration shares, audio hours, wall times.
+    whose language differs from its voice prompt's (upstream's advice against accent transfer: 0) (``gaps``: ``{next
+    speaker | "*": [mean, std, lo, hi]}``, default ``chatterbox_v2_core.DEFAULT_GAPS``: the user's pause varies widely,
+    the assistant's little; a turn with ``<cut/>`` is interrupted there: cut after its last word before the marker, the
+    next turn overlapping it by ``cut_overlap`` seconds); every turn is levelled to ``loudness_dbfs`` (speech RMS; None:
+    as synthesized). Output columns:
+    ``chatterbox_v2_inference``'s docstring;
+    ``out_stats``: per language error rates, regeneration shares, audio hours, wall times.
 
     ``tts_model="qwen3"``: every dialogue through Qwen3-TTS instead (``qwen3_tts_worker.py`` over ``qwen3_tts_fast``
     in ``qwen3_tts_python_path``, ``venvs.qwen3_tts_venv``; voice cloning from each voice wav plus its transcript
@@ -494,6 +500,11 @@ class ChatterboxInferenceV2(Job):
         in_prefixes: list[str] | None = None,
         seed_by_part: bool = False,
     ):
+        """Synthesize dialogues from one dataset (``in_hf``) or several grouped ones (``in_hfs`` + ``in_prefixes``).
+
+        Checks the arguments; ``config`` (sorted, typed) holds what hashes. Qwen3 keys are added only for
+        ``tts_model="qwen3"``, so Chatterbox hashes stay unchanged.
+        """
         from .workers.tts import chatterbox_v2_core as core
 
         assert (in_hf is None) != (in_hfs is None), "in_hf or in_hfs"
@@ -503,11 +514,15 @@ class ChatterboxInferenceV2(Job):
         assert english_model in ("turbo", "mtl"), english_model
         assert code_switch in ("segments", "single_pass"), code_switch
         assert tts_model in ("chatterbox", "qwen3"), tts_model
-        assert tts_model == "chatterbox" or qwen3_tts_python_path is not None, "tts_model qwen3 needs qwen3_tts_python_path"
+        assert tts_model == "chatterbox" or qwen3_tts_python_path is not None, (
+            "tts_model qwen3 needs qwen3_tts_python_path"
+        )
         annotators = annotators if annotators is not None else core.DEFAULT_ANNOTATORS
         core.check_annotators(annotators)
         uses = {b for r in annotators.values() for b in r.values()}
-        assert "parakeet" not in uses or parakeet_python_path is not None, "a parakeet annotator needs parakeet_python_path"
+        assert "parakeet" not in uses or parakeet_python_path is not None, (
+            "a parakeet annotator needs parakeet_python_path"
+        )
         max_err = max_err if max_err is not None else core.DEFAULT_MAX_ERR
         assert "*" in max_err and max_attempts >= 1 and metric in ("cer", "wer")
         self.venv_python_path = venv_python_path
@@ -598,7 +613,8 @@ class ChatterboxInferenceV2(Job):
             shutil.rmtree(scratch, ignore_errors=True)
 
     def _run(self, scratch: str):
-        """Build the worker argv (a group input is concatenated into ``scratch`` and split again afterwards), run one worker per GPU on sub-shards, then merge the per-GPU parts and stats."""
+        """Build the worker argv (a group input is concatenated into ``scratch`` and split again afterwards), run one
+        worker per GPU on sub-shards, then merge the per-GPU parts and stats."""
         from .workers.tts import chatterbox_v2_core as core
 
         here = Path(__file__).resolve().parent / "workers" / "tts"
@@ -618,7 +634,12 @@ class ChatterboxInferenceV2(Job):
         if self.parakeet_python_path is not None:
             args += ["--parakeet_python", self.parakeet_python_path.get(), "--parakeet_worker", parakeet_worker_path()]
         if self.stress_python_path is not None:
-            args += ["--stress_python", self.stress_python_path.get(), "--stress_worker", str(here / "ru_stress_worker.py")]
+            args += [
+                "--stress_python",
+                self.stress_python_path.get(),
+                "--stress_worker",
+                str(here / "ru_stress_worker.py"),
+            ]
         if self.qwen3_tts_python_path is not None:
             args += ["--qwen3_tts_python", self.qwen3_tts_python_path.get(),
                      "--qwen3_tts_worker", str(here / "qwen3_tts_worker.py")]  # fmt: skip

@@ -8,10 +8,12 @@ Europarl-ST / LibriSQA instruct datasets; no dependency was constructed with a `
 and LibriSpeech audio come from ``TransformAndMapHuggingFaceDatasetJob`` (i6_core main) and LibriSQA from the
 teammates' join job; every data job's worker runs under ``TorchcodecWorker`` (datasets Audio needs torchcodec, the
 manager .venv has none). Prints the data jobs. ``--mutant teammates``: the teammates' getters instead (the merged draft)
--> must fail on i6_core main; ``--mutant qe_wiring`` (QE reads Europarl-ST twice) and ``--mutant no_torchcodec`` -> must fail.
+-> must fail on i6_core main; ``--mutant qe_wiring`` (QE reads Europarl-ST twice) and ``--mutant no_torchcodec`` -> must
+fail.
 
 Run from the setup root (needs ffmpeg on PATH, as the manager has):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_iwslt_data_main.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_iwslt_data_main.py
 """
 
 from __future__ import annotations
@@ -98,8 +100,11 @@ def check(arms: dict) -> list[str]:
         )
         fails.extend(f"{name}: no {n} in its graph" for n in need if n not in kinds)
         # each data job reads / writes datasets Audio in-process: its worker must run under the torchcodec venv
-        fails.extend(f"{name}: {jid} worker not under TorchcodecWorker" for jid, j in deps.items()
-                     if type(j).__name__ in need and type(j._sis_worker_wrapper).__name__ != "TorchcodecWorker")  # fmt: skip
+        fails.extend(
+            f"{name}: {jid} worker not under TorchcodecWorker"
+            for jid, j in deps.items()
+            if type(j).__name__ in need and type(j._sis_worker_wrapper).__name__ != "TorchcodecWorker"
+        )
         for jid, j in deps.items():
             if "concurrent" in (getattr(j, "_sis_kwargs", None) or {}):
                 fails.append(f"{name}: {jid} constructed with concurrent=")

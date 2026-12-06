@@ -14,10 +14,10 @@ and what they were for:
 A ``--tag`` is a result tag as ``read_results.py`` prints it (the output name; ``fnmatch`` patterns allowed);
 ``--expect N`` = how many tags the patterns must match in total (default: one per ``--tag``). An item is READY once that
 many have landed. ``AWAITED.jsonl`` (setup root) is an append-only event log: ``add`` / ``done`` lines.
-``add`` checks the patterns against ``RESULTS_SINKED.json`` (every sink tag in the graph, written at each manager start):
-a pattern no sink can produce is refused (``--unsinked`` to override: declared but the manager not restarted yet), and
-sinked results of the same arm that no pattern covers are listed, so an item does not miss part of the arm's suite.
-Dependency-free (the login node's python3, 3.9), like ``read_results.py``.
+``add`` checks the patterns against ``RESULTS_SINKED.json`` (every sink tag in the graph, written at each manager
+start): a pattern no sink can produce is refused (``--unsinked`` to override: declared but the manager not restarted
+yet), and sinked results of the same arm that no pattern covers are listed, so an item does not miss part of the arm's
+suite. Dependency-free (the login node's python3, 3.9), like ``read_results.py``.
 """
 
 from __future__ import annotations
@@ -119,8 +119,10 @@ def near_tags(pattern: str, known, n: int = 3) -> list[str]:
 def refusal(dead: list[str], known: set, written: str) -> str:
     """The refusal for patterns that match no known tag: per pattern, either the likely typo (a piece of a tag given as
     if it were the whole tag) with the corrected ``--tag``, or the causes when nothing known even contains it."""
-    out = ["refused: nothing was added, because these --tag patterns match no result tag, so the item could never "
-           "turn READY. A --tag must match a WHOLE tag as read_results.py prints it (fnmatch: * = anything)."]  # fmt: skip
+    out = [
+        "refused: nothing was added, because these --tag patterns match no result tag, so the item could never "
+        "turn READY. A --tag must match a WHOLE tag as read_results.py prints it (fnmatch: * = anything)."
+    ]
     for p in dead:
         near = near_tags(p, known, n=10**9)
         if near:
@@ -142,6 +144,7 @@ def refusal(dead: list[str], known: set, written: str) -> str:
 
 
 def show(item: dict, records: dict) -> bool:
+    """Print one awaited item (state, why, next, tags, landed results); return True when it is READY."""
     got = landed(item, records)
     ready = len(got) >= item["expect"]
     age = (time.time() - item["at_unix"]) / 86400
@@ -157,13 +160,15 @@ def show(item: dict, records: dict) -> bool:
         print(f"      {t}: {read_results.render(records[t])[0]}")
     earlier = [t for t in matching(item, records) if t not in got]
     if earlier and not item["closed"]:
-        print(f"    note: {len(earlier)} matching result(s) were produced before {item.get('since') or item['at'][:16]} "
+        print(f"    note: {len(earlier)} matching result(s) were produced before "
+              f"{item.get('since') or item['at'][:16]} "
               f"and do not count (re-add with --since to count them): {', '.join(earlier[:3])}")  # fmt: skip
     return ready
 
 
 def since_arg(text: str) -> str:
-    """``--since`` as the sink's ``YYYY-MM-DD HH:MM:SS`` (compared as text: "2026-11-7" would sort after "2026-11-10")."""
+    """``--since`` as the sink's ``YYYY-MM-DD HH:MM:SS`` (compared as text: "2026-11-7" would sort after
+    "2026-11-10")."""
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
         try:
             return time.strftime("%Y-%m-%d %H:%M:%S", time.strptime(text.strip(), fmt))
@@ -212,8 +217,10 @@ def main(argv=None) -> int:
             over = sorted({k for k in set(man["tags"]) | set(recs) for p in args.tag if fnmatch.fnmatchcase(k, p)})
             expect = args.expect or len(args.tag)
             if len(over) > expect:
-                print(f"warning: the patterns match {len(over)} known tags but --expect is {expect}, so any {expect} "
-                      f"of them make the item READY; narrow the patterns or raise --expect: {', '.join(over[:8])}")  # fmt: skip
+                print(
+                    f"warning: the patterns match {len(over)} known tags but --expect is {expect}, so any {expect} "
+                    f"of them make the item READY; narrow the patterns or raise --expect: {', '.join(over[:8])}"
+                )
             if missed:
                 print(f"note: {len(missed)} sinked result(s) of the same arm are not awaited (add a --tag if the "
                       f"decision needs them): {', '.join(missed[:8])}")  # fmt: skip

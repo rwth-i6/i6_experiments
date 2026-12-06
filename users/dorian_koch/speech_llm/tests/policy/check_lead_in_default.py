@@ -25,7 +25,8 @@ lead-in drifts to 1.5; ``moshi_engine`` goes back to a literal 2.0; the canonica
 (``personaplex/engine.reply``) becomes 2.0.
 
 Run from the setup root, no GPU, ~1 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_lead_in_default.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_lead_in_default.py
 """
 
 import ast
@@ -69,8 +70,10 @@ LITERAL_OK = {
     "i6_experiments/users/dorian_koch/personaplex_offline_inference.py::--lead_in_s": "fork-era driver, frozen",
     # RL: imported by running arms; pointed at the constant on branch audit8-rl (merge after the arms finish)
     "speech_llm/full_duplex/moshi_family/rl/data/knowledge_segments.py::LEAD_IN_S": "RL, see branch audit8-rl",
-    "speech_llm/full_duplex/moshi_family/rl/rollouts/ppx_policy.py::PpxRolloutGenerator.__init__": "RL, branch audit8-rl",
-    "speech_llm/full_duplex/moshi_family/rl/rollouts/moshi_policy.py::MoshiRolloutGenerator.__init__": "RL, branch audit8-rl",
+    "speech_llm/full_duplex/moshi_family/rl/rollouts/ppx_policy.py::PpxRolloutGenerator.__init__": "RL, branch "
+        "audit8-rl",
+    "speech_llm/full_duplex/moshi_family/rl/rollouts/moshi_policy.py::MoshiRolloutGenerator.__init__": "RL, branch "
+        "audit8-rl",
 }
 CLIP_MODE = (0.0, None)
 
@@ -82,7 +85,9 @@ def _files() -> list[Path]:
         if parts & {"models", "third_party", "tests", "__pycache__"}:
             continue
         out.append(p)
-    out += [p for p in (I6 / "speech_llm").rglob("*.py") if "tests" not in p.relative_to(I6).parts] + list(I6.glob("*.py"))
+    out += [p for p in (I6 / "speech_llm").rglob("*.py") if "tests" not in p.relative_to(I6).parts] + list(
+        I6.glob("*.py")
+    )
     return sorted(out)
 
 
@@ -249,7 +254,8 @@ def main():
     problems, n = check()
     failed = bool(problems)
     print(
-        f"[{'ok' if not problems else 'FAIL'}] {n}/{len(KNOWLEDGE_SITES)} knowledge lead-in sites equal the canonical value; "
+        f"[{'ok' if not problems else 'FAIL'}] {n}/{len(KNOWLEDGE_SITES)} knowledge lead-in sites equal the canonical "
+        "value; "
         f"every other lead_in_s default is clip mode"
     )
     for p in problems:

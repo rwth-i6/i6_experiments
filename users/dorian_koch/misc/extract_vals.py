@@ -216,7 +216,10 @@ print("+++++++++++++++")
 print("Baseline from ctc model:")
 baselines = {}
 for metric, _key in important_metrics:
-    filename = f"output/2024-denoising-lm/hyps_from_model_spm10k_tts/eval/librispeech/{metric}/dropout00p_specaugmentOFF/hyps0_score_wer_against_ref"
+    filename = (
+        f"output/2024-denoising-lm/hyps_from_model_spm10k_tts/eval/librispeech/{metric}/"
+        "dropout00p_specaugmentOFF/hyps0_score_wer_against_ref"
+    )
     if not os.path.exists(filename):
         baselines[metric] = 0
         continue
@@ -276,7 +279,10 @@ with open(os.devnull, 'w') as fout:
                 + "/rescored-beam64-lmScale1.20-priorScaleRel0.00"
             )
 
-pattern = r"(trafo_ff_dropout00p|trafo_ffg_dropout10p)/doriank-ratio(\d+)p_dropout(\d+)p_specaugment(ON|OFF)_repeat(\d+)_numhyps(\d+)-lr((\d+e-?\d+))"
+pattern = (
+    r"(trafo_ff_dropout00p|trafo_ffg_dropout10p)/doriank-ratio(\d+)p_dropout(\d+)p_specaugment(ON|OFF)_repeat(\d+)"
+    r"_numhyps(\d+)-lr((\d+e-?\d+))"
+)
 
 #print(all_metrics)
 for dataset_name, metrics in all_metrics.items():

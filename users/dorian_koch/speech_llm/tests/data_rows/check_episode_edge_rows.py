@@ -31,8 +31,9 @@ Part ``loader`` (moshi_family venv, CPU, ~3 min; needs part ``job``'s ``OUT``), 
      the unskipped stream; the mix with ``skip_batches=2`` reads the unskipped mix's JRE rows from batch 2 on.
   9. CAN FAIL. With ``load_row_subset`` mutated to return None (a loader ignoring the key) check 7 fails.
 
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_episode_edge_rows.py job
-    ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd <setup> && HF_HUB_OFFLINE=1 python \\
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_episode_edge_rows.py job ./hpc-venv.py \\
+        --cluster i6-rz moshi_family --sh 'cd <setup> && HF_HUB_OFFLINE=1 python \\
         recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_episode_edge_rows.py loader'
 """
 

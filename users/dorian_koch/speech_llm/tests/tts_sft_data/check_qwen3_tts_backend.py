@@ -24,7 +24,8 @@ transcript sidecar; the timbre-only parts on the code before 2026-11-19 (no voic
 before 2026-11-21 (step graphs captured with autograd on).
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_qwen3_tts_backend.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_qwen3_tts_backend.py
 """
 
 import json
@@ -226,8 +227,14 @@ def check_capture_no_autograd():
         def wait_stream(self, other):
             pass
 
-    stand_ins = {"Stream": _Stream, "current_stream": _Stream, "stream": lambda s: contextlib.nullcontext(),
-                 "CUDAGraph": object, "graph": lambda g: contextlib.nullcontext(), "synchronize": lambda: None}  # fmt: skip
+    stand_ins = {
+        "Stream": _Stream,
+        "current_stream": _Stream,
+        "stream": lambda s: contextlib.nullcontext(),
+        "CUDAGraph": object,
+        "graph": lambda g: contextlib.nullcontext(),
+        "synchronize": lambda: None,
+    }
     saved = {k: getattr(torch.cuda, k) for k in stand_ins}
     lin = torch.nn.Linear(2, 2)  # parameters require grad, as the loaded model's do
     t = types.SimpleNamespace(graphs={}, bucket=128, lmax=256)

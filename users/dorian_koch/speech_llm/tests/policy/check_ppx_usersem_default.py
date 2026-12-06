@@ -1,5 +1,5 @@
-"""Guard: user semantic weight 1.0 is the DEFAULT for new PersonaPlex runs, the 2-hour ablations declared from then on are
-one change from ``ab2_usersem``, and no existing arm moved (2026-09-25).
+"""Guard: user semantic weight 1.0 is the DEFAULT for new PersonaPlex runs, the 2-hour ablations declared from then on
+are one change from ``ab2_usersem``, and no existing arm moved (2026-09-25).
 
 Mechanism: policy epoch ``runs.RULE_PPX_USER_SEMANTIC = POLICY_2026_09_25B`` ("2026-09-25b"; policies compare as
 strings, so it is after "2026-09-25"); ``track_persona._ppx_arm`` adds ``user_semantic_weight`` =
@@ -15,7 +15,8 @@ keeps ``AB2H_PRE_USERSEM`` at 09-25, and ``ab2h_baseline`` names their baseline.
   [4] CAN FAIL: the same arm declared at 09-25 gets no key; at 09-25b gets 1.0; an explicit 0.02 is kept.
 
 Run from the setup root (~2 min, one config load, no GPU):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_ppx_usersem_default.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_ppx_usersem_default.py
 """
 
 import difflib

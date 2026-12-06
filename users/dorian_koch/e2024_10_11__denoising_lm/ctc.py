@@ -18,7 +18,12 @@ from i6_experiments.users.zeyer.model_interfaces import ModelDef, ModelDefWithCf
 from i6_experiments.users.zeyer.returnn.models.rf_layerdrop import SequentialLayerDrop
 from i6_experiments.users.zeyer.speed_pert.librosa_config import speed_pert_librosa_config
 
-from i6_experiments.users.zeyer.experiments.exp2024_04_23_baselines.configs import _get_cfg_lrlin_oclr_by_bs_nep, _batch_size_factor, post_config, config_24gb_v6
+from i6_experiments.users.zeyer.experiments.exp2024_04_23_baselines.configs import (
+    _get_cfg_lrlin_oclr_by_bs_nep,
+    _batch_size_factor,
+    post_config,
+    config_24gb_v6,
+)
 from typing import Any, Dict
 from i6_experiments.users.zeyer.utils.dict_update import dict_update_deep
 
@@ -561,7 +566,9 @@ class Model(rf.Module):
         disable_encoder_self_attention = config.typed_value("disable_encoder_self_attention", None)
         if disable_encoder_self_attention is not None:
             # Disable self-attention in encoder.
-            from i6_experiments.users.zeyer.experiments.exp2024_04_23_baselines.model_ext.disable_self_att import apply_disable_self_attention_
+            from i6_experiments.users.zeyer.experiments.exp2024_04_23_baselines.model_ext.disable_self_att import (
+                apply_disable_self_attention_,
+            )
 
             apply_disable_self_attention_(self.encoder, disable_encoder_self_attention)
 
@@ -643,7 +650,8 @@ class Model(rf.Module):
             self._mixup = Mixup(feature_dim=self.in_dim, opts=MixupOpts(**config.typed_value("mixup")))
 
     def _apply_weight_noise_and_dropout(self, config):
-        """``__init__``: variational noise and weight dropout on the weights (blacklisted modules and biases excluded)."""
+        """``__init__``: variational noise and weight dropout on the weights (blacklisted modules and biases
+        excluded)."""
         vn = config.typed_value("variational_noise", None)
         if vn:
             # Use some blacklist. I think the same blacklist as for weight decay is reasonable.

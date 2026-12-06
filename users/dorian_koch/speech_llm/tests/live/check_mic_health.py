@@ -23,7 +23,8 @@ keeps the page's ``/api/client_mic`` report as ``client_mic``. Checks:
 
 moshi_family venv (torch, sphn, aiohttp), CPU, ~10 s; needs ``node`` (login node: /usr/bin/node)::
 
-    ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
+    ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && \\
+        PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_mic_health.py'
 """
 
@@ -85,7 +86,13 @@ function run(x, cfg) {
     const fr = push(x.subarray(i, i + 128));
     if (fr.length) { last = w.push(fr, SR); if (w.t > 3) states[last.state] = (states[last.state] || 0) + 1; }
   }
-  return { final: last.state, states: states, activeDbfs: last.activeDbfs, clipShare: last.clipShare, summary: w.summary() };
+  return {
+      final: last.state,
+      states: states,
+      activeDbfs: last.activeDbfs,
+      clipShare: last.clipShare,
+      summary: w.summary(),
+  };
 }
 // a run of exactly 3 clipped samples straddling two 128-sample blocks
 const acc = mh.makeAccumulator(960, 0.95, 3);
@@ -217,10 +224,12 @@ def server_checks() -> None:
     )
     rec_x, live_x = asyncio.run(one_session(clipped, None))
     print(
-        f"   clean:   input_clip_share={rec_c.get('input_clip_share')} peak={rec_c.get('input_peak_dbfs')} live={live_c}"
+        f"   clean:   input_clip_share={rec_c.get('input_clip_share')} peak={rec_c.get('input_peak_dbfs')} "
+        f"live={live_c}"
     )
     print(
-        f"   clipped: input_clip_share={rec_x.get('input_clip_share')} peak={rec_x.get('input_peak_dbfs')} live={live_x}"
+        f"   clipped: input_clip_share={rec_x.get('input_clip_share')} peak={rec_x.get('input_peak_dbfs')} "
+        f"live={live_x}"
     )
     check(rec_c.get("input_clip_share") == 0.0, "3a clean speech after Opus: input_clip_share == 0")
     check((rec_x.get("input_clip_share") or 0) > 0.01, "3b clipped speech after Opus: input_clip_share > 1 %")

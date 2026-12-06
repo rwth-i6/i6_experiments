@@ -24,7 +24,8 @@ the REAL core source that re-introduces the old behaviour and must be caught:
      and with ``config.json`` written through a handle (``json.dump``) too.
 
 Run from the setup root (or a worktree view), no GPU, ~10 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_finetune_core.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_finetune_core.py
 """
 
 import inspect
@@ -118,8 +119,12 @@ def check_save_resume():
         finally:
             tl.write_checkpoint_config = real
         d4 = ck.dir(4)
-        check((d4 / "lora.safetensors").exists() and (d4 / "trainer_state.pt").exists()
-              and not (d4 / "config.json").exists(), "2a a kill before config.json: resumable, not released")  # fmt: skip
+        check(
+            (d4 / "lora.safetensors").exists()
+            and (d4 / "trainer_state.pt").exists()
+            and not (d4 / "config.json").exists(),
+            "2a a kill before config.json: resumable, not released",
+        )
         want = model.lora_A.detach().clone()
         model2 = Tiny()
         opt2 = torch.optim.AdamW([model2.lora_A], lr=1e-2)
@@ -189,8 +194,10 @@ def check_save_resume():
         )
 
     # 4. keep_last
-    for variant, what in ((fc, "4a keep_last=2 keeps two sidecars"),
-                          (core_variant("keep_last=self.keep_last, ", ""), "4b CAN FAIL: keep_last not passed on")):  # fmt: skip
+    for variant, what in (
+        (fc, "4a keep_last=2 keeps two sidecars"),
+        (core_variant("keep_last=self.keep_last, ", ""), "4b CAN FAIL: keep_last not passed on"),
+    ):
         with tempfile.TemporaryDirectory() as td:
             out = Path(td)
             model = Tiny()
@@ -208,7 +215,8 @@ def check_save_resume():
 
 
 class FakeAdapter(fc.TrainAdapter):
-    """The smallest adapter: a linear model, micro-batch i = the constant i (so the batch ids show the data position)."""
+    """The smallest adapter: a linear model, micro-batch i = the constant i (so the batch ids show the data
+    position)."""
 
     tag = "core-guard"
 
@@ -309,8 +317,8 @@ def check_resume_position():
 
 
 def legacy_ppx_lora_save(out: Path, core, opt, head, step: int, final: bool = False, *, dump: bool = False) -> None:
-    """The PersonaPlex LoRA save before the shared core (personaplex/finetune_launcher.py ``_make_save_fn``): no committed
-    check, ``config.json`` written in place last. The mutant of [6]."""
+    """The PersonaPlex LoRA save before the shared core (personaplex/finetune_launcher.py ``_make_save_fn``): no
+    committed check, ``config.json`` written in place last. The mutant of [6]."""
     import safetensors.torch as st
 
     d = out / "checkpoints" / f"checkpoint_{step:06d}" / "consolidated"
@@ -416,13 +424,28 @@ def check_launcher_lora_saves():
 
     with tempfile.TemporaryDirectory() as td:
         out, (model, head, opt) = Path(td), fresh()
-        ck = pl._checkpoints(core=model, opt=opt, tok=None, user_head=head, stream=None, is_main=True,
-                             log=lambda m: None, fsdp=False, out_dir=out, train_scope="lora", lora_rank=4,
-                             lora_scaling=2.0, user_text_delay_frames=None, trainable_names=set(), model=model)  # fmt: skip
+        ck = pl._checkpoints(
+            core=model,
+            opt=opt,
+            tok=None,
+            user_head=head,
+            stream=None,
+            is_main=True,
+            log=lambda m: None,
+            fsdp=False,
+            out_dir=out,
+            train_scope="lora",
+            lora_rank=4,
+            lora_scaling=2.0,
+            user_text_delay_frames=None,
+            trainable_names=set(),
+            model=model,
+        )
         same, ok = lora_save_scenario(ck.save, out, model, head)
         d2 = ck.dir(2)
         check({p.name for p in d2.iterdir()} == {"lora.safetensors", "user_text_head.safetensors", "trainer_state.pt",
-                                                 "config.json"}, "6a PersonaPlex: adapter + user-text head + sidecar + config")  # fmt: skip
+                                                 "config.json"}, "6a PersonaPlex: adapter + user-text head + sidecar + "
+                                                                 "config")  # fmt: skip
         check(same, "6b PersonaPlex: the repeated final save rewrites nothing (adapter, head, sidecar, config)")
         check(ok, "6c PersonaPlex: a kill while config.json is written leaves the step unreleased")
     with tempfile.TemporaryDirectory() as td:

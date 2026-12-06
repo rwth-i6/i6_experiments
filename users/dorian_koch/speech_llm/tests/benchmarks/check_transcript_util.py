@@ -1,5 +1,6 @@
-"""Guard: ONE Seamless-transcript parser (``full_duplex/transcript_util.py``) for ``moshi_family/rl/data/seamless_corpus.py``
-and ``separation/benchmark_main.py`` (external-review refactor #10, 2026-12-01).
+"""Guard: ONE Seamless-transcript parser (``full_duplex/transcript_util.py``) for
+``moshi_family/rl/data/seamless_corpus.py`` and ``separation/benchmark_main.py`` (external-review refactor #10,
+2026-12-01).
 
   [1] PARITY: the verbatim pre-refactor ``utterances_from_transcript`` (the OLD copy below) against the shared one, on
       4,000 seeded random transcript objects: missing / non-numeric / None / string-number / reversed / equal times,
@@ -8,7 +9,8 @@ and ``separation/benchmark_main.py`` (external-review refactor #10, 2026-12-01).
       (AST); ``seamless_corpus.utterances_from_transcript`` IS the shared function. CAN FAIL: a re-added copy, and a
       parser that stops skipping ``end <= start`` lines, are caught.
 
-    ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd <setup root> && PYTHONPATH=recipe/speech_llm/full_duplex python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_transcript_util.py'
+    ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd <setup root> && PYTHONPATH=recipe/speech_llm/full_duplex python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_transcript_util.py'
 """
 
 import ast

@@ -17,11 +17,12 @@ Two things are asserted here, and the second is the one that rots quietly:
 
 Since 2026-10-28 also: the line carries ``produced_at`` (when the result was last written: for a run_dir the newest
 mtime in its tree, not the dir's own, so a sink attached after the fact sorts by when the result was made, and an
-awaited item added mid-run turns READY); a failed RESULTS.jsonl append fails the task; ``read_results.py`` renders every record of the live ``RESULTS.jsonl`` (an
-unknown shape is shown flagged, never as an empty cell); and with ``--graph`` (one config load, ~2 min) every result
-output of a ``SINK_KINDS`` class in the real graph has a sink -- ``attach_result_sinks`` exists because, by
-2026-10, only MFDB and MRQA still fed the log -- and (2026-11-16) every class with a result-like output is in
-``SINK_KINDS`` or ``NOT_SINK_KINDS``: a new eval Job left out of both could never be awaited.
+awaited item added mid-run turns READY); a failed RESULTS.jsonl append fails the task; ``read_results.py`` renders every
+record of the live ``RESULTS.jsonl`` (an unknown shape is shown flagged, never as an empty cell); and with ``--graph``
+(one config load, ~2 min) every result output of a ``SINK_KINDS`` class in the real graph has a sink --
+``attach_result_sinks`` exists because, by 2026-10, only MFDB and MRQA still fed the log -- and (2026-11-16) every class
+with a result-like output is in ``SINK_KINDS`` or ``NOT_SINK_KINDS``: a new eval Job left out of both could never be
+awaited.
 
 Run from the setup root, no GPU needed:
     CUDA_HOME=/usr .venv/bin/python \\

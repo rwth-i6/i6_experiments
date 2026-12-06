@@ -36,8 +36,9 @@ Part ``graph`` (setup ``.venv``, ~2 min, one config load):
      ``ThresholdRowWeights(MonologueRows(...).out_stretch, 20, 0.3)``; a probe arm with it + the default knowledge mix
      builds. CAN FAIL: the probe without the key has no ``train_row_weights``.
 
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_row_filters.py job
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_row_filters.py graph
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_row_filters.py job CUDA_HOME=/usr
+    .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_row_filters.py graph
 """
 
 import ast
@@ -388,10 +389,11 @@ def job_part():
     }
     ck(
         len(reads) == 1
-        and all(c.get("train_row_weights") in ("train_row_weights", "la.train_row_weights") for c in calls.values()) and len(calls) == 2
+        and all(c.get("train_row_weights") in ("train_row_weights", "la.train_row_weights") for c in calls.values())
+        and len(calls) == 2
         and loss_kw.get("sample_frame_weight", "").endswith(" if train_row_weights else None"),
         "[7] main() reads train_row_weights once, passes it to both loaders; loss_step passes sample_frame_weight",
-    )  # fmt: skip
+    )
 
 
 def graph_part():

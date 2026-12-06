@@ -208,7 +208,10 @@ def main():
         with contextlib.redirect_stdout(open(os.devnull, "w")):
             nv = [nvidia_loop(d, c, f"nv{i}") for i, c in enumerate(clips)]
             nv_other = nvidia_loop(d, clips[0], "nv_other", prompt=None)
-        assert nv == ref, f"run_pairs (B=1) differs from NVIDIA's offline loop for clips {[i for i in range(len(clips)) if nv[i] != ref[i]]}"
+        assert nv == ref, (
+            "run_pairs (B=1) differs from NVIDIA's offline loop for clips "
+            f"{[i for i in range(len(clips)) if nv[i] != ref[i]]}"
+        )
         assert nv_other != ref[0], "check 0 cannot fail: the loop without the system prompt gives the same reply"
         print("[ok] 0 run_pairs at B=1 (the seam's session) == NVIDIA's released offline loop, byte for byte")
         ref_again = run(d, clips, 1, "b1_again")

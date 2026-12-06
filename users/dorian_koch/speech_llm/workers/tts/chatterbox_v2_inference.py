@@ -224,11 +224,17 @@ class Tts:
         return self.conds[key]
 
     def synth(self, items: list[dict]) -> list:
+        """Synthesize ``items`` and return float32 waves in input order.
+
+        Items run grouped by (model, cfg weight), one decoder pass per group; ``q3`` items go to the Qwen3 worker.
+        """
         out = [None] * len(items)
         # Multilingual items whose language differs from their voice prompt's may get their own guidance weight
         # (``cross_lang_cfg``; upstream's README: such output "may inherit the accent of the reference clip's language.
         # To mitigate this, set cfg_weight to 0"): one decoder pass per (model, guidance) group
-        groups = sorted({(it["model"], it.get("cfg")) for it in items}, key=lambda g: (g[0], g[1] is not None, g[1] or 0))
+        groups = sorted(
+            {(it["model"], it.get("cfg")) for it in items}, key=lambda g: (g[0], g[1] is not None, g[1] or 0)
+        )
         for kind, cfg_w in groups:
             idx = [i for i, it in enumerate(items) if it["model"] == kind and it.get("cfg") == cfg_w]
             if not idx:
@@ -245,9 +251,17 @@ class Tts:
                     out[i] = np.frombuffer(w, "<f4").astype(np.float32)
                 continue
             assert m.sr == self.sr
-            batch = [{"text": items[i].get("tts_text") or items[i]["text"], "lang": items[i]["lang"], "seed": items[i]["seed"],
-                      "spans": items[i].get("tts_spans") or items[i].get("spans"), "span_tags": items[i].get("span_tags", True),
-                      "cond": self.cond(kind, items[i]["voice"], items[i]["exaggeration"])} for i in idx]  # fmt: skip
+            batch = [
+                {
+                    "text": items[i].get("tts_text") or items[i]["text"],
+                    "lang": items[i]["lang"],
+                    "seed": items[i]["seed"],
+                    "spans": items[i].get("tts_spans") or items[i].get("spans"),
+                    "span_tags": items[i].get("span_tags", True),
+                    "cond": self.cond(kind, items[i]["voice"], items[i]["exaggeration"]),
+                }
+                for i in idx
+            ]
             wavs = self._synth(kind, m, batch, None if cfg_w is None else {**self.mtl_decode, "cfg_weight": cfg_w})
             for i, w in zip(idx, wavs):
                 out[i] = np.asarray(w, np.float32)
@@ -353,8 +367,17 @@ def plan_dialogue(raw, diag_id, cfg: dict, speaker_dir: str, seed_key=None) -> d
     for k, t in enumerate(turns[:-1]):  # an interrupted turn: the next one starts before it ends (render cuts it)
         if core.turn_cut_units(t, lang) is not None:
             gaps[k] = -grng.uniform(*ov)
-    return {"id": diag_id, "lang": lang, "turns": turns, "segs": segs, "kind": kind, "voices": voices, "exaggeration": exag,
-            "items": items, "gaps": gaps}  # fmt: skip
+    return {
+        "id": diag_id,
+        "lang": lang,
+        "turns": turns,
+        "segs": segs,
+        "kind": kind,
+        "voices": voices,
+        "exaggeration": exag,
+        "items": items,
+        "gaps": gaps,
+    }
 
 
 def process_chunk(chunk, cfg, tts: Tts, ann: Annotators, speaker_dir, id_prefix, keep_cols, stats: dict,
@@ -402,7 +425,9 @@ def process_chunk(chunk, cfg, tts: Tts, ann: Annotators, speaker_dir, id_prefix,
         if mixed:  # a mixed turn: its Russian spans stressed
             for it in {id(it): it for it, _ in mixed}.values():
                 it["tts_spans"] = [dict(sp) for sp in it["spans"]]
-            for (it, k), st in zip(mixed, stress.call("stress_many", texts=[it["spans"][k]["text"] for it, k in mixed])):
+            for (it, k), st in zip(
+                mixed, stress.call("stress_many", texts=[it["spans"][k]["text"] for it, k in mixed])
+            ):
                 it["tts_spans"][k]["text"] = st
     t0 = time.time()
     results = core.synthesize_checked(items, tts.synth, check, lambda it: core.per_lang(cfg["max_err"], it["lang"]),
@@ -423,7 +448,9 @@ def process_chunk(chunk, cfg, tts: Tts, ann: Annotators, speaker_dir, id_prefix,
             core.stats_add(stats, it["lang"], r["err"], r["attempts"], len(r["wav"]) / sr,
                            core.per_lang(cfg["max_err"], it["lang"]), r.get("pace_ok"))  # fmt: skip
         k += n
-        tracks, turn_rows, seg_rows, word_rows = core.render(p, res, sr, cfg["segment_gap"], cfg.get("loudness_dbfs", core.DEFAULT_LOUDNESS_DBFS))
+        tracks, turn_rows, seg_rows, word_rows = core.render(
+            p, res, sr, cfg["segment_gap"], cfg.get("loudness_dbfs", core.DEFAULT_LOUDNESS_DBFS)
+        )
         rows.append(make_row(p, tracks, sr, turn_rows, seg_rows, word_rows, speaker_dir, id_prefix, pt, keep_cols))
         stats["dialogues"] += 1
     for k, v in (("synth_check_s", t1 - t0), ("words_s", t2 - t1), ("write_s", time.time() - t2)):
@@ -468,7 +495,11 @@ def make_row(p, tracks, sr, turn_rows, seg_rows, word_rows, speaker_dir, id_pref
             "voice": [os.path.relpath(v, speaker_dir) for v in p["voices"].values()],
             "exaggeration": [p["exaggeration"][sp] for sp in p["voices"]],
         },
-        "tts_model": {"turbo": "chatterbox_turbo", "mtl": "chatterbox_multilingual_v3", "q3": "qwen3_tts_12hz_1.7b_base"}[p["kind"]],
+        "tts_model": {
+            "turbo": "chatterbox_turbo",
+            "mtl": "chatterbox_multilingual_v3",
+            "q3": "qwen3_tts_12hz_1.7b_base",
+        }[p["kind"]],
     }
     for c in keep_cols:
         v = (pt or {}).get(c)
@@ -554,7 +585,8 @@ def main():
     ap.add_argument("--parakeet_worker")
     ap.add_argument("--annotate_python", required=True)
     ap.add_argument("--annotate_worker", required=True)
-    ap.add_argument("--stress_python", help="Russian stress venv (ru_stress_worker.py); without it Russian is unstressed")
+    ap.add_argument("--stress_python", help="Russian stress venv (ru_stress_worker.py); without it Russian is "
+                                            "unstressed")
     ap.add_argument("--stress_worker")
     ap.add_argument("--qwen3_tts_python", help="Qwen3-TTS venv (tts_model qwen3)")
     ap.add_argument("--qwen3_tts_worker", help="qwen3_tts_worker.py")

@@ -13,14 +13,16 @@ Asserted:
 Shown failing on the graph with the 282-character MT v6 arm name.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_output_name_length.py [--graph]
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_output_name_length.py [--graph]
 """
 
 import os
 import sys
 from pathlib import Path
 
-SETUP = Path(__file__).absolute().parents[7]  # recipe/i6_experiments/users/dorian_koch/speech_llm/tests/<topic> -> setup
+# recipe/i6_experiments/users/dorian_koch/speech_llm/tests/<topic> -> setup
+SETUP = Path(__file__).absolute().parents[7]
 NAME_MAX = 255
 
 

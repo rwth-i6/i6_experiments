@@ -8,7 +8,8 @@ raises and kills the server, and the next call starts a fresh one; [2] a respons
 [3] no response within ``timeout_s`` raises; [4] a normal round trip returns the transcript. Can fail: [2] without
 the out check (the mismatched response would be returned).
 
-Run from the setup root: ``CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_asr_client.py``
+Run from the setup root: ``CUDA_HOME=/usr .venv/bin/python
+recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_asr_client.py``
 """
 
 import importlib.util

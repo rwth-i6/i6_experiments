@@ -17,7 +17,8 @@
      non-swappable while keeping the joint context's rows swappable.
 
 Recipe venv, login node, ~20 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_persona_prompts.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_persona_prompts.py
 """
 
 import json
@@ -248,7 +249,10 @@ print(f"[5] per_read attach: {len(att3)} rows carry all 3 levels as a list; uneq
 # attach step must carry that side's prompts, voice and alignments for the loader's channel swap.
 ctx2 = run(
     PodcastWindowContext(
-        train_data=tk.Path(os.path.join(tmp, "train")), dialogue_shard_dirs=dlg, window_select=RULE, with_other_side=True
+        train_data=tk.Path(os.path.join(tmp, "train")),
+        dialogue_shard_dirs=dlg,
+        window_select=RULE,
+        with_other_side=True,
     ),
     "ctx2",
 )
@@ -280,7 +284,14 @@ Dataset.from_list(
     ]
 ).save_to_disk(os.path.join(tmp, "voice_both"))
 Dataset.from_list(
-    [dict(p, prompt_set="t|t|assistant|other", text=p["text"].replace(" general ", " OTHER general ").replace(" topic ", " OTHER topic ")) for p in prows]
+    [
+        dict(
+            p,
+            prompt_set="t|t|assistant|other",
+            text=p["text"].replace(" general ", " OTHER general ").replace(" topic ", " OTHER topic "),
+        )
+        for p in prows
+    ]
     + prows
 ).save_to_disk(os.path.join(tmp, "prompts_both"))
 
@@ -321,7 +332,8 @@ for r in att6:
     assert r["alignments_other"] == fixed[twin] and r["alignments_other"] != r["alignments"]
 att6s = attach_both("att6s", other_min_words=10**6)
 assert len(att6s) == len(train) and not any(att6s["other_ok"]), "a too-short other side must not be swappable"
-print(f"[6] other side: {len(ctx2)} windows == the converter's opposite-channel rows; attach carries its prompts, voice, alignments; short sides are not swappable")
+print(f"[6] other side: {len(ctx2)} windows == the converter's opposite-channel rows; attach carries its prompts, "
+      "voice, alignments; short sides are not swappable")
 # ---- 7 ----
 # PersonaPromptGen(sides=("assistant", "other")): ONE job writes both prompt sets, each from ITS OWN
 # channel's words. The LLM is replaced by a stub that echoes a tag of the transcript it was shown, so
@@ -338,7 +350,9 @@ class _StubCompletions:
     def create(self, *, messages, **_kw):
         words = messages[0]["content"].split()
         tag = next((w for w in words if w[:1] in "ab" and "_" in w), "none").split("_")[0]
-        body = json.dumps({"general": f"Talk about {tag}.", "topic": f"Discuss {tag} calmly.", "detailed": f"Discuss {tag} in depth."})
+        body = json.dumps(
+            {"general": f"Talk about {tag}.", "topic": f"Discuss {tag} calmly.", "detailed": f"Discuss {tag} in depth."}
+        )
         return types.SimpleNamespace(choices=[types.SimpleNamespace(message=types.SimpleNamespace(content=body))])
 
 
@@ -349,7 +363,9 @@ class _StubClient:
 
 pp.vllm_server = lambda _name: contextlib.nullcontext("http://stub")
 openai.OpenAI = _StubClient
-g = pp.PersonaPromptGen(context_data=tk.Path(os.path.join(tmp, "ctx")), input_view="assistant", sides=("assistant", "other"))
+g = pp.PersonaPromptGen(
+    context_data=tk.Path(os.path.join(tmp, "ctx")), input_view="assistant", sides=("assistant", "other")
+)
 g.out_summary = tk.Path(os.path.join(tmp, "gen_summary.json"))
 gen = run(g, "gen_both")
 assert g.prompt_set_for("assistant") == g.prompt_set and g.prompt_set_for("other") == g.prompt_set + "|other"
@@ -365,9 +381,15 @@ for rid, ch in chan.items():
     assert a_gen.endswith(f"Talk about {ch}0.") or a_gen.endswith(f"Talk about {ch}{rid[2]}."), (rid, a_gen)
     assert o_gen.endswith(f"about {oth}{rid[2]}."), (rid, o_gen)
 single = pp.PersonaPromptGen(context_data=tk.Path(os.path.join(tmp, "ctx")), input_view="assistant")
-assert single._sis_hash() == pp.PersonaPromptGen(context_data=tk.Path(os.path.join(tmp, "ctx")), input_view="assistant", sides=("assistant",))._sis_hash()
+assert (
+    single._sis_hash()
+    == pp.PersonaPromptGen(
+        context_data=tk.Path(os.path.join(tmp, "ctx")), input_view="assistant", sides=("assistant",)
+    )._sis_hash()
+)
 assert single._sis_hash() != g._sis_hash()
-print(f"[7] two-sided prompt job: {len(ctx)} windows x 2 sides, each side from its own channel; the default keeps its hash")
+print(f"[7] two-sided prompt job: {len(ctx)} windows x 2 sides, each side from its own channel; the default keeps its "
+      "hash")
 _old_instr = pp.PROMPT_SPECS["persona_v1"]["instruction"]
 pp.PROMPT_SPECS["persona_v1"]["instruction"] = _old_instr + " Be brief."
 edited = pp.PersonaPromptGen(context_data=tk.Path(os.path.join(tmp, "ctx")), input_view="assistant")

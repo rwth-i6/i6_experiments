@@ -211,8 +211,14 @@ print(f"[3] list-valued prompt: drawn per read, {counts} of {N_READS} reads over
 # the stored row built with the channels exchanged: prefix from the other side's prompt + voice, and a
 # dialogue part equal to build_codes_stored(user codes, assistant codes, other alignments).
 voice_o = (voice + 7) % 2048
-al_o = [{"text": w, "start": 1.1 + i * 0.9, "end": 1.5 + i * 0.9, "speaker": "assistant"} for i, w in enumerate("now the other side talks for a while".split())]
-p_a, p_o = "You enjoy having a good conversation. Talk about foxes.", "You enjoy having a good conversation. Talk about the weather and the long drive home."
+al_o = [
+    {"text": w, "start": 1.1 + i * 0.9, "end": 1.5 + i * 0.9, "speaker": "assistant"}
+    for i, w in enumerate("now the other side talks for a while".split())
+]
+p_a, p_o = (
+    "You enjoy having a good conversation. Talk about foxes.",
+    "You enjoy having a good conversation. Talk about the weather and the long drive home.",
+)
 
 
 def swap_row(ok):
@@ -234,7 +240,9 @@ dlg_o, _ = mtok.build_codes_stored(cu, ca, al_o)
 def count_swaps(ok, swap, n_reads):
     d = tempfile.mkdtemp(prefix="check_ppx_swap_")
     Dataset.from_list([swap_row(ok)]).save_to_disk(d)
-    it = build_data_loader(d, tok, batch_size=1, seed=0, system_prompt_key="context", voice_codes_key="voice_codes", swap_channels=swap)
+    it = build_data_loader(
+        d, tok, batch_size=1, seed=0, system_prompt_key="context", voice_codes_key="voice_codes", swap_channels=swap
+    )
     k = 0
     for _ in range(n_reads):
         c, _m = next(it)
@@ -243,7 +251,9 @@ def count_swaps(ok, swap, n_reads):
             assert torch.equal(c[:, want_o.shape[1] :], dlg_o), "swapped read: dialogue != channels exchanged"
             k += 1
         else:
-            assert torch.equal(c[:, : want_a.shape[1]], want_a) and torch.equal(c[:, want_a.shape[1] :], dlg_a), "unswapped read differs from the stored row"
+            assert torch.equal(c[:, : want_a.shape[1]], want_a) and torch.equal(c[:, want_a.shape[1] :], dlg_a), (
+                "unswapped read differs from the stored row"
+            )
     return k
 
 
@@ -251,7 +261,8 @@ n_sw = count_swaps(True, True, 200)
 assert 0.38 < n_sw / 200 < 0.62, f"swap rate {n_sw}/200 is not ~1/2"
 assert count_swaps(True, False, 40) == 0, "swap_channels=False swapped"
 assert count_swaps(False, True, 40) == 0, "a row with other_ok=False was swapped"
-print(f"[4] swap_channels: {n_sw}/200 reads used the other side (prompt, voice, codes, alignments); never when off or other_ok=False")
+print(f"[4] swap_channels: {n_sw}/200 reads used the other side (prompt, voice, codes, alignments); never when off or "
+      "other_ok=False")
 
 # ---- 5. persona text is ASCII-normalised on every path that tokenizes it ------------------------
 import glob  # noqa: E402
@@ -267,7 +278,10 @@ fancy = (
     "You enjoy having a good conversation. Have a laid\u2011back chat about \u201clow\u2011tech\u201d "
     "farming\u2014and why it\u2019s worth it\u2026 You\u2019re 45\u201350\u00a0years old."
 )
-plain = "You enjoy having a good conversation. Have a laid-back chat about \"low-tech\" farming - and why it's worth it... You're 45-50 years old."
+plain = (
+    "You enjoy having a good conversation. Have a laid-back chat about \"low-tech\" farming - and why it's worth it... "
+    "You're 45-50 years old."
+)
 assert components.normalize_prompt_text(fancy) == plain, components.normalize_prompt_text(fancy)
 assert components.normalize_prompt_text(plain) == plain, "ASCII text must pass through unchanged"
 spm = tok.text_tok

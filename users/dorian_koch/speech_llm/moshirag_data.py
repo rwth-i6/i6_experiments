@@ -114,7 +114,8 @@ _SAMPLE = [
         "question": "What is the capital of Australia?",
         "lead": "Let me think for a second.",
         "body": "The capital of Australia is Canberra, not Sydney as many assume.",
-        "reference": "Canberra is the capital city of Australia, chosen as a compromise between Sydney and Melbourne in 1908.",
+        "reference": "Canberra is the capital city of Australia, chosen as a compromise between Sydney and Melbourne "
+                     "in 1908.",
     },
     {
         "question": "How tall is Mount Kilimanjaro?",

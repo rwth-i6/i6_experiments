@@ -2,13 +2,14 @@
 
 Why (duplication audit item 7f, 2026-10-12: everything uses >= 1 word): eval ``spoke`` counted whitespace
 tokens (``evalstats.n_words`` / ``read_benchmarks.py``), the RL length term counts ``[A-Za-z0-9']+`` runs
-(``moshi_family/rl/rewards/knowledge_reward.count_words``). Over 244,526 saved replies, 142 had >= 1 whitespace token but 0
-regex words -- all punctuation ('... ... ...', '--') or non-Latin-only Whisper output ('ご視聴ありがとうございました',
-'Продолжение следует...'), none judged correct -- so the ledger called them "spoke". Now ``evalstats.n_words`` is a
-a standalone COPY of ``text_scoring.count_words`` (evalstats is a single file synced next to ``read_benchmarks.py``: it
-imports nothing of the recipe; ``check_text_metrics.py`` AST-pins the copies to ``text_scoring``), and every analysis
-caller goes through ``evalstats.spoke`` / ``n_words`` at >= 1 word. (2026-12-01: the trainer, the prompt filter and MRQA's
-``spoke`` ARE ``text_scoring.count_words``; [1] pins the pattern in all of them.)
+(``moshi_family/rl/rewards/knowledge_reward.count_words``). Over 244,526 saved replies, 142 had >= 1 whitespace token
+but 0 regex words -- all punctuation ('... ... ...', '--') or non-Latin-only Whisper output
+('ご視聴ありがとうございました', 'Продолжение следует...'), none judged correct -- so the ledger called them "spoke".
+Now ``evalstats.n_words`` is a a standalone COPY of ``text_scoring.count_words`` (evalstats is a single file synced next
+to ``read_benchmarks.py``: it imports nothing of the recipe; ``check_text_metrics.py`` AST-pins the copies to
+``text_scoring``), and every analysis caller goes through ``evalstats.spoke`` / ``n_words`` at >= 1 word. (2026-12-01:
+the trainer, the prompt filter and
+MRQA's ``spoke`` ARE ``text_scoring.count_words``; [1] pins the pattern in all of them.)
 
   [1] parity: ``knowledge_reward.count_words`` (imported for real), ``evalstats.n_words`` and
       ``instruct_prompts.n_words`` (prompt filter: its source must BE ``text_scoring.count_words``, importing it needs
@@ -22,15 +23,16 @@ caller goes through ``evalstats.spoke`` / ``n_words`` at >= 1 word. (2026-12-01:
       ``spoke`` name imports evalstats (``SPOKE_OK`` lists the deliberate non-reply uses).
 
 Out of scope on purpose (different measures, kept): echo/WER ``words`` (lowercase + strip, a word SEQUENCE for WER),
-MRQA's ``n_empty`` (upstream evaluator: non-empty text; its ``spoke`` uses the shared rule, pinned in [1]), the in-loop probe's ``coherence_stats`` (a logged time series),
-corpus / prompt / self-play-rate word counts.
+MRQA's ``n_empty`` (upstream evaluator: non-empty text; its ``spoke`` uses the shared rule, pinned in [1]), the in-loop
+probe's ``coherence_stats`` (a logged time series), corpus / prompt / self-play-rate word counts.
 
 CAN FAIL: ``--selftest`` mutates the sandbox copies (never the real files) and requires a flag for each: evalstats
-back to ``str.split``; ``text_scoring``'s regex drifts to ``[A-Za-z0-9]+``; ``read_benchmarks.conditioned`` counts its own
-``len(reply.split())``; ``cond_acc.py`` gets a private ``len(i["reply"].split())``.
+back to ``str.split``; ``text_scoring``'s regex drifts to ``[A-Za-z0-9]+``; ``read_benchmarks.conditioned`` counts its
+own ``len(reply.split())``; ``cond_acc.py`` gets a private ``len(i["reply"].split())``.
 
 Run from the setup root, no GPU, ~5 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_spoke_words.py [--selftest]
+    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_spoke_words.py
+    [--selftest]
 """
 
 import ast
@@ -305,7 +307,8 @@ def main():
             mutate(root / rel, old, new)
             got = run_all(root)
         print(
-            f"  mutant {label:<32} {'CAUGHT' if got else 'MISSED'} ({len(got)} flags; first: {got[0][:110] if got else '-'})"
+            f"  mutant {label:<32} {'CAUGHT' if got else 'MISSED'} ({len(got)} flags; first: "
+            f"{got[0][:110] if got else '-'})"
         )
         bad += not got
     print(f"selftest: {len(mutants) - bad}/{len(mutants)} mutants caught")

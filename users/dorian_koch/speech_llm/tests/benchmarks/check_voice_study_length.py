@@ -12,14 +12,15 @@ rows' stored ``voice_codes`` (``PersonaPlexVoiceEmbeddings(codes=...)``); wav vo
   2. REAL DATA. ``stored_voice`` on the real v6 ``KnowledgeDialogueCodes`` dataset is ``[8, 50]`` = its summary's
      ``voice_n_frames`` = ``TRAIN_VOICE_SEC`` * 12.5, and ``TRAIN_VOICE_SEC`` == the ``voice_sec`` default of
      ``VoicePromptCodes`` and ``KnowledgeDialogueCodes``; the study's wav voices pass ``assert_wav_voice_lengths``;
-     every non-NVIDIA voice is in exactly one of ``VOICE_WAVS`` (length-checked) and ``VOICE_CODES``; once ``voice_sensitivity/voices_codes`` exists its
-     ``know.pt`` has 49 embeddings.
+     every non-NVIDIA voice is in exactly one of ``VOICE_WAVS`` (length-checked) and ``VOICE_CODES``; once
+     ``voice_sensitivity/voices_codes`` exists its ``know.pt`` has 49 embeddings.
   3. CAN FAIL. (a) ``know`` declared as its wav again -> ``assert_wav_voice_lengths`` raises (208 > 50 frames);
      (b) a ``set_voice_codes`` that drops the last frame -> ``embed`` raises; (c) a ``stored_voice`` that takes row 0
      without comparing rows -> the mixed dataset is not caught (check 1 fails).
 
 Setup .venv, CPU, ~1 min (from the setup root):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_voice_study_length.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_voice_study_length.py
 """
 
 import copy

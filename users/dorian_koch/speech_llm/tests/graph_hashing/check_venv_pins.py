@@ -7,7 +7,8 @@ with no marker (``whisper_venv`` was unpinned until 2026-10-29). Checks, for eac
 group passes a constraints file (``-c``, which must exist) or pins every requirement with ``==``. Can fail: the
 pre-2026-10-29 ``whisper_venv`` package list is flagged.
 
-Run from the setup root: ``CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_venv_pins.py``
+Run from the setup root: ``CUDA_HOME=/usr .venv/bin/python
+recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_venv_pins.py``
 """
 
 import os

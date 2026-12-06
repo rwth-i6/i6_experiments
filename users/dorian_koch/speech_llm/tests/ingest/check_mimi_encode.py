@@ -89,7 +89,8 @@ chk_fb = (chk[0, 0, :F] == fb[0, :F]).mean()
 assert chk_whole < 0.9 and chk_fb < 0.9, (chk_whole, chk_fb)  # far below [1]/[2]
 print(f"[4] historical chunked mode fails: {chk_whole:.3f} vs one offline encode, {chk_fb:.3f} vs frame-by-frame")
 print(
-    f"[5] time for {F / 12.5:.0f} s x 2 channels on CPU: offline {t_off:.1f} s, chunked {t_chk:.1f} s ({t_off / t_chk:.2f}x)"
+    f"[5] time for {F / 12.5:.0f} s x 2 channels on CPU: offline {t_off:.1f} s, chunked {t_chk:.1f} s "
+    f"({t_off / t_chk:.2f}x)"
 )
 
 
@@ -131,7 +132,8 @@ assert tail.shape == ref.shape and torch.equal(tail, ref), (
     int((tail != ref).any(0).sum()) if tail.shape == ref.shape else None,
 )
 print(
-    f"[6] RolloutGenerator._silence_tail_codes == the PCM path's per-frame encode of the same silence ({ref.shape[1]} frames, bit-identical)"
+    f"[6] RolloutGenerator._silence_tail_codes == the PCM path's per-frame encode of the same silence ({ref.shape[1]} "
+    "frames, bit-identical)"
 )
 old_tail, ref = _tail_vs_pcm_path(_old_silence_tail_codes)
 n_bad = int((old_tail[:, : ref.shape[1]] != ref).any(0).sum())

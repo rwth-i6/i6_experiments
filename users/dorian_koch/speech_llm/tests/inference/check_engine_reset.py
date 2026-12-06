@@ -318,7 +318,10 @@ def check_moshi_upstream_loop():
         out = []
         for g in groups:
             torch.manual_seed(seed)
-            out += [(x.text_ids.tolist(), x.pcm) for x in reply_batch(MoshiDuplex(m, **kw), g, protocol=moshi_protocol(False))]
+            out += [
+                (x.text_ids.tolist(), x.pcm)
+                for x in reply_batch(MoshiDuplex(m, **kw), g, protocol=moshi_protocol(False))
+            ]
         return out
 
     ref = upstream(3)

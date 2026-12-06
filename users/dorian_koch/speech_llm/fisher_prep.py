@@ -643,11 +643,11 @@ class FisherToMoshiTrainData(Job):
 
 
 class FisherTwoSidedCalls(Job):
-    """The Fisher calls of a two-sided corpus (worker ``moshi_family/ingest/fisher_twosided_main.py`` ``select``): every call
-    with both channels at 8 kHz, an LDC transcript and at least ``min_call_s``, not in any of ``exclude``; ``hours`` 0 =
-    all of them sorted by call id (the full corpus), else sorted, permuted with ``seed`` and taken until ``hours``.
-    ``out_calls``: call ids, ``.sph`` / transcript paths relative to the corpus roots, durations. CPU, ~7 min with
-    exclusions (their id columns). Hashed: every argument (the corpus paths hash-pinned, as
+    """The Fisher calls of a two-sided corpus (worker ``moshi_family/ingest/fisher_twosided_main.py`` ``select``): every
+    call with both channels at 8 kHz, an LDC transcript and at least ``min_call_s``, not in any of ``exclude``;
+    ``hours`` 0 = all of them sorted by call id (the full corpus), else sorted, permuted with ``seed`` and taken until
+    ``hours``. ``out_calls``: call ids, ``.sph`` / transcript paths relative to the corpus roots, durations. CPU, ~7 min
+    with exclusions (their id columns). Hashed: every argument (the corpus paths hash-pinned, as
     ``training_corpora.fisher_path``)."""
 
     def __init__(self, *, sph_dirs: list[tk.Path], transcript_dirs: list[tk.Path], exclude: list[tk.Path] = (),
@@ -681,8 +681,8 @@ def _fisher_worker() -> str:
 class FisherTwoSidedCodes(Job):
     """One shard of a ``FisherTwoSidedCalls`` list (``calls[shard::num_shards]``) -> one two-sided Mimi codes row per
     whole call (the conversation-prefix / recorded-partner corpus layout: both channels' codes, both sides' words).
-    Worker ``moshi_family/ingest/fisher_twosided_main.py`` (its docstring: Parakeet word timings over the LDC transcript's
-    segments, the offline encode).
+    Worker ``moshi_family/ingest/fisher_twosided_main.py`` (its docstring: Parakeet word timings over the LDC
+    transcript's segments, the offline encode).
 
     Tasks: ``words`` (GPU, the NeMo venv ``asr_python``), ``codes`` (GPU, ``mimi_python``), each resuming per call
     (atomic per-call records). Measured 2026-12-02 on an H100: ~4.5 s Parakeet + ~3.4 s Mimi per call. LDC-licensed
@@ -757,12 +757,23 @@ class FisherTwoSidedCodes(Job):
         run_worker_script(
             self.asr_python.get(),
             _fisher_worker(),
-            ["words", *self._common(),
-             "--parakeet_worker", os.path.join(moshi_family_lib_parent(), "moshi_family", "rl", "asr", "parakeet_worker.py"),
-             "--model", self.asr_model, "--batch", self.asr_batch, "--out", self.out_words.get_path(), "--work", "words_work"],
+            [
+                "words",
+                *self._common(),
+                "--parakeet_worker",
+                os.path.join(moshi_family_lib_parent(), "moshi_family", "rl", "asr", "parakeet_worker.py"),
+                "--model",
+                self.asr_model,
+                "--batch",
+                self.asr_batch,
+                "--out",
+                self.out_words.get_path(),
+                "--work",
+                "words_work",
+            ],
             log_label="Fisher two-sided words (Parakeet)",
             env_hook=no_pythonpath,
-        )  # fmt: skip
+        )
 
     def codes(self):
         from i6_experiments.users.dorian_koch.speech_llm.common import moshi_pythonpath, run_worker_script
@@ -789,7 +800,8 @@ class FisherTwoSidedSlice(Job):
         src = getattr(calls, "creator", None)
         if isinstance(src, FisherTwoSidedCalls) and (float(min_call_s) < src.min_call_s or src.exclude or src.hours):
             raise ValueError(
-                f"FisherTwoSidedSlice: min_call_s {min_call_s} below the manifest's {src.min_call_s}, or the manifest is "
+                f"FisherTwoSidedSlice: min_call_s {min_call_s} below the manifest's {src.min_call_s}, or the manifest "
+                "is "
                 f"not the full corpus (exclude / hours set): calls eligible for the slice would be missing"
             )
         self.calls, self.datasets, self.exclude = calls, list(datasets), list(exclude)

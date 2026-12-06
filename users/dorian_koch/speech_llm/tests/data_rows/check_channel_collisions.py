@@ -211,7 +211,8 @@ assert cc["n_dropped"] == 1 and abs(cc["dropped_hours"] - round(dropped_sec / 36
 assert sum_on["filters"]["drop_channel_collisions"] is True and sum_on["n_dialogues"] == 1, sum_on
 print(
     f"[3] real slicer: off -> {len(rows_off)} rows (collided one kept, reported {sum_off['channel_collisions']['n']}); "
-    f"on -> {len(rows_on)} row, dropped {cc['n_dropped']} ({dropped_sec:.1f} s, share {cc['dropped_share_of_dialogue_time']:.0%}), "
+    f"on -> {len(rows_on)} row, dropped {cc['n_dropped']} ({dropped_sec:.1f} s, share "
+    f"{cc['dropped_share_of_dialogue_time']:.0%}), "
     "recorded in rejected.jsonl"
 )
 

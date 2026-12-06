@@ -4,8 +4,8 @@ stratified in-batch share, without disturbing the JRE rows (ablation ab_epad1_kn
 WHY. A knowledge row that reached the loader without its voice / role prompt, with its answer planted over the
 question (Whisper's stretched word 0), swapped onto the TTS questioner's channel, or mixed at a share that only
 holds in expectation would train fine and look fine in a loss curve. So everything runs through the real worker
-(``moshi_family.corpora.knowledge_codes``, CPU) on real rows of the v6 corpus and the real ``build_knowledge_mix_loader``
-on p3's corpus (what ab_epad1 trains on):
+(``moshi_family.corpora.knowledge_codes``, CPU) on real rows of the v6 corpus and the real
+``build_knowledge_mix_loader`` on p3's corpus (what ab_epad1 trains on):
 
   1. SCHEDULE. ``stratified_share_count(0.3, 8, i)`` is 2 or 3 for every batch, 2,400 of 8,000 rows over the
      1000 steps, the running share exactly 0.3 at every multiple of 5 batches and never more than 1/(8n) below.
@@ -23,10 +23,11 @@ on p3's corpus (what ab_epad1 trains on):
      with the mix built at seed 1 differs; the coin mixer misses the schedule.
   4. RESUME. ``skip_batches=4`` yields the dialogue codes of the fresh loader's batch 4 onwards (both corpora).
   5. LAUNCHER. reads knowledge_data / knowledge_share unconditionally and routes them to the mix loader.
-  6. CONCAT (ab_epad1_know30_concat, 2026-09-25; ``moshi_family.corpora.knowledge_concat``), on the REAL v6 codes corpus:
-     the meta worker (the job's command) on all 60,000 rows (every row usable, filler = offline Mimi silence 1316);
-     the planner over the run's 2,400 knowledge items (dialogues per item, junction kinds, gap lengths, rows = know30's
-     stream in order, NO row repeated, knowledge hours vs know30); the mixed loader with the concat stream: per-batch
+  6. CONCAT (ab_epad1_know30_concat, 2026-09-25; ``moshi_family.corpora.knowledge_concat``), on the REAL v6 codes
+     corpus: the meta worker (the job's command) on all 60,000 rows (every row usable, filler = offline Mimi silence
+     1316); the planner over the run's 2,400 knowledge items (dialogues per item, junction kinds, gap lengths, rows =
+     know30's stream in order, NO row repeated, knowledge hours vs know30); the mixed loader with the concat stream:
+     per-batch
      counts == the schedule, the prompt appears ONCE (prefix == hybrid prompt; no voice block / SINE frame / prompt
      text after it), every frame of both channels == exactly its planned row frame or the silence filler
      (junctions), each piece's text == that dialogue's own text row shifted by its frame offset (alignments shifted
@@ -126,7 +127,8 @@ ok_coin, msg_coin = schedule_ok(coin)
 ck(not ok_coin, "CAN FAIL: a per-read coin misses the schedule", msg_coin)
 naive = [int(np.floor(0.3 * B * n)) for n in range(1001)]
 print(
-    f"  (float floor(0.3*8*n) differs from the exact total at {sum(naive[n] != stratified_share_total(SHARE, B, n) for n in range(1001))} of 1001 n)"
+    "  (float floor(0.3*8*n) differs from the exact total at "
+    f"{sum(naive[n] != stratified_share_total(SHARE, B, n) for n in range(1001))} of 1001 n)"
 )
 
 print("[2] worker: knowledge_codes on 16 real v6 rows (CPU)")
@@ -141,9 +143,26 @@ for name, n in SLICES.items():
     src[name] = read_arrow_table(d)
 out = os.path.join(tmp, "out", "dataset")
 env = dict(os.environ, PYTHONPATH=os.pathsep.join([LIB, os.path.join(SETUP, "recipe")]))
-cmd = [sys.executable, "-m", "moshi_family.corpora.knowledge_codes", "--out", out, "--voice_wav", VOICE, "--system_prompt", QA_ROLE,
-       "--loudness_norm", json.dumps(LOUDNESS), "--device", "cpu", "--workers", "2",
-       "--progress", os.path.join(tmp, "progress.json"), *specs]  # fmt: skip
+cmd = [
+    sys.executable,
+    "-m",
+    "moshi_family.corpora.knowledge_codes",
+    "--out",
+    out,
+    "--voice_wav",
+    VOICE,
+    "--system_prompt",
+    QA_ROLE,
+    "--loudness_norm",
+    json.dumps(LOUDNESS),
+    "--device",
+    "cpu",
+    "--workers",
+    "2",
+    "--progress",
+    os.path.join(tmp, "progress.json"),
+    *specs,
+]
 r = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
 print("\n".join("    " + ln for ln in (r.stdout + r.stderr).strip().splitlines()[-4:]))
 ck(r.returncode == 0, "worker exit 0")
@@ -394,7 +413,8 @@ know_frames_concat = sum(pl.n_frames for pl in plans)
 know_frames_k30 = int(sum(meta.n_frames[k30_order[:N_ITEMS]]))
 print(
     f"    knowledge dialogue frames over the run: concat {know_frames_concat} ({know_frames_concat / FR / 3600:.1f} h) "
-    f"vs know30 {know_frames_k30} ({know_frames_k30 / FR / 3600:.1f} h); items {np.mean([pl.n_frames for pl in plans]) / FR:.1f} s mean"
+    f"vs know30 {know_frames_k30} ({know_frames_k30 / FR / 3600:.1f} h); items "
+    f"{np.mean([pl.n_frames for pl in plans]) / FR:.1f} s mean"
 )
 
 print("  [6c] mixed loader with the concat stream (p3 + v6 codes, ab_epad1's knobs)")
@@ -554,7 +574,8 @@ jf = sum(int(m.sum()) for c, m in jre_c)
 kf30 = sum(int(m.sum()) for c, m in know_items)
 jf30 = sum(int(m.sum()) for c, m in jre_items)
 print(
-    f"    supervised knowledge frame share, first {N_BATCH} batches: concat {kf / (kf + jf):.3f} vs know30 (worker rows) {kf30 / (kf30 + jf30):.3f}"
+    f"    supervised knowledge frame share, first {N_BATCH} batches: concat {kf / (kf + jf):.3f} vs know30 (worker "
+    f"rows) {kf30 / (kf30 + jf30):.3f}"
 )
 
 print("  [6d] CAN FAIL: alignments not shifted (shift_onset = identity)")
@@ -671,11 +692,13 @@ for pl in plans_b[:64]:
     n_asm += 1
 ck(n_asm == 64, "barge: 64 items assemble (every frame claimed exactly once)")
 print(
-    f"    old default (lead rule) for contrast: barge-in at {np.mean(barge_stats(plans)['fracs']):.3f} of the answer on average"
+    f"    old default (lead rule) for contrast: barge-in at {np.mean(barge_stats(plans)['fracs']):.3f} of the answer "
+    "on average"
 )
 st_mut = barge_stats(plan_run(kc.ConcatCfg.from_dict({**SCHEME, "barge_prob": 1.0})))
 fm = st_mut["fracs"]
-ck(not (fm.min() >= lo - 1e-9 and fm.max() <= hi + 1e-9), "CAN FAIL: the old lead rule at barge_prob 1 fails the position check",
+ck(not (fm.min() >= lo - 1e-9 and fm.max() <= hi + 1e-9), "CAN FAIL: the old lead rule at barge_prob 1 fails the "
+                                                          "position check",
    f"{fm.min():.3f}-{fm.max():.3f}")  # fmt: skip
 
 print("  [6e] launcher")

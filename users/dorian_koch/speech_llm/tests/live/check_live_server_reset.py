@@ -18,7 +18,8 @@ on a tiny random PersonaPlex LM (real LMModel + LMGen, greedy, float64):
      it) and the last equals a fresh JRE session. CAN FAIL: an adapter that keeps the override violates it.
 
 moshi_family venv, CPU, seconds (no checkpoint download):
-    ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && PYTHONPATH=recipe/speech_llm/full_duplex:recipe \
+    ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && \
+        PYTHONPATH=recipe/speech_llm/full_duplex:recipe \
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_live_server_reset.py'
 """
 
@@ -108,7 +109,12 @@ def make_core(cls=PersonaPlexDuplex, reset=True):
     if not reset:
         g.reset_streaming = lambda *a, **k: None
     model = types.SimpleNamespace(
-        lm_gen=g, mimi=_NoMimi(), other_mimi=_NoMimi(), text_tokenizer=_Tok(), sample_rate=24000, device=torch.device("cpu")
+        lm_gen=g,
+        mimi=_NoMimi(),
+        other_mimi=_NoMimi(),
+        text_tokenizer=_Tok(),
+        sample_rate=24000,
+        device=torch.device("cpu"),
     )
     return cls(model, jre_voices=JRE)
 

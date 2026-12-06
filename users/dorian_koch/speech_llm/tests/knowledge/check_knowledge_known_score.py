@@ -12,8 +12,9 @@ the real row reader and the real join; only the 7B forward is replaced (CPU):
      template is the row's slice. CAN FAIL: joining on the text of the first turn only leaves rows ambiguous.
   2. LOCATE, on 12 rows of every template: every "ok" row's located tokens decode to the matched answer phrase (space-
      insensitive: the ASR stream drops apostrophes and hyphens), the phrase's distinctive words (>= 4 letters) are in an
-     ASSISTANT turn (the stream is ASR: digits, "Dr"), and no user turn says it first; the ``socratic`` / ``qa_user_guesses`` templates are
-     mostly ``user_says_first`` and ``qa_direct`` / ``casual_brief`` mostly ``ok`` (non-vacuous both ways).
+     ASSISTANT turn (the stream is ASR: digits, "Dr"), and no user turn says it first; the ``socratic`` /
+     ``qa_user_guesses`` templates are mostly ``user_says_first`` and ``qa_direct`` / ``casual_brief`` mostly ``ok``
+     (non-vacuous both ways).
   3. SCORE through the real ``main()`` with a stub loss step: per frame the text CE is ``c_row`` (a per-row constant,
      1 of 8 levels) where the text token is the row's ORIGINAL token, else 5.0. So an "ok" row's score must be exactly
      ``-c_row`` whatever its answer length (length-normalised), the control's answer-swapped copies must score ~-5

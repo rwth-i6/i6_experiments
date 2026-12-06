@@ -18,7 +18,8 @@ draw and every augmented sample is unchanged, and it never waits for the copy.
     order swapped.
 
 Run from the setup root (or a worktree view), no GPU:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_noise_pool_lazy.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_noise_pool_lazy.py
 """
 
 import atexit
@@ -588,8 +589,11 @@ def check_real_pool() -> None:
     opened = time.time() - t0
     mm = tdc.NoisePool(REAL_POOL, SR, stage=False)
     ids = np.random.default_rng(20261204).choice(len(mm), 300, replace=False)
-    ok("[1] real DNS pool: clip count and every clip's length == the arrow column's",
-       len(lazy) == len(mm) and np.array_equal(lazy.lengths(), mm.lengths()), f"({len(mm)} clips, open {opened:.1f} s)")  # fmt: skip
+    ok(
+        "[1] real DNS pool: clip count and every clip's length == the arrow column's",
+        len(lazy) == len(mm) and np.array_equal(lazy.lengths(), mm.lengths()),
+        f"({len(mm)} clips, open {opened:.1f} s)",
+    )
     ok("[1] real DNS pool: 300 seeded clips identical (lazy pread vs memory map)",
        all(np.array_equal(lazy[int(i)], mm[int(i)]) for i in ids)
        and len(set(lazy._lazy._fid[ids].tolist())) == len(lazy._lazy.files))  # fmt: skip

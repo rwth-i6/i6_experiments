@@ -1,4 +1,5 @@
-"""Guard: the POLICY_2026_10_30 / RL2_POLICY_2026_10_30 default (``stable_softmax``) reaches new arms and no existing arm.
+"""Guard: the POLICY_2026_10_30 / RL2_POLICY_2026_10_30 default (``stable_softmax``) reaches new arms and no existing
+arm.
 
 ``stable_softmax`` (exact CE / log-softmax / KL gradients, ``moshi_family.stable_softmax``; guard
 ``check_stable_softmax.py``) is a launcher config key, hashed, so it is dated:
@@ -10,7 +11,8 @@
   [3] CAN FAIL: the same arms at 10-29 / rl2-2026-10-29 get no key and render none.
 
 Run from the setup root (~2 min, one config load, no GPU):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_2026_10_30.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_2026_10_30.py
 """
 
 import logging

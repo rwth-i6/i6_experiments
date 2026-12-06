@@ -212,7 +212,8 @@ STUBBORN = textwrap.dedent(
     if "--fail" in sys.argv:
         time.sleep(5)  # the other worker has started its child by now
         sys.exit(3)
-    child = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(120)"])
+    child = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, \
+signal.SIG_IGN); time.sleep(120)"])
     with open(sys.argv[sys.argv.index("--pidfile") + 1], "w") as f:
         f.write(str(child.pid))
     time.sleep(120)
@@ -297,7 +298,8 @@ POLITE = textwrap.dedent(
         time.sleep(5)
         sys.exit(3)
     # this worker dies of SIGTERM, its child ignores it
-    child = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(120)"])
+    child = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, \
+signal.SIG_IGN); time.sleep(120)"])
     with open(sys.argv[sys.argv.index("--pidfile") + 1], "w") as f:
         f.write(str(child.pid))
     time.sleep(120)
@@ -361,7 +363,8 @@ def check_fanout_cleanup_edges(tmp):
         "import os, sys\n"
         f"sys.path[:0] = [{str(SETUP / 'recipe')!r}, {str(SETUP / 'recipe' / 'sisyphus')!r}]\n"
         "from i6_experiments.users.dorian_koch.speech_llm import common\n"
-        f"w = [([sys.executable, {str(script)!r}, '--pidfile', p], dict(os.environ)) for p in {json.dumps([str(p) for p in pid_c])}]\n"
+        f"w = [([sys.executable, {str(script)!r}, '--pidfile', p], dict(os.environ)) for p in "
+        f"{json.dumps([str(p) for p in pid_c])}]\n"
         "common.run_cmds_per_gpu(w, log_label='term', worker_cwd=False, poll_s=0.5)\n"
     )
     p = subprocess.Popen([sys.executable, str(parent)], cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -616,7 +619,10 @@ def check_training_ranks():
     # The read lives in ``declared_train_gpus`` since i6 c2c651562 (2026-09-29; it was inline in launch_training).
     assert "declared = declared_train_gpus(job)" in inspect.getsource(finetune.launch_training)
     src = inspect.getsource(finetune.declared_train_gpus)
-    fixed = '    return int((getattr(job, "compute", None) or {}).get("gpu", (getattr(job, "hparams", None) or {}).get("gpu", 1)))\n'
+    fixed = (
+        '    return int((getattr(job, "compute", None) or {}).get("gpu", (getattr(job, "hparams", None) or '
+        '{}).get("gpu", 1)))\n'
+    )
     assert fixed in src, "mutation anchor moved: update check_training_ranks"
     # The real module globals with declared_train_gpus re-defined from the pre-fix read (hparams only); the real
     # launch_training is re-defined in the same namespace, so it calls the mutant.

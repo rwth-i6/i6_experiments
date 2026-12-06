@@ -1,7 +1,7 @@
 """Guard: knowledge concatenation reads its rows through the shared row read (``train_data_common``).
 
-``moshi_family.corpora.knowledge_concat.knowledge_concat_stream`` once carried its own copy of the read (codes decode, stored
-user-variant draw, prompt and voice columns). It now calls ``read_stored_dialogue`` / ``read_prompt_and_voice``.
+``moshi_family.corpora.knowledge_concat.knowledge_concat_stream`` once carried its own copy of the read (codes decode,
+stored user-variant draw, prompt and voice columns). It now calls ``read_stored_dialogue`` / ``read_prompt_and_voice``.
 Driven for real on a toy codes corpus (``check_haru_sft_anchor.corpus``, one prompt and voice for every row):
 
   1. ONE READ. The stream calls the shared read and none of the parts it replaced (AST).
@@ -17,8 +17,10 @@ Driven for real on a toy codes corpus (``check_haru_sft_anchor.corpus``, one pro
 
 moshi_family venv, CPU, ~30 s (setup root or a worktree view)::
 
-    ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'CUDA_VISIBLE_DEVICES= PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
-        python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_concat_read.py [--mutant M]'
+    ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'CUDA_VISIBLE_DEVICES= \\
+        PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
+        python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_concat_read.py
+        [--mutant M]'
 """
 
 import argparse
@@ -112,9 +114,18 @@ def run(table, *, user_augment, n_items, seed=(3, 5)):
         while True:
             yield from g.permutation(N_ROWS)
 
-    stream = knowledge_concat_stream(table, meta_of(), tok, rows(), seed=list(seed),
-                                     cfg=ConcatCfg.from_dict({"barge_prob": 0.5}), system_prompt_key="context",
-                                     voice_codes_key="voice_codes", plans_out=plans, user_augment=user_augment)  # fmt: skip
+    stream = knowledge_concat_stream(
+        table,
+        meta_of(),
+        tok,
+        rows(),
+        seed=list(seed),
+        cfg=ConcatCfg.from_dict({"barge_prob": 0.5}),
+        system_prompt_key="context",
+        voice_codes_key="voice_codes",
+        plans_out=plans,
+        user_augment=user_augment,
+    )
     for _ in range(n_items):
         next(stream)
     return tok.items, plans
@@ -175,9 +186,14 @@ def main() -> int:
         for n in ast.walk(ast.parse(src))
         if isinstance(n, ast.Call)
     }
-    check({"read_stored_dialogue", "read_prompt_and_voice"} <= calls
-          and not calls & {"decode_codes_row", "draw_stored_user_stream"},
-          f"1 the stream reads rows through the shared read only ({sorted(calls & {'decode_codes_row', 'draw_stored_user_stream', 'read_stored_dialogue', 'read_prompt_and_voice'})})")  # fmt: skip
+    reads = sorted(
+        calls & {"decode_codes_row", "draw_stored_user_stream", "read_stored_dialogue", "read_prompt_and_voice"}
+    )
+    check(
+        {"read_stored_dialogue", "read_prompt_and_voice"} <= calls
+        and not calls & {"decode_codes_row", "draw_stored_user_stream"},
+        f"1 the stream reads rows through the shared read only ({reads})",
+    )
     with tempfile.TemporaryDirectory() as td:
         table = toy(td)
         check_pieces(table, user_augment=True)

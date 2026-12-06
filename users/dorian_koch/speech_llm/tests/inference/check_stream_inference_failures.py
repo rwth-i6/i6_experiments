@@ -9,7 +9,8 @@ and a clip cut mid-write kept its partial wav, which a resumed (FDB) run then sk
 CAN FAIL: with max_failed_frac=1.0 the dead-server run returns normally (shows [1] is what raises).
 
 Run from the setup root, no GPU, ~1 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_stream_inference_failures.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_stream_inference_failures.py
 """
 
 import contextlib
@@ -162,8 +163,10 @@ for cls in (MoshiFileClient, UnmuteFileClient):
         f"[4] {cls.__name__} default: an abnormal close keeps the cut reply ({files})",
     )
     raised, files = _abort_server_run(cls, strict=True, record=True)
-    check(_LAST_ERRORS and all("ConnectionClosedError" in e for e in _LAST_ERRORS),
-          f"[4] {cls.__name__} strict_close: every attempt failed on the abnormal close itself ({_LAST_ERRORS})")  # fmt: skip
+    check(
+        _LAST_ERRORS and all("ConnectionClosedError" in e for e in _LAST_ERRORS),
+        f"[4] {cls.__name__} strict_close: every attempt failed on the abnormal close itself ({_LAST_ERRORS})",
+    )
     raised, files = _abort_server_run(cls, strict=True)
     check(
         raised and files == [], f"[4] {cls.__name__} strict_close: an abnormal close fails the clip ({raised}, {files})"

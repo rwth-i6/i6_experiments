@@ -74,8 +74,8 @@ def corpus_durations(path: str):
     A ``duration`` column if the corpus has one (the dialogue corpora); else, for an SFT dialogue corpus
     (``chatterbox_v2_inference`` rows: ``speaker_audio`` + ``turns``), the last turn's ``end_time``: its tracks end
     there by construction (``chatterbox_v2_core.render``: track length = max turn start + length); for a PersonaPlex
-    codes corpus (``moshi_family.corpora.knowledge_codes``' schema, e.g. ``SftDialogueCodes``), its ``duration_sec`` column (the
-    seconds its codes hold, after the build's own cut)."""
+    codes corpus (``moshi_family.corpora.knowledge_codes``' schema, e.g. ``SftDialogueCodes``), its ``duration_sec``
+    column (the seconds its codes hold, after the build's own cut)."""
     import numpy as np
     from datasets import load_from_disk
 
@@ -93,8 +93,9 @@ def corpus_durations(path: str):
 
 
 def read_cut_sec(job) -> float:
-    """Seconds of each row one training read keeps: Haru's SFT reader cuts at ``hparams["max_s"]`` (``haru/sft_data.py``;
-    no other renderer reads ``max_s``, ``check_finetune_hparams_read``), every other loader at ``duration_sec``."""
+    """Seconds of each row one training read keeps: Haru's SFT reader cuts at ``hparams["max_s"]``
+    (``haru/sft_data.py``; no other renderer reads ``max_s``, ``check_finetune_hparams_read``), every other loader at
+    ``duration_sec``."""
     hp = getattr(job, "hparams", None) or {}
     return float(hp["max_s"]) if "max_s" in hp else job.duration_sec
 
@@ -248,8 +249,8 @@ def training_hf_env(job: "SpeechFinetune") -> dict:
     """The worker env's HF part: the shared cache, or the job's own hub cache (``SpeechFinetune(hf_cache_dir=)``).
 
     Before 2026-10-17 a caller could swap the cache by patching this module's ``HF_CACHE_DIR`` / ``HF_HOME_DIR``
-    (``mock.patch.multiple``). The env is now built by ``common.worker_env``, which reads ``common``'s globals, so such a
-    patch would be silently ignored and the run would train from the shared cache. It is refused instead."""
+    (``mock.patch.multiple``). The env is now built by ``common.worker_env``, which reads ``common``'s globals, so such
+    a patch would be silently ignored and the run would train from the shared cache. It is refused instead."""
     if HF_CACHE_DIR is not _common.HF_CACHE_DIR or HF_HOME_DIR is not _common.HF_HOME_DIR:
         raise RuntimeError(
             "speech_llm.finetune.HF_CACHE_DIR / HF_HOME_DIR were patched. That no longer reaches the training env "

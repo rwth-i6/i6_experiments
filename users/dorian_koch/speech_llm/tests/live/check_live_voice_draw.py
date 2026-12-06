@@ -7,7 +7,8 @@ aiohttp test client):
   1. a draw is a pure function of (pool, seed): same seed -> same clip, 40 seeds -> several clips, ``@seed`` in
      the spec wins over the argument, every drawn clip is in its pool; unknown pool raises; no seed -> a seed is
      chosen AND recorded (redrawing with it gives the same clip);
-  2. ``clip_codes`` returns the clip trimmed to its ``n_frames`` (int64), ``PersonaPlexDuplex.stored_codes`` routes ``clip:``;
+  2. ``clip_codes`` returns the clip trimmed to its ``n_frames`` (int64), ``PersonaPlexDuplex.stored_codes`` routes
+     ``clip:``;
   3. a chat with ``voice_prompt=random:jre@7`` primes the core with the drawn clip id, and the session record +
      manifest line carry ``voice`` = that clip, ``voice_draw`` (spec with seed) and ``voice_info`` (episode, label,
      source, row); ``/api/voice_draw`` previews the SAME clip;
@@ -17,7 +18,8 @@ aiohttp test client):
 
 moshi_family venv, CPU, seconds::
 
-    ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'CUDA_VISIBLE_DEVICES= PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
+    ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'CUDA_VISIBLE_DEVICES= \\
+        PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_live_voice_draw.py'
 """
 

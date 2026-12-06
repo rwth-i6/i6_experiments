@@ -23,7 +23,9 @@ for p in target:
         out[p] = "spn"
         continue
     ipa = unicodedata.normalize("NFD", p)
-    scores = sorted((dst.weighted_feature_edit_distance(ipa, unicodedata.normalize("NFD", v)), a) for a, v in cands.items())
+    scores = sorted(
+        (dst.weighted_feature_edit_distance(ipa, unicodedata.normalize("NFD", v)), a) for a, v in cands.items()
+    )
     out[p] = scores[0][1]
     print(f"{p:4s} -> {scores[0][1]:4s} ({scores[0][0]:.2f})   next: {scores[1][1]} ({scores[1][0]:.2f})")
 Path(sys.argv[2]).write_text(json.dumps(out, ensure_ascii=False, indent=0))

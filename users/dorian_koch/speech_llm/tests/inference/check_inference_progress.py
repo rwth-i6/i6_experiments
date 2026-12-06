@@ -4,10 +4,12 @@
 hooks (``completed_fraction`` / ``info``) counted ``<job>/clip_scratch`` instead, so every storage="hf" job showed 0
 until done. CAN FAIL: the old path reads 0 of 3.
 
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_inference_progress.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_inference_progress.py
 
-The last section (B9, 2026-12-05) drives eleven more Job classes with fake work dirs; ``PROGRESS_MUTANT=<name>`` (no_ticks,
-loops_unticked, top_level_only, watcher_noop, workers_silent, marker_elsewhere, stale_markers, grade_untick, unwired) reintroduces one defect and the guard must fail.
+The last section (B9, 2026-12-05) drives eleven more Job classes with fake work dirs; ``PROGRESS_MUTANT=<name>``
+(no_ticks, loops_unticked, top_level_only, watcher_noop, workers_silent, marker_elsewhere, stale_markers, grade_untick,
+unwired) reintroduces one defect and the guard must fail.
 """
 
 import os
@@ -169,7 +171,8 @@ for cls in FLAT + PER_GPU:
         for s in shards:
             _marker(os.path.join(work, s, "progress.json"), 40, 40)
         assert job.completed_fraction() == 1.0, (cls.__name__, job.completed_fraction())
-print(f"check_inference_progress: {len(FLAT) + len(PER_GPU)} job classes: None -> marker fraction -> 1.0 (per-GPU summed)")
+print(f"check_inference_progress: {len(FLAT) + len(PER_GPU)} job classes: None -> marker fraction -> 1.0 (per-GPU "
+      "summed)")
 
 # 2. ticks from several processes (datasets.map workers): start_ticks, 20 of 40 ticks -> 0.5 -> 1.0
 with tempfile.TemporaryDirectory() as job_dir:
@@ -219,11 +222,21 @@ try:
         ticks = os.path.join(d, "progress.ticks")
         marker = os.path.join(d, "progress.json")
         for name, call, n in (
-            ("write_voice_texts", lambda t: write_voice_texts([{"id": "p0", "text": "a cook"}], ["en"], 6, 0, "http://x", "m",
-                                                              workers=3, ticks=t), 6),
-            ("tag_requests", lambda t: tag_requests([{"id": f"r{i}", "text": "hi"} for i in range(5)], "en", "http://x", "m",
-                                                    workers=2, ticks=t), 5),
-        ):  # fmt: skip
+            (
+                "write_voice_texts",
+                lambda t: write_voice_texts(
+                    [{"id": "p0", "text": "a cook"}], ["en"], 6, 0, "http://x", "m", workers=3, ticks=t
+                ),
+                6,
+            ),
+            (
+                "tag_requests",
+                lambda t: tag_requests(
+                    [{"id": f"r{i}", "text": "hi"} for i in range(5)], "en", "http://x", "m", workers=2, ticks=t
+                ),
+                5,
+            ),
+        ):
             if os.path.exists(ticks):
                 os.remove(ticks)
             _marker(marker, 0, n)
@@ -317,14 +330,22 @@ print(f"check_inference_progress: rl_voice_pool marker {mid:.3f} after the embed
 import ast  # noqa: E402
 import textwrap  # noqa: E402
 
-for script in ("workers/eval/whisper_benchmark_inference.py", "workers/eval/parakeet_benchmark_inference.py", "workers/tts/chatterbox_benchmark_inference.py",
-               "workers/eval/voicebench_responses.py"):  # fmt: skip
+for script in (
+    "workers/eval/whisper_benchmark_inference.py",
+    "workers/eval/parakeet_benchmark_inference.py",
+    "workers/tts/chatterbox_benchmark_inference.py",
+    "workers/eval/voicebench_responses.py",
+):
     text = _src(script)
-    calls = [n for n in ast.walk(ast.parse(text.replace("write_prog(", "wp(")))
-             if isinstance(n, ast.Call) and getattr(n.func, "id", "") in ("write_progress",)]  # fmt: skip
+    calls = [
+        n
+        for n in ast.walk(ast.parse(text.replace("write_prog(", "wp(")))
+        if isinstance(n, ast.Call) and getattr(n.func, "id", "") in ("write_progress",)
+    ]
     assert len(calls) >= 2, f"{script}: the worker writes no progress marker"
     # the marker lands in cwd as progress.json (job_progress_fraction reads <work>/[gpu<k>/]progress.json): no path
     assert all(len(c.args) == 2 and not c.keywords for c in calls), f"{script}: the marker goes elsewhere"
+
 
 def _code(fn):
     code = inspect.getsource(fn)

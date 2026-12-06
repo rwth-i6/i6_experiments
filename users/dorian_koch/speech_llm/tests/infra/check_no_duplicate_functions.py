@@ -21,7 +21,8 @@ function copied, a copy beside a same-text pair over different helpers, a third 
 stale allowlist entry must each be flagged.
 
 Run from the setup root, CPU, ~10 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_no_duplicate_functions.py [-v]
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_no_duplicate_functions.py [-v]
 ``-v`` also lists the groups not counted; ``--tests`` reports copies among the tests (informational, never fails).
 """
 

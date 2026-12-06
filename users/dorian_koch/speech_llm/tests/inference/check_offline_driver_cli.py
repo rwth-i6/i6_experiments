@@ -180,7 +180,8 @@ for tag, (module, expected_defaults) in sorted(DRIVERS.items()):
         got = defaults.get(key)
         if got != want:
             failures.append(
-                f"{tag}: default {key}={got!r}, expected {want!r} -- a shared parser flattened a real per-backend choice"
+                f"{tag}: default {key}={got!r}, expected {want!r} -- a shared parser flattened a real per-backend "
+                "choice"
             )
 
     print(

@@ -7,11 +7,12 @@
    absent-key default must render as before.
 2. The git-clone jobs (``InteractionBenchCode``, ``MTRCodeDownload``, ``VoiceBenchClone``) on a RETRY: a failed
    earlier attempt leaves a partial clone (``<out>.gitclone`` / a non-empty output dir, or entries already moved
-   into the output) and git / the move refuse it. Each job's real ``run()`` runs against a local repo with that leftover in place and must end with the
-   pinned commit checked out.
+   into the output) and git / the move refuse it. Each job's real ``run()`` runs against a local repo with that leftover
+   in place and must end with the pinned commit checked out.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_pipeline_retry_and_none.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_pipeline_retry_and_none.py
 """
 
 import os

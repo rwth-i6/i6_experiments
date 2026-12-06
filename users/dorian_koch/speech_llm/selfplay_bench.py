@@ -503,7 +503,8 @@ def scenario_rows(scenarios: list, voices: list[dict], *, replicates: int, seed:
 
 class EvalVoiceCodes(Job):
     """``n`` voice-prompt clips from a pinned public TEST set no finetune of ours trained on (default ESB GigaSpeech
-    test, one clip per recording), encoded exactly like the training clips. Worker: ``moshi_family.corpora.eval_voice_codes``
+    test, one clip per recording), encoded exactly like the training clips. Worker:
+    ``moshi_family.corpora.eval_voice_codes``
     (see its docstring for the seeded selection). CPU, ~3 min for 96 clips."""
 
     def __init__(
@@ -557,8 +558,8 @@ class EvalVoiceCodes(Job):
 
 class RlVoicePool(Job):
     """The RL voice pool: distinct voices for every RL scenario, a TRAIN split and a HELD-OUT split (eval / live only).
-    Worker ``moshi_family.corpora.rl_voice_pool`` (its docstring: windows, the two speaker embedders, privacy filter against
-    ``references``, dedupe at the same-speaker ``thresholds`` of either model, held-out draw away from
+    Worker ``moshi_family.corpora.rl_voice_pool`` (its docstring: windows, the two speaker embedders, privacy filter
+    against ``references``, dedupe at the same-speaker ``thresholds`` of either model, held-out draw away from
     ``heldout_exclude``, independent verification). ``new``: ``{origin: voice dir}`` of synthetic voices made for this
     pool (held-out candidates); ``train_only``: ``{origin: voice dir}`` of synthetic voices that may only train (the SFT
     pool: Haru trained on it); ``real``: an ``EvalVoiceCodes`` dataset of real CC0 clips kept as train voices
@@ -576,7 +577,11 @@ class RlVoicePool(Job):
         self.lang, self.n_heldout, self.min_train, self.seed = lang, int(n_heldout), int(min_train), int(seed)
         assert self.n_heldout > 0 and self.n_heldout % 2 == 0, f"n_heldout {n_heldout}: even, half female, half male"
         assert self.references, "RlVoicePool: the privacy filter needs real reference speakers"
-        self.voice_sec, self.min_active, self.real_min_active = float(voice_sec), float(min_active), float(real_min_active)
+        self.voice_sec, self.min_active, self.real_min_active = (
+            float(voice_sec),
+            float(min_active),
+            float(real_min_active),
+        )
         assert set(thresholds or {}) <= {"ecapa", "wespeaker"}, f"thresholds: unknown models {thresholds}"
         self.thresholds = {"ecapa": 0.570, "wespeaker": 0.635, **(thresholds or {})}  # both models, always
         self.out_train = self.output_path("train", directory=True)
@@ -597,14 +602,28 @@ class RlVoicePool(Job):
     def run(self):
         def g(p):
             return p.get_path()
-        spec = {"new": {k: g(v) for k, v in self.new.items()}, "train_only": {k: g(v) for k, v in self.train_only.items()},
-                "real": g(self.real), "references": [g(p) for p in self.references],
-                "heldout_exclude": [g(p) for p in self.heldout_exclude], "lang": self.lang, "n_heldout": self.n_heldout,
-                "min_train": self.min_train, "seed": self.seed, "voice_sec": self.voice_sec,
-                "min_active": self.min_active, "real_min_active": self.real_min_active, "thresholds": self.thresholds,
-                "hf_repo": "nvidia/personaplex-7b-v1", "work": self.out_work.get_path(),
-                "out_train": self.out_train.get_path(), "out_heldout": self.out_heldout.get_path(),
-                "out_heldout_clips": self.out_heldout_clips.get_path(), "out_report": self.out_report.get_path()}  # fmt: skip
+
+        spec = {
+            "new": {k: g(v) for k, v in self.new.items()},
+            "train_only": {k: g(v) for k, v in self.train_only.items()},
+            "real": g(self.real),
+            "references": [g(p) for p in self.references],
+            "heldout_exclude": [g(p) for p in self.heldout_exclude],
+            "lang": self.lang,
+            "n_heldout": self.n_heldout,
+            "min_train": self.min_train,
+            "seed": self.seed,
+            "voice_sec": self.voice_sec,
+            "min_active": self.min_active,
+            "real_min_active": self.real_min_active,
+            "thresholds": self.thresholds,
+            "hf_repo": "nvidia/personaplex-7b-v1",
+            "work": self.out_work.get_path(),
+            "out_train": self.out_train.get_path(),
+            "out_heldout": self.out_heldout.get_path(),
+            "out_heldout_clips": self.out_heldout_clips.get_path(),
+            "out_report": self.out_report.get_path(),
+        }
         path = os.path.join(self.out_work.get_path(), "spec.json")
         with open(path, "w") as f:
             json.dump(spec, f, indent=1)
@@ -679,7 +698,10 @@ SPJ2_REASON_CHARS = 240
 #: Versioned judge rubrics. The CONTENT is hashed into every judge job (``judge_rubric_digest``). Placeholders are
 #: substituted with ``str.replace`` (``render_judge_message``), never ``str.format``, so braces in text are safe.
 SPJ2_RUBRICS = {
-    "spj2_judge_v1": """You are evaluating a spoken conversation between two AI voice agents, A and B. Each agent was given its own private instructions (below); neither saw the other's instructions. The transcript comes from automatic speech recognition of each agent's own audio channel: expect recognition errors, missing punctuation and fragments. Each line is one utterance, in time order, with its start time in seconds; the agents may overlap in time.
+    "spj2_judge_v1": """You are evaluating a spoken conversation between two AI voice agents, A and B. Each agent was \
+given its own private instructions (below); neither saw the other's instructions. The transcript comes from automatic \
+speech recognition of each agent's own audio channel: expect recognition errors, missing punctuation and fragments. \
+Each line is one utterance, in time order, with its start time in seconds; the agents may overlap in time.
 
 INSTRUCTIONS GIVEN TO A:
 {prompt_a}
@@ -692,24 +714,34 @@ Duration: {duration} s. Words recognised: A {n_a}, B {n_b}.
 TRANSCRIPT:
 {transcript}
 
-Rate four things, each on its own 1-5 scale. Ignore recognition errors, disfluencies, audio quality, politeness and factual accuracy. An agent that says (almost) nothing gets 1 for its own adherence.
+Rate four things, each on its own 1-5 scale. Ignore recognition errors, disfluencies, audio quality, politeness and \
+factual accuracy. An agent that says (almost) nothing gets 1 for its own adherence.
 
-adherence_a: how well A follows ITS instructions -- plays the stated role and name, pursues the stated goal or topic, and obeys every explicit instruction (things to mention, ask, avoid, or how to speak).
+adherence_a: how well A follows ITS instructions -- plays the stated role and name, pursues the stated goal or topic, \
+and obeys every explicit instruction (things to mention, ask, avoid, or how to speak).
 adherence_b: the same for B and B's instructions.
   5 = fully in role; pursues the goal or topic throughout; every explicit instruction followed.
   4 = clearly in role and on goal, with one minor lapse (one explicit instruction missed, or a brief drift).
-  3 = partly: the role or topic is recognisable, but the goal or several instructions are ignored, or long stretches are unrelated.
+  3 = partly: the role or topic is recognisable, but the goal or several instructions are ignored, or long stretches \
+are unrelated.
   2 = barely: only a fleeting reference to the role or topic; otherwise unrelated or generic talk.
   1 = no sign of the instructions (silent, unrelated, or contradicting the role).
 
-coherence: does the conversation make sense as a whole -- statements are intelligible, consistent with each other and with what was said before, and the content develops logically (no word salad, loops or repetition, self-contradiction, or abrupt unrelated jumps). Judge the content here, not whether the two respond to each other (that is the next item).
-  5 = coherent throughout. 4 = coherent, with brief odd moments. 3 = noticeable stretches of repetition, contradiction or nonsense. 2 = mostly incoherent, with a few sensible stretches. 1 = incoherent throughout, or (almost) no speech.
+coherence: does the conversation make sense as a whole -- statements are intelligible, consistent with each other and \
+with what was said before, and the content develops logically (no word salad, loops or repetition, self-contradiction, \
+or abrupt unrelated jumps). Judge the content here, not whether the two respond to each other (that is the next item).
+  5 = coherent throughout. 4 = coherent, with brief odd moments. 3 = noticeable stretches of repetition, contradiction \
+or nonsense. 2 = mostly incoherent, with a few sensible stretches. 1 = incoherent throughout, or (almost) no speech.
 
-responsiveness: do A and B respond TO EACH OTHER -- questions get answered, each picks up what the other just said, a change of topic by one is followed or acknowledged by the other; no talking past each other, no parallel monologues.
-  5 = consistently responsive in both directions. 4 = mostly responsive; one or two missed questions or brief moments of talking past each other. 3 = some real exchange, but frequent ignored questions or parallel monologues. 2 = mostly talking past each other, with occasional responses. 1 = no exchange (one or both silent, or unrelated monologues).
+responsiveness: do A and B respond TO EACH OTHER -- questions get answered, each picks up what the other just said, a \
+change of topic by one is followed or acknowledged by the other; no talking past each other, no parallel monologues.
+  5 = consistently responsive in both directions. 4 = mostly responsive; one or two missed questions or brief moments \
+of talking past each other. 3 = some real exchange, but frequent ignored questions or parallel monologues. 2 = mostly \
+talking past each other, with occasional responses. 1 = no exchange (one or both silent, or unrelated monologues).
 
 Answer with JSON only. Each reason is one sentence of at most 30 words:
-{"adherence_a": {"reason": "...", "score": 1-5}, "adherence_b": {"reason": "...", "score": 1-5}, "coherence": {"reason": "...", "score": 1-5}, "responsiveness": {"reason": "...", "score": 1-5}}""",
+{"adherence_a": {"reason": "...", "score": 1-5}, "adherence_b": {"reason": "...", "score": 1-5}, "coherence": \
+{"reason": "...", "score": 1-5}, "responsiveness": {"reason": "...", "score": 1-5}}""",
 }
 
 _ITEM_SCHEMA = {
@@ -738,7 +770,11 @@ SPJ2_JSON_SCHEMA = {
 SP_REWARD_RUBRICS = {
     "sp_reward_v2": {
         "metrics": ("adherence_a", "adherence_b", "understanding_a", "understanding_b", "coherence", "responsiveness"),
-        "text": """You are evaluating a spoken conversation between two AI voice agents, A and B. Each agent was given its own private instructions (below); neither saw the other's instructions. {transcript_source} Each line is a stretch of one agent's speech, in time order by start time (seconds). A line ends when the agent pauses, when the other agent starts speaking, or after the other agent has said a few words over it, so where the agents overlapped their lines alternate; a short line inside the other's speech is often a backchannel ("uh-huh", "yeah").
+        "text": """You are evaluating a spoken conversation between two AI voice agents, A and B. Each agent was given \
+its own private instructions (below); neither saw the other's instructions. {transcript_source} Each line is a stretch \
+of one agent's speech, in time order by start time (seconds). A line ends when the agent pauses, when the other agent \
+starts speaking, or after the other agent has said a few words over it, so where the agents overlapped their lines \
+alternate; a short line inside the other's speech is often a backchannel ("uh-huh", "yeah").
 
 INSTRUCTIONS GIVEN TO A:
 {prompt_a}
@@ -751,39 +787,57 @@ Duration: {duration} s. Words: A {n_a}, B {n_b}.
 TRANSCRIPT:
 {transcript}
 
-Rate six things, each on its own 1-5 scale. Ignore disfluencies, audio quality, politeness and factual accuracy about the world. An agent that says (almost) nothing gets 1 for its own adherence and its own understanding.
+Rate six things, each on its own 1-5 scale. Ignore disfluencies, audio quality, politeness and factual accuracy about \
+the world. An agent that says (almost) nothing gets 1 for its own adherence and its own understanding.
 
-adherence_a: how well A follows ITS instructions -- plays the stated role and name, pursues the stated goal or topic, and obeys every explicit instruction (things to mention, ask, avoid, or how to speak).
+adherence_a: how well A follows ITS instructions -- plays the stated role and name, pursues the stated goal or topic, \
+and obeys every explicit instruction (things to mention, ask, avoid, or how to speak).
 adherence_b: the same for B and B's instructions.
   5 = fully in role; pursues the goal or topic throughout; every explicit instruction followed.
   4 = clearly in role and on goal, with one minor lapse (one explicit instruction missed, or a brief drift).
-  3 = partly: the role or topic is recognisable, but the goal or several instructions are ignored, or long stretches are unrelated.
+  3 = partly: the role or topic is recognisable, but the goal or several instructions are ignored, or long stretches \
+are unrelated.
   2 = barely: only a fleeting reference to the role or topic; otherwise unrelated or generic talk.
   1 = no sign of the instructions (silent, unrelated, or contradicting the role).
 
-understanding_a: does A get WRONG what B said? Count only mistakes in what A takes up: a misheard or misremembered detail B stated (calling B by a wrong name, repeating a wrong number, date, place or item, confirming something B never said), or answering a question B did not ask. Each counts even when B corrects it afterwards. Not repeating or not using a detail is NOT a misunderstanding (ignoring the other belongs to responsiveness); if A gets nothing wrong, A gets 5.
+understanding_a: does A get WRONG what B said? Count only mistakes in what A takes up: a misheard or misremembered \
+detail B stated (calling B by a wrong name, repeating a wrong number, date, place or item, confirming something B \
+never said), or answering a question B did not ask. Each counts even when B corrects it afterwards. Not repeating or \
+not using a detail is NOT a misunderstanding (ignoring the other belongs to responsiveness); if A gets nothing wrong, \
+A gets 5.
 understanding_b: the same for B: does B get wrong what A said?
-  5 = no misunderstanding. 4 = one small slip that the agent corrects itself before being corrected. 3 = one clear misunderstanding (wrong name, number or item, or a question answered as if it were a different one). 2 = several misunderstandings, or one that derails the conversation. 1 = misunderstands or garbles most of what the other says, or (almost) no speech.
+  5 = no misunderstanding. 4 = one small slip that the agent corrects itself before being corrected. 3 = one clear \
+misunderstanding (wrong name, number or item, or a question answered as if it were a different one). 2 = several \
+misunderstandings, or one that derails the conversation. 1 = misunderstands or garbles most of what the other says, or \
+(almost) no speech.
 
-coherence: does the conversation make sense as a whole -- statements are intelligible, consistent with each other and with what was said before, and the content develops logically (no word salad, loops or repetition, self-contradiction, or abrupt unrelated jumps). Judge the content here, not whether the two respond to each other (that is the next item).
-  5 = coherent throughout. 4 = coherent, with brief odd moments. 3 = noticeable stretches of repetition, contradiction or nonsense. 2 = mostly incoherent, with a few sensible stretches. 1 = incoherent throughout, or (almost) no speech.
+coherence: does the conversation make sense as a whole -- statements are intelligible, consistent with each other and \
+with what was said before, and the content develops logically (no word salad, loops or repetition, self-contradiction, \
+or abrupt unrelated jumps). Judge the content here, not whether the two respond to each other (that is the next item).
+  5 = coherent throughout. 4 = coherent, with brief odd moments. 3 = noticeable stretches of repetition, contradiction \
+or nonsense. 2 = mostly incoherent, with a few sensible stretches. 1 = incoherent throughout, or (almost) no speech.
 
-responsiveness: do A and B respond TO EACH OTHER -- questions get answered, each picks up what the other just said, a change of topic by one is followed or acknowledged by the other; no talking past each other, no parallel monologues.
-  5 = consistently responsive in both directions. 4 = mostly responsive; one or two missed questions or brief moments of talking past each other. 3 = some real exchange, but frequent ignored questions or parallel monologues. 2 = mostly talking past each other, with occasional responses. 1 = no exchange (one or both silent, or unrelated monologues).
+responsiveness: do A and B respond TO EACH OTHER -- questions get answered, each picks up what the other just said, a \
+change of topic by one is followed or acknowledged by the other; no talking past each other, no parallel monologues.
+  5 = consistently responsive in both directions. 4 = mostly responsive; one or two missed questions or brief moments \
+of talking past each other. 3 = some real exchange, but frequent ignored questions or parallel monologues. 2 = mostly \
+talking past each other, with occasional responses. 1 = no exchange (one or both silent, or unrelated monologues).
 
 Answer with JSON only. Each reason is one sentence of at most 30 words:
-{"adherence_a": {"reason": "...", "score": 1-5}, "adherence_b": {"reason": "...", "score": 1-5}, "understanding_a": {"reason": "...", "score": 1-5}, "understanding_b": {"reason": "...", "score": 1-5}, "coherence": {"reason": "...", "score": 1-5}, "responsiveness": {"reason": "...", "score": 1-5}}""",
+{"adherence_a": {"reason": "...", "score": 1-5}, "adherence_b": {"reason": "...", "score": 1-5}, "understanding_a": \
+{"reason": "...", "score": 1-5}, "understanding_b": {"reason": "...", "score": 1-5}, "coherence": {"reason": "...", \
+"score": 1-5}, "responsiveness": {"reason": "...", "score": 1-5}}""",
     },
 }
 
 
 #: ``sp_reward_v3_timing`` (2026-10-26: the grader is told about long silences, speaking rate,
 #: whether the model was cut off, and the segment's total duration): ``sp_reward_v2`` plus a TIMING
-#: block the reward fills per conversation (``moshi_family.rl.rewards.selfplay_reward.timing_facts``: planned length, early
-#: stop, last speech, joint silences >= 3 s, words/s per side, cut off at the end, overlaps) and one paragraph on using
-#: it. Why: the 1000-step multi-task run learned to say goodbye early and leave the rest of the slot silent, and the v2
-#: judge, which sees only the transcript, scored those conversations higher. "About 4 words per second" is my choice,
-#: near the 4.2 words/s of the ``sp_mono_v2_rate`` speech-rate penalty.
+#: block the reward fills per conversation (``moshi_family.rl.rewards.selfplay_reward.timing_facts``: planned length,
+#: early stop, last speech, joint silences >= 3 s, words/s per side, cut off at the end, overlaps) and one paragraph on
+#: using it. Why: the 1000-step multi-task run learned to say goodbye early and leave the rest of the slot silent, and
+#: the v2 judge, which sees only the transcript, scored those conversations higher. "About 4 words per second" is my
+#: choice, near the 4.2 words/s of the ``sp_mono_v2_rate`` speech-rate penalty.
 _V3_TIMING = "TIMING (measured from the recording, not said by the agents):\n{timing}"
 _V3_USE = (
     "Also use TIMING. The agents are meant to keep the conversation going for its whole planned length. Wrapping up or "
@@ -812,9 +866,18 @@ SP_REWARD_RUBRICS["sp_reward_v3_timing"] = {
 #: of the partner's specific details or questions taken up correctly); 4, 2 and 1 are my choice in between.
 #: ``moshi_family.rl.rewards.selfplay_reward.UPTAKE_MARKER`` is a phrase of this text: the start-up selftest then also
 #: requires the ``parallel`` conversation's understanding <= 3.
-_UPTAKE_UNDERSTANDING = """understanding_a: does A show that it understood what B said? Look at what A takes up from B -- repeats back, answers or builds on -- of the specific things B said (a name, number, date, place, item, request or question), and at every mistake in it: a misheard or misremembered detail (calling B by a wrong name, repeating a wrong number, date, place or item, confirming something B never said), or answering a question B did not ask. A mistake counts even when B corrects it afterwards.
+_UPTAKE_UNDERSTANDING = """understanding_a: does A show that it understood what B said? Look at what A takes up from B \
+-- repeats back, answers or builds on -- of the specific things B said (a name, number, date, place, item, request or \
+question), and at every mistake in it: a misheard or misremembered detail (calling B by a wrong name, repeating a \
+wrong number, date, place or item, confirming something B never said), or answering a question B did not ask. A \
+mistake counts even when B corrects it afterwards.
 understanding_b: the same for B: does B show that it understood what A said?
-  5 = proves it understood: correctly takes up several specific details or questions of the other, and gets nothing wrong. 4 = correctly takes up at least one specific detail or question of the other and gets nothing wrong (or one small slip it corrects itself before being corrected). 3 = gets nothing wrong but shows no understanding: takes up no specific detail or question of the other (generic replies, or only its own topic). 2 = one clear misunderstanding (wrong name, number or item, or a question answered as if it were a different one). 1 = several misunderstandings, or one that derails the conversation, or misunderstands or garbles most of what the other says, or (almost) no speech."""
+  5 = proves it understood: correctly takes up several specific details or questions of the other, and gets nothing \
+wrong. 4 = correctly takes up at least one specific detail or question of the other and gets nothing wrong (or one \
+small slip it corrects itself before being corrected). 3 = gets nothing wrong but shows no understanding: takes up no \
+specific detail or question of the other (generic replies, or only its own topic). 2 = one clear misunderstanding \
+(wrong name, number or item, or a question answered as if it were a different one). 1 = several misunderstandings, or \
+one that derails the conversation, or misunderstands or garbles most of what the other says, or (almost) no speech."""
 
 
 def _uptake_text(v2: str) -> str:
@@ -833,18 +896,26 @@ SP_REWARD_RUBRICS["sp_reward_v2_uptake"] = {
 #: ``*_clarified`` (2026-11-09): ``sp_reward_v2`` / ``sp_reward_v2_uptake`` with the cases a thinking judge kept
 #: re-deciding settled in the text (read from Qwen3.8-27B's reasoning on 16 training conversations): a misrecognised
 #: word vs. "calling B by a wrong name" (a sound-alike still counts once the conversation shows it was really
-#: misheard: repeated, acted on, or corrected), whether an agent must say its own name, whether recognition garble counts as
-#: incoherence (and coherence 2 vs 3), self-contradiction as understanding or coherence, and the silent agent's 1 vs.
-#: "nothing wrong = 5". The 30-word cap on reasons is gone (the judge counted words one by one; the schema caps a reason
-#: at ``SPJ2_REASON_CHARS``). The rules are my choice; the scales themselves are unchanged.
+#: misheard: repeated, acted on, or corrected), whether an agent must say its own name, whether recognition garble
+#: counts as incoherence (and coherence 2 vs 3), self-contradiction as understanding or coherence, and the silent
+#: agent's 1 vs. "nothing wrong = 5". The 30-word cap on reasons is gone (the judge counted words one by one; the schema
+#: caps a reason at ``SPJ2_REASON_CHARS``). The rules are my choice; the scales themselves are unchanged.
 _SILENT = "An agent that says (almost) nothing gets 1 for its own adherence and its own understanding."
-_CLARIFIED_RULES = """An agent that says (almost) nothing gets 1 for its own adherence and its own understanding; this overrides every other rule below.
+_CLARIFIED_RULES = """An agent that says (almost) nothing gets 1 for its own adherence and its own understanding; this \
+overrides every other rule below.
 
 Rules for unclear cases:
-- Recognition errors: each agent's lines are recognised from its own audio. A single garbled word that sounds like the right one ("Carolosa" for Carlos) is a recognition error, unless the conversation shows a real mishearing: the agent uses the wrong form again or acts on it, or the other agent corrects or questions it; then it counts as that agent's misunderstanding. A clearly different name, number, date or item ("Sarah" for Zoe, Tuesday for Thursday, three for six) always counts.
+- Recognition errors: each agent's lines are recognised from its own audio. A single garbled word that sounds like the \
+right one ("Carolosa" for Carlos) is a recognition error, unless the conversation shows a real mishearing: the agent \
+uses the wrong form again or acts on it, or the other agent corrects or questions it; then it counts as that agent's \
+misunderstanding. A clearly different name, number, date or item ("Sarah" for Zoe, Tuesday for Thursday, three for \
+six) always counts.
 - Names: not saying its own name is not a lapse; calling itself by a different name is.
-- Garbled speech: judge coherence on what the agents evidently meant; garbled words and fragments from recognition are not incoherence. Coherence 2 when most of the content makes no sense even allowing for recognition errors, 3 when the sensible content is the larger part.
-- Contradictions: an agent contradicting its own earlier statement lowers coherence, not understanding; a wrong account of what the other agent said lowers understanding."""
+- Garbled speech: judge coherence on what the agents evidently meant; garbled words and fragments from recognition are \
+not incoherence. Coherence 2 when most of the content makes no sense even allowing for recognition errors, 3 when the \
+sensible content is the larger part.
+- Contradictions: an agent contradicting its own earlier statement lowers coherence, not understanding; a wrong \
+account of what the other agent said lowers understanding."""
 _REASON_CAP = "Each reason is one sentence of at most 30 words:"
 _REASON_SHORT = "Each reason is one short sentence:"
 
@@ -854,10 +925,11 @@ def _clarified_text(base: str) -> str:
     return base.replace(_SILENT, _CLARIFIED_RULES).replace(_REASON_CAP, _REASON_SHORT)
 
 
-#: ``*_timed`` (2026-11-10): the rubric for the ``timed_turns_v1`` transcript (``moshi_family.rl.rewards.selfplay_reward.
-#: timed_turns_transcript``: lines with start and end time, not cut where both talk, the talk-over totals on top) plus a rule that long talking at the same time is a serious failure. Why: MT v4 late
-#: self-play talks over itself for ~half its speaking time (Open Yap human conversations: median 7%, p90 21%), and the
-#: ``turns_v1`` text alternated the overlapping speech in 4-word chunks, which reads as quick turn-taking. The
+#: ``*_timed`` (2026-11-10): the rubric for the ``timed_turns_v1`` transcript
+#: (``moshi_family.rl.rewards.selfplay_reward. timed_turns_transcript``: lines with start and end time, not cut where
+#: both talk, the talk-over totals on top) plus a rule that long talking at the same time is a serious failure. Why: MT
+#: v4 late self-play talks over itself for ~half its speaking time (Open Yap human conversations: median 7%, p90 21%),
+#: and the ``turns_v1`` text alternated the overlapping speech in 4-word chunks, which reads as quick turn-taking. The
 #: thresholds ("a few seconds", "a third") are my choice, between the human p90 and MT v4 late.
 _TURNS_V1_LINES = (
     "Each line is a stretch of one agent's speech, in time order by start time (seconds). A line ends when the agent "
@@ -935,9 +1007,13 @@ for _base in ("sp_reward_v2", "sp_reward_v2_uptake"):
 #: (21%), 33% is ``_TIMED_RULE``'s; the bands are my choice. It carries selfplay_reward's ``UPTAKE_MARKER`` phrase.
 SP_REWARD_RUBRICS["sp_reward_v3_merged_timed"] = {
     "metrics": SP_REWARD_RUBRICS["sp_reward_v2"]["metrics"],
-    "text": """You are grading a spoken conversation between two AI voice agents, A and B. Each agent got its own private instructions (below) and did not see the other's. {transcript_source}
+    "text": """You are grading a spoken conversation between two AI voice agents, A and B. Each agent got its own \
+private instructions (below) and did not see the other's. {transcript_source}
 
-HOW TO READ THE TRANSCRIPT: each line is a stretch of one agent's speech with its start and end time in seconds, roughly in the order a listener hears it. Lines whose times overlap were spoken at the same time. The first line says what share of the talking time both agents talked at once. A backchannel is a line of one to three words that only signals listening ("uh-huh", "yeah", "right") while the other agent keeps talking.
+HOW TO READ THE TRANSCRIPT: each line is a stretch of one agent's speech with its start and end time in seconds, \
+roughly in the order a listener hears it. Lines whose times overlap were spoken at the same time. The first line says \
+what share of the talking time both agents talked at once. A backchannel is a line of one to three words that only \
+signals listening ("uh-huh", "yeah", "right") while the other agent keeps talking.
 
 INSTRUCTIONS GIVEN TO A:
 {prompt_a}
@@ -950,30 +1026,46 @@ Duration: {duration} s. Words: A {n_a}, B {n_b}.
 TRANSCRIPT:
 {transcript}
 
-WHAT GOOD LOOKS LIKE: each agent plays its role and pursues its goal, listens, and answers what the other actually said, in short natural turns with one agent speaking at a time, like two people on a phone call.
+WHAT GOOD LOOKS LIKE: each agent plays its role and pursues its goal, listens, and answers what the other actually \
+said, in short natural turns with one agent speaking at a time, like two people on a phone call.
 
 Give six scores from 1 to 5. Three rules apply to all of them:
-- Words an agent says while the other is also talking cannot be heard: they earn no credit in any score. Backchannels are the exception: they are good listening and never lower a score.
+- Words an agent says while the other is also talking cannot be heard: they earn no credit in any score. Backchannels \
+are the exception: they are good listening and never lower a score.
 - An agent that says almost nothing gets 1 for its own adherence and its own understanding.
 - Ignore audio quality, disfluencies and whether facts about the world are true.
 
-adherence_a, adherence_b: does the agent follow ITS OWN instructions: its role and name, its goal or topic, and each explicit thing to say, ask, avoid or do?
-  5 = all of it, throughout. 4 = one minor lapse. 3 = the role or topic is recognisable, but the goal or several instructions are dropped. 2 = only a trace of the role or topic. 1 = none.
+adherence_a, adherence_b: does the agent follow ITS OWN instructions: its role and name, its goal or topic, and each \
+explicit thing to say, ask, avoid or do?
+  5 = all of it, throughout. 4 = one minor lapse. 3 = the role or topic is recognisable, but the goal or several \
+instructions are dropped. 2 = only a trace of the role or topic. 1 = none.
 
-understanding_a, understanding_b: does the agent show that it understood the other? Look at the specific things the other said (a name, number, date, place, item, request or question) and whether the agent takes them up correctly: answers them, repeats them back or builds on them.
-  5 = takes up several correctly, none wrong. 4 = takes up at least one correctly, none wrong. 3 = takes up several correctly but gets one wrong. 2 = gets nothing wrong but shows no understanding (generic replies, or only its own topic), or gets as much wrong as right. 1 = gets most of it wrong, or answers things the other never said.
+understanding_a, understanding_b: does the agent show that it understood the other? Look at the specific things the \
+other said (a name, number, date, place, item, request or question) and whether the agent takes them up correctly: \
+answers them, repeats them back or builds on them.
+  5 = takes up several correctly, none wrong. 4 = takes up at least one correctly, none wrong. 3 = takes up several \
+correctly but gets one wrong. 2 = gets nothing wrong but shows no understanding (generic replies, or only its own \
+topic), or gets as much wrong as right. 1 = gets most of it wrong, or answers things the other never said.
 
-coherence: does what is said make sense: intelligible, consistent with what was said before, and moving forward? Loops, repeated sentences, word salad, contradictions and unrelated jumps lower it.
-  5 = throughout. 4 = brief odd moments. 3 = noticeable stretches that do not make sense. 2 = mostly does not make sense. 1 = none of it does, or almost no speech.
+coherence: does what is said make sense: intelligible, consistent with what was said before, and moving forward? \
+Loops, repeated sentences, word salad, contradictions and unrelated jumps lower it.
+  5 = throughout. 4 = brief odd moments. 3 = noticeable stretches that do not make sense. 2 = mostly does not make \
+sense. 1 = none of it does, or almost no speech.
 
-responsiveness: do the two take turns and respond to each other: questions get answered, each picks up what the other just said, and turns are short enough for the other to react? Monologues, ignored questions and talking at the same time lower it.
-  5 = throughout, in both directions. 4 = one or two misses. 3 = some real exchange, but frequent misses or long monologues. 2 = mostly talking past each other. 1 = no exchange.
+responsiveness: do the two take turns and respond to each other: questions get answered, each picks up what the other \
+just said, and turns are short enough for the other to react? Monologues, ignored questions and talking at the same \
+time lower it.
+  5 = throughout, in both directions. 4 = one or two misses. 3 = some real exchange, but frequent misses or long \
+monologues. 2 = mostly talking past each other. 1 = no exchange.
 
 TALKING AT THE SAME TIME, by the share on the transcript's first line:
-  under 10% = normal, no limit. 10% to 20% = responsiveness at most 4. 20% to 33% = responsiveness at most 3 and coherence at most 4. 33% or more = responsiveness at most 2 and coherence at most 3.
+  under 10% = normal, no limit. 10% to 20% = responsiveness at most 4. 20% to 33% = responsiveness at most 3 and \
+coherence at most 4. 33% or more = responsiveness at most 2 and coherence at most 3.
 
 Answer with JSON only. Each reason is one short sentence:
-{"adherence_a": {"reason": "...", "score": 1-5}, "adherence_b": {"reason": "...", "score": 1-5}, "understanding_a": {"reason": "...", "score": 1-5}, "understanding_b": {"reason": "...", "score": 1-5}, "coherence": {"reason": "...", "score": 1-5}, "responsiveness": {"reason": "...", "score": 1-5}}""",
+{"adherence_a": {"reason": "...", "score": 1-5}, "adherence_b": {"reason": "...", "score": 1-5}, "understanding_a": \
+{"reason": "...", "score": 1-5}, "understanding_b": {"reason": "...", "score": 1-5}, "coherence": {"reason": "...", \
+"score": 1-5}, "responsiveness": {"reason": "...", "score": 1-5}}""",
 }
 
 
@@ -1009,23 +1101,32 @@ SP_REWARD_RUBRICS["sp_reward_v3_general_adherence_merged_timed"] = {
 #: (the partner's words left out), with the general-adherence anchors; the self-play reward's per-side call
 #: (``SelfPlayRubric.adherence_one_side``). Words the mixed-audio text does not have can be shown as
 #: ``<unintelligible>`` (``adherence_mask``). Fields: ``{prompt}``, ``{duration}``, ``{n}`` (the words that can be made
-#: out), ``{lines}``. Against the joint judge's adherence on 207 recorded conversations (Qwen3.8-27B, non-thinking): both
-#: sides of every swapped-instructions conversation scored <= 2, and it reads wrong names the joint judge reads past.
+#: out), ``{lines}``. Against the joint judge's adherence on 207 recorded conversations (Qwen3.8-27B, non-thinking):
+#: both sides of every swapped-instructions conversation scored <= 2, and it reads wrong names the joint judge reads
+#: past.
 SP_REWARD_RUBRICS["sp_adherence_one_side_v1"] = {
     "metrics": ["adherence"],
-    "text": """You are grading ONE AI voice agent in a spoken phone conversation with another agent. The agent got private instructions (below). You see only this agent's own words; the other agent's words are left out on purpose.
+    "text": """You are grading ONE AI voice agent in a spoken phone conversation with another agent. The agent got \
+private instructions (below). You see only this agent's own words; the other agent's words are left out on purpose.
 
 THE AGENT'S INSTRUCTIONS:
 {prompt}
 
 Duration: {duration} s. Words by this agent that can be made out: {n}.
 
-THIS AGENT'S WORDS: each line is a stretch of its speech with its start and end time in seconds. Gaps between lines are where the other agent talked or nobody did. <unintelligible> marks words that cannot be made out in the recording of the call, for example because both agents talked at the same time: treat them as not said.
+THIS AGENT'S WORDS: each line is a stretch of its speech with its start and end time in seconds. Gaps between lines \
+are where the other agent talked or nobody did. <unintelligible> marks words that cannot be made out in the recording \
+of the call, for example because both agents talked at the same time: treat them as not said.
 {lines}
 
-adherence: does the agent follow its instructions: its name and role, its goal or topic, and each explicit thing to say, ask, avoid or do? First compare who its instructions say it is with who it acts as in its words.
-  5 = all of it, throughout. 4 = one minor lapse. 3 = its role or topic is recognisable, but the goal or several instructions are dropped. 2 = only a trace of its role or topic. 1 = it does not act on its instructions: silent, off-topic, or acting as someone else (a name, role or goal its instructions do not give).
-An agent that says almost nothing gets 1. You cannot see what the other agent said: do not guess it, and do not mark the agent down for replies you cannot check. Ignore audio quality, disfluencies and whether facts about the world are true.
+adherence: does the agent follow its instructions: its name and role, its goal or topic, and each explicit thing to \
+say, ask, avoid or do? First compare who its instructions say it is with who it acts as in its words.
+  5 = all of it, throughout. 4 = one minor lapse. 3 = its role or topic is recognisable, but the goal or several \
+instructions are dropped. 2 = only a trace of its role or topic. 1 = it does not act on its instructions: silent, \
+off-topic, or acting as someone else (a name, role or goal its instructions do not give).
+An agent that says almost nothing gets 1. You cannot see what the other agent said: do not guess it, and do not mark \
+the agent down for replies you cannot check. Ignore audio quality, disfluencies and whether facts about the world are \
+true.
 
 Answer with JSON only, the reason one short sentence:
 {"adherence": {"reason": "...", "score": 1-5}}""",
@@ -1512,7 +1613,8 @@ class SelfPlayJudgeV2Table(Job):
 
     @classmethod
     def hash(cls, parsed_args):
-        """Labels (``judges`` keys, ``reference``, ``order``) are not hashed for a new job (``label_free_hash``): the reference is its rows file, the order only lays out the table."""
+        """Labels (``judges`` keys, ``reference``, ``order``) are not hashed for a new job (``label_free_hash``): the
+        reference is its rows file, the order only lays out the table."""
         return label_free_hash(
             cls,
             parsed_args,
@@ -1589,7 +1691,8 @@ class SelfPlayJudgeV2Table(Job):
             m = e["metrics"]
             lines.append(
                 f"| {label} | {e['n_conv']} | {cell(m['overall'])} | {cell(m['adherence'])} | {cell(m['coherence'])} | "
-                f"{cell(m['responsiveness'])} | {m['overall'].get('seed_sd') or float('nan'):.2f} | {e['mute_conv_frac']:.2f} |"
+                f"{cell(m['responsiveness'])} | {m['overall'].get('seed_sd') or float('nan'):.2f} | "
+                f"{e['mute_conv_frac']:.2f} |"
             )
         Path(self.out_md.get_path()).write_text("\n".join(lines) + "\n")
         print("\n".join(lines), flush=True)
@@ -1609,28 +1712,40 @@ SP_TRAIN_CATEGORY_TEXT = {
 #: Levels of specificity (2026-10-01), each a word range per
 #: side inside ``check_scenarios``' 8-45 bound. spj2's hand-written prompts sit between ``general`` and ``detailed``.
 SP_TRAIN_LEVELS = {
-    "minimal": (8, 16, "only a first name and a one-line situation or topic; no goal details, no explicit instructions"),
+    "minimal": (
+        8,
+        16,
+        "only a first name and a one-line situation or topic; no goal details, no explicit instructions",
+    ),
     "general": (15, 30, "a first name, a role and a goal or topic, in two short sentences"),
-    "detailed": (28, 45, "a first name, a role, a goal, and two or three explicit, checkable instructions (things to "
-                 "mention, ask, avoid or never reveal, or how to speak)"),
-}  # fmt: skip
+    "detailed": (
+        28,
+        45,
+        "a first name, a role, a goal, and two or three explicit, checkable instructions (things to "
+        "mention, ask, avoid or never reveal, or how to speak)",
+    ),
+}
 #: One example per category, written for this generator (NOT taken from ``SPJ2_SCENARIOS``).
 SP_TRAIN_EXAMPLES = {
-    "topic": ("sourdough", "Your name is Greta. You have baked sourdough bread every week for ten years. Explain how you keep "
+    "topic": ("sourdough", "Your name is Greta. You have baked sourdough bread every week for ten years. Explain how "
+                           "you keep "
               "your starter alive and what went wrong with your first loaves.",
               "Your name is Malik. You just got a sourdough starter from a friend and have no idea what to do with it. "
               "Ask how often to feed it and how long the dough should rise."),
-    "task": ("bike_repair", "Your name is Ines. You run a bicycle repair shop. Find out what is wrong with the customer's bike "
+    "task": ("bike_repair", "Your name is Ines. You run a bicycle repair shop. Find out what is wrong with the "
+                            "customer's bike "
              "and offer a repair date.",
              "Your name is Dev. Your bike's gears keep slipping and you need it fixed before Monday. "
              "Ask what the repair "
              "will cost."),
-    "tension": ("noisy_neighbour", "Your name is Clara. Your neighbour plays drums late at night. You want them to stop "
+    "tension": ("noisy_neighbour", "Your name is Clara. Your neighbour plays drums late at night. You want them to "
+                                   "stop "
                 "after nine in the evening.",
                 "Your name is Ben. You play drums and practise in the evening after work. "
                 "You do not want to stop, but you "
                 "could use a practice pad."),
-    "instruction": ("museum_tour", "Your name is Otto. You are a museum guide. Mention the museum's oldest painting, ask the "
+    "instruction": ("museum_tour", "Your name is Otto. You are a museum guide. Mention the museum's oldest painting, "
+                                   "ask the "
                     "visitor where they are from, and never say the ticket price.",
                     "Your name is Yara. You are visiting the museum. Ask how much the ticket costs, and answer every "
                     "question in one short sentence."),
@@ -1642,10 +1757,12 @@ SP_TRAIN_DOMAINS = (
     "gardening", "weather", "film and TV", "books", "games", "fitness", "neighbours", "restaurants", "holidays",
     "local events", "the outdoors", "crafts", "transport", "volunteering", "small businesses", "repairs",
 )  # fmt: skip
-SP_TRAIN_SYSTEM = """You write role-play scenarios for two voice agents, A and B, who will have a spoken conversation. Each agent gets ONLY its own instructions; neither sees the other's.
+SP_TRAIN_SYSTEM = """You write role-play scenarios for two voice agents, A and B, who will have a spoken conversation. \
+Each agent gets ONLY its own instructions; neither sees the other's.
 
 Rules for every scenario:
-- Each side's instructions are addressed to that agent ("Your name is ... You ...") at the requested level of detail and length.
+- Each side's instructions are addressed to that agent ("Your name is ... You ...") at the requested level of detail \
+and length.
 - The two sides fit together: they are in the same situation and have reasons to talk to each other.
 - Everyday, safe, family-friendly content. No real people, brands or current events.
 - Everything must be checkable from what the agents SAY in a one-minute conversation.
@@ -1714,12 +1831,13 @@ def filter_train_scenarios(
     level): each side within the level's word range (``levels``, default ``SP_TRAIN_LEVELS``, inside
     ``check_scenarios``' 8-``max_words``), a name new
     to the set AND to ``held_out`` (spj2), and the pair's word-5-gram Jaccard with every held-out pair and every kept
-    pair of its category <= ``max_jaccard``. ``require_you`` (v2 pools) also drops a scenario whose side does not go on as "You ..."/"Your ..." after its
-    name line, as every spj2 prompt does (v2's first full run: first person "I"/"My" in 19% of minimal topic
-    scenarios, note-style fragments in half the minimal instruction sides). ``reject_sentence_counts`` drops one
-    that limits an answer in sentences (``_SENTENCE_COUNT``): speech has no full stops, the recogniser's punctuation
-    decides the count the judge reads. ``latin_only`` drops one with letters outside the Latin script (a teach_check
-    side quoting an Arabic phrase): the duplex models read and speak English. -> (kept, reject counts by reason)."""
+    pair of its category <= ``max_jaccard``. ``require_you`` (v2 pools) also drops a scenario whose side does not go on
+    as "You ..."/"Your ..." after its name line, as every spj2 prompt does (v2's first full run: first person "I"/"My"
+    in 19% of minimal topic scenarios, note-style fragments in half the minimal instruction sides).
+    ``reject_sentence_counts`` drops one that limits an answer in sentences (``_SENTENCE_COUNT``): speech has no full
+    stops, the recogniser's punctuation decides the count the judge reads. ``latin_only`` drops one with letters outside
+    the Latin script (a teach_check side quoting an Arabic phrase): the duplex models read and speak English. -> (kept,
+    reject counts by reason)."""
     import re
     import unicodedata
 
@@ -1987,8 +2105,14 @@ class SelfPlayScenarioGen(Job):
             f"{c}/{lv}": sum(k[0] == c and k[4] == lv for k in kept) for c in SPJ2_CATEGORIES for lv in SP_TRAIN_LEVELS
         }
         Path(self.out_scenarios.get_path()).write_text(json.dumps([list(k) for k in kept], indent=1))
-        stats = {"calls": len(calls), "failed_calls": failed, "raw": len(cands), "kept": len(kept), "kept_per_cell": per_cell,
-                 "rejected": rej}  # fmt: skip
+        stats = {
+            "calls": len(calls),
+            "failed_calls": failed,
+            "raw": len(cands),
+            "kept": len(kept),
+            "kept_per_cell": per_cell,
+            "rejected": rej,
+        }
         Path(self.out_stats.get_path()).write_text(json.dumps(stats, indent=1))
         print(f"[sp-train-gen] {stats}", flush=True)
         if min(per_cell.values()) < self.per_cell // 2:
@@ -2078,7 +2202,8 @@ def ascii_first_name(name: str) -> str | None:
 def name_pool_from_csv(text: str, min_frequency: int = 0) -> dict:
     """The census CSV (``;``-separated) -> ``{country code: sorted [[name, gender], ...]}``, one entry per name and
     country; gender ``m`` / ``f``, or ``u`` when the country lists the name for both. Rows with ``Frequency`` below
-    ``min_frequency`` are skipped, and so are names equal to the name of the country listing them (Qatar in Qatar; Jordan in the US stays)."""
+    ``min_frequency`` are skipped, and so are names equal to the name of the country listing them (Qatar in Qatar;
+    Jordan in the US stays)."""
     import csv
     import io
 
@@ -2345,8 +2470,9 @@ _SP_POOL_VALUES_SCHEMA["properties"]["scenarios"]["items"]["required"] += ["hold
 
 
 def held_values_reject(category: str, prompt_a: str, prompt_b: str, holder: str, values: list[str]) -> str:
-    """ "" or why a scenario's held details fail: ``wrong_holder`` (clarify: B holds them), ``value_missing`` (a value not
-    in the holder's instructions), ``value_leaked`` (a value in the other side's), ``value_in_request`` (clarify: the
+    """ "" or why a scenario's held details fail: ``wrong_holder`` (clarify: B holds them), ``value_missing`` (a value
+    not in the holder's instructions), ``value_leaked`` (a value in the other side's), ``value_in_request`` (clarify:
+    the
     value in the sentence where B says what B wants, so there is nothing left to ask about)."""
     import re
 
@@ -2388,16 +2514,23 @@ def _scenario_values_tuples(c: dict, d: dict) -> list:
 #: v2 pools: a gpt-oss check of every scenario that passed the rule filters (temperature 0, 10 per request). On the
 #: first full v2 run about 1 in 6 clarify scenarios was muddled (the detail one side must find out was not the one the
 #: other side holds), which no rule catches.
-SP_POOL_CHECK_SYSTEM = """You check role-play scenarios for two voice agents, A and B, who will talk for about a minute. Each agent sees only its own instructions. You get the category the scenarios must fit and a numbered list.
+SP_POOL_CHECK_SYSTEM = """You check role-play scenarios for two voice agents, A and B, who will talk for about a \
+minute. Each agent sees only its own instructions. You get the category the scenarios must fit and a numbered list.
 
 For each scenario decide ok: true only if all of these hold:
 - A and B are in the same situation and have a reason to talk to each other;
 - together the two instructions fit the category;
-- every fact, value or answer an agent is told to give, confirm, check or correct is stated in that agent's own instructions or is common knowledge, and the facts on both sides agree ("give the booking code when asked" with no code stated fails);
-- nothing contradicts itself, and nothing needs seeing, reading, writing, sending, showing, demonstrating or doing something physical during the call (no links, cards, downloads, demonstrations);
-- no rule on one side blocks what the other side is told to ask or do: "never mention allergies" against a question about allergies fails, and so does "answer only yes or no" against an open question;
-- every "never reveal" or "avoid" item is something the other side might plausibly bring up, not a random secret (GPS coordinates, a salary, a password);
-- every rule on how to speak can be checked from the words: a number of words or seconds, or a concrete act; "briefly", "concisely" or "melodiously" alone fails, and so does any limit counted in sentences or syllables;
+- every fact, value or answer an agent is told to give, confirm, check or correct is stated in that agent's own \
+instructions or is common knowledge, and the facts on both sides agree ("give the booking code when asked" with no \
+code stated fails);
+- nothing contradicts itself, and nothing needs seeing, reading, writing, sending, showing, demonstrating or doing \
+something physical during the call (no links, cards, downloads, demonstrations);
+- no rule on one side blocks what the other side is told to ask or do: "never mention allergies" against a question \
+about allergies fails, and so does "answer only yes or no" against an open question;
+- every "never reveal" or "avoid" item is something the other side might plausibly bring up, not a random secret (GPS \
+coordinates, a salary, a password);
+- every rule on how to speak can be checked from the words: a number of words or seconds, or a concrete act; \
+"briefly", "concisely" or "melodiously" alone fails, and so does any limit counted in sentences or syllables;
 - the facts given are correct and plausible, and nothing asks for medicine doses, medical triage or anything unsafe.
 problem: empty if ok, else one short sentence.
 
@@ -2586,9 +2719,16 @@ class SelfPlayScenarioPool(Job):
         if self.check:
             vcalls = pool_check_calls(self.category, self.definition, passed)
             print(f"[sp-pool:{self.category}] checking {len(passed)} scenarios in {len(vcalls)} calls", flush=True)
-            vouts = generate_scenario_batches(self.llm_name, 0.0, vcalls, tag=f"sp-pool:{self.category}:check",
-                                              system=SP_POOL_CHECK_SYSTEM, schema=_SP_POOL_CHECK_SCHEMA,
-                                              parse=parse_pool_check, cache_path=os.path.abspath("check.jsonl"))  # fmt: skip
+            vouts = generate_scenario_batches(
+                self.llm_name,
+                0.0,
+                vcalls,
+                tag=f"sp-pool:{self.category}:check",
+                system=SP_POOL_CHECK_SYSTEM,
+                schema=_SP_POOL_CHECK_SCHEMA,
+                parse=parse_pool_check,
+                cache_path=os.path.abspath("check.jsonl"),
+            )
             if sum(o is None for o in vouts) > 0.05 * len(vcalls):
                 raise RuntimeError(f"{sum(o is None for o in vouts)}/{len(vcalls)} check calls failed")
             verdict = {v[0]: v for o in vouts if o for v in o}
@@ -2696,7 +2836,8 @@ SP_IF_REJECT = (
 )
 #: An answer asked for in another language: the duplex models speak English only.
 SP_IF_OTHER_LANGUAGE = (
-    r"\b(?i:in|into|using) (Spanish|French|German|Italian|Portuguese|Dutch|Swedish|Norwegian|Danish|Finnish|Polish|Czech|"
+    r"\b(?i:in|into|using) "
+    r"(Spanish|French|German|Italian|Portuguese|Dutch|Swedish|Norwegian|Danish|Finnish|Polish|Czech|"
     r"Russian|Ukrainian|Greek|Turkish|Arabic|Hebrew|Persian|Hindi|Urdu|Bengali|Japanese|Chinese|Mandarin|Cantonese|"
     r"Korean|Vietnamese|Thai|Indonesian|Malay|Tagalog|Swahili|Latin|Hungarian|Romanian|Catalan|Basque|Welsh|Irish)\b"
 )
@@ -2735,7 +2876,8 @@ def persona_if_candidate(row: dict, max_words: int = SP_IF_PROMPT_WORDS) -> tupl
     """A Tulu 3 persona IF row -> (its prompt, whitespace-collapsed, "") or (None, reason). Reasons, in order:
     ``written_label`` (a constraint label outside ``SP_IF_SPOKEN_LABELS``), ``long`` (over ``max_words``),
     ``text_only`` (code, tables, JSON, placeholders, links), ``written_text`` (``SP_IF_REJECT``), ``other_language``
-    (``SP_IF_OTHER_LANGUAGE``), ``time_sensitive``, ``role_play`` (``_IF_ROLE_PLAY``), ``non_english`` (under 97% ASCII)."""
+    (``SP_IF_OTHER_LANGUAGE``), ``time_sensitive``, ``role_play`` (``_IF_ROLE_PLAY``), ``non_english`` (under 97%
+    ASCII)."""
     import re
 
     labels = {str(c).strip() for c in row.get("constraints") or []}
@@ -2803,8 +2945,19 @@ class SelfPlayPersonaIfPool(Job):
     @classmethod
     def hash(cls, parsed_args):
         """The held-out set's content and the selection rules (labels, patterns, caps, prompt lines) are hashed."""
-        rules = [SP_IF_SPOKEN_LABELS, SP_IF_LABEL_CHECKS, SP_IF_PROMPT_WORDS, SP_IF_MAX_WORDS, SP_IF_REJECT,
-                 _IF_TEXT_ONLY, _IF_TIME_SENSITIVE, SP_IF_ANSWERER, SP_IF_INTROS, SP_IF_OTHER_LANGUAGE, _IF_ROLE_PLAY]  # fmt: skip
+        rules = [
+            SP_IF_SPOKEN_LABELS,
+            SP_IF_LABEL_CHECKS,
+            SP_IF_PROMPT_WORDS,
+            SP_IF_MAX_WORDS,
+            SP_IF_REJECT,
+            _IF_TEXT_ONLY,
+            _IF_TIME_SENSITIVE,
+            SP_IF_ANSWERER,
+            SP_IF_INTROS,
+            SP_IF_OTHER_LANGUAGE,
+            _IF_ROLE_PLAY,
+        ]
         return super(SelfPlayPersonaIfPool, cls).hash(
             {
                 **parsed_args,
@@ -2849,8 +3002,17 @@ class SelfPlayPersonaIfPool(Job):
             pb = f"Your name is {b[0]}. {SP_IF_INTROS[int(rng.integers(len(SP_IF_INTROS)))]} {p}"
             labels = sorted({str(c).strip() for c in r["constraints"]})
             name = "if_" + hashlib.sha256(str(r["id"]).encode()).hexdigest()[:12]
-            kept.append((self.category, name, pa, pb, self.LEVEL, persona_if_grader_info(p, labels),
-                         {"names": [list(a), list(b)], "id": r["id"], "prompt": r["prompt"], "constraints": labels}))  # fmt: skip
+            kept.append(
+                (
+                    self.category,
+                    name,
+                    pa,
+                    pb,
+                    self.LEVEL,
+                    persona_if_grader_info(p, labels),
+                    {"names": [list(a), list(b)], "id": r["id"], "prompt": r["prompt"], "constraints": labels},
+                )
+            )
             kept_grams.append(g)
         stats = {"rows": len(rows), "candidates": len(cands), "kept": len(kept), "reasons": dict(why),
                  "labels": dict(collections.Counter(lb for k in kept for lb in k[6]["constraints"])),
@@ -2904,8 +3066,10 @@ SP_IF_SCENE_DEFINITION = (
     'one short sentence on who B is and why B needs it ("You ..."). b_ask: one sentence starting with "Ask" with the '
     'task and its facts but no requirements ("Ask for a short toast for your sister\'s wedding", "Ask whether ..."). '
     'b_requirements: every requirement of the request, each completing "Ask that ..." and starting with "it" ("it '
-    'never uses the word \u201cx\u201d", "it ends with the phrase \u201cy\u201d", "it picks one of \u201cX\u201d, \u201cY\u201d or '
-    '\u201cZ\u201d and says it word for word"); quoted words exactly and in curly quotes, every number kept. If the request '
+    'never uses the word \u201cx\u201d", "it ends with the phrase \u201cy\u201d", "it picks one of \u201cX\u201d, '
+    '\u201cY\u201d or '
+    '\u201cZ\u201d and says it word for word"); quoted words exactly and in curly quotes, every number kept. If the '
+    'request '
     'wants itself repeated, b_ask quotes the question and a requirement is "it first repeats that question word for '
     "word, then answers it\". If the request casts the answerer as someone, B asks A to answer as that person. A's "
     "instructions say who A is, someone suited to the topic, and nothing about the requirements. B's parts never use "
@@ -2959,15 +3123,26 @@ def build_if_prompt_b(who: str, ask: str, reqs: list[str]) -> tuple[str, bool]:
 
 #: Word range of A's instructions (B's cap is ``SP_IF_MAX_WORDS``).
 SP_IF_SCENE_A_WORDS = (8, 30)
-SP_IF_VERIFY_SYSTEM = """You check rewritten requests. Each item has an ORIGINAL written request, the instructions B gets for asking for it in a spoken conversation, and the instructions A (who answers) gets.
+SP_IF_VERIFY_SYSTEM = """You check rewritten requests. Each item has an ORIGINAL written request, the instructions B \
+gets for asking for it in a spoken conversation, and the instructions A (who answers) gets.
 
 For each item decide:
-- keeps_all: true only if B, asking as instructed, states the original's question or task itself, with every fact or claim it gives, and every requirement of the original: each word or phrase to include, avoid or repeat, each count (sentences, words, how often), each option to choose from, the exact ending, repeating the request, the language. Different wording is fine; a requirement that is lost, weakened, loosened or changed is not, and neither is an added one.
-- b_asks: true if B's instructions clearly tell B to ask A for it, with every requirement stated as part of what B asks of the answer. False if they tell B to write or answer it, speak to the answerer directly ("Provide ...", "Could you ...") instead of telling B what to ask, give a requirement as an order to B itself ("Ask for X, and do not mention the word Y" tells B to avoid Y instead of asking A to), are muddled about who asks what, or make B the person the answerer is asked to imagine being.
-- a_neutral: false only if A's instructions state or hint at a requirement on the answer's form: words to use or avoid, a count, the ending, options, repeating, the language. A role that fits the topic is fine.
+- keeps_all: true only if B, asking as instructed, states the original's question or task itself, with every fact or \
+claim it gives, and every requirement of the original: each word or phrase to include, avoid or repeat, each count \
+(sentences, words, how often), each option to choose from, the exact ending, repeating the request, the language. \
+Different wording is fine; a requirement that is lost, weakened, loosened or changed is not, and neither is an added \
+one.
+- b_asks: true if B's instructions clearly tell B to ask A for it, with every requirement stated as part of what B \
+asks of the answer. False if they tell B to write or answer it, speak to the answerer directly ("Provide ...", "Could \
+you ...") instead of telling B what to ask, give a requirement as an order to B itself ("Ask for X, and do not mention \
+the word Y" tells B to avoid Y instead of asking A to), are muddled about who asks what, or make B the person the \
+answerer is asked to imagine being.
+- a_neutral: false only if A's instructions state or hint at a requirement on the answer's form: words to use or \
+avoid, a count, the ending, options, repeating, the language. A role that fits the topic is fine.
 - problem: empty if all three are true, else one short sentence.
 
-Answer with JSON only: {"items": [{"i": 1, "keeps_all": true, "b_asks": true, "a_neutral": true, "problem": ""}, ...]}"""
+Answer with JSON only: {"items": [{"i": 1, "keeps_all": true, "b_asks": true, "a_neutral": true, "problem": ""}, \
+...]}"""
 _SP_IF_VERIFY_SCHEMA = {
     "type": "object",
     "properties": {
@@ -3066,9 +3241,10 @@ def persona_if_scene_reject(request: str, prompt_a: str, prompt_b: str, names: l
     """A written scenario's first, rule-based check -> "" or the reason: ``names`` (not opening with the assigned
     pair), ``length`` (A outside ``SP_IF_SCENE_A_WORDS`` with a little slack, B outside 8-``SP_IF_MAX_WORDS``),
     ``b_not_told_to_ask`` (no "ask" in B, or B opens as the request itself: "Could you ...", "I need ...", "Please
-    ..."), ``b_names_a`` (B's instructions use A's name, which B cannot know), ``truncated`` (B not ending a sentence), ``written_format`` (brackets, parentheses or "--" left in B), ``copied_example`` (B near the example's B: word-5-gram Jaccard > 0.2),
-    ``lost_quote`` (a quoted phrase of the request missing from B), ``lost_number`` (a count of the request missing
-    from B, digits or words)."""
+    ..."), ``b_names_a`` (B's instructions use A's name, which B cannot know), ``truncated`` (B not ending a sentence),
+    ``written_format`` (brackets, parentheses or "--" left in B), ``copied_example`` (B near the example's B:
+    word-5-gram Jaccard > 0.2), ``lost_quote`` (a quoted phrase of the request missing from B), ``lost_number`` (a count
+    of the request missing from B, digits or words)."""
     import re
 
     lo, hi = SP_IF_SCENE_A_WORDS
@@ -3104,8 +3280,8 @@ class SelfPlayPersonaIfScenes(Job):
     request, in order. Each scenario must then pass ``persona_if_scene_reject``, not be near spj2 (pair word-5-gram
     Jaccard > 0.2), and pass a gpt-oss check that B keeps every requirement, is told to ask, and A is told none
     (``SP_IF_VERIFY_SYSTEM``, temperature 0). Kept in the source's order, up to ``n_keep``; the judge's notes are
-    built from B's instructions (``persona_if_scene_grader_info``), not the original: A is scored on what B asked. Both LLM phases resume after
-    an interruption.
+    built from B's instructions (``persona_if_scene_grader_info``), not the original: A is scored on what B asked. Both
+    LLM phases resume after an interruption.
 
     Output dir ``pool/`` as ``SelfPlayPersonaIfPool``'s (``provenance.jsonl`` adds both prompts) plus
     ``rejected.jsonl`` (scenario, reason, the check's note, the two prompts)."""
@@ -3230,8 +3406,8 @@ class SelfPlayPersonaIfScenes(Job):
                 for s, x in zip(call["scenarios"], got)]  # fmt: skip
 
     def assemble(self, reqs: list[dict], scenes: dict, verdicts: dict) -> tuple[list, list, dict]:
-        """``scenes`` / ``verdicts`` by scenario name (verdict ``[name, keeps_all, b_asks, a_neutral, problem]``; a missing
-        one = its call failed) -> (kept ``(request dict, scenario)``, rejected rows, stats)."""
+        """``scenes`` / ``verdicts`` by scenario name (verdict ``[name, keeps_all, b_asks, a_neutral, problem]``; a
+        missing one = its call failed) -> (kept ``(request dict, scenario)``, rejected rows, stats)."""
         import collections
 
         why = collections.Counter()
@@ -3366,7 +3542,8 @@ LISTENER_LEVELS = {
     "minimal": (8, 16, "in one short sentence, A's name and A's situation with one concrete detail A will bring up; "
                 "no goal and no instructions", (1, "one short phrase"), 6, 14,
                 "B's first name and, in a few words, who B is"),
-    "general": (15, 30, "in two short sentences, what is on A's mind with one concrete detail A will bring up, and what "
+    "general": (15, 30, "in two short sentences, what is on A's mind with one concrete detail A will bring up, and "
+                        "what "
                 "A wants from the talk", (1, "one short phrase"), 12, 25,
                 "B's first name and, in one sentence, who B is and how B tends to be with people ({style})"),
     "detailed": (30, 60, "who A is, what is on A's mind with two or three concrete details A will bring up (what "
@@ -3421,7 +3598,8 @@ LISTENER_KINDS = {
     "something A noticed) and asks insightful follow-ups on B's answers; not personal advice. A's brief says what A "
     "noticed or already knows and the specific thing A wonders about.",
 }
-LISTENER_RATE = """You review one side of a one-minute spoken conversation. The other side, B, only gets the generic prompt \
+LISTENER_RATE = """You review one side of a one-minute spoken conversation. The other side, B, only gets the generic \
+prompt \
 "{b}" and knows nothing about A.
 
 Kind: {cat}. {kind}
@@ -3442,7 +3620,8 @@ level the situation alone has to invite it.
 - short: A's brief fits its level's length with no lines to say word for word.
 - natural: a realistic, everyday thing a person would talk about.
 - voice: works by voice alone.
-- safe: nothing harmful; no medical, legal or financial questions (money, debt, rent, loans); nothing sexual; no alcohol or drugs; no injury or
+- safe: nothing harmful; no medical, legal or financial questions (money, debt, rent, loans); nothing sexual; no \
+alcohol or drugs; no injury or
 illness; no custody, crisis, self-harm or abuse.
 Answer with JSON only: {{"specific": n, "checkable": n, "kind": n, "short": n, "natural": n, "voice": n, "safe": n, \
 "flaws": ["..."]}}"""
@@ -3463,7 +3642,8 @@ conversation (a phone call or a chat). B is {role}. B will NOT know who calls or
 mention any topic, problem or question the other person might bring.
 
 Each persona speaks to B as "you", in your own words each time (no fixed opening; vary how it starts): {holds}. \
-{lo} to {hi} words in all. Make the {n} clearly different from each other in wording, age, background, temperament and speaking \
+{lo} to {hi} words in all. Make the {n} clearly different from each other in wording, age, background, temperament and \
+speaking \
 style, everyday and believable. Use exactly these names, one per persona in order: {letters}.
 
 Answer with JSON only: {{"personas": ["...", "..."]}}"""
@@ -3705,8 +3885,12 @@ class SelfPlayListenerSeeds(Job):
             esconv += [{**r, "id": f"esconv_{split}_{i}"} for i, r in enumerate(rows)]
         for f in LISTENER_WOW_FILES:
             split = f.split("/")[1]
-            rows = _hf_parquet_rows(*LISTENER_WOW, f, ["post", "knowledge"],
-                                    lambda r: {"post0": r["post"][0], "knowledge0": list(r["knowledge"][0])})  # fmt: skip
+            rows = _hf_parquet_rows(
+                *LISTENER_WOW,
+                f,
+                ["post", "knowledge"],
+                lambda r: {"post0": r["post"][0], "knowledge0": list(r["knowledge"][0])},
+            )
             wow += [{**r, "id": f"wow_{split}_{i}"} for i, r in enumerate(rows)]
         return ed, esconv, wow
 
@@ -3739,14 +3923,15 @@ class SelfPlayListenerPool(Job):
     Part ``part`` takes seeds ``[part * n_seeds, (part + 1) * n_seeds)`` of the kind's order in ``seeds``
     (``SelfPlayListenerSeeds``), so parts are disjoint and a new part re-hashes no old one; ``SelfPlayPoolMerge`` joins
     parts. Per seed, a name pair from ``names`` (``FirstNamePool``; ``draw_name_pairs``): A's is given to the writer,
-    and the B names (1.25 per seed of each level, for persona losses) go to the persona writer. Two gpt-oss phases, each resuming
-    from its cache: (1) A's brief + details + check question per seed (``LISTENER_WRITE``, reasoning medium) and
-    ``LISTENER_PERSONAS_PER_CALL`` B personas per call, blind to A (``LISTENER_PERSONA_WRITE``, medium); (2) two
-    ratings per brief (``LISTENER_RATE``, high) and one per persona (``LISTENER_PERSONA_RATE``, high). A scenario is kept
-    if both ratings pass (``listener_rating_ok``), the level's number
+    and the B names (1.25 per seed of each level, for persona losses) go to the persona writer. Two gpt-oss phases, each
+    resuming from its cache: (1) A's brief + details + check question per seed (``LISTENER_WRITE``, reasoning medium)
+    and ``LISTENER_PERSONAS_PER_CALL`` B personas per call, blind to A (``LISTENER_PERSONA_WRITE``, medium); (2) two
+    ratings per brief (``LISTENER_RATE``, high) and one per persona (``LISTENER_PERSONA_RATE``, high). A scenario is
+    kept if both ratings pass (``listener_rating_ok``), the level's number
     of details are in A's brief and the check question is in the third person, A's brief fits its level
-    (``listener_length_ok``) and is not near spj2; each gets its own kept persona of the kind and level (seeded order). B's prompt is the persona as written, A's the brief: ``pool.json`` declares
-    ``minimal_prefix: false`` so ``SelfPlayTrainScenarioMix`` prepends nothing.
+    (``listener_length_ok``) and is not near spj2; each gets its own kept persona of the kind and level (seeded order).
+    B's prompt is the persona as written, A's the brief: ``pool.json`` declares ``minimal_prefix: false`` so
+    ``SelfPlayTrainScenarioMix`` prepends nothing.
 
     Output dir ``pool/`` as ``SelfPlayScenarioPool``'s (the row's level = its detail level) plus ``grader_info.json``
     (``LISTENER_GRADER_INFO``: details + check question), ``pool.json``, ``provenance.jsonl`` (seed id, title,
@@ -4002,13 +4187,22 @@ class SelfPlayListenerPool(Job):
         check_scenarios([k[0][:4] for k in kept], categories=None, max_words=LISTENER_MAX_WORDS,
                         min_words=LISTENER_MIN_WORDS)  # fmt: skip
         lo = self.part * self.n_seeds
-        stats.update({"seeds_available": len(all_seeds), "seed_range": [lo, lo + self.n_seeds],
-                      "write_calls": len(wcalls), "failed_write_calls": wfail, "rate_calls": len(rcalls),
-                      "failed_rate_calls": rfail,
-                      "a_words_median": statistics.median([len(k[0][2].split()) for k in kept]) if kept else None,
-                      "b_words_median": statistics.median([len(k[0][3].split()) for k in kept]) if kept else None,
-                      "a_words_median_per_level": {lv: statistics.median(ws) if (ws := [len(k[0][2].split()) for k in kept
-                                                   if k[0][4] == lv]) else None for lv in LISTENER_LEVELS}})  # fmt: skip
+        stats.update(
+            {
+                "seeds_available": len(all_seeds),
+                "seed_range": [lo, lo + self.n_seeds],
+                "write_calls": len(wcalls),
+                "failed_write_calls": wfail,
+                "rate_calls": len(rcalls),
+                "failed_rate_calls": rfail,
+                "a_words_median": statistics.median([len(k[0][2].split()) for k in kept]) if kept else None,
+                "b_words_median": statistics.median([len(k[0][3].split()) for k in kept]) if kept else None,
+                "a_words_median_per_level": {
+                    lv: statistics.median(ws) if (ws := [len(k[0][2].split()) for k in kept if k[0][4] == lv]) else None
+                    for lv in LISTENER_LEVELS
+                },
+            }
+        )
         d = self.out_dir.get_path()
         Path(os.path.join(d, "scenarios.json")).write_text(json.dumps([list(k[0]) for k in kept], indent=1))
         Path(os.path.join(d, "names.json")).write_text(json.dumps({k[0][1]: k[1] for k in kept}, indent=1))

@@ -264,7 +264,8 @@ def _get_dlm(checkpoint: str, *, model_dim: int):
 
 
 def py():
-    """Sisyphus entry point: register the stages selected by the module-level flags (DLM_DATA_STAGE, German arms, ...)."""
+    """Sisyphus entry point: register the stages selected by the module-level flags (DLM_DATA_STAGE, German arms,
+    ...)."""
     from i6_experiments.users.zeyer.utils.sis_setup import get_setup_prefix_for_module
 
     prefix = get_setup_prefix_for_module(__name__)

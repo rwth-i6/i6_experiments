@@ -1,4 +1,5 @@
-"""Guard: a Job's function-local imports still resolve inside the Sisyphus worker, i.e. after it chdirs into the job dir.
+"""Guard: a Job's function-local imports still resolve inside the Sisyphus worker, i.e. after it chdirs into the job
+dir.
 
 The worker finds recipe packages via ``sisyphus.loader.RecipeFinder``, which resolves the RELATIVE ``gs.IMPORT_PATHS``
 (``"recipe"``) with ``os.path.abspath`` at import time. Before the chdir that is the setup's ``recipe/``; after it, it
@@ -11,10 +12,12 @@ already import at unpickle time is gone. Subpackages of an already imported pack
 For every module under ``speech_llm/`` and ``jobs/`` that defines a Job, this imports it the way the worker does (only
 ``recipe/sisyphus`` on sys.path, RecipeFinder for the rest), chdirs to an empty temp dir, then runs each first-party
 import inside the worker-side methods (the ``Task`` methods and the ``self.<m>()`` they call; manager-side code such as
-``__init__`` or module helpers is not checked). One fresh interpreter per module, so nothing is preloaded by another module.
+``__init__`` or module helpers is not checked). One fresh interpreter per module, so nothing is preloaded by another
+module.
 
 Run from the setup root, no GPU needed (~2 min):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_worker_lazy_imports.py [module ...]
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_worker_lazy_imports.py [module ...]
 """
 
 import ast

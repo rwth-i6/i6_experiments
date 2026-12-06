@@ -3,8 +3,8 @@
 
 Protocol as ``ru_stress_worker``: 8-byte little-endian length + pickle on stdin / stdout, first message
 ``{"ready": True}``, request ``{"method", ...}`` -> ``{"result"}`` or ``{"error"}``. Method ``synth_many(texts,
-languages, voices, seeds, modes=None)`` -> ``list[bytes]``: raw little-endian float32 mono at ``SR`` (bytes, not numpy arrays:
-this venv's numpy 2 pickles arrays the caller's numpy 1 cannot load). ``voices``: voice prompt wav paths; each
+languages, voices, seeds, modes=None)`` -> ``list[bytes]``: raw little-endian float32 mono at ``SR`` (bytes, not numpy
+arrays: this venv's numpy 2 pickles arrays the caller's numpy 1 cannot load). ``voices``: voice prompt wav paths; each
 needs its transcript beside it (``<name>.txt``: the ICL clone prompt is the clip plus its text). ``languages``: ISO
 codes (``en``, ``de``, ``zh``, ``ru``, ...). ``modes``: per item ``"clone"`` (default; ICL) or ``"timbre"`` (speaker
 embedding only: for text in another language than the voice prompt's, which ICL would speak with the prompt's
@@ -41,6 +41,10 @@ def ref_text(voice: str) -> str:
 
 
 def serve() -> None:
+    """Answer ``synth_many`` requests from stdin with float32 wave bytes, or an ``error`` entry per failed request.
+
+    The real stdout is the protocol channel. After a CUDA OOM the slot count is halved and the call retried.
+    """
     out = os.fdopen(os.dup(1), "wb")  # the protocol channel; anything else printed goes to stderr
     os.dup2(2, 1)
     sys.stdout = sys.stderr
@@ -82,8 +86,10 @@ def serve() -> None:
                 if (v, md) not in prompts:
                     prompts[v, md] = (q3.prompt(model, v, None, timbre_only=True) if md == "timbre"
                                       else q3.prompt(model, v, ref_text(v)))  # fmt: skip
-            items = [{"text": t, "language": LANG[lg], "prompt": prompts[v, md], "seed": int(s)}
-                     for t, lg, v, s, md in zip(req["texts"], req["languages"], req["voices"], req["seeds"], modes)]  # fmt: skip
+            items = [
+                {"text": t, "language": LANG[lg], "prompt": prompts[v, md], "seed": int(s)}
+                for t, lg, v, s, md in zip(req["texts"], req["languages"], req["voices"], req["seeds"], modes)
+            ]
             wavs, sr = synth(items)
             if sr != SR:
                 import torchaudio.functional as AF

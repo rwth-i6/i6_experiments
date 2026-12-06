@@ -13,9 +13,9 @@ start earlier by u <= the silence before the cut point, seeded by the row id. Ch
      the blip recorded in channel_info["dropped_intruders"] and counted (segments, words) in
      summary.json; --min_intruder_sec 0 is bit-identical to no flag at all.
   3. select_windows jitter on random turn lists: jitter 0 == the old call; every jittered start lies in
-     silence (the added span [start', start) overlaps no turn), u <= silence before the cut point, u <= start_jitter_sec, length <=
-     max_sec, same windows otherwise, deterministic per seed_key, different across keys; the share of
-     windows whose first turn onset is < 0.08 s drops.
+     silence (the added span [start', start) overlaps no turn), u <= silence before the cut point, u <=
+     start_jitter_sec, length <= max_sec, same windows otherwise, deterministic per seed_key, different across keys; the
+     share of windows whose first turn onset is < 0.08 s drops.
   4. The REAL converter (PodcastCodesTrainData) with a jitter rule: codes are the frame slice from the
      JITTERED start and alignments are re-based to it.
   5. Wiring: the Job knob (default 0.0, hash-excluded only at 0.0, forwarded), WINDOW_SELECT_KEYS, and
@@ -33,7 +33,8 @@ start earlier by u <= the silence before the cut point, seeded by the row id. Ch
      bit-identical to no flag.
 
 Setup root, setup .venv, CPU, ~30 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_slicing_rules_2026_09_24.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_slicing_rules_2026_09_24.py
 """
 
 import ast
@@ -320,7 +321,8 @@ for r, (a, b) in zip(out, wins):
         i = int(al["text"][1:])
         assert abs(al["start"] - (words2[i]["start"] - f0 / FR2)) < 1e-4 and al["start"] >= 0, (al, a)
 print(
-    f"[4] converter: {len(out)} windows cut from the JITTERED starts {[round(a, 2) for a, _ in wins]} (plain {[p for p, _ in plain]}), alignments re-based"
+    f"[4] converter: {len(out)} windows cut from the JITTERED starts {[round(a, 2) for a, _ in wins]} (plain "
+    f"{[p for p, _ in plain]}), alignments re-based"
 )
 
 # ---- 5. wiring --------------------------------------------------------------------------------------

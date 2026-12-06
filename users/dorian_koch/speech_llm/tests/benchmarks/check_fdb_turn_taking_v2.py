@@ -17,7 +17,8 @@ Checks, driving the real scorer ``eval_smooth_turn_taking_v2`` on real finished 
   Can fail: the v1 onset rule (``response_segments`` returning every segment) run through the same scorer is caught.
 
 fdb_eval venv (silero-vad, soundfile, CPU torch), login node, ~10 s, from the setup root:
-    output/venv/fdb_eval/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_fdb_turn_taking_v2.py
+    output/venv/fdb_eval/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_fdb_turn_taking_v2.py
 """
 
 import contextlib
@@ -115,7 +116,9 @@ def main():
         else:
             lib = os.path.join(ROOT, "recipe/i6_experiments/users/dorian_koch/speech_llm/lib")
             env = dict(os.environ, PYTHONPATH=lib)
-            subprocess.run([os.path.join(ROOT, ".venv/bin/python"), "-c", UNPACK, AUDIO, tmp, *CLIPS], check=True, env=env)
+            subprocess.run(
+                [os.path.join(ROOT, ".venv/bin/python"), "-c", UNPACK, AUDIO, tmp, *CLIPS], check=True, env=env
+            )
         fails = checks(v2, tmp)
         if fails:
             print("FAIL\n" + "\n".join(fails))

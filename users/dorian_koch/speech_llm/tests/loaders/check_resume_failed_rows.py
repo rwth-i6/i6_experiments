@@ -1,4 +1,5 @@
-"""Guard: a per-item data stream resumed after a row that failed to build is the uninterrupted stream (audit 2026-11-30).
+"""Guard: a per-item data stream resumed after a row that failed to build is the uninterrupted stream (audit
+2026-11-30).
 
 ``row_item_stream`` skips a row whose build raises; the caller resumes with ``skip_items`` = items TAKEN (steps x
 batch), while a per-item stream sought POSITION ``skip_items``. After ``f`` failures before the resume point the
@@ -18,7 +19,8 @@ resumed stream re-yielded ``f`` items and every later item had another item's ro
 
 Setup venv, CPU, seconds::
 
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_resume_failed_rows.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_resume_failed_rows.py
 """
 
 import os
@@ -93,8 +95,10 @@ def main() -> int:
             stream(log=log, n=S + 6)  # the killed run: consumed S, its producer read 6 ahead
             n_failed = sum(len(tdc.FailedRowLedger(f"{log}.c{k}.rank0").failed) for k in range(len(BUILDS)))
             resumed = stream(skip=S, log=log, n=40)
-            check(resumed == fresh[S : S + 40],
-                  f"1 resume at {S} micro-batches with the ledger == the fresh stream ({n_failed} failed rows logged)")  # fmt: skip
+            check(
+                resumed == fresh[S : S + 40],
+                f"1 resume at {S} micro-batches with the ledger == the fresh stream ({n_failed} failed rows logged)",
+            )
         old = stream(skip=S, log=None, n=40)
         same = sum(a == b for a, b in zip(old, fresh[S : S + 40]))
         check(old != fresh[S : S + 40], f"1 CAN FAIL: the resume at {S} without it (before) differs ({same}/40 equal)")
@@ -152,8 +156,11 @@ def main() -> int:
     from rl_spec.components import HaruIsftAnchor
 
     a = HaruIsftAnchor(cells=("/c",), weights=(1.0,), voice_dir="/v", weight=0.1)
-    check("resume_failed_rows" not in a.hash_dict() and "resume_failed_rows" in a.replace(resume_failed_rows=True).hash_dict(),
-          "3d HaruIsftAnchor: the default hashes nothing, the opt-in does")  # fmt: skip
+    check(
+        "resume_failed_rows" not in a.hash_dict()
+        and "resume_failed_rows" in a.replace(resume_failed_rows=True).hash_dict(),
+        "3d HaruIsftAnchor: the default hashes nothing, the opt-in does",
+    )
     print("ALL PASS" if not FAILS else f"{len(FAILS)} FAIL")
     return 1 if FAILS else 0
 

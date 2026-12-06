@@ -9,11 +9,11 @@ differences in what was said remain.
   contractions), as ``text_scoring.norm_words`` scores English elsewhere; "cannot" = "can not".
 * Other space-delimited languages: digits to words with ``num2words`` (a four-digit 1100-2099 as a year), then case,
   punctuation and hyphens removed. Russian: ё -> е.
-* Chinese / Japanese / Cantonese: Arabic numerals to Chinese numerals (``cn2an``; "40%" -> 百分之四十), 两 -> 二, punctuation and spaces
-  removed; scored per character (Latin words stay one token).
+* Chinese / Japanese / Cantonese: Arabic numerals to Chinese numerals (``cn2an``; "40%" -> 百分之四十), 两 -> 二,
+  punctuation and spaces removed; scored per character (Latin words stay one token).
 
-:func:`error_rate` gives WER and CER (both CER for the character languages). Needs ``num2words``, ``cn2an`` and ``whisper_normalizer``:
-it runs inside ``speech_annotate_worker.py`` under the annotate venv.
+:func:`error_rate` gives WER and CER (both CER for the character languages). Needs ``num2words``, ``cn2an`` and
+``whisper_normalizer``: it runs inside ``speech_annotate_worker.py`` under the annotate venv.
 """
 
 from __future__ import annotations

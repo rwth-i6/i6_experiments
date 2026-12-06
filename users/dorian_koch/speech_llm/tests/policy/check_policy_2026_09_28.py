@@ -2,8 +2,8 @@
 a filter for future runs) -- every NEW PersonaPlex arm trains on its corpus minus the episode-edge windows -- and no
 existing arm moved.
 
-Mechanism: ``runs.RULE_PPX_EDGE_FILTER`` = "2026-09-28" = POLICY_LATEST; ``track_persona._ppx_arm`` adds ``train_rows`` =
-``episode_edge_rows(train_data).out_rows`` (``persona_prompts.EpisodeEdgeRows``, edge_frac ``PPX_EDGE_FRAC``) from the
+Mechanism: ``runs.RULE_PPX_EDGE_FILTER`` = "2026-09-28" = POLICY_LATEST; ``track_persona._ppx_arm`` adds ``train_rows``
+= ``episode_edge_rows(train_data).out_rows`` (``persona_prompts.EpisodeEdgeRows``, edge_frac ``PPX_EDGE_FRAC``) from the
 corpus's registered episode-time source (``register_edge_source``); ``ablation_2h`` declares new arms at
 ``AB2H_0928_POLICY`` with baseline ``AB2H_BASELINE_0928``. On the REAL graph:
 
@@ -20,7 +20,8 @@ corpus's registered episode-time source (``register_edge_source``); ``ablation_2
   [4] CAN FAIL: the same probe at 09-25c gets no ``train_rows``.
 
 Run from the setup root (~2 min, one config load, no GPU):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_2026_09_28.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_2026_09_28.py
 """
 
 import logging

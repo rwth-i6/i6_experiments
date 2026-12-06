@@ -339,7 +339,8 @@ ns["_estimated_start"] = _real_probe
 _t = _real_probe("c23g", _r8)
 assert _t is None or isinstance(_t, float), _t
 print(
-    f"[ok] {'live sbatch --test-only probe':38s} -> {'no sbatch here' if _t is None else 'start %+.1f h' % ((_t - __import__('time').time()) / 3600)}"
+    f"[ok] {'live sbatch --test-only probe':38s} -> "
+    f"{'no sbatch here' if _t is None else 'start %+.1f h' % ((_t - __import__('time').time()) / 3600)}"
 )
 
 print("\nALL CHECKS PASSED")

@@ -12,8 +12,9 @@ Through the REAL ``personaplex.live.build_live_core`` (its ``PersonaPlexModel`` 
      encode (``persona_voice_codes.encode_voice_file`` on a fresh Mimi), no ``.pt`` embedding is loaded, and the
      session record says how many frames were encoded and the sha256 of the bytes encoded;
   3. the encode is single-pass and one frame per Mimi call (every ``encode`` call of the adapter's voice Mimi gets
-     ``[1, 1, frame]``): never the multi-frame streaming encode (wrong for voices: use the offline encode); the model's own Mimi -- streaming
-     at batch 2 here -- is not touched (a voice is encoded at batch 1 whatever the model streams at);
+     ``[1, 1, frame]``): never the multi-frame streaming encode (wrong for voices: use the offline encode); the model's
+     own Mimi -- streaming at batch 2 here -- is not touched (a voice is encoded at batch 1 whatever the model streams
+     at);
   4. the server resolves ``wav:`` (record: file + digest) and refuses a missing file; a missing DEFAULT clip fails
      the server at start-up (``_page_voice``), not every conversation;
   5. with the REAL Mimi (CPU): the default clip re-encoded == the held-out row's stored codes on most frames (the pool's
@@ -226,9 +227,11 @@ def main() -> int:
     hit = pool_clips("heldout").get(data)
     check(hit is not None, f"1 the default clip is a clip of the RL pool's held-out split ({hit[0] if hit else None})")
     train_hit = pool_clips("train").get(data)
-    check(train_hit is None, f"1 the default clip is in no clip of the RL pool's train split ({train_hit and train_hit[0]})")
+    check(train_hit is None, "1 the default clip is in no clip of the RL pool's train split "
+                             f"({train_hit and train_hit[0]})")
     check_server()
-    for mutant, must_fail in (("pt_default", ("1 default voice is an audio file", "2 primed from codes == the clip's encode")),
+    for mutant, must_fail in (("pt_default", ("1 default voice is an audio file", "2 primed from codes == the clip's "
+        "encode")),
                               ("chunked_encode", ("3 encode: one frame per Mimi call",))):  # fmt: skip
         r = run_checks(mutant)
         failed = [k for k in must_fail if not r[k]]

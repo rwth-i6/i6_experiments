@@ -81,15 +81,21 @@ def _humdial(p: dict) -> str:
         tag = "" if full else f"PARTIAL ({'; '.join(p.get('partial') or ['no coverage record'])}) "
         return (
             f"{tag}HumDial {'+'.join(p.get('langs') or [])} [judge {judge}]: Int {_num(h.get('Int'), '{:.1f}')} "
-            f"Rej {_num(h.get('Rej'), '{:.1f}')} Delay {_num(h.get('Delay'), '{:.3f}')}s Final {_num(h.get('Final'), '{:.1f}')}"
+            f"Rej {_num(h.get('Rej'), '{:.1f}')} Delay {_num(h.get('Delay'), '{:.3f}')}s Final "
+            f"{_num(h.get('Final'), '{:.1f}')}"
         )
     w = p.get("without_judge") or {}
     lat = w.get("latency") or {}
     parts = w.get("parts") or {}
     pause = (p.get("categories") or {}).get("pause") or {}
-    tag = "" if p.get("full") is True else f"PARTIAL (limit {p.get('limit')}, {len(p.get('categories') or {})} categories) "
+    tag = (
+        ""
+        if p.get("full") is True
+        else f"PARTIAL (limit {p.get('limit')}, {len(p.get('categories') or {})} categories) "
+    )
     return (
-        f"{tag}HumDial {p.get('lang')} (no judge): L {_num(w.get('Delay'), '{:.3f}')}s (stop {_num(lat.get('stop'), '{:.2f}')}"
+        f"{tag}HumDial {p.get('lang')} (no judge): L {_num(w.get('Delay'), '{:.3f}')}s (stop "
+        f"{_num(lat.get('stop'), '{:.2f}')}"
         f" resp {_num(lat.get('response'), '{:.2f}')} first {_num(lat.get('first_response'), '{:.2f}')}), "
         f"pause rej {_num(pause.get('rejection_rate'), '{:.3f}')}, "
         f"3rd-party-before rej {_num(parts.get('third_party_before_rejection'), '{:.3f}')}"
@@ -141,11 +147,14 @@ def _label_lines(p: dict) -> list[str]:
         if isinstance(v.get("metrics"), dict):  # spj2
             m = v["metrics"]
             keys = [k for k in ("overall", "adherence", "coherence", "responsiveness") if k in m]
-            out.append(f"{lab}: " + " ".join(f"{k} {_num(m[k], '{:.2f}')}" for k in keys) + f" n={v.get('n_conv', '?')}")
+            out.append(
+                f"{lab}: " + " ".join(f"{k} {_num(m[k], '{:.2f}')}" for k in keys) + f" n={v.get('n_conv', '?')}"
+            )
         elif "mean" in v:  # coherence
             ci = v.get("ci95") or ["?", "?"]
             out.append(
-                f"{lab}: {_num(v['mean'], '{:.2f}')} [{_num(ci[0], '{:.2f}')}, {_num(ci[1], '{:.2f}')}] n={v.get('n', '?')}"
+                f"{lab}: {_num(v['mean'], '{:.2f}')} [{_num(ci[0], '{:.2f}')}, {_num(ci[1], '{:.2f}')}] "
+                f"n={v.get('n', '?')}"
             )
     return out
 
@@ -184,7 +193,8 @@ def _part_lines(lab0: str, p: dict) -> list[str]:
     if isinstance(p.get("summary"), dict) and "success_rate" in p["summary"]:  # one MTR cell
         m = p["summary"]
         return [
-            f"{m.get('scenario', m.get('dimension'))} success {_num(m['success_rate'], '{:.3f}')} lat {_num(m.get('avg_latency'), '{:.2f}')}"
+            f"{m.get('scenario', m.get('dimension'))} success {_num(m['success_rate'], '{:.3f}')} lat "
+            f"{_num(m.get('avg_latency'), '{:.2f}')}"
         ]
     if {"thresholds", "kept", "n_train", "n_heldout"} <= set(p):  # RlVoicePool
         return [_voice_pool(p)]
@@ -192,7 +202,8 @@ def _part_lines(lab0: str, p: dict) -> list[str]:
         return _label_lines(p)
     if isinstance(p.get("rows"), list) and p["rows"] and isinstance(p["rows"][0], dict) and "run" in p["rows"][0]:
         return [
-            f"{r.get('run')}@{r.get('step')} {r.get('set', '')} loss {_num((r.get('metrics') or {}).get('loss'), '{:.4f}')}"
+            f"{r.get('run')}@{r.get('step')} {r.get('set', '')} loss "
+            f"{_num((r.get('metrics') or {}).get('loss'), '{:.4f}')}"
             for r in p["rows"]
         ]
     if ("rows" in p and ("last_step" in p or p.get("rows") == 0)) or any(
@@ -208,7 +219,8 @@ def _mfdb(tasks: dict) -> str:
     cells = []
     tt, bc = by.get("candor_turn_taking"), by.get("icc_backchannel")
     if tt:
-        cells.append(f"turn TOR {_num(tt.get('average_take_turn'), '{:.2f}')} lat {_num(tt.get('median_latency'), '{:.2f}')}s")
+        cells.append(f"turn TOR {_num(tt.get('average_take_turn'), '{:.2f}')} lat "
+                     f"{_num(tt.get('median_latency'), '{:.2f}')}s")
     if bc:
         cells.append(f"bc JSD {_num(bc.get('JSD'), '{:.3f}')} TOR {_num(bc.get('TOR'), '{:.2f}')}")
     for t, short in (("candor_pause_handling", "c-pause"), ("synthetic_pause_handling", "s-pause")):
@@ -282,7 +294,9 @@ def renamed_runs() -> dict[str, str]:
     """``label_free_hash.RENAMED_RUNS`` ({new name: old name}), read from the source so this script needs no package."""
     import ast
 
-    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hashing", "label_free_hash.py")) as f:
+    with open(
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hashing", "label_free_hash.py")
+    ) as f:
         src = f.read()
     for node in ast.parse(src).body:
         if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", None) == "RENAMED_RUNS":

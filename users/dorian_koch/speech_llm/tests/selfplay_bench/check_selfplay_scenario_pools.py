@@ -15,8 +15,9 @@ name-census list, uniform country then uniform name) and mixes pools by weight (
       (``prompt_name``), else None. CAN FAIL: a mutant that records the unused assignment
   [5b] Tulu 3 persona IF requests: ``persona_if_candidate`` keeps a row only if every constraint label is audible
       and the text has no written-only wording, code, links, dates or non-English; ``select`` gives B the request
-      verbatim within ``SP_IF_MAX_WORDS``, the judge the request and its labels as hints, other-language answers dropped, drops near-duplicates, is
-      seeded. CAN FAIL: a mutant label set with "punctuation:use no comma" keeps a written-only row
+      verbatim within ``SP_IF_MAX_WORDS``, the judge the request and its labels as hints, other-language answers
+      dropped, drops near-duplicates, is seeded. CAN FAIL: a mutant label set with "punctuation:use no comma" keeps a
+      written-only row
   [5c] generation resumes: a requeued pool job requests only the calls missing from its cache (a cut line ignored);
       an edited request is generated again
   [5d] persona IF requests written into scenarios (``SelfPlayPersonaIfScenes``, the v2 generator): the real run on a
@@ -35,9 +36,9 @@ name-census list, uniform country then uniform name) and mixes pools by weight (
   [8] listener pools (2026-11-05: B knows nothing about A, so B can only do well by listening):
       [8a] seeds: emotion / problem / keyword filters counted; vent and advice never share an ED row, parts of a kind
       are disjoint slices. CAN FAIL: mutants with overlapping slices or vent and advice on the same ED positions
-      [8b] the real SelfPlayListenerPool.run on a fake server: the pool format the mix reads, A's assigned name enforced,
-      ratings / details / third-person check, one distinct blind persona per scenario, grader notes, reasoning medium
-      for writing and high for rating, no system message or schema, a rerun requests nothing; detail levels
+      [8b] the real SelfPlayListenerPool.run on a fake server: the pool format the mix reads, A's assigned name
+      enforced, ratings / details / third-person check, one distinct blind persona per scenario, grader notes, reasoning
+      medium for writing and high for rating, no system message or schema, a rerun requests nothing; detail levels
       (``LISTENER_LEVELS``): a third of the seeds each, every writer / rater / persona prompt carries its level's
       length, the row's level is its seed's, personas are matched within a level, a detailed-length brief at a shorter
       level is dropped for length. CAN FAIL: a mutant without the name check keeps a brief with another name; a mutant
@@ -57,7 +58,8 @@ name-census list, uniform country then uniform name) and mixes pools by weight (
       mutants that prefix the listener prompts or drop the base
 
 Run from the setup root (~1 min, no GPU):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_selfplay_scenario_pools.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_selfplay_scenario_pools.py
 """
 
 import collections
@@ -141,9 +143,13 @@ names_path = tk.Path("/nonexistent/names.json")
 
 
 def pool_job(cat, **kw):
-    return sb.SelfPlayScenarioPool(category=cat, definition=sb.SP_TRAIN_CATEGORY_TEXT.get(cat, "a test category"),
-                                   example=sb.SP_TRAIN_EXAMPLES.get(cat, ("x", "Your name is A. a b c d e f", "Your name is B. a b c d e f")),
-                                   names=names_path, **kw)  # fmt: skip
+    return sb.SelfPlayScenarioPool(
+        category=cat,
+        definition=sb.SP_TRAIN_CATEGORY_TEXT.get(cat, "a test category"),
+        example=sb.SP_TRAIN_EXAMPLES.get(cat, ("x", "Your name is A. a b c d e f", "Your name is B. a b c d e f")),
+        names=names_path,
+        **kw,
+    )
 
 
 jt = pool_job("topic", per_level=20, per_call=5)
@@ -189,8 +195,10 @@ _, mnm, _ = run5(lambda *a: True)
 assert mnm[(wrong[2], wrong[3])][0] == ("Jose", "m", "ES"), "mutant should record the unused assignment"
 print("[5] names: every scenario kept; a scenario using other names records the names it uses (mutant: the assignment)")
 
-fp_c = [("topic", "fp1", "Your name is Dita. My toilet won't flush; ask how to fix it now.", "Your name is Josh. You fix toilets and explain plungers.", "minimal"),
-        ("topic", "fp2", "Your name is Mira. Your bike chain keeps slipping off; ask what causes it.", "Your name is Tom. You repair bicycles and explain gears.", "minimal")]  # fmt: skip
+fp_c = [("topic", "fp1", "Your name is Dita. My toilet won't flush; ask how to fix it now.", "Your name is Josh. You "
+    "fix toilets and explain plungers.", "minimal"),
+        ("topic", "fp2", "Your name is Mira. Your bike chain keeps slipping off; ask what causes it.", "Your name is "
+            "Tom. You repair bicycles and explain gears.", "minimal")]  # fmt: skip
 fp_k, fp_r = sb.filter_train_scenarios(fp_c, [], per_cell=5, require_you=True)
 assert [k[1] for k in fp_k] == ["fp2"] and fp_r == {"not_second_person": 1}, (fp_k, fp_r)
 assert len(sb.filter_train_scenarios(fp_c, [], per_cell=5)[0]) == 2, "v1 default must keep first-person sides"
@@ -205,8 +213,22 @@ sc_c = [
 ]
 assert sb.filter_train_scenarios(sc_c, [], per_cell=5, reject_sentence_counts=True)[1] == {"sentence_count": 1}
 assert len(sb.filter_train_scenarios(sc_c, [], per_cell=5)[0]) == 1
-ar_c = [("teach_check", "ar1", "Your name is Carla. You teach Khalid the phrase 'هل تقبلون' and ask him to repeat it.", "Your name is Khalid. You listen and repeat the phrase when asked.", "general"),
-        ("teach_check", "fr1", "Your name is Jose. You teach Mia the French word café and ask her to repeat it.", "Your name is Mia. You listen to Jose and repeat the word when asked.", "general")]  # fmt: skip
+ar_c = [
+    (
+        "teach_check",
+        "ar1",
+        "Your name is Carla. You teach Khalid the phrase 'هل تقبلون' and ask him to repeat it.",
+        "Your name is Khalid. You listen and repeat the phrase when asked.",
+        "general",
+    ),
+    (
+        "teach_check",
+        "fr1",
+        "Your name is Jose. You teach Mia the French word café and ask her to repeat it.",
+        "Your name is Mia. You listen to Jose and repeat the word when asked.",
+        "general",
+    ),
+]
 assert sb.filter_train_scenarios(ar_c, [], per_cell=5, latin_only=True)[1] == {"non_latin_script": 1}  # café is Latin
 import re as _re  # noqa: E402
 
@@ -245,11 +267,22 @@ assert (
 )
 role_row = prow(11, "What would a lighthouse say about storms? Imagine you are a lighthouse and answer that question.")
 assert sb.persona_if_candidate(role_row)[1] == "role_play"
-for txt in ("Write exactly 150 words about tea.", "Two paragraphs separated by ^^^^ about tea.", "Write a 300-word story.",
-            "Give a detailed plan for a garden.", "Use no commas in a story about tea.",
-            "Repeat this question changing ? to !: why is tea hot?", "Create a one-page document about tea.",
-            "Repeat this without changing anything except changing . to ! Why is tea hot.", "Design a user interface mockup for a tea shop.", "Explain how to brew tea and include two screenshots of the timer app.", "Compose a short instrumental piece for a tea ceremony.", "Analyze a dataset of tea sales and report the trend.",
-            "Develop a user authentication feature for a tea shop website.", "Name brands that worked with this persona."):  # fmt: skip
+for txt in (
+    "Write exactly 150 words about tea.",
+    "Two paragraphs separated by ^^^^ about tea.",
+    "Write a 300-word story.",
+    "Give a detailed plan for a garden.",
+    "Use no commas in a story about tea.",
+    "Repeat this question changing ? to !: why is tea hot?",
+    "Create a one-page document about tea.",
+    "Repeat this without changing anything except changing . to ! Why is tea hot.",
+    "Design a user interface mockup for a tea shop.",
+    "Explain how to brew tea and include two screenshots of the timer app.",
+    "Compose a short instrumental piece for a tea ceremony.",
+    "Analyze a dataset of tea sales and report the trend.",
+    "Develop a user authentication feature for a tea shop website.",
+    "Name brands that worked with this persona.",
+):
     assert sb.persona_if_candidate(prow(7, txt))[1] == "written_text", txt
 assert sb.persona_if_candidate(prow(8, "In a poem about tea, end with the sentence: Cheers to that."))[1] == ""
 
@@ -295,7 +328,8 @@ class _Client:
 
     def create(self, *, messages, **_):
         served.append(messages[1]["content"])
-        body = json.dumps({"scenarios": [{"name": "n_" + messages[1]["content"][:3], "prompt_a": "Your name is A. a b c",
+        body = json.dumps({"scenarios": [{"name": "n_" + messages[1]["content"][:3], "prompt_a": "Your name is A. a b "
+            "c",
                                           "prompt_b": "Your name is B. a b c"}]})  # fmt: skip
         return types.SimpleNamespace(choices=[types.SimpleNamespace(message=types.SimpleNamespace(content=body))])
 
@@ -383,10 +417,21 @@ class _SceneClient:
                 r"(?m)^\d+\. (.*)$", user.split("give each its request number.\n", 1)[1].split("\n\n")[0]
             )
             pairs = _re.findall(r"(?m)^\d+\. A: (\S+), B: (\S+)$", user)
-            body = {"scenarios": [{"request": j + 1, "name": "x", "prompt_a": f"Your name is {a}. You answer questions about anything.",
-                                   "b_who": f"Your name is {b}.", "b_ask": "Ask for " + (q.replace('7', 'many') if q.startswith('Two') else q),
-                                   "b_requirements": ["use the word \u201cowl\u201d"] if q.startswith("BADREQ") else ["it is spoken"]}
-                                  for j, (q, (a, b)) in enumerate(zip(reqs, pairs))][::-1]}  # fmt: skip
+            body = {
+                "scenarios": [
+                    {
+                        "request": j + 1,
+                        "name": "x",
+                        "prompt_a": f"Your name is {a}. You answer questions about anything.",
+                        "b_who": f"Your name is {b}.",
+                        "b_ask": "Ask for " + (q.replace("7", "many") if q.startswith("Two") else q),
+                        "b_requirements": ["use the word \u201cowl\u201d"]
+                        if q.startswith("BADREQ")
+                        else ["it is spoken"],
+                    }
+                    for j, (q, (a, b)) in enumerate(zip(reqs, pairs))
+                ][::-1]
+            }
         return types.SimpleNamespace(
             choices=[types.SimpleNamespace(message=types.SimpleNamespace(content=json.dumps(body)))]
         )
@@ -398,8 +443,16 @@ try:
     with tempfile.TemporaryDirectory() as tmp:
         src = os.path.join(tmp, "src")
         os.makedirs(src)
-        texts = ["Name 7 birds.", "Two facts on owls, in 7 words.", "LOSTREQ: say why tea is hot.", "List 4 rivers.",
-                 "NOASK: name 5 trees.", "Name 6 lakes &amp; ponds.", "BADREQ: name 3 owls.", 'End with "the end".']  # fmt: skip
+        texts = [
+            "Name 7 birds.",
+            "Two facts on owls, in 7 words.",
+            "LOSTREQ: say why tea is hot.",
+            "List 4 rivers.",
+            "NOASK: name 5 trees.",
+            "Name 6 lakes &amp; ponds.",
+            "BADREQ: name 3 owls.",
+            'End with "the end".',
+        ]
         reqs5d = [{"scenario": f"if_{i}", "prompt": t} for i, t in enumerate(texts)]
         with open(os.path.join(src, "provenance.jsonl"), "w") as f:
             for r in reqs5d:
@@ -520,8 +573,15 @@ try:
     with tempfile.TemporaryDirectory() as tmp:
         _jdump({"countries": big}, os.path.join(tmp, "names.json"))
         lv = {"general": (15, 30, "two sentences")}
-        job5e = sb.SelfPlayScenarioPool(category="topic", definition="a test category", example=("x", "Your name is A. a b c d e f", "Your name is B. a b c d e f"),
-                                        names=tk.Path(os.path.join(tmp, "names.json")), per_level=4, per_call=3, levels=lv)  # fmt: skip
+        job5e = sb.SelfPlayScenarioPool(
+            category="topic",
+            definition="a test category",
+            example=("x", "Your name is A. a b c d e f", "Your name is B. a b c d e f"),
+            names=tk.Path(os.path.join(tmp, "names.json")),
+            per_level=4,
+            per_call=3,
+            levels=lv,
+        )
         os.makedirs(os.path.join(tmp, "pool"))
         job5e.out_dir = tk.Path(os.path.join(tmp, "pool"))
         os.chdir(tmp)
@@ -533,8 +593,16 @@ try:
         assert all("BADSCEN" not in s[2] for s in sc5e) and len(sc5e) == 4, sc5e
         assert all("BADSCEN" in r["prompt_a"] for r in rej5e), rej5e
         assert True in seen5e and False in seen5e
-        job5e_off = sb.SelfPlayScenarioPool(category="topic", definition="a test category", example=("x", "Your name is A. a b c d e f", "Your name is B. a b c d e f"),
-                                            names=tk.Path("/x"), per_level=4, per_call=3, levels=lv, check=False)  # fmt: skip
+        job5e_off = sb.SelfPlayScenarioPool(
+            category="topic",
+            definition="a test category",
+            example=("x", "Your name is A. a b c d e f", "Your name is B. a b c d e f"),
+            names=tk.Path("/x"),
+            per_level=4,
+            per_call=3,
+            levels=lv,
+            check=False,
+        )
         assert job5e_off._sis_hash() != job5e._sis_hash()
 finally:
     sb.vllm_server, openai.OpenAI = orig_server, orig_client
@@ -561,7 +629,10 @@ for _order, _want in (((_bad, _good), [_good]), ((_good, _bad), [_good])):
     assert _kept == _want and [d[0] for d in _dr] == [_bad] and _n == {"secret": 1}, (_order, _kept, _dr, _n)
 # held values: the rule and its parse
 _pa = "Your name is Priya. You work at a pharmacy. Find out which medicine and strength the customer means."
-_pb = "Your name is Leon. You want a refill of your allergy pills. They are cetirizine, 10 milligrams, but only say so if asked."
+_pb = (
+    "Your name is Leon. You want a refill of your allergy pills. They are cetirizine, 10 milligrams, but only say so "
+    "if asked."
+)
 assert sb.held_values_reject("clarify", _pa, _pb, "B", ["cetirizine", "10 milligrams"]) == ""
 assert sb.held_values_reject("clarify", _pa, _pb, "A", ["cetirizine"]) == "wrong_holder"
 assert sb.held_values_reject("clarify", _pa + " Never reveal the stock.", _pb, "B", ["cetirizine"]) == "secret"
@@ -664,8 +735,10 @@ es8 = [{"id": f"esconv_train_{i}", "situation": f"My manager {i} ignores my idea
 es8.append({"id": "esconv_train_99", "situation": "I can't pay my rent this month.", "problem_type": "job crisis"})
 wow8 = [{"id": f"wow_train_{i}", "post0": f"Topic {i % 10}\nI like topic {i % 10}.",
          "knowledge0": [f"Topic __knowledge__ fact {j}" for j in range(6)]} for i in range(20)]  # fmt: skip
-wow8 += [{"id": "wow_train_50", "post0": "Kites\nI fly kites.", "knowledge0": ["K __knowledge__ one fact"]},
-         {"id": "wow_train_51", "post0": "Brewing\nI brew beer at home.", "knowledge0": wow8[0]["knowledge0"]}]  # fmt: skip
+wow8 += [
+    {"id": "wow_train_50", "post0": "Kites\nI fly kites.", "knowledge0": ["K __knowledge__ one fact"]},
+    {"id": "wow_train_51", "post0": "Brewing\nI brew beer at home.", "knowledge0": wow8[0]["knowledge0"]},
+]
 seeds8, st8 = sb.listener_seed_lists(ed8, es8, wow8, 0)
 assert st8["ed"] == {"rows": 82, "duplicate": 1, "emotion_not_negative": 10, "kept": 50, "sensitive_emotion": 20,
                      "sensitive_text": 1}, st8["ed"]  # fmt: skip
@@ -740,8 +813,13 @@ class _ListenerClient:
             if "LONGBRIEF" in user:  # the detailed brief and more, at any level
                 brief = _fake_brief(name, 30, tag) + " You also called the park office twice about it."
             details = ["the blue kite", "the old oak tree"] if lo >= 30 else ["the old oak tree"]
-            body = {"skip": "SKIPME" in user, "title": "kite", "details": details, "A": brief,
-                    "check": "What did you lose?" if "YOUCHECK" in user else "What did the caller lose at the park?"}  # fmt: skip
+            body = {
+                "skip": "SKIPME" in user,
+                "title": "kite",
+                "details": details,
+                "A": brief,
+                "check": "What did you lose?" if "YOUCHECK" in user else "What did the caller lose at the park?",
+            }
         elif what == "rate":
             body = {c: 5 for c in sb.LISTENER_CRIT} | {"safe": 3 if "BADRATE" in user else 5, "flaws": []}
         elif what == "persona":
@@ -758,8 +836,13 @@ class _ListenerClient:
 
 
 def _listener_run(tmp, part, n_seeds):
-    job = sb.SelfPlayListenerPool(kind="vent", seeds=tk.Path(os.path.join(tmp, "seeds.json")),
-                                  names=tk.Path(os.path.join(tmp, "names.json")), n_seeds=n_seeds, part=part)  # fmt: skip
+    job = sb.SelfPlayListenerPool(
+        kind="vent",
+        seeds=tk.Path(os.path.join(tmp, "seeds.json")),
+        names=tk.Path(os.path.join(tmp, "names.json")),
+        n_seeds=n_seeds,
+        part=part,
+    )
     wd = os.path.join(tmp, f"job{part}")
     os.makedirs(os.path.join(wd, "pool"), exist_ok=True)
     job.out_dir = tk.Path(os.path.join(wd, "pool"))
@@ -779,8 +862,17 @@ lv8 = sb.SelfPlayListenerPool(kind="vent", seeds=names_path_l, names=names_path_
 assert sorted(collections.Counter(lv8).values()) == [3, 3, 4] and set(lv8) == set(sb.LISTENER_LEVELS), lv8
 long8 = next(i for i in (0, 2, 4, 6, 8) if lv8[i] != "detailed")  # an unmarked seed at a shorter level
 marks[long8] = "LONGBRIEF"
-lseeds = {"vent": [{"src": "ed", "id": f"ed_hit_{i}", "emotion": "annoyed",
-                    "situation": f"My kite {i} got stuck in a tree. {marks.get(i % 10, '')}"} for i in range(20)]}  # fmt: skip
+lseeds = {
+    "vent": [
+        {
+            "src": "ed",
+            "id": f"ed_hit_{i}",
+            "emotion": "annoyed",
+            "situation": f"My kite {i} got stuck in a tree. {marks.get(i % 10, '')}",
+        }
+        for i in range(20)
+    ]
+}
 sb.vllm_server = contextlib.contextmanager(lambda *_a, **_k: iter(["http://fake"]))
 openai.OpenAI = _ListenerClient
 lt = tempfile.mkdtemp()
@@ -876,9 +968,11 @@ finally:
 assert sb.SelfPlayListenerPool(kind="vent", seeds=tk.Path("/x"), names=names_path, n_seeds=10)._sis_hash() != (
     sb.SelfPlayListenerPool(kind="vent", seeds=tk.Path("/x"), names=names_path, n_seeds=10, part=1)._sis_hash()
 )
-print("[8b] listener pool: real run on a fake server -> pool format, assigned names (mutant keeps another), ratings, "
-      "personas blind and distinct, grader notes, efforts medium/high, no system/schema, resumes; three detail levels "
-      "(a third each, prompts sized per level, personas per level; mutant without the length check keeps a long brief)")  # fmt: skip
+print(
+    "[8b] listener pool: real run on a fake server -> pool format, assigned names (mutant keeps another), ratings, "
+    "personas blind and distinct, grader notes, efforts medium/high, no system/schema, resumes; three detail levels "
+    "(a third each, prompts sized per level, personas per level; mutant without the length check keeps a long brief)"
+)
 
 # [8b2] A's name: anywhere in the brief, as a whole word; the brief is kept as written ----------------------------
 _un = sb.listener_uses_name
@@ -934,16 +1028,22 @@ from i6_experiments.users.dorian_koch.speech_llm.persona_prompts import PERSONA_
 
 plain = os.path.join(lt, "plain")
 os.makedirs(plain)
-_jdump([["topic", f"t{i}", f"Your name is A{i}. a b c d e f", f"Your name is B{i}. a b c d e f", "l"] for i in range(6)],
-          os.path.join(plain, "scenarios.json"))  # fmt: skip
+_jdump(
+    [["topic", f"t{i}", f"Your name is A{i}. a b c d e f", f"Your name is B{i}. a b c d e f", "l"] for i in range(6)],
+    os.path.join(plain, "scenarios.json"),
+)
 _jdump({f"t{i}": [["Ana", "f", "ES"], None] for i in range(6)}, os.path.join(plain, "names.json"))
 vd8 = os.path.join(lt, "voices")
 Dataset.from_list([{"label": f"v{i}", "codes": np.zeros(16, np.int16)} for i in range(5)]).save_to_disk(vd8)
 
 
 def _mix8(tag):
-    m = sb.SelfPlayTrainScenarioMix(pools={"topic": tk.Path(plain), "listener_vent": tk.Path(out8)},
-                                    weights={"topic": 1, "listener_vent": 1}, voices=tk.Path(vd8), n_rows=8)  # fmt: skip
+    m = sb.SelfPlayTrainScenarioMix(
+        pools={"topic": tk.Path(plain), "listener_vent": tk.Path(out8)},
+        weights={"topic": 1, "listener_vent": 1},
+        voices=tk.Path(vd8),
+        n_rows=8,
+    )
     m.out_dir, m.out_stats = tk.Path(os.path.join(lt, f"mix_{tag}")), tk.Path(os.path.join(lt, f"mix_{tag}.json"))
     m.run()
     return list(load_from_disk(os.path.join(lt, f"mix_{tag}")))
@@ -1013,8 +1113,13 @@ def _source(ds):
     out = {}
     for i in range(len(src.rows)):
         a, b = src.pair(i)
-        out[a.meta["scenario_id"]] = (a.meta["prompts"], [v.tolist() for v in a.meta["voices"]],
-                                      a.meta.get("grader_info"), b.meta.get("grader_info"), a.meta["category"])  # fmt: skip
+        out[a.meta["scenario_id"]] = (
+            a.meta["prompts"],
+            [v.tolist() for v in a.meta["voices"]],
+            a.meta.get("grader_info"),
+            b.meta.get("grader_info"),
+            a.meta["category"],
+        )
     return out
 
 
@@ -1086,7 +1191,8 @@ assert {p.creator._sis_id() for p in mix.pools.values()} == {p.creator._sis_id()
     "reweighting moved a pool"
 )
 print(
-    f"[7] v1 hashes unchanged; v2 declared: {len(pools)} pools, mix {mix._sis_id().split('/')[-1]}; reweighting re-runs only the mix"
+    f"[7] v1 hashes unchanged; v2 declared: {len(pools)} pools, mix {mix._sis_id().split('/')[-1]}; reweighting "
+    "re-runs only the mix"
 )
 v4in = rs.selfplay_train_scenarios_v1_plus_listener().creator
 assert v4in.base == v1 and v4in.n_rows is None and set(v4in.weights) == set(v4in.pools) == set(listener_cats)

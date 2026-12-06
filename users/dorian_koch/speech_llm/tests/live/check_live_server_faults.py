@@ -3,7 +3,8 @@
 Each check drives the real code (fake model core, aiohttp test client, Opus via sphn) and fails on the pre-fix code:
 
   1. A conversation task that RAISES (the model step, a GPU or Opus error) is logged with its traceback and recorded as
-     ``ended_by: error: ...``; before, ``gather(return_exceptions=True)`` swallowed it and the client saw a normal close.
+     ``ended_by: error: ...``; before, ``gather(return_exceptions=True)`` swallowed it and the client saw a normal
+     close.
   2. The 30-min cap on the recorded input is a running count: ``prep_input`` costs the same with 20000 recorded chunks
      as with none (it summed every chunk's length per frame), and the cap still holds.
   3. An unknown ``clip:`` voice is refused before the prompts with a close reason (like an unknown ``jre:``); before,
@@ -20,7 +21,8 @@ Each check drives the real code (fake model core, aiohttp test client, Opus via 
 moshi_family venv, CPU, ~10 s (``PYTHONPATH=recipe/speech_llm/full_duplex:recipe``; check 5 reads NVIDIA's ``dist.tgz``
 from the HF cache)::
 
-    ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
+    ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && \\
+        PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_live_server_faults.py'
 """
 
@@ -145,7 +147,8 @@ def check_fed_cap() -> None:
         late = min(cost() for _ in range(3))
         check(
             late < 4 * early + 50e-6,
-            f"2b CAN FAIL: a frame costs the same after 20000 recorded chunks ({early * 1e6:.0f} -> {late * 1e6:.0f} us)",
+            f"2b CAN FAIL: a frame costs the same after 20000 recorded chunks ({early * 1e6:.0f} -> {late * 1e6:.0f} "
+            "us)",
         )
 
 
@@ -275,7 +278,8 @@ def check_out_cap() -> None:
         n_fed, n_out = sum(len(a) for a in chat.fed), sum(len(a) for a in chat.out_pcm)
         check(n_out == 3 * 1920, f"6a CAN FAIL: the recorded output stops at the cap ({n_out} samples, cap {3 * 1920})")
         check(n_out == n_fed, f"6b CAN FAIL: output and input recordings are equally long ({n_out} vs {n_fed} samples)")
-        check(len(chat.out_text) == 3, f"6c CAN FAIL: no text piece past the recorded audio ({len(chat.out_text)} of 10 kept, cap 3)")
+        check(len(chat.out_text) == 3, f"6c CAN FAIL: no text piece past the recorded audio ({len(chat.out_text)} of "
+                                       "10 kept, cap 3)")
         paths = ls._write_recording(td, time.time(), chat.fed, chat.out_pcm, chat.out_text, {}, SR, None)
         import soundfile as sf
 

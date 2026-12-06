@@ -4,7 +4,8 @@ Why (duplication audit item 8, 2026-10-12): ``podcast_episode_main.py`` (episode
 standalone script in a foreign venv (torch 2.11) that must not import the ``moshi_family`` package. Since 2026-12-05
 it loads ``openyap_common.py`` (``exclusive_spans``, the reference-clip rule) and ``podcast_ingest_main.py``
 (``next_part_index``) BY PATH from its own directory instead of carrying copies. (Until 2026-12 a third worker,
-``podcast_duplex_main.py``, also carried ``ffmpeg_to_wav`` and ``download``; it was deleted with ``PodcastDuplexIngest``.)
+``podcast_duplex_main.py``, also carried ``ffmpeg_to_wav`` and ``download``; it was deleted with
+``PodcastDuplexIngest``.)
 
 Open Yap (``openyap_ingest_main.py``) still copies the zero-lag ``xcorr`` and the clip-length constants (that file
 waits for its pending conversion). Both ingests write ``speaker_ref_meta_json`` that ``VoicePromptCodes`` reads as one
@@ -19,7 +20,8 @@ CAN FAIL: the self-test re-adds a local ``exclusive_spans`` / ``next_part_index`
 mean subtraction from either ``xcorr`` and changes a clip constant; each must be flagged.
 
 Run from the setup root, no GPU, ~1 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_worker_copies.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_worker_copies.py
 """
 
 import ast

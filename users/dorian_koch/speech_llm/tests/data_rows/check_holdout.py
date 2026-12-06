@@ -190,7 +190,11 @@ def check_eval_actually_runs():
     def pick(t):
         return gate_names(
             next(
-                kw.value.test for n in ast.walk(t) if isinstance(n, ast.Call) for kw in n.keywords if kw.arg == "eval_fn"
+                kw.value.test
+                for n in ast.walk(t)
+                if isinstance(n, ast.Call)
+                for kw in n.keywords
+                if kw.arg == "eval_fn"
             )
         )
 

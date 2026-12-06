@@ -27,7 +27,8 @@ Mutants (``--mutant``): ``no_dedupe`` (key changes every call), ``no_mtime`` (er
 ``no_catch`` (a writer exception reaches the caller).
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_steward_events.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_steward_events.py
 """
 
 import argparse
@@ -174,8 +175,11 @@ def main():
     Path(arr._dir, "error.run.10").write_text("x")
     call(gs.on_job_failure, arr)
     ev = [e for e in lines() if e["job"] == arr._id]
-    check("an array job's failing task 10 -> the event names log.run.10", bool(ev) and ev[-1]["log"].endswith("/log.run.10"),
-          ev[-1:])  # fmt: skip
+    check(
+        "an array job's failing task 10 -> the event names log.run.10",
+        bool(ev) and ev[-1]["log"].endswith("/log.run.10"),
+        ev[-1:],
+    )
     arr2 = FakeJob("i6_experiments/users/x/Array.zzzzzzABCDEF", work)
     for i in (1, 2, 3):
         Path(arr2._dir, f"log.run.{i}").write_text("ok")

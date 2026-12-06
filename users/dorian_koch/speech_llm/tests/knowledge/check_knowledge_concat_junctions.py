@@ -23,13 +23,14 @@ the cut), B's user channel starts at A's frame ``on``, and B's assistant channel
 The hazards need user turn + gap < the tail (a word of > 1 s covering the barge-in point in ``barge_pos_frac`` mode;
 the lead rule cannot): 1-3 PASS lines say "reproduced" for the default config and "fixed" for the safe one.
 
-CAN FAIL (``--mutant``, each a mutation of the real source): ``no_gap_fallback`` / ``no_tail_break`` (a), ``no_word_drop`` (b),
-``no_redraw`` (c).
+CAN FAIL (``--mutant``, each a mutation of the real source): ``no_gap_fallback`` / ``no_tail_break`` (a),
+``no_word_drop`` (b), ``no_redraw`` (c).
 
 CPU, numpy only (setup .venv or the moshi_family venv)::
 
     CUDA_HOME=/usr PYTHONPATH=recipe:recipe/speech_llm/full_duplex .venv/bin/python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_concat_junctions.py [--mutant M]
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_concat_junctions.py [--mutant
+        M]
 """
 
 import argparse
@@ -126,7 +127,8 @@ def check_crash() -> None:
     except AssertionError as e:
         err = str(e)
     check(err is not None and "two dialogues on one assistant frame" in err,
-          f"1a (a) REPRODUCED, default config: A(n=300 frames, answer 2-22 s, one word 10-23.5 s) -> B(user 0-0.2 s, answer "
+          "1a (a) REPRODUCED, default config: A(n=300 frames, answer 2-22 s, one word 10-23.5 s) -> B(user 0-0.2 s, "
+          "answer "
           f"0.2-1.7 s) -> C, barge-in at both junctions: assemble raises {err!r}")  # fmt: skip
     try:
         plan, _out = plan_and_assemble(rows, words, [0, 1, 2], cfg_of(True))
@@ -150,7 +152,8 @@ def check_crash() -> None:
             check(err is not None, f"1d (a) REPRODUCED, default config, B only 22 frames long: assemble raises {err!r}")
         else:
             check(err is None and [p.row for p in plan.pieces] == [0, 1],
-                  f"1e CAN FAIL: safe_junctions ends the item instead ({err!r}, rows {[p.row for p in plan.pieces] if err is None else None})")  # fmt: skip
+                  f"1e CAN FAIL: safe_junctions ends the item instead ({err!r}, rows "
+                  f"{[p.row for p in plan.pieces] if err is None else None})")  # fmt: skip
     # the same inside a tail by barge_pos_frac: B starts mid-way through A's long closing word
     pos = {"barge_pos_frac": [0.5, 0.5], "dialogues": [3, 3]}
     A2 = {"n": 300, "u": 0.0, "a": 2.0, "e": 22.0}
@@ -175,11 +178,16 @@ def check_leak() -> None:
         frames = {w: round(s * FR) for w, (s, _e), _ in wout if w in ("early", "late")}  # item frames
         in_tail = [w for w, f in frames.items() if f < pb.a_from]  # before the cut: A's tail audio plays
         if not safe:
-            check(in_tail == ["early"], f"2a (b) REPRODUCED, default config: B's word 'early' (row 0.4 s) lands at item "
-                  f"frame {frames.get('early')} < a_from {pb.a_from}, in A's still-playing tail ({in_tail})")  # fmt: skip
+            check(
+                in_tail == ["early"],
+                "2a (b) REPRODUCED, default config: B's word 'early' (row 0.4 s) lands at "
+                "item "
+                f"frame {frames.get('early')} < a_from {pb.a_from}, in A's still-playing tail ({in_tail})",
+            )
         else:
             check(in_tail == [] and "late" in frames,
-                  f"2b CAN FAIL: safe_junctions drops it and keeps the later word ({sorted(frames)}, a_from {pb.a_from})")  # fmt: skip
+                  f"2b CAN FAIL: safe_junctions drops it and keeps the later word ({sorted(frames)}, a_from "
+                  f"{pb.a_from})")  # fmt: skip
 
 
 def check_self_concat() -> None:
@@ -214,8 +222,8 @@ def check_self_concat() -> None:
 
 
 def realistic_rows(rng, n_rows=40):
-    """Rows with the v6 / v7 timing bounds measured 2026-12-05: last answer starts >= u + 2.15 s, first word >= u + 1.37 s
-    (u = user start), words <= 1 s."""
+    """Rows with the v6 / v7 timing bounds measured 2026-12-05: last answer starts >= u + 2.15 s, first word >= u + 1.37
+    s (u = user start), words <= 1 s."""
     rows, words = [], {}
     for i in range(n_rows):
         u = float(rng.uniform(0.0, 1.0))
@@ -262,7 +270,8 @@ def check_real_data_fuzz() -> None:
             mismatch += res[0] is None or res[1] is None or res[0] != res[1]
         print(f"  ({label}: {n_items} items so far, {n_barge} barge-in junctions)")
     check(crashed == 0 and leaks == 0 and mismatch == 0 and n_barge > 300,
-          f"4 real-data timings: {n_items} items, {n_barge} barge-in junctions: {crashed} crashes, {leaks} words in a tail, "
+          f"4 real-data timings: {n_items} items, {n_barge} barge-in junctions: {crashed} crashes, {leaks} words in a "
+          "tail, "
           f"{mismatch} items where the safe config differs from the default")  # fmt: skip
 
 

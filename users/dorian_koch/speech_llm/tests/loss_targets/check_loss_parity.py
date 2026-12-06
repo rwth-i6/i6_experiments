@@ -18,7 +18,8 @@ in the padding set as the reference's ``train.py`` passes it, and asserts:
   * the launcher reads the knob unconditionally and every loss call site takes weights that carry it.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_loss_parity.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_loss_parity.py
 """
 
 import os
@@ -155,7 +156,9 @@ def check_user_semantic_weight():
     for seed in (5, 6):
         codes, out, loss_mask = _two_stream_fixture(seed)
         for wm in (False, True):
-            w = CeWeights(other_audio_weight=AUDIO_OTHER, text_pad_weight=TEXT_PAD, text_epad_id=TEXT_EPAD_ID, weighted_mean=wm)
+            w = CeWeights(
+                other_audio_weight=AUDIO_OTHER, text_pad_weight=TEXT_PAD, text_epad_id=TEXT_EPAD_ID, weighted_mean=wm
+            )
             kw = {"dep_q": 16, "return_components": True}
             t0, p0 = duplex_ce_loss(out, codes, loss_mask, weights=w, **kw)
             t1, p1 = duplex_ce_loss(out, codes, loss_mask, weights=replace(w, user_semantic_weight=None), **kw)
@@ -262,7 +265,8 @@ def check_ppx_loss_weight_wiring():
             f"renderer: {key} not render-if-set"
         )
     print(
-        f"PASS  PersonaPlex launcher + held-out loss read/forward text_pad_weight (default {default}) and user_semantic_weight"
+        f"PASS  PersonaPlex launcher + held-out loss read/forward text_pad_weight (default {default}) and "
+        "user_semantic_weight"
     )
 
 

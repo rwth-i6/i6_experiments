@@ -18,7 +18,8 @@ reporting while training continued (``a8_long``, whose probe disabled itself at 
 error and left 5,200 steps unmeasured). ``last_probe_step`` vs ``last_loss_step`` is what makes that
 detectable instead of looking like a finished measurement.
 
-Run: ``CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_train_metrics_plot.py``
+Run: ``CUDA_HOME=/usr .venv/bin/python
+recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_train_metrics_plot.py``
 """
 
 import json

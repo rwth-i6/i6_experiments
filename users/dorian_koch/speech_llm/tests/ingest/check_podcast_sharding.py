@@ -9,7 +9,8 @@ symptom is that the target the sharding exists to hit is quietly missed.
 
 Every assertion below is paired with its converse where a one-sided test would pass vacuously.
 
-Run: CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_podcast_sharding.py
+Run: CUDA_HOME=/usr .venv/bin/python
+recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_podcast_sharding.py
 """
 
 import os
@@ -174,7 +175,8 @@ retained = JRE_H * JRE_RETENTION
 check("JRE yields ~2,410 dialogue-hours", 2350.0 < retained < 2480.0, f"got {retained:.0f}")
 check("per shard ~88 h retained", 80.0 < sep * DUPLEX_RETENTION < 95.0, f"got {sep * DUPLEX_RETENTION:.1f}")
 print(
-    f"       -> {JRE_H:.0f} episode-h in, {retained:.0f} dialogue-h out at {100 * JRE_RETENTION:.1f}% retention (measured)"
+    f"       -> {JRE_H:.0f} episode-h in, {retained:.0f} dialogue-h out at {100 * JRE_RETENTION:.1f}% retention "
+    "(measured)"
 )
 
 print("[7] episode ids must be the same in EVERY process, for ever")

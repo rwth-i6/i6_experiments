@@ -148,12 +148,16 @@ lm, w = sharded(param_dtype=torch.float32)
 loss, _ = loss_of(w, batch(rank))
 loss.backward()
 g1 = full_grads(lm)
-check(set(g1) == set(ref32), f"[1] sharded param names differ from the unwrapped LM: {sorted(set(g1) ^ set(ref32))[:4]}")
+check(
+    set(g1) == set(ref32), f"[1] sharded param names differ from the unwrapped LM: {sorted(set(g1) ^ set(ref32))[:4]}"
+)
 d_loss = abs(float(loss) - ref32_losses[rank])
 worst = max(float((g1[n] - ref32[n]).norm() / ref32[n].norm().clamp_min(1e-12)) for n in ref32)
 check(d_loss < 1e-5, f"[1] fp32 FSDP loss {float(loss)} != single-process {ref32_losses[rank]}")
 check(worst < 1e-4, f"[1] fp32 FSDP gradients differ from the single-process average (worst tensor rel {worst:.3g})")
-INFO.append(f"[1] fp32 compute: |dloss| {d_loss:.2e}, worst per-tensor grad rel err {worst:.2e} over {len(ref32)} tensors")
+INFO.append(
+    f"[1] fp32 compute: |dloss| {d_loss:.2e}, worst per-tensor grad rel err {worst:.2e} over {len(ref32)} tensors"
+)
 
 # ---- [2] as launched: fp32 masters, bf16 compute ------------------------------------------------------
 lm, w = sharded()
@@ -186,9 +190,12 @@ try:
     l3 = duplex_ce_loss(out, codes, mask, dep_q=16, weights=WEIGHTS)
     l3.backward()
     g3 = full_grads(lm)
-    bypass = f"ran; worst rel grad diff {max(float((g3[n] - ref32[n]).norm() / ref32[n].norm().clamp_min(1e-12)) for n in ref32):.3g}"
-    check(any(float((g3[n] - ref32[n]).norm()) > 1e-4 * float(ref32[n].norm()) for n in ref32),
-          "[3] core.forward_train on the sharded model ALSO trains the reference model -- the check cannot see a bypass")
+    worst3 = max(float((g3[n] - ref32[n]).norm() / ref32[n].norm().clamp_min(1e-12)) for n in ref32)
+    bypass = f"ran; worst rel grad diff {worst3:.3g}"
+    check(
+        any(float((g3[n] - ref32[n]).norm()) > 1e-4 * float(ref32[n].norm()) for n in ref32),
+        "[3] core.forward_train on the sharded model ALSO trains the reference model -- the check cannot see a bypass",
+    )
 except Exception as e:
     bypass = f"raises {type(e).__name__}"
 INFO.append(f"[3] core.forward_train bypassing the root wrapper: {bypass}")
@@ -211,7 +218,9 @@ def moved_fraction(master):
     return float(moved[0] / moved[1])
 f32, f16 = moved_fraction(torch.float32), moved_fraction(None)
 check(f32 > 0.95, f"[4] with fp32 masters only {f32:.3f} of the weights with a gradient moved at lr 1e-6")
-check(f16 < 0.5, f"[4] with bf16 sharded params {f16:.3f} of the weights moved -- the check cannot see the rounding bug")
+check(
+    f16 < 0.5, f"[4] with bf16 sharded params {f16:.3f} of the weights moved -- the check cannot see the rounding bug"
+)
 INFO.append(f"[4] one AdamW step at lr 1e-6 moves {f32:.3f} of the weights that have a gradient with fp32 masters, "
             f"{f16:.3f} with bf16 params")
 
@@ -258,15 +267,23 @@ lm3, w3 = sharded()
 opt3, _, _ = optimizer(lm3)
 train_step(lm3, w3, opt3, 2)
 ctrl = full_params(lm3)
-check(max(float((ctrl[n] - after[n]).abs().max()) for n in after) > 0, "[5] a fresh step 2 equals the resumed one -- the round trip proves nothing")
+check(
+    max(float((ctrl[n] - after[n]).abs().max()) for n in after) > 0,
+    "[5] a fresh step 2 equals the resumed one -- the round trip proves nothing",
+)
 if rank == 0:
     import safetensors.torch as st_
     from moshi_family.build import overlay_state_dict
     wfile = ck / "checkpoints" / "checkpoint_000001" / "consolidated" / "model.safetensors"
     sd = st_.load_file(str(wfile))
     base = build()
-    check(set(sd) == set(base.state_dict()), f"[5] model.safetensors keys != the unwrapped LM's: {sorted(set(sd) ^ set(base.state_dict()))[:4]}")
-    check(all(v.dtype == torch.bfloat16 for v in sd.values() if v.is_floating_point()), "[5] saved weights are not bf16")
+    check(
+        set(sd) == set(base.state_dict()),
+        f"[5] model.safetensors keys != the unwrapped LM's: {sorted(set(sd) ^ set(base.state_dict()))[:4]}",
+    )
+    check(
+        all(v.dtype == torch.bfloat16 for v in sd.values() if v.is_floating_point()), "[5] saved weights are not bf16"
+    )
     bad = [k for k in at1 if not torch.equal(sd[k], at1[k].to(torch.bfloat16))]
     check(not bad, f"[5] saved weights != bf16(masters) for {bad[:3]}")
     missing, unexpected = base.load_state_dict(sd, strict=False)
@@ -283,7 +300,9 @@ if rank == 0:
     check((ck / "checkpoints" / "checkpoint_000001" / "consolidated" / "model.safetensors").exists(),
           "[5] pruning removed the weights of the older checkpoint")
     check(not (ck / "checkpoints" / "checkpoint_000001" / RESUME_DIR).exists(), "[5] old resume dir still there")
-INFO.append(f"[5] resume: fp32 weights exact, step-2 replay diff {rdiff}, weights file = bf16 masters, prune keeps weights")
+INFO.append(
+    f"[5] resume: fp32 weights exact, step-2 replay diff {rdiff}, weights file = bf16 masters, prune keeps weights"
+)
 
 # ---- [6] run_training: per-rank theta_0 across a preemption -------------------------------------------------
 out6 = ROOT / "rt6"
@@ -332,7 +351,10 @@ opt2, lrs, names = optimizer(lm2)
 start = resume_sharded_checkpoint(out6, root=w2, optimizer=opt2, log=lambda *a: None)
 check(start == 2, f"[6] resumed at {start}, expected 2")
 m2 = run(lm2, w2, opt2, lrs, names, start)
-check(any("restored theta_0" in m for m in m2), f"[6] rank {rank} did not restore its theta_0: {[m for m in m2 if 'baseline' in m]}")
+check(
+    any("restored theta_0" in m for m in m2),
+    f"[6] rank {rank} did not restore its theta_0: {[m for m in m2 if 'baseline' in m]}",
+)
 theta4 = full_params(lm2)
 truth = {}
 for n in theta4:

@@ -3,11 +3,12 @@
 2026-10-17, merging upstream speech-llm: Robin Schmitt's ``model/schmitt/finetune.py`` subclasses ``SpeechFinetune`` and
 swaps the cache by ``mock.patch.multiple(speech_llm.finetune, HF_HOME_DIR=..., HF_CACHE_DIR=...)``. Our env had moved
 into ``common.worker_env`` (reads ``common``'s globals), so that patch would have been ignored -- or, with
-``HF_HOME_DIR`` gone from the module, crash in ``mock``. Now: the official ``SpeechFinetune(hf_cache_dir=)`` (hash-excluded
-at None), and a patched module global is refused with a hint (``finetune.training_hf_env``).
+``HF_HOME_DIR`` gone from the module, crash in ``mock``. Now: the official ``SpeechFinetune(hf_cache_dir=)``
+(hash-excluded at None), and a patched module global is refused with a hint (``finetune.training_hf_env``).
 
 Drives Robin's real subclass ``run()`` with his exact patch (subprocess stubbed), and the env builder directly.
-Run: ``CUDA_HOME=/usr .venv/bin/python projects/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_hf_cache_dir.py``
+Run: ``CUDA_HOME=/usr .venv/bin/python
+projects/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_hf_cache_dir.py``
 """
 
 import os

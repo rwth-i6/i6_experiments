@@ -158,7 +158,8 @@ def check_streaming():
     for graphed in (False, True):
         err = max_err(graphed)
         assert err < 1e-4, f"decode_kernel changes the streamed output (graphed={graphed}): max abs {err:.2e}"
-        print(f"[{3 if graphed else 2}] streamed {STEPS} steps, context {CONTEXT} ({STEPS // CONTEXT} wraps), skips + reset, "
+        print(f"[{3 if graphed else 2}] streamed {STEPS} steps, context {CONTEXT} ({STEPS // CONTEXT} wraps), skips + "
+              "reset, "
               f"graphed={graphed}: max abs diff {err:.2e}")  # fmt: skip
     m = build(True)
     with spy() as calls, torch.no_grad(), m.streaming(B):

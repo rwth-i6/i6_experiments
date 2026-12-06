@@ -72,11 +72,11 @@ class KnowledgeDialogueCodes(Job):
     when True: ``user_words=False`` = the v6 / v7 jobs (declared before; those call sites pin it).
 
     ``batch_variants`` (2026-12-05: ON for every new declaration; it has an effect only with ``user_augment`` of 1..8
-    variants, else it is stored False): encode a row's V user variants as ONE Mimi batch instead of V pairs (clean assistant, variant),
-    whose assistant half is discarded: V - 1 fewer encode calls per row and no second encode of the clean ``a``. NOT
-    bit-identical (Mimi's codes depend on the batch shape and row index: measured on 44 real rows, 0.22% of the
-    variants' tokens differ; accepted). Hashed only when True: ``batch_variants=False`` = the jobs declared before
-    (the v6 / v7 call sites pin it). ``moshi_family.corpora.knowledge_codes.user_variant_columns``.
+    variants, else it is stored False): encode a row's V user variants as ONE Mimi batch instead of V pairs (clean
+    assistant, variant), whose assistant half is discarded: V - 1 fewer encode calls per row and no second encode of the
+    clean ``a``. NOT bit-identical (Mimi's codes depend on the batch shape and row index: measured on 44 real rows,
+    0.22% of the variants' tokens differ; accepted). Hashed only when True: ``batch_variants=False`` = the jobs declared
+    before (the v6 / v7 call sites pin it). ``moshi_family.corpora.knowledge_codes.user_variant_columns``.
     """
 
     def __init__(
@@ -210,15 +210,16 @@ class KnowledgeDialogueCodes(Job):
 
 class SftDialogueCodes(Job):
     """Cells of the SFT dialogue corpus (``sft_pipeline``, the corpus of Haru instruction SFT) -> one PersonaPlex codes
-    corpus, built like ``KnowledgeDialogueCodes``'s rows (worker ``moshi_family.corpora.sft_dialogue_codes``: steps and columns
-    there), so the PersonaPlex loader and the RL SFT anchor read it as they read Open Yap.
+    corpus, built like ``KnowledgeDialogueCodes``'s rows (worker ``moshi_family.corpora.sft_dialogue_codes``: steps and
+    columns there), so the PersonaPlex loader and the RL SFT anchor read it as they read Open Yap.
 
     ``cells``: ``[(name, cell dataset)]``; per cell, ``per_cell`` rows drawn (seeded by ``seed`` and the name) from Haru
     instruction SFT's ``split`` (``"train"``; ``"heldout"`` = the 1 in ``heldout_every`` held out by id hash,
-    ``haru.sft_data.heldout``, for evaluation sets) whose system prompt is in ``prompt_lang``. ``voice_dir``: the corpus's voice pool (``SftCorpus.pool.out_dir``); each row's voice
-    prompt is its assistant voice clip, ``voice_sec`` long. ``loudness_norm`` / ``user_augment`` (+ ``noise_pool``):
-    the ingest's dicts. Each dialogue is cut at ``max_sec``. Rows carry both sides' words and no other side's prompt:
-    never swapped. Output ``out_dir`` (dataset) + ``out_summary``."""
+    ``haru.sft_data.heldout``, for evaluation sets) whose system prompt is in ``prompt_lang``. ``voice_dir``: the
+    corpus's voice pool (``SftCorpus.pool.out_dir``); each row's voice prompt is its assistant voice clip, ``voice_sec``
+    long. ``loudness_norm`` / ``user_augment`` (+ ``noise_pool``): the ingest's dicts. Each dialogue is cut at
+    ``max_sec``. Rows carry both sides' words and no other side's prompt: never swapped. Output ``out_dir`` (dataset) +
+    ``out_summary``."""
 
     #: ``split`` (2026-12-05) hashes only when it is not the train split every earlier build used
     __sis_hash_exclude__: ClassVar[dict] = {"split": "train"}
@@ -352,8 +353,8 @@ class KnowledgeConcatMeta(Job):
 class KnowledgeUserWordsCTC(Job):
     """The USER side's word timings of TTS'd knowledge dialogues by CTC forced alignment of the KNOWN script
     (backfill, 2026-10-13, for the knowledge rows; worker
-    ``moshi_family.corpora.ctc_user_words``: torchaudio's MMS_FA aligner as published, per user turn of the TTS script on the
-    annotated user channel inside the turn's TTS span). Chosen over the annotate stage's Whisper user pass
+    ``moshi_family.corpora.ctc_user_words``: torchaudio's MMS_FA aligner as published, per user turn of the TTS script
+    on the annotated user channel inside the turn's TTS span). Chosen over the annotate stage's Whisper user pass
     (``MoshiAnnotateUserWords``) on cost: that pass measured ~1x the assistant pass, ~10 GPU-h for the 60,000 v6 rows,
     above the ~6 GPU-h bound; the two agree on onsets (220 seeded v6 rows: |CTC - Whisper| median 0.48 Mimi frames, 82%
     within 1 frame, 97% within 2).
@@ -363,7 +364,8 @@ class KnowledgeUserWordsCTC(Job):
     corpus) + ``out_summary``. The MMS_FA weights come from torch hub (``~/.cache/torch``)."""
 
     #: drop_rows_with_failed_turns: a row in which any user turn failed to align gets other_ok=False (no user-text
-    #: supervision) instead of PAD over that turn. Default for new corpora; False = the sidecars built before 2026-10-29.
+    #: supervision) instead of PAD over that turn. Default for new corpora; False = the sidecars built before
+    #: 2026-10-29.
     __sis_hash_exclude__: ClassVar[dict] = {"drop_rows_with_failed_turns": False}
 
     def __init__(self, *, corpora: list, venv_python_path: tk.Path, drop_rows_with_failed_turns: bool = True):
@@ -412,9 +414,10 @@ class KnowledgeUserWordsCTC(Job):
 
 class KnowledgeQuestionWordsCTC(Job):
     """Gold word timings of the knowledge BENCHMARK's question clips (2026-10-18; the user-text input stream's oracle,
-    ``moshi_family.training.user_text_stream``): each single-speaker clip aligned to its own question text as one user turn,
-    by the same MMS_FA forced aligner as :class:`KnowledgeUserWordsCTC` (worker ``moshi_family.corpora.ctc_user_words
-    questions``). ``questions``: the out_hf the clips were made from; ``audio``: its
+    ``moshi_family.training.user_text_stream``): each single-speaker clip aligned to its own question text as one user
+    turn, by the same MMS_FA forced aligner as :class:`KnowledgeUserWordsCTC` (worker
+    ``moshi_family.corpora.ctc_user_words questions``). ``questions``: the out_hf the clips were made from; ``audio``:
+    its
     ``ChatterboxSingleSpeakerInference`` tts_output (clip store). ``out_words``: jsonl ``{index, words: [{text, start,
     end}]}`` (seconds from the clip start) = ``offline_inference --user_text_oracle``; ``out_stats``."""
 
@@ -519,17 +522,18 @@ class KnowledgeKnownScore(Job):
     answer; unscorable when never said or when the user says it first). Per question: the mean over its scorable
     dialogues. Known = the top ``quantile`` of the scored questions.
 
-    ``codes``: ``KnowledgeDialogueCodes.out_dir``; ``dialogues``: the cleaned dialogue dataset the TTS read (question_id,
-    answer, dialogue, template_name); ``tts``: ``[(name, ChatterboxInference output)]`` with the codes corpora's names
-    (codes id = ``<name>/<TTS id>``; joined to the dialogue by slice + turn text). ``settings``: the text-stream / loss
-    keys of a run config (``heldout_loss.loss_settings``). ``stable_softmax_from_config``: the CE with ``stable_softmax`` as
-    ``settings`` sets it (as the scored run's launcher did); False (hash-excluded default, every scorer before 2026-12-03)
-    = the plain CE. Set it on new scorers, with the run's ``stable_softmax`` in ``settings``. ``max_rows``: 0 = every row; N = N rows evenly spaced over the corpus (the smoke).
-    ``spearman_ties``: the summary's length-check Spearman ranks, "ordinal" (hash-excluded default, every scorer before
-    2026-12-03: ties broken arbitrarily) or "average" (tied values share their mean rank; set it on new scorers).
-    Outputs: ``out_dir`` (dialogues.jsonl, questions.jsonl, known_questions.json, summary.json), ``out_rows`` (the
-    ascending codes-row keep-list of every dialogue of a known question: ``knowledge_train_rows`` of an arm),
-    ``out_summary``."""
+    ``codes``: ``KnowledgeDialogueCodes.out_dir``; ``dialogues``: the cleaned dialogue dataset the TTS read
+    (question_id, answer, dialogue, template_name); ``tts``: ``[(name, ChatterboxInference output)]`` with the codes
+    corpora's names (codes id = ``<name>/<TTS id>``; joined to the dialogue by slice + turn text). ``settings``: the
+    text-stream / loss keys of a run config (``heldout_loss.loss_settings``). ``stable_softmax_from_config``: the CE
+    with ``stable_softmax`` as ``settings`` sets it (as the scored run's launcher did); False (hash-excluded default,
+    every scorer before 2026-12-03) = the plain CE. Set it on new scorers, with the run's ``stable_softmax`` in
+    ``settings``. ``max_rows``: 0 = every
+    row; N = N rows evenly spaced over the corpus (the smoke). ``spearman_ties``: the summary's length-check Spearman
+    ranks, "ordinal" (hash-excluded default, every scorer before 2026-12-03: ties broken arbitrarily) or "average" (tied
+    values share their mean rank; set it on new scorers). Outputs: ``out_dir`` (dialogues.jsonl, questions.jsonl,
+    known_questions.json, summary.json), ``out_rows`` (the ascending codes-row keep-list of every dialogue of a known
+    question: ``knowledge_train_rows`` of an arm), ``out_summary``."""
 
     __sis_hash_exclude__: ClassVar[dict] = {"spearman_ties": "ordinal", "stable_softmax_from_config": False}
 

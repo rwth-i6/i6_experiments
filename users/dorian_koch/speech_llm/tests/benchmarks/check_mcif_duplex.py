@@ -6,7 +6,8 @@ start three driver processes that exit before any model loads).
 [1] ``build_items``: an MCIF row belongs to a language iff its prompt there is non-empty (an ASR row carries only
     ``prompt_en``, a TRANS row with the same id only de/it/zh); prompted = one clip per item, unprompted = one per
     audio; a sample id twice in one language is refused.
-[2] the trace text stream (``stream_texts`` -> ``text_trace.trace_text``): the monologue specials dropped, ``▁`` = space, SentencePiece byte pieces joined into UTF-8 (Chinese spelled
+[2] the trace text stream (``stream_texts`` -> ``text_trace.trace_text``): the monologue specials dropped, ``▁`` =
+space, SentencePiece byte pieces joined into UTF-8 (Chinese spelled
     as ``<0xE4>``... comes back as characters; ``text_trace.decode_monologue`` leaves them literal).
 [3] hypothesis files round-trip through the prefix-LM ``McifEvalJob``'s own reader (``_load_text_dict``) and id parse,
     with quotes, newlines and Chinese in the text.
@@ -15,9 +16,10 @@ start three driver processes that exit before any model loads).
 [6] ``personaplex.engine.run_pairs(role_provider=...)`` hands the provider to the reply driver as the per-clip role.
 [7] the real drivers: base Moshi refuses ``--clip_prompts`` (no text-prompt channel: argparse exit 2); PersonaPlex and
     Haru accept it and fail on a clip without a prompt BEFORE loading a model.
-[8] a worker error during transcription, or a failed start handshake, is raised and the worker process is shut down (never left on the GPU).
-[11] ``canonical_hyp``: QE items get ``[ANSWER: X]`` from spoken replies (both sources), MCIF's tasks pass through.
-[9] ``mcif_score`` builds the real ``McifEvalJob`` whose scorer (``<dir of python_exe>/mcif_eval``, as its ``run``
+[8] a worker error during transcription, or a failed start handshake, is raised and the worker process is shut down
+(never left on the GPU). [11] ``canonical_hyp``: QE items get ``[ANSWER: X]`` from spoken replies (both sources), MCIF's
+tasks pass through. [9] ``mcif_score`` builds the real ``McifEvalJob`` whose scorer (``<dir of python_exe>/mcif_eval``,
+as its ``run``
     derives it) is an executable file: passing the venv's Variable put it at ``output/mcif_eval`` and every eval
     failed with FileNotFoundError (2026-12-01). Needs the built ``mcif_eval_venv``.
 """
@@ -65,9 +67,16 @@ def c1():
     per = {}
     for it in items:
         per.setdefault(it["lang"], []).append((it["id"], it["task"]))
-    check(per == {"en": [("0", "QA"), ("2", "ASR"), ("3", "ASR")], "de": [("0", "QA"), ("2", "TRANS"), ("3", "TRANS")],
-                  "it": [("0", "QA"), ("2", "TRANS"), ("3", "TRANS")], "zh": [("0", "QA"), ("2", "TRANS"), ("3", "TRANS")]},
-          f"[1] items per language by non-empty prompt: {per}")  # fmt: skip
+    check(
+        per
+        == {
+            "en": [("0", "QA"), ("2", "ASR"), ("3", "ASR")],
+            "de": [("0", "QA"), ("2", "TRANS"), ("3", "TRANS")],
+            "it": [("0", "QA"), ("2", "TRANS"), ("3", "TRANS")],
+            "zh": [("0", "QA"), ("2", "TRANS"), ("3", "TRANS")],
+        },
+        f"[1] items per language by non-empty prompt: {per}",
+    )
     check([it["clip"] for it in items] == list(range(12)), "[1] prompted: one clip per item")
     by_audio = {}
     for it in md.build_items(ROWS, prompted=False):
@@ -328,7 +337,8 @@ def c10():
                            text=True, timeout=120, check=False)
     out = r.stdout.strip().splitlines()
     check(r.returncode == 0 and out and os.path.exists(out[-1]),
-          f"[10] the Parakeet worker is found from a job's work dir: {(r.stderr.strip().splitlines() or out or ['?'])[-1]}")
+          "[10] the Parakeet worker is found from a job's work dir: "
+          f"{(r.stderr.strip().splitlines() or out or ['?'])[-1]}")
 
 
 def c11():
@@ -356,8 +366,13 @@ def c11():
     # mutant: the old bracket-only parser behind the same hook must fail the spoken replies above
     import re
 
-    old = SimpleNamespace(qe_canonical=lambda t, alone=True: (
-        f"[ANSWER: {m.group(1).upper()}]" if (m := re.search(r"\[\s*ANSWER\s*:\s*([AB])\s*\]", t or "", re.I)) else None))
+    old = SimpleNamespace(
+        qe_canonical=lambda t, alone=True: (
+            f"[ANSWER: {m.group(1).upper()}]"
+            if (m := re.search(r"\[\s*ANSWER\s*:\s*([AB])\s*\]", t or "", re.I))
+            else None
+        )
+    )
     real = md._iwslt_tasks
     md._iwslt_tasks = lambda: old
     try:

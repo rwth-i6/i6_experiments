@@ -11,7 +11,8 @@ can fail: the pre-fix "exists = done" rule keeps the truncated file, a direct wr
 a retry resumes from a complete manifest without re-reading its inputs, a cut one is rebuilt (``--mutant
 always_rebuild``, the version that rebuilt on every retry, fails).
 
-Run from the setup root: ``python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_atomic_writes.py``
+Run from the setup root: ``python3
+recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_atomic_writes.py``
 """
 
 import ast
@@ -132,7 +133,8 @@ class _CrashJson:
 
 
 def atomic_under_crash(make) -> bool:
-    """``make(json_module) -> ensure``; a write killed midway leaves no file (none before) or the old one, and no temp."""
+    """``make(json_module) -> ensure``; a write killed midway leaves no file (none before) or the old one, and no
+    temp."""
     new = [{"id": f"male_{k}", "text": "y" * 40} for k in range(50)]
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "jobs.json")
@@ -206,7 +208,9 @@ bad = {path: m for path, pats in SITES.items() if (m := missing(Path(path).read_
 if not ensure_ok:
     bad["ensure_json"] = ["truncated file reused"]
 old = 'sf.write(\n    str(out / "audio" / f"{file_id}.flac"),\n'
-assert missing(old, SITES["recipe/speech_llm/full_duplex/moshi_family/rl/data/seamless_download_main.py"]), "cannot fail"
+assert missing(old, SITES["recipe/speech_llm/full_duplex/moshi_family/rl/data/seamless_download_main.py"]), (
+    "cannot fail"
+)
 print("  ok   can fail: the pre-fix seamless writer is flagged")
 for path, m in bad.items():
     print(f"  FAIL {os.path.basename(path)}: no atomic write ({m})")

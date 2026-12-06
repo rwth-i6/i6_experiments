@@ -189,7 +189,13 @@ class InteractionBenchInference(Job):
     backend id, the HF repo, the finetune overlay (+ LoRA rank). ``task_names`` / ``limit`` restrict the items (smoke);
     ``()`` / 0 = all, hash-excluded at those values."""
 
-    __sis_hash_exclude__: ClassVar[dict] = {"task_names": (), "limit": 0, "overlay": None, "lora_rank": None, "lora_scaling": 2.0}
+    __sis_hash_exclude__: ClassVar[dict] = {
+        "task_names": (),
+        "limit": 0,
+        "overlay": None,
+        "lora_rank": None,
+        "lora_scaling": 2.0,
+    }
 
     def __init__(
         self,
@@ -225,8 +231,21 @@ class InteractionBenchInference(Job):
         from .mtr_duplexbench import _pythonpath_env
 
         python = self.inference_venv.get()  # a Variable (venv python path), as MTRDuplexInference
-        cmd = [python, "-m", "interaction_bench.driver", "--data_root", self.data_dir.get_path(), "--out_dir",
-               self.out_dir.get_path(), "--backend", self.backend, "--hf_repo", self.hf_repo, "--seed", str(self.seed)]  # fmt: skip
+        cmd = [
+            python,
+            "-m",
+            "interaction_bench.driver",
+            "--data_root",
+            self.data_dir.get_path(),
+            "--out_dir",
+            self.out_dir.get_path(),
+            "--backend",
+            self.backend,
+            "--hf_repo",
+            self.hf_repo,
+            "--seed",
+            str(self.seed),
+        ]
         if self.overlay is not None:
             cmd += ["--overlay", self.overlay.get_path()]
         if self.lora_rank is not None:
@@ -316,12 +335,17 @@ def _shared(with_runs: bool = False):
     code = InteractionBenchCode()
     grader = ib_grader_venv()
     lists = os.path.join(moshi_family_lib_parent(), "interaction_bench")
-    data = InteractionBenchData(file_list=_source_file(os.path.join(lists, "release_stimuli.json")), grader_python=grader)
+    data = InteractionBenchData(
+        file_list=_source_file(os.path.join(lists, "release_stimuli.json")), grader_python=grader
+    )
     tk.register_output("benchmark/interaction_bench/code", code.out_dir)
     tk.register_output("benchmark/interaction_bench/data", data.out_dir)
     if with_runs:
-        data = InteractionBenchData(file_list=_source_file(os.path.join(lists, "release_runs.json")), grader_python=grader,
-                                    base_dir=data.out_dir)  # fmt: skip
+        data = InteractionBenchData(
+            file_list=_source_file(os.path.join(lists, "release_runs.json")),
+            grader_python=grader,
+            base_dir=data.out_dir,
+        )
         tk.register_output("benchmark/interaction_bench/data_with_released_runs", data.out_dir)
     return code, grader, data, fdb_asr_venv()
 

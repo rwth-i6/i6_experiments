@@ -27,7 +27,8 @@
 
 Setup venv, CPU, ~1 min (setup root or a worktree view)::
 
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_review_fixes.py [--mutant M]
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_review_fixes.py [--mutant M]
 """
 
 import argparse
@@ -158,8 +159,23 @@ def concat_table(td, n_rows=3):
     from moshi_family.training.train_data_common import read_arrow_table
 
     rng = np.random.default_rng(0)
-    rows = {k: [] for k in ("id", "codes_assistant", "codes_user", "n_codebooks", "n_frames", "frame_rate",
-                            "alignments", "context", "voice_codes", "codes_user_aug", "n_user_aug", "user_aug_json")}  # fmt: skip
+    rows = {
+        k: []
+        for k in (
+            "id",
+            "codes_assistant",
+            "codes_user",
+            "n_codebooks",
+            "n_frames",
+            "frame_rate",
+            "alignments",
+            "context",
+            "voice_codes",
+            "codes_user_aug",
+            "n_user_aug",
+            "user_aug_json",
+        )
+    }
     for r in range(n_rows):
         rows["id"].append(f"row{r}")
         for col in ("codes_assistant", "codes_user"):
@@ -197,9 +213,18 @@ def check_concat(mutant):
                 yield 1  # every dialogue of every item is row 1: each item repeats it
 
         tok, plans = Tok(), []
-        stream = kc.knowledge_concat_stream(t, meta, tok, same_row(), seed=seed, cfg=kc.ConcatCfg.from_dict({"barge_prob": 0.0}),
-                                            system_prompt_key="context", voice_codes_key="voice_codes", plans_out=plans,
-                                            user_augment=True)  # fmt: skip
+        stream = kc.knowledge_concat_stream(
+            t,
+            meta,
+            tok,
+            same_row(),
+            seed=seed,
+            cfg=kc.ConcatCfg.from_dict({"barge_prob": 0.0}),
+            system_prompt_key="context",
+            voice_codes_key="voice_codes",
+            plans_out=plans,
+            user_augment=True,
+        )
         for _ in range(12):
             next(stream)
         user = np.asarray(t.column("codes_user")[1].as_py(), np.int64).reshape(8, F)
@@ -216,8 +241,10 @@ def check_concat(mutant):
                 u0, u1 = p.offset, min(base + p.u_end, plan.n_frames)
                 ok &= bool(np.array_equal(cu[:, u0:u1], src[:, u0 - base : u1 - base]))
             differing += len(set(draws)) > 1
-    check(ok and differing > 0,
-          f"c concat: a repeated row keeps each piece's own user draw ({differing}/12 items draw differently)")  # fmt: skip
+    check(
+        ok and differing > 0,
+        f"c concat: a repeated row keeps each piece's own user draw ({differing}/12 items draw differently)",
+    )
 
 
 # ---------------------------------------------------------------------------------------------------- d. lora
@@ -362,7 +389,8 @@ def check_chatterbox(mutant):
         mutate(
             cb,
             "_export_hf",
-            """    if last_diag_id < id_base:  # nothing processed (--limit 0): an empty dataset (from_generator refuses 0 rows)
+            """    if last_diag_id < id_base:  # nothing processed (--limit 0): an empty dataset (from_generator \
+refuses 0 rows)
         empty = Dataset.from_dict({k: [] for k in export_features}, features=export_features)
         empty.save_to_disk(args.out_hf, num_shards=1)
         print(f"Dataset saved successfully to {args.out_hf} (no dialogues)!")

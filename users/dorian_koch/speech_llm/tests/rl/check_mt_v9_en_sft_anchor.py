@@ -21,7 +21,8 @@ the ablation does not follow (or the other way round) trips here.
      CAN FAIL: ``--mutant prefix_openyap`` (the ablation's prefix reads the Open Yap anchor corpus).
 
 Run from the setup root (or a worktree view; loads the graph, ~2 min):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_mt_v9_en_sft_anchor.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_mt_v9_en_sft_anchor.py
 """
 
 import logging
@@ -135,8 +136,14 @@ ck(oy.batch + sft.batch == oy0.batch and abs(oy.weight + sft.weight - oy0.weight
    "the parts' windows and weights sum to v9's", f"{oy0.batch} windows, weight {oy0.weight:g}")  # fmt: skip
 same = ("loss", "system_prompt_key", "voice_codes_key", "stored_user_augment", "micro_batch")
 ck(all(getattr(sft, k) == getattr(oy0, k) for k in same), f"SFT part: v9's {same}")
-ck(not sft.swap_channels and sft.rows is None and sft.row_weights is None and sft.word_spans is None
-   and sft.seed != oy0.seed, "SFT part: no swap, no Open Yap row filters / weights / word mask, its own seed")  # fmt: skip
+ck(
+    not sft.swap_channels
+    and sft.rows is None
+    and sft.row_weights is None
+    and sft.word_spans is None
+    and sft.seed != oy0.seed,
+    "SFT part: no swap, no Open Yap row filters / weights / word mask, its own seed",
+)
 conv = sft.data.creator
 from i6_experiments.users.dorian_koch.speech_llm.persona_knowledge import SftDialogueCodes  # noqa: E402
 
@@ -153,9 +160,14 @@ ab_prefix = [t.rollout.prefix for t in ab.tasks_ if getattr(t.rollout, "prefix",
 if "--mutant" in sys.argv and sys.argv[sys.argv.index("--mutant") + 1] == "prefix_openyap":
     ab_prefix = [p.replace(data=oy0.data) for p in ab_prefix]
 creators = {type(getattr(p.data, "creator", None)).__name__ for p in ab_prefix}
-ck(v9_prefix == ab_prefix and ab_prefix and creators == {"FisherTwoSidedSlice"}
-   and all(p.data != oy0.data for p in ab_prefix),
-   "the tasks' conversation prefix is v9's: the two-sided Fisher slice, not Open Yap", f"{sorted(creators)}")  # fmt: skip
+ck(
+    v9_prefix == ab_prefix
+    and ab_prefix
+    and creators == {"FisherTwoSidedSlice"}
+    and all(p.data != oy0.data for p in ab_prefix),
+    "the tasks' conversation prefix is v9's: the two-sided Fisher slice, not Open Yap",
+    f"{sorted(creators)}",
+)
 
 if fails:
     raise SystemExit(f"FAILED: {fails}")

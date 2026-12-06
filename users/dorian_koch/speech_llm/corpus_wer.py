@@ -285,7 +285,8 @@ class SyntheticSpeechWer(Job):
             "",
             f"  corpus WER (word-weighted) : {summary['corpus_wer_word_weighted']}",
             f"  mean row WER               : {summary['mean_row_wer']}",
-            f"  median / p90 / p99         : {summary['median_row_wer']} / {summary['p90_row_wer']} / {summary['p99_row_wer']}",
+            f"  median / p90 / p99         : {summary['median_row_wer']} / {summary['p90_row_wer']} / "
+            f"{summary['p99_row_wer']}",
             f"  rows at WER >= 0.35        : {summary['rows_above_0p35']}",
             "  Whisper-normalised (numbers as digits, US spelling; both sides):",
             f"    corpus / median / p90    : {summary['whisper_normalised']['corpus_wer_word_weighted']} / "

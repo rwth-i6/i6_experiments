@@ -7,7 +7,8 @@ an arm moves nothing (check_label_free_hash). Graph mode (setup .venv, ~1 min):
       calls that resolve to Parakeet are listed (each a NEW reply set, scored in the v3 table);
   [2] can fail: replies of a job not in the list resolve to Parakeet v3, frozen ones to Whisper.
 
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_knowledge_default_asr.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_knowledge_default_asr.py
 """
 
 import logging

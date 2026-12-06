@@ -11,7 +11,8 @@ speech is gibberish (Whisper CER ~1.0 on 8 sentences, 2026-11-17). Asserted:
   * ``chatterbox_fast_mtl.text_tokens`` (the batched path's text path) for German and Chinese: start / stop text
     tokens, the language tag, no ``[UNK]``.
 
-    HF_HUB_OFFLINE=1 <chatterbox venv python> recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_chatterbox_mtl_tokenizer.py
+    HF_HUB_OFFLINE=1 <chatterbox venv python>
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_chatterbox_mtl_tokenizer.py
 """
 
 import os

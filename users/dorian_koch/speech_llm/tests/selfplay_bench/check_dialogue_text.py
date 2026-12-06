@@ -11,7 +11,8 @@ judge-reply parser (``full_duplex/dialogue_text.py``; external-review refactor #
       CAN FAIL: a mutant parser (accepts a float score) and a mutant transcript (orders by ``who`` first) differ
       from the old copies on the random inputs, and re-added copies are flagged.
 
-    ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd <setup root> && python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_dialogue_text.py'
+    ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd <setup root> && python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_dialogue_text.py'
 """
 
 import ast

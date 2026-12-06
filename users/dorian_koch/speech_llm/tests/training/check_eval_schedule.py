@@ -7,7 +7,8 @@ evaluated step 0 twice (a duplicate step-0 row in ``metrics.eval.jsonl``). Conso
 define ``eval_fn`` and hand it over (PersonaPlex's raises at step 0, so a broken eval still stops the run).
 
 Drives the real ``run_training`` over a toy model and reads the launchers' ASTs.
-Run: ``CUDA_HOME=/usr .venv/bin/python projects/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_eval_schedule.py``
+Run: ``CUDA_HOME=/usr .venv/bin/python
+projects/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_eval_schedule.py``
 """
 
 import ast

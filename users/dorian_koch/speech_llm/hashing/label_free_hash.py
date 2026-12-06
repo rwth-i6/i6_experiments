@@ -3,8 +3,9 @@
 Ten job classes carry run names / tags in hashed parameters: the self-play labels (``PersonaSelfPlay.label_a/_b``),
 the ``{label: path}`` dicts of the multi-run read-outs (``SelfPlayCoherenceJudge``, ``SelfPlayJudgeV2``,
 ``SelfPlayJudgeV2Table``, ``SelfPlayCopyStats``, ``SelfPlayLexiconRates``, ``PersonaHeldoutTurnPos``), the ``run`` of
-``PersonaHeldoutSummary`` entries, and the tags of ``ResultNotify`` / ``VoiceBenchResponses``. With the name in the hash,
-renaming an arm re-hashes (= re-runs) all of its read-outs. Each class's ``hash()`` goes through :func:`label_free_hash`:
+``PersonaHeldoutSummary`` entries, and the tags of ``ResultNotify`` / ``VoiceBenchResponses``. With the name in the
+hash, renaming an arm re-hashes (= re-runs) all of its read-outs. Each class's ``hash()`` goes through
+:func:`label_free_hash`:
 
 * its old, label-keyed hash, if that hash is one of ``label_hash_legacy.LEGACY_LABEL_HASHED[cls]`` (every job of the
   class that existed on disk on 2026-10-13: they all keep their work dirs);

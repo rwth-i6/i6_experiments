@@ -11,8 +11,10 @@
 
 Each rule is also run on a mutated copy that reintroduces the duplicate, to show it can fail.
 
-The run-merge case imports the real ``row_filters`` / ``select_windows`` (sisyphus): setup venv, run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_shared_helpers.py
+The run-merge case imports the real ``row_filters`` / ``select_windows`` (sisyphus): setup venv, run from the setup
+root:
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_shared_helpers.py
 """
 
 import ast
@@ -138,7 +140,8 @@ def main():
     bad = timing_copies(rl)
     check(not bad, f"RL rewards time through judge_call.Timings and one _ensure_client ({bad})")
     copy = {
-        "x.py": "class R:\n    def score(self):\n        self._t_asr += 1.0\n    def _ensure_client(self):\n        pass\n"
+        "x.py": "class R:\n    def score(self):\n        self._t_asr += 1.0\n    def _ensure_client(self):\n        "
+        "pass\n"
     }
     check(timing_copies(copy) == ["x.py:3", "x.py:4"], "...and re-added counters / client factories are caught")
 
@@ -155,8 +158,10 @@ def main():
         " return runs\n",
         1,
     )
-    check(priv != i6["row_filters.py"] and any("(merged_runs)" in x for x in run_merge_copies({"row_filters.py": priv})),
-          "...and a private loop inside row_filters.merged_runs is caught (only merge_runs is exempt)")  # fmt: skip
+    check(
+        priv != i6["row_filters.py"] and any("(merged_runs)" in x for x in run_merge_copies({"row_filters.py": priv})),
+        "...and a private loop inside row_filters.merged_runs is caught (only merge_runs is exempt)",
+    )
 
     sys.path[:0] = [str(SETUP / "recipe"), str(SETUP / "recipe" / "sisyphus")]
     from i6_experiments.users.dorian_koch.speech_llm import row_filters as RF

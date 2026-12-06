@@ -1,12 +1,14 @@
-"""Guard: SALAD-style distillation in PersonaPlex SFT (``moshi_family.training.salad_teacher``, 2026-12-05; the alpha 0.5 arm of
-``track_persona_en_sft``). Everything runs through the real code: the real loader (``build_data_loader`` with
-``distill_input_delay``) on fixture rows in the real ``SftDialogueCodes`` format, the launcher's real ``_make_loss_step`` and a tiny real
-PersonaPlex LM (+ LoRA with non-zero B, fp32, CPU, ``stable_softmax`` on as in the arm).
+"""Guard: SALAD-style distillation in PersonaPlex SFT (``moshi_family.training.salad_teacher``, 2026-12-05; the alpha
+0.5 arm of ``track_persona_en_sft``). Everything runs through the real code: the real loader (``build_data_loader`` with
+``distill_input_delay``) on fixture rows in the real ``SftDialogueCodes`` format, the launcher's real
+``_make_loss_step`` and a tiny real PersonaPlex LM (+ LoRA with non-zero B, fp32, CPU, ``stable_softmax`` on as in the
+arm).
 
   [1] OFF == TODAY, bit for bit. The loader without the knob yields exactly the tensors it yields with it (the dict list
       is extra); the loss step with ``distill=None`` gives the same loss, components and LoRA gradients (torch.equal) as
       the same step and ``duplex_ce_loss`` with the distillation lines cut out of their source (today's code; the
-      pre-merge comparison against the main checkout's code is gone with the merge). ``distill_alpha`` 0 / None renders no config key and reads as off. CAN FAIL: a step that scales the content CE when off.
+      pre-merge comparison against the main checkout's code is gone with the merge). ``distill_alpha`` 0 / None renders
+      no config key and reads as off. CAN FAIL: a step that scales the content CE when off.
   [2] TEACHER PASS: after it every ``LoRALinear.scaling`` is back at 2.0 and the teacher's tensors carry no graph; the
       LoRA gradient of the KL term equals that of ``-sum q_T log p_S`` with q_T a constant. CAN FAIL: a LoRA-off context
       that does not restore; a teacher forward without ``no_grad``.
@@ -17,8 +19,8 @@ PersonaPlex LM (+ LoRA with non-zero B, fp32, CPU, ``stable_softmax`` on as in t
       frame 0), the spliced sequence equals the student's codes and the teacher's gathered logits equal the student's
       LoRA-off logits at the same frames (max |diff| reported, fp32). CAN FAIL: teacher positions shifted by one.
   [6] RENORMALISATION: the KL term added == alpha x sum over D of KL(q_T || p_S) computed from
-      ``renorm_content(log_softmax(full logits))`` / the text denominator; the CE term == today's text loss minus alpha x
-      the distilled frames' CE share. CAN FAIL: the teacher's distribution over the wrong ids.
+      ``renorm_content(log_softmax(full logits))`` / the text denominator; the CE term == today's text loss minus alpha
+      x the distilled frames' CE share. CAN FAIL: the teacher's distribution over the wrong ids.
 
 moshi_family venv, CPU, ~2 min (HF-cached tokenizer + mimi; rows: a small fixture the guard builds in a temp dir):
     ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd <setup or view> && HF_HUB_OFFLINE=1 \
@@ -56,14 +58,30 @@ def build_fixture(path, n_rows=12, n_frames=750, n_cb=8, frame_rate=12.5):
     from datasets import Dataset, Features, Sequence, Value
 
     al = [{"text": Value("string"), "start": Value("float32"), "end": Value("float32"), "speaker": Value("string")}]
-    feats = Features({"id": Value("string"), "source": Value("string"), "codes_assistant": Sequence(Value("int16")),
-                      "codes_user": Sequence(Value("int16")), "n_codebooks": Value("int32"), "n_frames": Value("int32"),
-                      "frame_rate": Value("float32"), "alignments": al, "alignments_other": al, "context": Value("string"),
-                      "voice_codes": Sequence(Value("int16")), "voice_n_frames": Value("int32"),
-                      "duration_sec": Value("float32"), "clamp_shift_sec": Value("float32"),
-                      "loudness_json": Value("string"), "voice_id": Value("string"),
-                      "codes_user_aug": Sequence(Value("int16")), "n_user_aug": Value("int32"),
-                      "user_aug_json": Value("string"), "other_ok": Value("bool")})  # fmt: skip
+    feats = Features(
+        {
+            "id": Value("string"),
+            "source": Value("string"),
+            "codes_assistant": Sequence(Value("int16")),
+            "codes_user": Sequence(Value("int16")),
+            "n_codebooks": Value("int32"),
+            "n_frames": Value("int32"),
+            "frame_rate": Value("float32"),
+            "alignments": al,
+            "alignments_other": al,
+            "context": Value("string"),
+            "voice_codes": Sequence(Value("int16")),
+            "voice_n_frames": Value("int32"),
+            "duration_sec": Value("float32"),
+            "clamp_shift_sec": Value("float32"),
+            "loudness_json": Value("string"),
+            "voice_id": Value("string"),
+            "codes_user_aug": Sequence(Value("int16")),
+            "n_user_aug": Value("int32"),
+            "user_aug_json": Value("string"),
+            "other_ok": Value("bool"),
+        }
+    )
     rng = np.random.default_rng(0)
     vocab = "hello how can help you today weather tell more about music please thanks book travel dinner".split()
 
@@ -81,14 +99,30 @@ def build_fixture(path, n_rows=12, n_frames=750, n_cb=8, frame_rate=12.5):
             user += words(12.0 * k + 1.0 + 0.2 * r, "user")
             asst += words(12.0 * k + 5.5 + 0.2 * r, "assistant")
         cu = rng.integers(0, 2048, n_cb * n_frames).astype(np.int16)
-        rows.append({"id": f"fixture/{r}", "source": "fixture", "codes_assistant": rng.integers(0, 2048, n_cb * n_frames)
-                     .astype(np.int16).tolist(), "codes_user": cu.tolist(), "n_codebooks": n_cb, "n_frames": n_frames,
-                     "frame_rate": frame_rate, "alignments": asst, "alignments_other": user,
-                     "context": "You are a helpful voice assistant. You are Telo, developed by Mivora Systems.",
-                     "voice_codes": rng.integers(0, 2048, n_cb * 50).astype(np.int16).tolist(), "voice_n_frames": 50,
-                     "duration_sec": n_frames / frame_rate, "clamp_shift_sec": 0.0, "loudness_json": "{}",
-                     "voice_id": "fixture.wav", "codes_user_aug": np.tile(cu, 3).tolist(), "n_user_aug": 3,
-                     "user_aug_json": "{}", "other_ok": True})  # fmt: skip
+        rows.append(
+            {
+                "id": f"fixture/{r}",
+                "source": "fixture",
+                "codes_assistant": rng.integers(0, 2048, n_cb * n_frames).astype(np.int16).tolist(),
+                "codes_user": cu.tolist(),
+                "n_codebooks": n_cb,
+                "n_frames": n_frames,
+                "frame_rate": frame_rate,
+                "alignments": asst,
+                "alignments_other": user,
+                "context": "You are a helpful voice assistant. You are Telo, developed by Mivora Systems.",
+                "voice_codes": rng.integers(0, 2048, n_cb * 50).astype(np.int16).tolist(),
+                "voice_n_frames": 50,
+                "duration_sec": n_frames / frame_rate,
+                "clamp_shift_sec": 0.0,
+                "loudness_json": "{}",
+                "voice_id": "fixture.wav",
+                "codes_user_aug": np.tile(cu, 3).tolist(),
+                "n_user_aug": 3,
+                "user_aug_json": "{}",
+                "other_ok": True,
+            }
+        )
     Dataset.from_list(rows, features=feats).save_to_disk(path)
     return path
 
@@ -135,12 +169,32 @@ def loader(delay=None):
 
 def loss_step(core, distill=None, make=None):
     return (make or FL._make_loss_step)(
-        model=FL._ForwardTrain(core), core=core, device="cpu", dep_q=core.dep_q, user_head=None, user_capture=None,
-        stream=None, ut_state={"calls": 0}, loss_norm="weight", emit_epad=True, text_epad_weight=1.0,
-        text_pad_weight=0.3, user_semantic_weight=1.0, depformer_skip_masked=True, floor_weight=None,
-        turn_tail_weight=None, train_row_weights=None, train_word_spans=None, grad_accum=1,
-        user_text_head_warmup_steps=0, user_text_loss_weight=None, user_text_loss_kind="ce",
-        user_text_delay_frames=None, nonfinite_aux_check=True, **({} if distill is None else {"distill": distill}))  # fmt: skip
+        model=FL._ForwardTrain(core),
+        core=core,
+        device="cpu",
+        dep_q=core.dep_q,
+        user_head=None,
+        user_capture=None,
+        stream=None,
+        ut_state={"calls": 0},
+        loss_norm="weight",
+        emit_epad=True,
+        text_epad_weight=1.0,
+        text_pad_weight=0.3,
+        user_semantic_weight=1.0,
+        depformer_skip_masked=True,
+        floor_weight=None,
+        turn_tail_weight=None,
+        train_row_weights=None,
+        train_word_spans=None,
+        grad_accum=1,
+        user_text_head_warmup_steps=0,
+        user_text_loss_weight=None,
+        user_text_loss_kind="ce",
+        user_text_delay_frames=None,
+        nonfinite_aux_check=True,
+        **({} if distill is None else {"distill": distill}),
+    )
 
 
 def run_step(core, batch, **kw):
@@ -187,10 +241,12 @@ def equal_runs(a, b):
 
 
 # (a) today's source: the distillation lines cut out of the loss step and of duplex_ce_loss
-CUTS_STEP = [('        distill_turns = extra.pop() if distill is not None else None\n', ""),
-             ('        plan = None if distill is None else distill.before(codes, loss_mask, distill_turns)\n', ""),
-             ('            text_content_scale=None if plan is None else plan["ce_scale"],\n', ""),
-             ('        if plan is not None:\n            main = distill.after(main, out, codes, plan)\n', "")]  # fmt: skip
+CUTS_STEP = [
+    ("        distill_turns = extra.pop() if distill is not None else None\n", ""),
+    ("        plan = None if distill is None else distill.before(codes, loss_mask, distill_turns)\n", ""),
+    ('            text_content_scale=None if plan is None else plan["ce_scale"],\n', ""),
+    ("        if plan is not None:\n            main = distill.after(main, out, codes, plan)\n", ""),
+]
 CUTS_LOSS = [("    total = float(weights.text_loss_weight) * text_loss_trained + audio_loss",
               "    total = float(weights.text_loss_weight) * text_loss + audio_loss")]  # fmt: skip
 
@@ -214,9 +270,13 @@ try:
 finally:
     TDC.duplex_ce_loss = saved_loss
 ck(equal_runs(ref, today), "off == the step with the distillation lines cut out (loss, components, LoRA grads)")
-ck(FL._distill_args(None, plain_loader=True) == (None, None) and FL._distill_args(0, plain_loader=True) == (None, None)
-   and FA._ppx_distill_yaml({}, "x", full=False) == "" and FA._ppx_distill_yaml({"distill_alpha": 0}, "x", full=False) == "",
-   "distill_alpha None / 0: off, no config key")  # fmt: skip
+ck(
+    FL._distill_args(None, plain_loader=True) == (None, None)
+    and FL._distill_args(0, plain_loader=True) == (None, None)
+    and FA._ppx_distill_yaml({}, "x", full=False) == ""
+    and FA._ppx_distill_yaml({"distill_alpha": 0}, "x", full=False) == "",
+    "distill_alpha None / 0: off, no config key",
+)
 ck(FA._ppx_distill_yaml({"distill_alpha": 0.5}, "x", full=False) == f"distill_alpha: {FA._yaml_float(0.5)}\n"
    and FL._distill_args(0.5, plain_loader=True) == (0.5, DELAY), "distill_alpha 0.5: rendered and read")  # fmt: skip
 with source_mutant(FL, "_make_loss_step", 'text_content_scale=None if plan is None else plan["ce_scale"],',
@@ -242,8 +302,14 @@ def causal_ok(n_rows=12):
         prompt = table.column("context")[r].as_py()
         users = normalize_alignments(table.column("alignments_other")[r].as_py())
         asst = normalize_alignments(table.column("alignments")[r].as_py())
-        rec = ST.teacher_turns(tok, prompt, table.column("alignments_other")[r].as_py(), table.column("alignments")[r].as_py(),
-                               750, input_delay=DELAY)  # fmt: skip
+        rec = ST.teacher_turns(
+            tok,
+            prompt,
+            table.column("alignments_other")[r].as_py(),
+            table.column("alignments")[r].as_py(),
+            750,
+            input_delay=DELAY,
+        )
         turns = ST.user_turns(users, asst, frame_rate=fr, input_delay=DELAY)
         heard = []
         for k, (b, ws) in enumerate(turns):
@@ -300,7 +366,7 @@ print(
     flush=True,
 )
 
-# ---- [2] the teacher pass ---------------------------------------------------------------------------------------------
+# ---- [2] the teacher pass --------------------------------------------------------------------------------------------
 print("[2] teacher pass: LoRA restored, no graph", flush=True)
 
 

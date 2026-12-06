@@ -330,8 +330,10 @@ def run_with_optional_retrieval(job, drive) -> None:
     if len(visible) < 2:
         # one card would hold vLLM (0.9 of its memory) AND the driver: an OOM or a crawl, after the model load
         raise RuntimeError(
-            f"{type(job).__name__}: a retrieval_llm / co-launched judge needs >= 2 visible GPUs (vLLM on the first, the "
-            f"driver on the last), got CUDA_VISIBLE_DEVICES={os.environ.get('CUDA_VISIBLE_DEVICES')!r}: request gpu >= 2"
+            f"{type(job).__name__}: a retrieval_llm / co-launched judge needs >= 2 visible GPUs (vLLM on the first, "
+            "the "
+            f"driver on the last), got CUDA_VISIBLE_DEVICES={os.environ.get('CUDA_VISIBLE_DEVICES')!r}: request gpu >= "
+            "2"
         )
     driver_dev = visible[-1]
     saved = os.environ.get("CUDA_VISIBLE_DEVICES")

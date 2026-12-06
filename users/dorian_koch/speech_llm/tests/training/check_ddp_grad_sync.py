@@ -66,7 +66,8 @@ RECIPE = _FsPath(os.path.abspath(__file__)).parents[6]
 FULL_DUPLEX = RECIPE / "speech_llm/full_duplex"
 
 #: The worker's tolerance tests, NaN-safe: a NaN spread (a rank's gradient NaN) is neither "synchronised" nor "differs"
-#: (``nan > tol`` and ``nan < tol`` are both False, so the plain comparisons passed it). Exec'd into the worker and here.
+#: (``nan > tol`` and ``nan < tol`` are both False, so the plain comparisons passed it). Exec'd into the worker and
+#: here.
 TOLERANCE = r'''
 def exceeds(x, tol):
     """``x`` is not a number <= ``tol`` (NaN exceeds every tolerance)."""
@@ -366,7 +367,8 @@ def main():
     def ddp_kwarg_offenders(name, tree):
         """DDP(...) calls whose ``static_graph`` is not a literal False, as a keyword OR inside a ``**{...}`` dict
         literal; and any ``**`` kwargs it cannot resolve statically (refused, fail loud). ``**kw`` that is the
-        enclosing wrapper function's own ``**kw`` is fine: that wrapper is itself a DDP name, so its callers are scanned."""
+        enclosing wrapper function's own ``**kw`` is fine: that wrapper is itself a DDP name, so its callers are
+        scanned."""
         out = []
         ddp_called = ddp_names(tree)
         parents = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
@@ -479,7 +481,8 @@ def main():
     mutated = offenders_in("moshi", moshi_src.replace(anchor, "static_graph=ddp_static_graph)", 1))
     assert mutated, "the source half does not flag a non-literal static_graph"
     print(
-        f"[ok] source can fail      a static_graph other than a literal False is flagged ({mutated[0].split(': ', 1)[1]})"
+        "[ok] source can fail      a static_graph other than a literal False is flagged "
+        f"({mutated[0].split(': ', 1)[1]})"
     )
 
     core_src = (FULL_DUPLEX / "moshi_family/training/finetune_core.py").read_text()

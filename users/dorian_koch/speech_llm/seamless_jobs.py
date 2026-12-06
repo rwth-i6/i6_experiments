@@ -195,7 +195,8 @@ class MergeSeamlessAudio(Job):
         yield Task("merge", mini_task=True)
 
     def merge(self):
-        """Symlink every input's audio and transcript files into one directory (first input wins on a name clash) and concatenate the non-empty manifest lines."""
+        """Symlink every input's audio and transcript files into one directory (first input wins on a name clash) and
+        concatenate the non-empty manifest lines."""
         out = self.out_dir.get()
         for sub in ("audio", "transcripts"):
             os.makedirs(os.path.join(out, sub), exist_ok=True)

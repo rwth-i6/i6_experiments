@@ -166,7 +166,9 @@ def run(B, name, recorder_cls=None):
         m.lm_gen.step, rec.start = spy, start_group
     torch.manual_seed(1234)
     with contextlib.redirect_stdout(open(os.devnull, "w")):
-        engine.run_pairs(m, pairs, hf_repo="stub", voice=None, lead_in_s=LEAD, capture_s=CAP, batch_size=B, recorder=rec)
+        engine.run_pairs(
+            m, pairs, hf_repo="stub", voice=None, lead_in_s=LEAD, capture_s=CAP, batch_size=B, recorder=rec
+        )
         if rec is not None:
             rec.save(str(out / "dump"), "text_logits.test", frame_rate=FR)
     wavs = [sphn.read(o)[0] for _, o in pairs]

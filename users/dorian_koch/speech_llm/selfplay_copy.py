@@ -155,7 +155,8 @@ class SelfPlayCopyStats(Job):
             t = entry["text"]
             print(
                 f"[copy] {label}: text share W {t['share_W']:.4f} E-only {t['share_E_only']:.4f} O-only "
-                f"{t['share_O_only']:.4f}; longest W/E/O {t['run_W']['max']}/{t['run_E']['max']}/{t['run_O']['max']} words",
+                f"{t['share_O_only']:.4f}; longest W/E/O {t['run_W']['max']}/{t['run_E']['max']}/{t['run_O']['max']} "
+                "words",
                 flush=True,
             )
 

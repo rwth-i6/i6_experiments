@@ -6,7 +6,8 @@ margin), which rounds to 1 above m ~ 16.6 in fp32, so the target gradient is exa
 target's ``q - p`` from two rounded softmaxes is noise when student ~ teacher.
 
   1. CE (fp32, margins 2..60, fp64 reference from the margin itself): loss and target gradient within 1e-5 relative,
-     gradients sum to ~0. CAN FAIL: ``F.cross_entropy`` loses the target gradient at margin >= 17 (and is 1e-3 off at 8).
+     gradients sum to ~0. CAN FAIL: ``F.cross_entropy`` loses the target gradient at margin >= 17 (and is 1e-3 off at
+     8).
   2. log_softmax / target_logprobs on: the argmax entry's log-prob and gradient match fp64 at margin 20; CAN FAIL: the
      standard log-softmax's is exactly 0.
   3. kl_to_teacher on: the paper's example (z_T = [2, 1, 0], z_S = z_T + [-1e-7, 1e-7, 0]) matches the fp64 gradient
@@ -18,11 +19,12 @@ target's ``q - p`` from two rounded softmaxes is noise when student ~ teacher.
   6. Wiring (source): every ``moshi_family/**/*launcher.py`` calls ``stable_softmax.configure(cfg)`` itself or loads its
      config through ``finetune_core.load_config`` (which calls it), and the native V2
      runtime (``rl/v2/launcher_v2.py``) applies ``Model.stable_softmax``; the loss modules
-     (``train_data_common``, ``audex/train_data``) call no ``F.cross_entropy`` / ``F.log_softmax`` directly; the three RL
-     log-prob paths call ``stable_softmax.target_logprobs``. CAN FAIL: a mutated source is flagged.
+     (``train_data_common``, ``audex/train_data``) call no ``F.cross_entropy`` / ``F.log_softmax`` directly; the three
+     RL log-prob paths call ``stable_softmax.target_logprobs``. CAN FAIL: a mutated source is flagged.
 
 Run from the setup root (~10 s, CPU):
-    <moshi_family_venv python> recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_stable_softmax.py
+    <moshi_family_venv python>
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_stable_softmax.py
 """
 
 import os
@@ -50,7 +52,8 @@ def check(ok, what):
 
 
 def at_margin(margin, n=64, v=2048, seed=0):
-    """fp64 logits whose target sits ``margin`` above the log-sum-exp of the others, and the exact loss / target grad."""
+    """fp64 logits whose target sits ``margin`` above the log-sum-exp of the others, and the exact loss / target
+    grad."""
     g = torch.Generator().manual_seed(seed)
     z = torch.randn(n, v, dtype=torch.float64, generator=g)
     t = torch.randint(0, v, (n,), generator=g)

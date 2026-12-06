@@ -95,7 +95,8 @@ class PersonaSelfPlay(Job):
 
     @classmethod
     def hash(cls, parsed_args):
-        """``label_a`` / ``label_b`` only name the models in the output rows: not hashed for a new job (``label_free_hash``)."""
+        """``label_a`` / ``label_b`` only name the models in the output rows: not hashed for a new job
+        (``label_free_hash``)."""
         return label_free_hash(
             cls,
             parsed_args,

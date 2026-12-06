@@ -23,7 +23,8 @@ reimplementation -- a guard that builds its own idealised caller is how ``check_
 a live DDP bug for months. The assertion that matters is ``os.listdir(tmp) == []``.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_probe_inmemory.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_probe_inmemory.py
 """
 
 import json

@@ -289,8 +289,8 @@ class McifDuplexTranscribe(Job):
 
 class McifDuplexHyps(Job):
     """Per language the hypothesis dicts of both sources (``McifEvalJob`` format): ``text`` = the text stream
-    (``text_from``: ``"trace"`` = ``text_trace.trace_text`` of the ``--text_trace`` sidecar, for the SentencePiece models
-    Moshi / PersonaPlex; ``"monologue"`` = the driver's own decode, Haru), ``speech`` = the reply's transcript.
+    (``text_from``: ``"trace"`` = ``text_trace.trace_text`` of the ``--text_trace`` sidecar, for the SentencePiece
+    models Moshi / PersonaPlex; ``"monologue"`` = the driver's own decode, Haru), ``speech`` = the reply's transcript.
     ``stats.json``: per language and source the number of items and of empty hypotheses."""
 
     def __init__(self, *, items: tk.Path, replies: tk.Path, transcripts: tk.Path, text_from: str,

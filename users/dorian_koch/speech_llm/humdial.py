@@ -5,7 +5,8 @@ unmodified; the models answer through their offline drivers (the duplex seam). R
 deviation list: ``speech_llm/full_duplex/humdial`` (``layout.PROTOCOL_NOTES``).
 
 Jobs:
-  * ``HumDialData``       -- the test zip at ``HUMDIAL_DATA_REVISION`` (one file; jobs unpack what they need node-local).
+  * ``HumDialData``       -- the test zip at ``HUMDIAL_DATA_REVISION`` (one file; jobs unpack what they need
+    node-local).
   * ``HumDialInference``  -- one model, one language: a reply per input wav, cut to the input (packed tree).
   * ``HumDialTranscribe`` -- the scorer minus the LLM judge: ASR, Silero VAD timing, first-response delays, the two
     timestamp-judged rejection rates (``summary.json``, ``counts.json``, the transcripts as a packed tree).
@@ -30,7 +31,8 @@ from sisyphus import Job, Task, tk
 from .lib.file_tree_store import materialise_tree, pack_tree
 from .lib.inference_harness import BackendInferenceMixin, write_pair_manifest
 
-#: the scorer (``humdial.layout.CODE_REPO`` / ``CODE_COMMIT``, which the guard clones too; 2026-05-28, head on 2026-11-30)
+#: the scorer (``humdial.layout.CODE_REPO`` / ``CODE_COMMIT``, which the guard clones too; 2026-05-28, head on
+#: 2026-11-30)
 HUMDIAL_CODE_REPO = "https://github.com/ASLP-lab/Hum-Dial"
 HUMDIAL_CODE_COMMIT = "dbbd8adf86bbb459aad6d07f6c8cc1572e267803"
 HUMDIAL_DATA_REPO = "ASLP-lab/HumDial-FDBench"

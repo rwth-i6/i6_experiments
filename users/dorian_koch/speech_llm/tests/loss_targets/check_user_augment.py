@@ -296,7 +296,8 @@ for fields_ in (
         n_draws += 1
 check(
     same,
-    f"clip_peak=None: draws, apply_augment and augment_user_stream bit-identical to {PRE_CLIP_COMMIT} ({n_draws} draws), no stats",
+    f"clip_peak=None: draws, apply_augment and augment_user_stream bit-identical to {PRE_CLIP_COMMIT} ({n_draws} "
+    "draws), no stats",
 )
 
 # [b] clip_peak=1.0
@@ -596,7 +597,8 @@ def telco_checks(ns):
         w = ns["augment_user_stream"](va, vb, SR, np.random.default_rng(s), TEL_WB, POOL)
         if not (band_share(w, 8000.0) < 1e-6 and band_share(w, 4000.0, 6000.0) > 0.3 * band_share(va, 4000.0, 6000.0)):
             bad.append(
-                f"wideband seed {s}: above 8 kHz {band_share(w, 8000.0):.2e}, 4-6 kHz {band_share(w, 4000.0, 6000.0):.2e}"
+                f"wideband seed {s}: above 8 kHz {band_share(w, 8000.0):.2e}, 4-6 kHz "
+                f"{band_share(w, 4000.0, 6000.0):.2e}"
             )
     shares = [ns["sample_augment"](np.random.default_rng([1, i]), tdc.UserAugmentCfg(telephone_prob=1.0)).telephone_sr
               for i in range(2000)]  # fmt: skip
@@ -686,7 +688,8 @@ check(
 _MUTANTS = {
     "the line ignored": {"apply_augment": [("if draw.telephone_sr is not None:", "if False:")]},
     "band-pass without the resample": {
-        "telephone_band": [("y = _resample(np.asarray(x, dtype=np.float64), sr, line_sr)", "y = np.asarray(x, dtype=np.float64); line_sr = sr")]
+        "telephone_band": [("y = _resample(np.asarray(x, dtype=np.float64), sr, line_sr)", "y = np.asarray(x, "
+            "dtype=np.float64); line_sr = sr")]
     },
     "codec a no-op": {"apply_augment": [("out = opus_roundtrip(out, sr, draw.codec_kbps)", "pass")]},
     "coins drawn when off": {

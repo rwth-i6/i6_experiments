@@ -9,7 +9,8 @@ job's config with a dict that records reads. Checks:
   [2] can fail: a base-Moshi arm with a PersonaPlex-only key is flagged; a key the renderer reads is not.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_finetune_hparams_read.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_finetune_hparams_read.py
 """
 
 import logging

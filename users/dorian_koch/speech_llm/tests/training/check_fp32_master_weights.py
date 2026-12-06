@@ -15,7 +15,8 @@ Drives the real ``train_loop.run_training`` on a bf16 linear layer with |w| ~ 1e
      (``RLTrainer.run``, which does not use ``run_training``) with ``RLTrainerConfig.fp32_master_weights``,
      at the RL launcher's lr 2e-7, betas and weight decay: off reproduces the bug, on recovers the fp32 update.
 
-  CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_fp32_master_weights.py
+  CUDA_HOME=/usr .venv/bin/python
+  recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_fp32_master_weights.py
 """
 
 import sys
@@ -228,7 +229,8 @@ def resume_run(drop_masters: bool):
 same, diff = resume_run(drop_masters=False)
 bad_same, bad_diff = resume_run(drop_masters=True)
 print(
-    f"[4] resume at step {N} of {N + M}: bit-identical {same} (max diff {diff:.2e}); without the saved masters {bad_same} ({bad_diff:.2e})"
+    f"[4] resume at step {N} of {N + M}: bit-identical {same} (max diff {diff:.2e}); without the saved masters "
+    f"{bad_same} ({bad_diff:.2e})"
 )
 assert same, "a resumed fp32-master run diverges from the uninterrupted one"
 assert not bad_same, "CAN FAIL: rebuilding the masters from bf16 must show the divergence, or [4] cannot fail"

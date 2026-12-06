@@ -1,22 +1,26 @@
-"""Guard: how ``knowledge_codes`` Mimi-encodes a row's augmented user variants (the 2026-12-05 ``batch_variants`` option).
+"""Guard: how ``knowledge_codes`` Mimi-encodes a row's augmented user variants (the 2026-12-05 ``batch_variants``
+option).
 
 WHY. The worker encoded every stored user variant as the pair (clean assistant ``a``, variant) and kept only channel 1:
 the clean ``a`` was Mimi-encoded again per variant for nothing (V + 1 pair encodes per row, ``a`` V + 1 times). Dropping
-that partner changes the codes: Mimi's output depends on the batch shape and the row index (measured 2026-12-05 on 44 real
-rows of the v7 knowledge corpus, test node: a variant alone differs from its row-1-of-a-pair codes on 0.41% of tokens,
-in a batch of 3 on 0.22%, at row 0 of a pair on 12 of 44 clips; pair row 1 reproduces the finished job bit for bit,
-0 of 132 variants differ). So the saving is an option that new builds opt into; the default must stay bit-identical.
+that partner changes the codes: Mimi's output depends on the batch shape and the row index (measured 2026-12-05 on 44
+real rows of the v7 knowledge corpus, test node: a variant alone differs from its row-1-of-a-pair codes on 0.41% of
+tokens, in a batch of 3 on 0.22%, at row 0 of a pair on 12 of 44 clips; pair row 1 reproduces the finished job bit for
+bit, 0 of 132 variants differ). So the saving is an option that new builds opt into; the default must stay
+bit-identical.
 
-Real ``knowledge_codes.user_variant_columns`` + ``podcast_ingest_main.encode_offline_channels`` / ``encode_pair`` on a fake
-CPU Mimi whose codes are a per-frame function of the audio, equal for every row of a batch of 2 and shifted on some frames
-for any other batch size (as the real one is batch-shape dependent), recording every ``encode`` call.
+Real ``knowledge_codes.user_variant_columns`` + ``podcast_ingest_main.encode_offline_channels`` / ``encode_pair`` on a
+fake CPU Mimi whose codes are a per-frame function of the audio, equal for every row of a batch of 2 and shifted on some
+frames for any other batch size (as the real one is batch-shape dependent), recording every ``encode`` call.
   e1 DEFAULT path (``batched=False``): codes == the pair encode's row 1, computed independently; the call pattern is
      the old one (V pair calls) -- the bit-exact old output.
   e2 DEFAULT path == the pre-change function (copied verbatim below), every column.
-  e3 ``batched=True``: exactly ONE encode call of V rows and the clean ``a`` is in none of them, so over a row (clean pair
+  e3 ``batched=True``: exactly ONE encode call of V rows and the clean ``a`` is in none of them, so over a row (clean
+  pair
      in ``main`` + variants) ``a`` is encoded once (the default: V + 1 times); same columns, dtypes, shapes, n_user_aug,
      user_aug_json as the default.
-  e4 ``batched=True`` codes == one batch of the V variants encoded independently, variant v in row v (and differ from the
+  e4 ``batched=True`` codes == one batch of the V variants encoded independently, variant v in row v (and differ from
+  the
      default on the fake: the option really is not bit-identical, so e1/e2 are not vacuous).
   e5 ``encode_offline`` and ``encode_offline_channels([a, b])`` == the pre-change ``encode_offline`` (copied verbatim
      below) on a fake that depends on the window's length, one and several windows (the lead-in matters).
@@ -34,7 +38,8 @@ the check it targets (``EXPECT``): a graph that fails to load (g1a0) catches not
 
 Setup root (graph stage in the setup .venv, encode stage in moshi_family_venv; ~2 min):
     CUDA_HOME=/usr HF_HUB_OFFLINE=1 .venv/bin/python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_variant_encode.py [--selftest]
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_variant_encode.py
+        [--selftest]
 """
 
 import argparse
@@ -457,8 +462,11 @@ def stage_enc(mutant, _tmp):
 
     drop = mutant == "main_drops_flag"
     on, off = main_hands_flag(_tmp, True, drop), main_hands_flag(_tmp, False, drop)
-    check("e6 the real main() hands user_variant_columns batched=True iff --batch_variants", on is True and off is False,
-          f"(with the flag {on}, without {off})")  # fmt: skip
+    check(
+        "e6 the real main() hands user_variant_columns batched=True iff --batch_variants",
+        on is True and off is False,
+        f"(with the flag {on}, without {off})",
+    )
 
 
 def run_stage(stage, mutant, tmp):

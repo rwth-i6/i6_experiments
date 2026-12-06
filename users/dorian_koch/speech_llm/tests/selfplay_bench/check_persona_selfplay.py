@@ -162,7 +162,8 @@ old[:, 0] = np.concatenate([[3], voice[:, 0], SINE_TOKENS])  # the pre-fix frame
 bad_old = sorted(j + 1 for j in set(np.nonzero((model_inputs_train(old)[:, 1:] != inf).any(0))[0].tolist()))
 assert bad_old == [1, 2], f"guard cannot see the old frame-0 prefix (mismatching positions {bad_old})"
 print(
-    f"[1] prime_from_codes == system_prompt_prefix from frame 1 ({want.shape[1]} frames; frame 0 = initial); a reversed "
+    f"[1] prime_from_codes == system_prompt_prefix from frame 1 ({want.shape[1]} frames; frame 0 = initial); a "
+    "reversed "
     f"voice is rejected. Model input: training positions 1..{P + D - 1} == all {inf.shape[1]} LMGen calls "
     f"(prompt {P} + dialogue {D}); the old frame-0 prefix differs at positions {bad_old}"
 )
@@ -302,7 +303,8 @@ assert not all(np.array_equal(ca2[i], ref[i][0][0][:, :NF]) for i in range(3)), 
     "guard is vacuous: unforced prompts matched"
 )
 print(
-    f"[3] batched == B=1 for 3 rows with prompt lengths {la.tolist()} ({NF} frames each); without per-row forcing it differs"
+    f"[3] batched == B=1 for 3 rows with prompt lengths {la.tolist()} ({NF} frames each); without per-row forcing it "
+    "differs"
 )
 # ---- 4 ----
 def make_model_ctx(ctx):

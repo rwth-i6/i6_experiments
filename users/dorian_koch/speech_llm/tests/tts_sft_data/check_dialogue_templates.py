@@ -161,7 +161,8 @@ for name, para in _SELF_SOURCED_PARAGRAPHS.items():
     if para not in without_extras:
         failures.append(f"{name}: with no extras supplied, the self-sourcing instruction is missing")
 print(
-    f"[ok] self-sourcing      {len(_SELF_SOURCED_PARAGRAPHS)} template(s): paragraph present without extras, stripped with"
+    f"[ok] self-sourcing      {len(_SELF_SOURCED_PARAGRAPHS)} template(s): paragraph present without extras, stripped "
+    "with"
 )
 if _build_user_message(spec, tpl) != _build_user_message(spec, tpl, None):
     failures.append("passing extras=None changed the prompt -- single-fact corpora are not reproducible")

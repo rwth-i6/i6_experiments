@@ -1,16 +1,18 @@
 """Guard: analysis tools name a job's output by its registered ``output/...`` alias, never by ``work/<Job>.<hash>``.
 
-A hash in a tool's path string goes stale on any re-hash of that job (a ``__sis_version__`` bump, a code change) and keeps
-the old job alive for cleanup (``prune_orphan_jobs`` keeps whatever ``analysis/*.py`` names): code audit 2026-10-29,
-SCRIPTS-15. Scans every string constant (docstrings excepted: prose may name a job) in
-``recipe/speech_llm/full_duplex/analysis_tools/**/*.py`` for ``<ClassName>.<12 alphanumerics>``; the class name may end in
-a digit (``RLFinetuneV2.4NCmW1RjdKhL``) or hold underscores / lowercase (``Export_tts.4NCmW1RjdKhL``). A file that deliberately keeps a hash is an ``ALLOWED`` entry (whole string
-constant, with the reason).
+A hash in a tool's path string goes stale on any re-hash of that job (a ``__sis_version__`` bump, a code change) and
+keeps the old job alive for cleanup (``prune_orphan_jobs`` keeps whatever ``analysis/*.py`` names): code audit
+2026-10-29, SCRIPTS-15. Scans every string constant (docstrings excepted: prose may name a job) in
+``recipe/speech_llm/full_duplex/analysis_tools/**/*.py`` for ``<ClassName>.<12 alphanumerics>``; the class name may end
+in a digit (``RLFinetuneV2.4NCmW1RjdKhL``) or hold underscores / lowercase (``Export_tts.4NCmW1RjdKhL``). A file that
+deliberately keeps a hash is an ``ALLOWED`` entry (whole string constant, with the reason).
 ``--mutant``: the pre-fix path string is injected into a scanned source -> must fail.
-``--mutant letter_regex`` (a LETTER before the dot: misses a digit-ending class) and ``--mutant old_regex`` (capital start,
-letters and digits only: misses ``Export_tts.<hash>``): the canary goes unseen -> must fail.
+``--mutant letter_regex`` (a LETTER before the dot: misses a digit-ending class) and ``--mutant old_regex`` (capital
+start, letters and digits only: misses ``Export_tts.<hash>``): the canary goes unseen -> must fail.
 
-Run from the setup root: ``.venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_analysis_tools_aliases.py [--mutant [letter_regex|old_regex]]``
+Run from the setup root: ``.venv/bin/python
+recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_analysis_tools_aliases.py [--mutant
+[letter_regex|old_regex]]``
 """
 
 import ast
@@ -20,8 +22,8 @@ import sys
 
 ROOT = "recipe/speech_llm/full_duplex/analysis_tools"
 HASHED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z0-9]{12}\b")
-#: earlier versions of the pattern, for the mutants: a LETTER before the dot (misses `...V2.<hash>`), a capital-start class
-#: of letters and digits (misses `Export_tts.<hash>`)
+#: earlier versions of the pattern, for the mutants: a LETTER before the dot (misses `...V2.<hash>`), a capital-start
+#: class of letters and digits (misses `Export_tts.<hash>`)
 OLD_PATTERNS = {
     "letter_regex": re.compile(r"[A-Za-z]\.[A-Za-z0-9]{12}\b"),
     "old_regex": re.compile(r"[A-Z][A-Za-z0-9]*\.[A-Za-z0-9]{12}\b"),

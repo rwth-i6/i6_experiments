@@ -13,7 +13,8 @@ driver (copies each input to its output) and a stub ASR interpreter. Checks:
   2. fdb: every manifest output path is under ``$TMPDIR``; no wav lands in the job dir; the output is a packed tree.
 CAN FAIL: before the fix the driver wrote into ``<job>/work/clip_scratch`` / ``fdb_scratch`` (1 and 2 fail).
 
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_offline_scratch_node_local.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_offline_scratch_node_local.py
 """
 
 import json

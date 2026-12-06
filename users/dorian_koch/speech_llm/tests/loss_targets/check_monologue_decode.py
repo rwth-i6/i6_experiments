@@ -8,13 +8,14 @@ ever sampled: 0 of 63,176 saved self-play sides, 0 of 216,228 saved SpeechInfere
 moves.) Audex's adapter over its HF vocab keeps (0, 3) on purpose (``text_special_ids``): 1/2 are real tokens there.
 
 [1] the shared decoder on the real Moshi SentencePiece model: specials interleaved with real pieces vanish, the words
-    survive; [2] base Moshi: the REAL ``moshi_engine.run_pairs`` (stub model emitting chosen text ids) returns and writes
-    (``<i>.txt``) exactly that decode; [3] Audex: the real ``_AudexTextTokenizer`` through the same ``run_pairs`` keeps
-    its historical (0, 3) decode; [4] RL self-play: ``monologue_words`` joins to the same text; [5] AST: the self-play
-    benchmark worker's ``text_a``/``text_b`` are its family's ``decode_text`` (``duplex/selfplay_bench.py``) and
-    PersonaPlex's family decodes with the shared decoder (``personaplex/selfplay.py``), the live server uses the shared
-    id set, and no ``(0, 3)`` filter is left in our code (vendored upstream files excepted); [6] CAN FAIL: the old (0, 3)
-    filter in [2] and [4] is caught, and a PersonaPlex family ``decode_text`` past the shared decoder fails [5].
+    survive; [2] base Moshi: the REAL ``moshi_engine.run_pairs`` (stub model emitting chosen text ids) returns and
+    writes (``<i>.txt``) exactly that decode; [3] Audex: the real ``_AudexTextTokenizer`` through the same ``run_pairs``
+    keeps its historical (0, 3) decode; [4] RL self-play: ``monologue_words`` joins to the same text; [5] AST: the
+    self-play benchmark worker's ``text_a``/``text_b`` are its family's ``decode_text`` (``duplex/selfplay_bench.py``)
+    and PersonaPlex's family decodes with the shared decoder (``personaplex/selfplay.py``), the live server uses the
+    shared id set, and no ``(0, 3)`` filter is left in our code (vendored upstream files excepted); [6] CAN FAIL: the
+    old (0,
+    3) filter in [2] and [4] is caught, and a PersonaPlex family ``decode_text`` past the shared decoder fails [5].
 
 moshi_family venv, CPU, seconds:
     ./hpc-venv.py moshi_family_venv --sh 'cd <setup> && HF_HUB_OFFLINE=1 python \\
@@ -77,7 +78,8 @@ def interleave(word_ids):
 
 
 def run_engine(tok, ids, out_wav):
-    """moshi_engine.run_pairs on a stub model whose LMGen emits ``ids`` as the text stream, one per frame (PAD after)."""
+    """moshi_engine.run_pairs on a stub model whose LMGen emits ``ids`` as the text stream, one per frame (PAD
+    after)."""
     it = iter(ids)
 
     def step(codes):

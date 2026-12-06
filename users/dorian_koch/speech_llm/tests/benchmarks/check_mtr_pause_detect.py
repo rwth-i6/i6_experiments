@@ -10,7 +10,8 @@ touched an edge, so any recording whose leading or trailing silence was longer t
 CAN FAIL: the pre-fix detector (embedded below) returns (0, 0) on the 1.2 s edge cases.
 
 Run from the setup root, no GPU, ~1 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_mtr_pause_detect.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_mtr_pause_detect.py
 """
 
 import sys
@@ -93,7 +94,8 @@ with tempfile.TemporaryDirectory() as d:
     eval_runner._redetect_pause(meta, wav)
     check(
         abs(meta[0]["pause_start"] - 2.0) < 0.02 and abs(meta[0]["pause_end"] - 3.0) < 0.02,
-        f"[3] --redetect_pause recovers the window from the submission: {meta[0]['pause_start']:.3f}-{meta[0]['pause_end']:.3f}",
+        "[3] --redetect_pause recovers the window from the submission: "
+        f"{meta[0]['pause_start']:.3f}-{meta[0]['pause_end']:.3f}",
     )
 
 print("FAILED" if FAILS else "ALL CHECKS PASSED")

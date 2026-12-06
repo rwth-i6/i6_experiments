@@ -29,7 +29,8 @@ Probe, driving the real ``text_mode_probe.main`` / ``probe`` over fake LMs on CP
 
 moshi_family venv, CPU, ~1 min (from the setup root or a worktree view)::
 
-    ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'CUDA_VISIBLE_DEVICES= PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
+    ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'CUDA_VISIBLE_DEVICES= \\
+        PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_lora_overlay.py [--mutant M]'
 """
 
@@ -484,15 +485,20 @@ def main() -> int:
     weights = ("save_tensors(Path(path), self.lora_state())",
                "__import__('safetensors.torch').torch.save_file(self.lora_state(), path)")  # fmt: skip
     # Haru's old save: atomic weights, config.json through a handle
-    handle = ("write_checkpoint_config(Path(d), self.lora_config(rank, scaling, **placement))",
-              "json.dump(self.lora_config(rank, scaling, **placement), open(os.path.join(d, 'config.json'), 'w'))")  # fmt: skip
+    handle = (
+        "write_checkpoint_config(Path(d), self.lora_config(rank, scaling, **placement))",
+        "json.dump(self.lora_config(rank, scaling, **placement), open(os.path.join(d, 'config.json'), 'w'))",
+    )
     if mutant == "nonatomic_save":
         mutate(LoraOverlay, "save_checkpoint", weights, handle)
     if mutant == "handle_config":
         mutate(LoraOverlay, "save_checkpoint", handle)
     if mutant == "direct_write_text":
-        mutate(LoraOverlay, "save_checkpoint", (handle[0],
-               "Path(d, 'config.json').write_text(json.dumps(self.lora_config(rank, scaling, **placement)))"))  # fmt: skip
+        mutate(
+            LoraOverlay,
+            "save_checkpoint",
+            (handle[0], "Path(d, 'config.json').write_text(json.dumps(self.lora_config(rank, scaling, **placement)))"),
+        )
     if mutant == "own_copy":
         fams[0][1].save_checkpoint = LoraOverlay.save_checkpoint
     if mutant == "override_no_super":

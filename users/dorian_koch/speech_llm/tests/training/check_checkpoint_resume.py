@@ -241,8 +241,8 @@ def _call_name(node: ast.Call) -> str:
 
 def unpruned_launchers(moshi_family_dir: Path) -> list:
     """Launcher files with a real ``save_trainer_state(`` call not followed, in the SAME function and within 10 lines
-    of its end, by a real ``prune_optimizer_state(`` call. Scans AST ``Call`` nodes: a call that is only in a comment or a
-    string does not count, nor one before the save or in another function."""
+    of its end, by a real ``prune_optimizer_state(`` call. Scans AST ``Call`` nodes: a call that is only in a comment or
+    a string does not count, nor one before the save or in another function."""
     bad = []
     for f in sorted(moshi_family_dir.rglob("*.py")):
         if "tests" in f.parts or f.name == "train_loop.py":
@@ -285,7 +285,10 @@ assert not bad, f"save_trainer_state without a following prune_optimizer_state: 
 # launchers call both themselves.)
 fake = Path(tempfile.mkdtemp(prefix="unpruned-")) / "moshi_family"
 fake.mkdir(parents=True)
-ok_src = "def save_fn(step):\n    save_trainer_state(ckpt_dir, step=step, optimizer=opt)\n    prune_optimizer_state(out_dir)\n"
+ok_src = (
+    "def save_fn(step):\n    save_trainer_state(ckpt_dir, step=step, optimizer=opt)\n    "
+    "prune_optimizer_state(out_dir)\n"
+)
 (fake / "x_launcher.py").write_text(ok_src)
 assert unpruned_launchers(fake) == [], unpruned_launchers(fake)
 (fake / "x_launcher.py").write_text(ok_src.replace("prune_optimizer_state(out_dir", "pass  # (out_dir"))

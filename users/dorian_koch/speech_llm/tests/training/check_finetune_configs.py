@@ -319,8 +319,14 @@ print("[ok] moshi_lib(_full): every AudioAugment probability (telephone, codec i
 # knob that configured nothing (2026-12-05 review). Off-switches (False, head_warmup_steps=0) stay accepted.
 # --------------------------------------------------------------------------------------------
 ppx = ADAPTERS["personaplex_lib_lora"]
-for orphan in ({"user_text_layer": 0}, {"user_text_delay_frames": 0}, {"user_text_lr": 0.0}, {"user_text_input_lr": 0.0},
-               {"user_text_layer": 15}, {"user_text_delay_frames": 6}):  # fmt: skip
+for orphan in (
+    {"user_text_layer": 0},
+    {"user_text_delay_frames": 0},
+    {"user_text_lr": 0.0},
+    {"user_text_input_lr": 0.0},
+    {"user_text_layer": 15},
+    {"user_text_delay_frames": 6},
+):
     try:
         ppx.render_config(_FakeJob(SINGLE, hparams=orphan, adapter=ppx), ppx.batch_size, 10)
     except ValueError:

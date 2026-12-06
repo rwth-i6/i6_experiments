@@ -58,7 +58,8 @@ class AudexSelfDistillGen(Job):
         dataset_split_path: tk.Path,
         max_examples: int | None = None,
         max_new_tokens: int = 256,
-        system_prompt: str = "You are a helpful assistant. Answer the question in one short, natural spoken sentence. Do not explain your reasoning out loud.",
+        system_prompt: str = "You are a helpful assistant. Answer the question in one short, natural spoken sentence. "
+                             "Do not explain your reasoning out loud.",
         batch_report: int = 25,
     ):
         self.dataset_split_path = dataset_split_path

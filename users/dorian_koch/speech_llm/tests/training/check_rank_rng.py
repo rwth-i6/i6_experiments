@@ -125,7 +125,8 @@ def main():
     assert _masks(1, True, 40, own_rng=True) == _masks(1, False, 40, own_rng=True), (
         "a rank's own saved stream clobbered"
     )
-    print("  ok   [2] resume: rank 1 reseeded per start step, rank 0 continues the sidecar's stream; a rank that resumed "
+    print("  ok   [2] resume: rank 1 reseeded per start step, rank 0 continues the sidecar's stream; a rank that "
+          "resumed "
           "its own saved stream (sharded layout) keeps it")  # fmt: skip
 
     from i6_experiments.users.dorian_koch.speech_llm import finetune

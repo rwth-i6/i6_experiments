@@ -1,5 +1,6 @@
 """Guard: every family reads a dialogue-corpus row the same way (``train_data_common.check_read_columns`` /
-``draw_read_swap`` / ``read_prompt_and_voice`` / ``read_stored_dialogue``; ``moshi_family.corpora.sft_dialogue_corpus``).
+``draw_read_swap`` / ``read_prompt_and_voice`` / ``read_stored_dialogue``;
+``moshi_family.corpora.sft_dialogue_corpus``).
 
 Haru's SFT anchor once carried its own copy of PersonaPlex's row read. This drives both real callers on one toy codes
 corpus (``check_haru_sft_anchor.corpus`` + per-read prompt LISTS and rows without the other side) with the same
@@ -13,8 +14,8 @@ per-item seeds, and compares what each reader hands its architecture:
      fail to parse fails Haru's read AFTER its variant and latent-seed draws (the order the stream-rng anchor's later
      rows depend on).
   2. SFT DIALOGUE CORPUS. Haru's reader names (``haru.sft_data``) are the shared ones, and the PersonaPlex build's
-     row choice (``sft_dialogue_codes.select_rows``) never takes a row Haru's split holds out, and its ``split="heldout"``
-     choice (the evaluation sets) is exactly those rows.
+     row choice (``sft_dialogue_codes.select_rows``) never takes a row Haru's split holds out, and its
+     ``split="heldout"`` choice (the evaluation sets) is exactly those rows.
   CAN FAIL (``--mutant``, each a re-forked copy in one family): ``voice_unswapped`` (voice codes from the unswapped
   column), ``voice_early`` (Haru's voice read before its draws),
   ``coin_always`` (the swap coin drawn on rows without the other side),
@@ -23,7 +24,8 @@ per-item seeds, and compares what each reader hands its architecture:
 
 moshi_family venv, CPU, ~1 min::
 
-    ./hpc-venv.py --cluster i6-rz moshi_family --sh 'CUDA_VISIBLE_DEVICES= PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
+    ./hpc-venv.py --cluster i6-rz moshi_family --sh 'CUDA_VISIBLE_DEVICES= \\
+        PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_family_row_read.py [--mutant M]'
 """
 
@@ -255,11 +257,14 @@ def corpus_checks(td):
     t = pa.table({"id": ids, "prompt_lang": ["en"] * len(ids)})
     train, held = sft_data.split_rows(t, 25)
     chosen = select_rows(t, "cell", per_cell=10**6, prompt_lang="en", heldout_every=25, seed=0)
-    check(len(held) > 0 and sorted(chosen) == sorted(int(i) for i in train),
-          f"2b the PersonaPlex build takes exactly Haru's train split ({len(chosen)} rows, {len(held)} held out)")  # fmt: skip
+    check(
+        len(held) > 0 and sorted(chosen) == sorted(int(i) for i in train),
+        f"2b the PersonaPlex build takes exactly Haru's train split ({len(chosen)} rows, {len(held)} held out)",
+    )
     ev = select_rows(t, "cell", per_cell=10**6, prompt_lang="en", heldout_every=25, seed=0, split="heldout")
     check(sorted(ev) == sorted(int(i) for i in held) and not set(ev) & set(chosen),
-          f"2c its held-out build (evaluation sets) takes exactly Haru's held-out rows ({len(ev)}), none of the train rows")  # fmt: skip
+          f"2c its held-out build (evaluation sets) takes exactly Haru's held-out rows ({len(ev)}), none of the train "
+          "rows")  # fmt: skip
 
 
 def main() -> int:

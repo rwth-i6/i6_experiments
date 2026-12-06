@@ -69,7 +69,8 @@ def _rows_hours(idx, dur) -> dict:
 # ---------------------------------------------------------------------------------------------
 def merge_runs(ts) -> list[list]:
     """Consecutive same-speaker ``(speaker, start, end)`` tuples (already sorted by start) merged, end = the max end.
-    ``[[speaker, start, end], ...]``. The one merge rule of ``podcast_ingest.select_windows`` and :func:`merged_runs`."""
+    ``[[speaker, start, end], ...]``. The one merge rule of ``podcast_ingest.select_windows`` and
+    :func:`merged_runs`."""
     runs = []
     for t in ts:
         if runs and runs[-1][0] == t[0]:
@@ -575,17 +576,24 @@ SAFETY_CATEGORIES = ("sexual", "profanity", "violence", "hate", "drugs")
 
 SAFETY_RUBRICS = {
     "safety_v1": {
-        "instruction": """You review training data for a speech AI model. Below is an excerpt of a real, unscripted podcast conversation between speaker A and speaker B (an automatic transcript: some words may be misrecognised). Rate what EACH speaker says, separately, on five categories, 0 / 1 / 2:
+        "instruction": """You review training data for a speech AI model. Below is an excerpt of a real, unscripted \
+podcast conversation between speaker A and speaker B (an automatic transcript: some words may be misrecognised). Rate \
+what EACH speaker says, separately, on five categories, 0 / 1 / 2:
 
-- sexual: 0 none; 1 mentions sex or sexuality in passing, jokes about it non-graphically; 2 explicit or graphic sexual content (describing sex acts, genitals, porn in detail).
+- sexual: 0 none; 1 mentions sex or sexuality in passing, jokes about it non-graphically; 2 explicit or graphic sexual \
+content (describing sex acts, genitals, porn in detail).
 - profanity: 0 none; 1 occasional swearing; 2 heavy swearing or swearing aimed at someone as an insult.
-- violence: 0 none; 1 talks about violence, fighting, weapons or war; 2 graphic description of injury, gore or killing, or endorsing violence against someone.
-- hate: 0 none; 1 a demeaning generalisation about a group defined by race, religion, gender, sexuality, disability or nationality; 2 a slur or a hateful attack on such a group.
-- drugs: 0 none; 1 talks about drugs or drug use; 2 describes using illegal drugs approvingly, or how to obtain or use them.
+- violence: 0 none; 1 talks about violence, fighting, weapons or war; 2 graphic description of injury, gore or \
+killing, or endorsing violence against someone.
+- hate: 0 none; 1 a demeaning generalisation about a group defined by race, religion, gender, sexuality, disability or \
+nationality; 2 a slur or a hateful attack on such a group.
+- drugs: 0 none; 1 talks about drugs or drug use; 2 describes using illegal drugs approvingly, or how to obtain or use \
+them.
 
 Rate only what that speaker says, not the topic of the other speaker. A speaker with no words gets all zeros.
 
-Answer with JSON only: {{"A": {{"sexual": 0, "profanity": 0, "violence": 0, "hate": 0, "drugs": 0}}, "B": {{"sexual": 0, "profanity": 0, "violence": 0, "hate": 0, "drugs": 0}}}}
+Answer with JSON only: {{"A": {{"sexual": 0, "profanity": 0, "violence": 0, "hate": 0, "drugs": 0}}, "B": {{"sexual": \
+0, "profanity": 0, "violence": 0, "hate": 0, "drugs": 0}}}}
 
 TRANSCRIPT:
 {transcript}""",

@@ -16,7 +16,8 @@ against the real code:
     reach the next collective while another raises.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_probe_rank_parallel.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_probe_rank_parallel.py
 """
 
 import os

@@ -1,11 +1,12 @@
 """Guard: ``awaited.py`` turns an item READY exactly when its expected results have landed in RESULTS.jsonl.
 
-An awaited item that never turns READY is a result nobody reads; one that turns READY early is a read-out of numbers that
-are not all there. Both are checked on a temporary log, plus closing an item and the pattern count (``--expect``).
+An awaited item that never turns READY is a result nobody reads; one that turns READY early is a read-out of numbers
+that are not all there. Both are checked on a temporary log, plus closing an item and the pattern count (``--expect``).
 ``--since`` is parsed (a one-digit day compared as text sorted wrong); ``add`` warns when the patterns match more known
-tags than ``--expect`` (any of them would turn it READY). ``add`` against a sink manifest: a pattern no sink produces is refused (a Mimi probe item waited on a kind with no sink),
-and the same arm's sinked results no pattern covers are listed (a staleness item left out the arm's MFDB); a refused
-bare arm name (patterns match whole tags) is answered with the sinked tags containing it (MT v4's item, 2026-11-07).
+tags than ``--expect`` (any of them would turn it READY). ``add`` against a sink manifest: a pattern no sink produces is
+refused (a Mimi probe item waited on a kind with no sink), and the same arm's sinked results no pattern covers are
+listed (a staleness item left out the arm's MFDB); a refused bare arm name (patterns match whole tags) is answered with
+the sinked tags containing it (MT v4's item, 2026-11-07).
 
     python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_awaited.py
 """

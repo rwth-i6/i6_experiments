@@ -4,9 +4,10 @@ WHY. An auxiliary head predicts the USER's words (delayed) from the temporal tra
 silently go wrong: the user's words leak into the ASSISTANT text row (``interleave_text`` ignores the speaker field, so
 the separation is only by column -- a leak would teach the model to echo), the targets come from the wrong side on a
 swapped read, the head's logits get fed back / its gradient never reaches the backbone, or the knob changes something
-when it is off. Real code throughout: the real ``persona_item_builder`` / ``build_knowledge_mix_loader`` on real corpora,
-the real ``collate_codes``, a tiny real PersonaPlex ``LMModel`` wrapped by the launcher's own ``apply_lora_to``, and the
-shared ``make_user_text_head`` / ``TextHeadInputCapture`` / ``add_user_text_loss`` the launcher calls.
+when it is off. Real code throughout: the real ``persona_item_builder`` / ``build_knowledge_mix_loader`` on real
+corpora, the real ``collate_codes``, a tiny real PersonaPlex ``LMModel`` wrapped by the launcher's own
+``apply_lora_to``, and the shared ``make_user_text_head`` / ``TextHeadInputCapture`` / ``add_user_text_loss`` the
+launcher calls.
   1. ITEMS (p4's corpus, swap + stored user augmentation, 160 seeded rows, the run's text knobs): with vs without
      ``user_text_delay``: identical codes and loss masks (the assistant text row is built from the assistant's words
      only); one more tensor, long ``[T]``; IGNORE on the prompt; on the dialogue = ``interleave_text`` of THIS read's
@@ -19,11 +20,11 @@ shared ``make_user_text_head`` / ``TextHeadInputCapture`` / ``add_user_text_loss
      the run without the knob; knowledge slots are all IGNORE, primary slots carry targets.
   4. LOSS PARITY: ``user_text_loss`` = ``duplex_ce_loss``'s text half fed the same logits with the targets as the text
      row (count and weight normalisation, EPAD weight 1.0, IGNORE frames = masked frames). CAN FAIL: PAD weight 0.5.
-  5. MODEL (tiny LMModel + LoRA, the launcher's order): the capture hook changes no output; the captured tensor reproduces
-     ``text_logits`` through text_linear (it IS its input), the head is fp32 and zero-init; knob on: the head and the LoRA get gradient
-     from the user-text CE (LoRA grads differ from the knob-off ones); perturbing the head changes no model output
-     (never fed back); the adapter checkpoint (``save_trained_params(is_lora_param)``) has the same keys with the head
-     as without and reloads onto an engine-style model.
+  5. MODEL (tiny LMModel + LoRA, the launcher's order): the capture hook changes no output; the captured tensor
+     reproduces ``text_logits`` through text_linear (it IS its input), the head is fp32 and zero-init; knob on: the head
+     and the LoRA get gradient from the user-text CE (LoRA grads differ from the knob-off ones); perturbing the head
+     changes no model output (never fed back); the adapter checkpoint (``save_trained_params(is_lora_param)``) has the
+     same keys with the head as without and reloads onto an engine-style model.
 LP phase (``detach``): the head learns while the backbone's gradient is bit-identical to the knob-off one.
   6. MID LAYER (``user_text_layer``, 2026-10-13; tiny 4-layer LMModel + LoRA, gradient checkpointing ON and the training
      fast path as the launcher applies them, the real ``forward_train``): the capture = ``lm.transformer.layers[k]``'s
@@ -36,19 +37,20 @@ LP phase (``detach``): the head learns while the backbone's gradient is bit-iden
      the same warmup, then every group at its base LR to the last step.
   8. CTC LOSS (``user_text_loss_kind: "ctc"``, 2026-10-13, ablation ab2_usertext_kn_w02_ctc; the real
      ``user_text_ctc_spans`` / ``user_text_ctc_loss`` / ``add_user_text_loss``): (a) spans = an independent
-     frame-by-frame rule (word frames +- the delay, merged, valid frames only, EPAD never a label) on random loader-format
-     targets + a hand case; (b) the loss = an independent numpy CTC forward algorithm per span (blank = PAD) + the
-     outside frames' weighted CE, over the CE's own denominator (both normalisations), its two logged parts sum to it;
-     (c) without user words it IS the framewise CE; (d) a perfect peaky head scores ~0 at lag 0 / +1 / +2 / -2 and when
-     it holds each token 2 frames (stutter), while the framewise CE of the +1 head and the CTC of wrong words are large
-     (CAN FAIL); (e) through ``add_user_text_loss`` on a tiny LMModel + LoRA with a bf16 hidden state: finite, the head
+     frame-by-frame rule (word frames +- the delay, merged, valid frames only, EPAD never a label) on random
+     loader-format targets + a hand case; (b) the loss = an independent numpy CTC forward algorithm per span (blank =
+     PAD) + the outside frames' weighted CE, over the CE's own denominator (both normalisations), its two logged parts
+     sum to it; (c) without user words it IS the framewise CE; (d) a perfect peaky head scores ~0 at lag 0 / +1 / +2 /
+     -2 and when it holds each token 2 frames (stutter), while the framewise CE of the +1 head and the CTC of wrong
+     words are large (CAN FAIL); (e) through ``add_user_text_loss`` on a tiny LMModel + LoRA with a bf16 hidden state:
+     finite, the head
      and the LoRA get gradient, LP detaches (backbone grad = knob-off), kind "ce" = the default call.
 ``--selftest``: 17 mutants -- CTC: blank = EPAD, span margin 1, spans ignore loss_mask, EPAD as a label, outside PAD CE
-dropped, normalised per label token, CTC on bf16 logits, kind ignored by add_user_text_loss; and the nine before (delay 0, hook feeding back, detached capture, PAD weight 1.0 in the head loss, LP phase
-not detached, collate padding the user row with 0; mid: the wrong layer, LP not detached; constant decaying like
-cosine) must each fail. (The capture also ignores hook calls inside backward, in case a checkpoint recompute re-ran the
-layer's hooks; measured on torch 2.12: it does not, even with early stop off, so no mutant can exercise it -- 6a checks
-the capture is untouched after backward.)
+dropped, normalised per label token, CTC on bf16 logits, kind ignored by add_user_text_loss; and the nine before (delay
+0, hook feeding back, detached capture, PAD weight 1.0 in the head loss, LP phase not detached, collate padding the user
+row with 0; mid: the wrong layer, LP not detached; constant decaying like cosine) must each fail. (The capture also
+ignores hook calls inside backward, in case a checkpoint recompute re-ran the layer's hooks; measured on torch 2.12: it
+does not, even with early stop off, so no mutant can exercise it -- 6a checks the capture is untouched after backward.)
 
 moshi_family venv, CPU, ~3 min (setup root):
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && HF_HUB_OFFLINE=1 python \\

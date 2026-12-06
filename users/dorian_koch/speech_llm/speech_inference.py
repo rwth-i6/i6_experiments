@@ -103,7 +103,11 @@ def run_final_step(run) -> int | None:
     stop = hp.get("stop_at_step") if isinstance(hp, dict) else None
     if stop is None:
         return run.max_steps
-    epochs = getattr(run, "num_epochs", None) if not isinstance(hp, dict) or hp.get("num_epochs") is None else hp["num_epochs"]
+    epochs = (
+        getattr(run, "num_epochs", None)
+        if not isinstance(hp, dict) or hp.get("num_epochs") is None
+        else hp["num_epochs"]
+    )
     return final_save_step(None if epochs is not None else run.max_steps, stop)
 
 
@@ -201,8 +205,8 @@ def checkpoint_output_available(path) -> bool:
 
 
 class CheckpointOutputs:
-    """Training-job mixin (before ``Job`` in the bases): ``checkpoint(step)`` is that checkpoint's consolidated dir as an
-    output of its own, released by ``path_available`` once written, so an eval on it starts while the run trains.
+    """Training-job mixin (before ``Job`` in the bases): ``checkpoint(step)`` is that checkpoint's consolidated dir as
+    an output of its own, released by ``path_available`` once written, so an eval on it starts while the run trains.
     ``checkpoint_outputs`` opts a run in (set from its policy; an attribute, not hashed); off, nothing changes."""
 
     checkpoint_outputs = False
@@ -284,11 +288,16 @@ class ResolveOverlayCheckpoint(Job):
         graph stalled on a failure that named neither the missing file nor the job that wanted it
         (a11_full, 2026-08-21). Fail here instead, where the path is still in hand.
         """
+        siblings = (
+            sorted(p.name for p in target.parent.iterdir())
+            if target.parent.is_dir()
+            else f"{target.parent} is not a directory"
+        )
         assert target.exists(), (
             f"{target} does not exist, so symlinking it would create a dangling link that only "
             f"fails much later, in a downstream job, with no mention of this path. Check that "
             f"overlay_kind matches what this run actually wrote: "
-            f"{sorted(p.name for p in target.parent.iterdir()) if target.parent.is_dir() else f'{target.parent} is not a directory'}"
+            f"{siblings}"
         )
         os.symlink(target, link_name)
 
@@ -578,7 +587,8 @@ class SpeechInference(BackendInferenceMixin, Job):
             )
 
         assert storage in ("wav", "hf"), f"storage must be 'wav' or 'hf', got {storage!r}"
-        # Hash only (see __sis_hash_exclude__): every knowledge run packs a clip store, fdb mode a packed tree (_run_fdb).
+        # Hash only (see __sis_hash_exclude__):
+        # every knowledge run packs a clip store, fdb mode a packed tree (_run_fdb).
         self.storage = storage if mode == "knowledge" else "wav"
         self.out_dir = self.output_path("speech_output", directory=True)
 

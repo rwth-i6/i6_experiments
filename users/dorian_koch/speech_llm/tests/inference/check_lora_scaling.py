@@ -1,20 +1,22 @@
-"""Guard: an adapter runs at the LoRA scaling it was trained at, unless a strength is chosen (state review 2026-11-07, #4).
+"""Guard: an adapter runs at the LoRA scaling it was trained at, unless a strength is chosen (state review 2026-11-07,
+#4).
 
 Training writes the adapter's scaling into ``config.json`` beside it (``{"lora": {"scaling": s}}``); every inference
 CLI took ``--lora_scaling`` with default 2.0 and no loader compared the two, so an arm trained at another scaling would
 have been evaluated at 2.0 without a word (latent: every arm so far trains at 2.0). Now ``build.check_lora_scaling``
-runs in both overlay paths (``build.overlay_state_dict``: base Moshi, PersonaPlex, MoshiRAG; ``LoraOverlay.load_overlay``:
-Haru, Lychee, BayLing): at the default 2.0 the scaling must equal the saved one, or ``--allow_scaling_override``; a
-non-default scaling is a chosen adapter strength and is only logged, so the adapter-strength sweep
-(``track_persona_interp``: ``--lora_scaling 2.0 * alpha`` in its hashed argv) runs unchanged without the flag.
+runs in both overlay paths (``build.overlay_state_dict``: base Moshi, PersonaPlex, MoshiRAG;
+``LoraOverlay.load_overlay``: Haru, Lychee, BayLing): at the default 2.0 the scaling must equal the saved one, or
+``--allow_scaling_override``; a non-default scaling is a chosen adapter strength and is only logged, so the
+adapter-strength sweep (``track_persona_interp``: ``--lora_scaling 2.0 * alpha`` in its hashed argv) runs unchanged
+without the flag.
 
 On CPU, with the real ``apply_lora_to`` / ``MoshiFamilyModel.apply_overlay`` / ``LoraOverlay.load_overlay`` and the
 real ``offline_cli`` parser:
 
   [1] overlay_state_dict: default vs saved 2.0 passes; default vs saved 1.0 raises (CAN FAIL: the old loader took it);
       the override passes it; a chosen 1.5 vs saved 2.0 passes; no ``config.json`` passes; a link to an adapter reads
-      the ``config.json`` beside its target (``ResolveOverlayCheckpoint``), or beside the link when the target's records no
-      scaling; a refused adapter leaves the model's weights untouched; ``apply_lora``'s override counts; a torn
+      the ``config.json`` beside its target (``ResolveOverlayCheckpoint``), or beside the link when the target's records
+      no scaling; a refused adapter leaves the model's weights untouched; ``apply_lora``'s override counts; a torn
       ``config.json`` is not checked (the adapter loads)
   [2] LoraOverlay.load_overlay: the same check before the adapter is built (raises / passes with the override)
   [3] the CLI: ``--allow_scaling_override`` reaches ``LoraConfig.scaling_override`` (default off)
@@ -24,7 +26,8 @@ real ``offline_cli`` parser:
   the sweep)
 
 Run from the setup root (seconds, CPU):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_lora_scaling.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_lora_scaling.py
 """
 
 import json

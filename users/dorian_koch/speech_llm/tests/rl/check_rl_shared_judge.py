@@ -117,12 +117,17 @@ def main():
 
     servers, trainings, _ = drive(OSS, "0,1,2")
     t = trainings[0] if trainings else {}
-    report("2 ", {
-        "two servers on cards 0 and 1": [s["gpu"] for s in servers] == ["0", "1"] and [s["model"] for s in servers] == [GEMMA, OSS],
-        "trainer on the last card only": t.get("CUDA_VISIBLE_DEVICES") == "2",
-        "no RL_ASR_DEVICE: Whisper on the trainer's card": t.get("RL_ASR_DEVICE") is None and t.get("asr_own_gpu") is False,
-        "separate judge urls": t.get("RL_JUDGE_BASE_URL") != t.get("RL_SP_JUDGE_BASE_URL"),
-    })  # fmt: skip
+    report(
+        "2 ",
+        {
+            "two servers on cards 0 and 1": [s["gpu"] for s in servers] == ["0", "1"]
+            and [s["model"] for s in servers] == [GEMMA, OSS],
+            "trainer on the last card only": t.get("CUDA_VISIBLE_DEVICES") == "2",
+            "no RL_ASR_DEVICE: Whisper on the trainer's card": t.get("RL_ASR_DEVICE") is None
+            and t.get("asr_own_gpu") is False,
+            "separate judge urls": t.get("RL_JUDGE_BASE_URL") != t.get("RL_SP_JUDGE_BASE_URL"),
+        },
+    )
 
     # 3. mutants of _run_shared_judge: each must fail at least one check of [1]
     import inspect
@@ -130,10 +135,13 @@ def main():
 
     src = textwrap.dedent(inspect.getsource(RLFinetune._run_shared_judge))
     mutants = {
-        "judge card first": ('CUDA_VISIBLE_DEVICES=f"{visible[-1]},{visible[0]}"', 'CUDA_VISIBLE_DEVICES=f"{visible[0]},{visible[-1]}"'),
+        "judge card first": (
+            'CUDA_VISIBLE_DEVICES=f"{visible[-1]},{visible[0]}"',
+            'CUDA_VISIBLE_DEVICES=f"{visible[0]},{visible[-1]}"',
+        ),
         "smaller max_model_len": ("max(lens) if lens", "min(lens) if lens"),
         "RL_ASR_DEVICE left set": ('os.environ.pop("RL_ASR_DEVICE", None)', "pass"),
-    }  # fmt: skip
+    }
     for name, (old, new) in mutants.items():
         assert src.count(old) == 1, (name, old)
         ns = vars(rl_finetune)  # the module's own globals, so the mutant sees the patched launch_training

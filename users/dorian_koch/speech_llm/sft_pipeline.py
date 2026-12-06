@@ -4,7 +4,8 @@ independent chain per (scenario, language) cell, sharded, a shared voice stage, 
   voices (shared):  SftVoiceTexts -> SftDesignVoices (Qwen3-TTS VoiceDesign, every language)  -> SftVoicePool
                                   -> SftParlerVoices (Parler-TTS, English user voices)       /
   language:         SftTagRequests: each WildChat request's weight per scenario type, gist, flags
-  cell x shard k:   SftSeeds(start=k*S, n=S; the cell's weighted request draw) -> SftWriteDialogues -> SftCastVoices -> ChatterboxInferenceV2
+  cell x shard k:   SftSeeds(start=k*S, n=S; the cell's weighted request draw) -> SftWriteDialogues -> SftCastVoices ->
+  ChatterboxInferenceV2
                     -> SftShardStats (hard invariants raise); the writer and the TTS are GPU jobs over a group of
                     shards (``job_groups``: shards of one cell; one output per shard), so the model loads once
   cell:             HfMergeShards (links): the cell's dataset
@@ -14,8 +15,8 @@ independent chain per (scenario, language) cell, sharded, a shared voice stage, 
 Seed ``k`` of a cell depends only on (scenario, language, seed, k) (``sft.seeds.make_seeds``), so shard ``k`` is
 the same job whatever the cell's size: a bigger cell adds shards. Changing one scenario (its
 ``SCENARIO_VERSIONS`` entry) or one cell's size re-hashes only that cell's jobs (its groups'); a weight reaches only
-the report and the mix. Global inputs re-hash every cell on purpose: the writer (``WRITER_VERSION``, its settings), the TTS
-settings, the voice pool, the source rows.
+the report and the mix. Global inputs re-hash every cell on purpose: the writer (``WRITER_VERSION``, its settings), the
+TTS settings, the voice pool, the source rows.
 """
 
 from __future__ import annotations
@@ -66,10 +67,10 @@ VOICE_TEXTS_VERSION = 1
 #: (en) while the annotators took a whole chunk's clips in one call; with the calls sliced
 #: (``chatterbox_v2_inference.ANN_CALL``) the job tree peaked at 12.1 GB (48 dialogues), 14.3 GB (192 in chunks of
 #: 48) and 17.7 GB (192 in one chunk of 192, the default), 2026-11-20 (``/hpcwork/tt201262/sbatch/sft_trial/mem``)
-#: The full run (2026-11-21, qwen3 TTS, chunks of 192 dialogues): 4 of 55 jobs OOM-killed at 32 GB, all longtask (ru, zh).
-#: Per-process profile of 8 jobs (2026-11-22, /hpcwork/tt201262/sbatch/tts_memprof): memory follows the utterances per
-#: chunk, flat across chunks (no leak): ~2,500 utterances -> 16-19 GB, longtask ~5,000 -> 23-25 GB with brief spikes of the
-#: qwen3 worker (+9 GB) to 34.8 GB summed PSS; hence 1.5x that peak.
+#: The full run (2026-11-21, qwen3 TTS, chunks of 192 dialogues): 4 of 55 jobs OOM-killed at 32 GB, all longtask (ru,
+#: zh). Per-process profile of 8 jobs (2026-11-22, /hpcwork/tt201262/sbatch/tts_memprof): memory follows the utterances
+#: per chunk, flat across chunks (no leak): ~2,500 utterances -> 16-19 GB, longtask ~5,000 -> 23-25 GB with brief spikes
+#: of the qwen3 worker (+9 GB) to 34.8 GB summed PSS; hence 1.5x that peak.
 TTS_PEAK_GB = 34.8
 TTS_MEM_GB = 56
 TTS_KEEP = ["sft_id", "scenario", "lang", "prompt_lang", "policy", "level", "system_prompt", "user_facts", "seed",
@@ -219,8 +220,14 @@ def write_voice_texts(personas: list[dict], langs: list[str], n: int, seed: int,
             if len(stats["examples"].setdefault(why, [])) < 5:
                 stats["examples"][why].append({"lang": lang, "size": voice_text_size(text, lang), "text": text[:300]})
             follow = voice_text_retry(text, why, lang) if text else None
-            messages = messages[:2] + ([{"role": "assistant", "content": json.dumps({"text": text}, ensure_ascii=False)},
-                                        {"role": "user", "content": follow}] if follow else [])  # fmt: skip
+            messages = messages[:2] + (
+                [
+                    {"role": "assistant", "content": json.dumps({"text": text}, ensure_ascii=False)},
+                    {"role": "user", "content": follow},
+                ]
+                if follow
+                else []
+            )
         return None
 
     items = [(lg, k) for lg in langs for k in range(n)]
@@ -415,8 +422,16 @@ def build_voice_pool(*, personas: tk.Path, env: dict, langs: list[str], n_assist
     n_texts = 2 * (n_assistant + n_user + n_parler)
     texts = SftVoiceTexts(personas=personas, langs=langs, n=n_texts, seed=seed, model=writer_model,
                           vllm_args=vllm_args)  # fmt: skip
-    design = SftDesignVoices(tts_python=env["qwen3_tts"], annotate_python=env["annotate"], texts=texts.out_texts,
-                                langs=langs, n_assistant=n_assistant, n_user=n_user, seed=seed, region=region)  # fmt: skip
+    design = SftDesignVoices(
+        tts_python=env["qwen3_tts"],
+        annotate_python=env["annotate"],
+        texts=texts.out_texts,
+        langs=langs,
+        n_assistant=n_assistant,
+        n_user=n_user,
+        seed=seed,
+        region=region,
+    )
     sources = [design.out_dir]
     if n_parler:
         sources.append(SftParlerVoices(parler_python=env["parler"], annotate_python=env["annotate"],
@@ -437,7 +452,8 @@ TAG_DEFS = {
     "service": "the user phones a business or public office (shop, bank, hotel, clinic, airline, landlord, utility, "
     "authority...) and the assistant is that organisation's agent, with the organisation's facts in its system "
     "prompt: bookings, orders, accounts, complaints, appointments, prices, policies",
-    "grounded": "the assistant is given a reference passage (an encyclopedia article) in its system prompt and the user "
+    "grounded": "the assistant is given a reference passage (an encyclopedia article) in its system prompt and the "
+                "user "
     "talks about that factual topic (a place, person, event, work, science) with it",
     "help": "a general voice assistant gives a short spoken answer from general knowledge to an everyday request or "
     "question, the user follows up once or twice",
@@ -451,7 +467,8 @@ TAG_DEFS = {
     "rehearsing a situation in the foreign language). Tutoring in any other subject (mathematics, science, "
     "programming, history, school homework, exam preparation outside languages) is NOT this type and gets 0, unless "
     "the message itself is about learning or translating a language",
-    "longtask": "a long multi-step task done together over many turns: planning (trip, event, budget, study or training "
+    "longtask": "a long multi-step task done together over many turns: planning (trip, event, budget, study or "
+                "training "
     "plan), step-by-step guidance, drafting something together while tracking the user's constraints",
     "assistant": "a real deployed general voice assistant: anything a person would plausibly SAY out loud to such an "
     "assistant (questions, help, small talk, planning, language questions)",
@@ -915,8 +932,12 @@ def corpus_report(name: str, shards: list[dict], mix: list[dict], scenario_weigh
     voices = _voice_usage(flag, every, pool, b)
     en_users = [x["voices"].get("user", "") for x in every if x["voices"].get("user", "").startswith("en/user/")]
     k_parler = sum(os.path.basename(v).startswith("parler_") for v in en_users)
-    parler = {"en_user_dialogues": len(en_users), "parler": k_parler, "share": round(k_parler / max(1, len(en_users)), 3),
-              "target": parler_share}  # fmt: skip
+    parler = {
+        "en_user_dialogues": len(en_users),
+        "parler": k_parler,
+        "share": round(k_parler / max(1, len(en_users)), 3),
+        "target": parler_share,
+    }
     sd_ = math.sqrt(max(1e-9, len(en_users) * parler_share * (1 - parler_share)))
     if en_users and abs(k_parler - parler_share * len(en_users)) > b["parler_sd"] * sd_:
         flag("en/user", "parler_share", parler["share"], f"{parler_share} +- {b['parler_sd']} SD")

@@ -19,9 +19,9 @@ ingest. So everything runs through the real code on real data (moshi_family_venv
      the channel is silent outside the assistant turns and the 80 ms speech-activity envelope matches v6's within turns
      (timing kept); the speaker check says the converted turns sound like the TARGET voice more than like the v6
      voice (Chatterbox's own voice encoder).
-  4. WORKER (``moshi_family.corpora.knowledge_codes`` with --voice_pool / --assistant_audio / --user_augment) on 8 real pilot
-     rows: voice prompt = the pool voice the row was converted to; the user codes ~= v6's (same audio; CPU vs the GPU
-     build), the assistant codes differ from v6's (new voice); 3 user variants, each != clean, records == the draws
+  4. WORKER (``moshi_family.corpora.knowledge_codes`` with --voice_pool / --assistant_audio / --user_augment) on 8 real
+     pilot rows: voice prompt = the pool voice the row was converted to; the user codes ~= v6's (same audio; CPU vs the
+     GPU build), the assistant codes differ from v6's (new voice); 3 user variants, each != clean, records == the draws
      ``augment_user_variant`` makes for that row id; the variants == the offline encode of the augmented waveform
      (1 row); ``clean_prob`` 0.245. CAN FAIL: the records of the ingest's ASSISTANT index (0) differ.
   5. LOADER + CONCAT (``build_knowledge_mix_loader``, p4's corpus + a 3-voice table made from the worker rows, the
@@ -213,7 +213,8 @@ ck(
 refsec = np.asarray(pt.column("ref_sec").to_pylist())
 ck(refsec.min() >= 6.0 - 1e-3, "cloning references >= 6 s", f"min {refsec.min():.2f}, median {np.median(refsec):.2f}")
 print(
-    f"    pool summary: {json.dumps({k: psum[k] for k in ('candidates', 'eligible', 'pool_episodes', 'train_rows_per_voice_p10_50_90')})}"
+    "    pool summary: "
+    f"{json.dumps({k: psum[k] for k in ('candidates', 'eligible', 'pool_episodes', 'train_rows_per_voice_p10_50_90')})}"
 )
 
 # ------------------------------------------------------------------------------------------------------------------
@@ -269,7 +270,8 @@ ck(
 )
 cos = vsum.get("speaker_cos_mean", {})
 print(
-    f"    speaker check ({vsum.get('speaker_check_turns')} turns): {cos}; closer to target {vsum.get('speaker_conv_closer_to_target')}"
+    f"    speaker check ({vsum.get('speaker_check_turns')} turns): {cos}; closer to target "
+    f"{vsum.get('speaker_conv_closer_to_target')}"
 )
 ck(
     vsum.get("speaker_conv_closer_to_target", 0) >= 0.9
@@ -277,7 +279,8 @@ ck(
     "converted turns sound like the TARGET voice (>= 90% closer to it than to the v6 voice; +0.1 over v6's own turns)",
 )
 print(
-    f"    speed {vsum.get('rows_per_s')} rows/s, len diff ms p1/50/99 {vsum.get('len_diff_ms_p1_50_99')}, clipped rows {vsum.get('clipped_rows')}"
+    f"    speed {vsum.get('rows_per_s')} rows/s, len diff ms p1/50/99 {vsum.get('len_diff_ms_p1_50_99')}, clipped rows "
+    f"{vsum.get('clipped_rows')}"
 )
 
 # ------------------------------------------------------------------------------------------------------------------
@@ -288,10 +291,30 @@ load_from_disk(os.path.realpath(os.path.join(V6, PILOT_SLICE, "moshi_annotate"))
 load_from_disk(os.path.realpath(PILOT)).select(range(N)).save_to_disk(vc_d)
 out = os.path.join(tmp, "k", "dataset")
 env = dict(os.environ, PYTHONPATH=os.pathsep.join([LIB, os.path.join(SETUP, "recipe")]))
-cmd = [sys.executable, "-m", "moshi_family.corpora.knowledge_codes", "--out", out, "--voice_pool", os.path.realpath(POOL),
-       "--assistant_audio", f"{PILOT_SLICE}={vc_d}", "--user_augment", json.dumps(cfg), "--system_prompt", QA_ROLE,
-       "--loudness_norm", json.dumps(LOUDNESS), "--device", "cpu", "--workers", "2",
-       "--progress", os.path.join(tmp, "progress.json"), f"{PILOT_SLICE}={ann_d}"]  # fmt: skip
+cmd = [
+    sys.executable,
+    "-m",
+    "moshi_family.corpora.knowledge_codes",
+    "--out",
+    out,
+    "--voice_pool",
+    os.path.realpath(POOL),
+    "--assistant_audio",
+    f"{PILOT_SLICE}={vc_d}",
+    "--user_augment",
+    json.dumps(cfg),
+    "--system_prompt",
+    QA_ROLE,
+    "--loudness_norm",
+    json.dumps(LOUDNESS),
+    "--device",
+    "cpu",
+    "--workers",
+    "2",
+    "--progress",
+    os.path.join(tmp, "progress.json"),
+    f"{PILOT_SLICE}={ann_d}",
+]
 r = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
 print("\n".join("    " + ln for ln in (r.stdout + r.stderr).strip().splitlines()[-3:]))
 ck(r.returncode == 0, "worker exit 0")
@@ -362,7 +385,8 @@ ck(
     asst_agree / n <= 0.6 and user_agree / n - asst_agree / n >= 0.3,
     "assistant ACOUSTIC codes (cb 1-7) differ from v6's on speech frames (new voice), "
     "far below the same-audio user channel",
-    f"agreement {asst_agree / n:.3f} vs user {user_agree / n:.3f}; semantic cb0 {asst_sem / n:.3f} (same words, same timing)",
+    f"agreement {asst_agree / n:.3f} vs user {user_agree / n:.3f}; semantic cb0 {asst_sem / n:.3f} (same words, same "
+    "timing)",
 )
 ck(var_ne == n, "3 user variants per row", f"{var_ne}/{n}")
 # A variant can equal the clean codes only if nothing audible was added: a NOISE-ONLY draw whose noise track is all

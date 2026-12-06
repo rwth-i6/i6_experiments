@@ -14,9 +14,10 @@ class TextModeKnowledgeProbe(Job):
     """``questions`` (a knowledge-benchmark ``transcriptions.jsonl``: index, question, answer, aliases) answered by the
     LM in TEXT-ONLY mode (all audio codebooks = the zero token), 5-shot, greedy. ``family`` personaplex / moshi, or
     (2026-11-27) haru (Haru's backbone with both audio streams zero) / hf_causal (a plain HF text LM, e.g. the
-    backbone's origin); ``overlay`` (+ ``lora_rank``) a PersonaPlex or Haru finetune. Output ``answers.jsonl`` in the transcription schema, for
-    ``LLMGrading``. Gap-ladder knobs (2026-10-12, hash-excluded at their defaults): ``prompt`` "persona" (PersonaPlex's
-    system prompt + the question text, no shots), ``temp`` > 0 (sampled, top-k 25, ``seed``), ``max_new``."""
+    backbone's origin); ``overlay`` (+ ``lora_rank``) a PersonaPlex or Haru finetune. Output ``answers.jsonl`` in the
+    transcription schema, for ``LLMGrading``. Gap-ladder knobs (2026-10-12, hash-excluded at their defaults): ``prompt``
+    "persona" (PersonaPlex's system prompt + the question text, no shots), ``temp`` > 0 (sampled, top-k 25, ``seed``),
+    ``max_new``."""
 
     __sis_hash_exclude__: ClassVar[dict] = {"prompt": "fewshot", "temp": 0.0, "seed": 0, "max_new": None}
 

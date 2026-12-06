@@ -92,8 +92,9 @@ class _Captured(Exception):
 
 @torch.inference_mode()
 def prompt_embeds(model, text: str, language: str, item) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """(talker prompt embeddings [n, D], trailing text embeddings [t, D], the text pad embedding [1, D]) exactly as upstream's ``generate`` builds
-    them for this utterance: its code runs up to the talker ``generate`` call, which is intercepted."""
+    """(talker prompt embeddings [n, D], trailing text embeddings [t, D], the text pad embedding [1, D]) exactly as
+    upstream's ``generate`` builds them for this utterance: its code runs up to the talker ``generate`` call, which is
+    intercepted."""
     m = model.model
     model._validate_languages([language])
     ids = model._tokenize_texts([model._build_assistant_text(text)])
@@ -130,6 +131,10 @@ class ContinuousTalker:
 
     def __init__(self, model, slots: int, max_prompt: int, max_text: int, max_frames: int, gen: dict,
                  bucket: int = 128):  # fmt: skip
+        """Allocate the per-slot decoding state (KV caches, positions, output frames) for ``slots`` sequences.
+
+        Sizes follow the longest prompt, text and frame budget; ``bucket`` rounds the cache length up.
+        """
         tk = model.model.talker
         cfg = tk.config
         self.tk, self.tm, self.cp = tk, tk.model, tk.code_predictor
@@ -147,8 +152,10 @@ class ContinuousTalker:
         self.bias = torch.full((B, self.lmax), float("-inf"), device=dev, dtype=dt)
         self.Kc = torch.zeros(ccfg.num_hidden_layers, B, self.ckvh, self.ngroups, ccfg.head_dim, device=dev, dtype=dt)
         self.Vc = torch.zeros_like(self.Kc)
-        self.cpos = [torch.arange(p, p + n, device=dev)[None].expand(B, n) for p, n in [(0, 2)] + [(j, 1) for j in
-                                                                                               range(2, self.ngroups)]]  # fmt: skip
+        self.cpos = [
+            torch.arange(p, p + n, device=dev)[None].expand(B, n)
+            for p, n in [(0, 2)] + [(j, 1) for j in range(2, self.ngroups)]
+        ]
         self.ar = torch.arange(B, device=dev)
         self.zero = torch.zeros(B, device=dev, dtype=dt)
         D = cfg.hidden_size
@@ -178,8 +185,8 @@ class ContinuousTalker:
     # ---- sampling (upstream's processor chains; exponential race with hashed noise) ----
     def _noise(self, key, frame: torch.Tensor, cb: int, n: int) -> torch.Tensor:
         """Exp(1) noise [rows, n] from a hash of (utterance key, frame, codebook, token id). 23-bit uniforms: (k + 0.5)
-        / 2^23 is exact in float32 and < 1, so the noise is > 0 (24 bits rounded the top value to 1.0 -> noise 0 -> p / 0
-        = NaN for a masked token, which argmax picked: a suppressed control id sampled, 2026-11-19)."""
+        / 2^23 is exact in float32 and < 1, so the noise is > 0 (24 bits rounded the top value to 1.0 -> noise 0 -> p /
+        0 = NaN for a masked token, which argmax picked: a suppressed control id sampled, 2026-11-19)."""
         k = _mix(key ^ ((frame * 16 + cb) & M32))
         x = _mix(k[:, None] ^ self.vh[None, :n])
         return -torch.log(((x >> 9).float() + 0.5) * (1.0 / 8388608))

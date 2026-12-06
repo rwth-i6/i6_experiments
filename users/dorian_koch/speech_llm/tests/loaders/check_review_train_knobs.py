@@ -1,12 +1,13 @@
 """Guard: the training / eval knobs of the 2026-12-03 code review (items A1, A6, A7, A9, A11, B6, D8; A2 is in
-``haru/tests/rl/check_haru_sft_anchor.py`` 3c-3e, 5c). Every knob defaults to the old behaviour and hashes nothing there.
+``haru/tests/rl/check_haru_sft_anchor.py`` 3c-3e, 5c). Every knob defaults to the old behaviour and hashes nothing
+there.
 
   1. A1 ``TrainConfig.ddp_no_sync``. ``train_loop.run_training`` over a real DDP module (gloo, one rank) with a comm
      hook counting gradient reductions, ``grad_accum`` 4, 2 steps: off = one reduction per micro-batch (8, the old
      loop), on = one per step (2) with bit-identical weights; an FSDP2-style module gets ``set_requires_gradient_sync``
-     False, False, False, True per step; on without ``grad_sync_module`` raises. ``finetune_core.run_finetune`` hands the
-     adapter's ``grad_sync_module()`` to the loop; the Haru launcher reads ``ddp_no_sync`` (absent = off) and returns its
-     DDP wrapper. CAN FAIL: ``_grad_sync`` replaced by a no-op -> 8 reductions with the knob on.
+     False, False, False, True per step; on without ``grad_sync_module`` raises. ``finetune_core.run_finetune`` hands
+     the adapter's ``grad_sync_module()`` to the loop; the Haru launcher reads ``ddp_no_sync`` (absent = off) and
+     returns its DDP wrapper. CAN FAIL: ``_grad_sync`` replaced by a no-op -> 8 reductions with the knob on.
   2. D8. ``Fp32MasterWeights``: a saved master that does not match its restored weights logs one WARN line with the
      count; a matching one logs nothing and is kept.
   3. A6 ``check_nonfinite`` (launcher key ``nonfinite_aux_check``). ``user_text_loss``, ``user_text_ctc_loss`` and
@@ -19,8 +20,9 @@
   5. A7 / A9 jobs. ``PersonaHeldoutLoss`` / ``PersonaHeldoutTurnPos`` ``stable_softmax_from_config`` and
      ``KnowledgeKnownScore`` ``spearman_ties``: the default hashes as the job without the argument, the knob on hashes
      differently and reaches the command line. The eval scripts configure ``stable_softmax`` from the config only with
-     the flag (``heldout_loss``, ``heldout_turnpos``) or from a ``stable_softmax`` settings key (``knowledge_known_score``).
-     ``_spearman``: "ordinal" = the old double argsort, "average" = the textbook rho on ties.
+     the flag (``heldout_loss``, ``heldout_turnpos``) or from a ``stable_softmax`` settings key
+     (``knowledge_known_score``). ``_spearman``: "ordinal" = the old double argsort, "average" = the textbook rho on
+     ties.
   6. B6. Base Moshi's eval / sample callbacks swallow an exception under LoRA (the old behaviour) and re-raise it under
      full finetuning (collective callbacks).
   7. POLICY_2026_12_03. Haru ISFT arms at 12-01 keep their keys; at 12-03 they get ``ddp_no_sync``; the launcher-fix
@@ -29,7 +31,8 @@
 
 Setup venv, CPU, < 1 min::
 
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_review_train_knobs.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_review_train_knobs.py
 """
 
 import contextlib
@@ -193,8 +196,10 @@ def section_1():
         ad = HaruSftAdapter(read_knobs({**base, **({} if on is None else {"ddp_no_sync": on})}))
         ad.dist, ad.loss_mod = SimpleNamespace(is_dist=True), object()
         cfgs[on] = (ad.train_config().ddp_no_sync, ad.grad_sync_module() is ad.loss_mod)
-    check(cfgs == {None: (False, True), True: (True, True)},
-          f"1i Haru launcher: ddp_no_sync absent = off, set = on; grad_sync_module = its DDP wrapper: {cfgs}")  # fmt: skip
+    check(
+        cfgs == {None: (False, True), True: (True, True)},
+        f"1i Haru launcher: ddp_no_sync absent = off, set = on; grad_sync_module = its DDP wrapper: {cfgs}",
+    )
 
 
 # ---- 2. D8 ---------------------------------------------------------------------------------------------------------
@@ -331,19 +336,66 @@ def section_5():
 
     py = tk.Path("/venv/bin/python")
     cases = {
-        "PersonaHeldoutLoss": (PH.PersonaHeldoutLoss, {"sets": {"a": tk.Path("/s")}, "train_config": tk.Path("/c.yaml"),
-                               "venv_python_path": py, "overlay": None, "lora_rank": None,
-                               "hf_repo": "nvidia/personaplex-7b-v1", "seed": 0}, "stable_softmax_from_config", True),
-        "PersonaHeldoutTurnPos": (PH.PersonaHeldoutTurnPos, {"heldout": tk.Path("/s"), "train_config": tk.Path("/c.yaml"),
-                                  "venv_python_path": py, "evals": {"x": (None, None)}, "gap_s": 1.0, "seed": 0},
-                                  "stable_softmax_from_config", True),
-        "KnowledgeKnownScore": (PK.KnowledgeKnownScore, {"codes": tk.Path("/k"), "dialogues": tk.Path("/d"), "tts": [],
-                                "venv_python_path": py, "settings": {}, "quantile": 0.25, "max_rows": 0, "batch": 16,
-                                "control_n": 400}, "spearman_ties", "average"),
-        "KnowledgeKnownScore ss": (PK.KnowledgeKnownScore, {"codes": tk.Path("/k"), "dialogues": tk.Path("/d"), "tts": [],
-                                   "venv_python_path": py, "settings": {}, "quantile": 0.25, "max_rows": 0, "batch": 16,
-                                   "control_n": 400}, "stable_softmax_from_config", True),
-    }  # fmt: skip
+        "PersonaHeldoutLoss": (
+            PH.PersonaHeldoutLoss,
+            {
+                "sets": {"a": tk.Path("/s")},
+                "train_config": tk.Path("/c.yaml"),
+                "venv_python_path": py,
+                "overlay": None,
+                "lora_rank": None,
+                "hf_repo": "nvidia/personaplex-7b-v1",
+                "seed": 0,
+            },
+            "stable_softmax_from_config",
+            True,
+        ),
+        "PersonaHeldoutTurnPos": (
+            PH.PersonaHeldoutTurnPos,
+            {
+                "heldout": tk.Path("/s"),
+                "train_config": tk.Path("/c.yaml"),
+                "venv_python_path": py,
+                "evals": {"x": (None, None)},
+                "gap_s": 1.0,
+                "seed": 0,
+            },
+            "stable_softmax_from_config",
+            True,
+        ),
+        "KnowledgeKnownScore": (
+            PK.KnowledgeKnownScore,
+            {
+                "codes": tk.Path("/k"),
+                "dialogues": tk.Path("/d"),
+                "tts": [],
+                "venv_python_path": py,
+                "settings": {},
+                "quantile": 0.25,
+                "max_rows": 0,
+                "batch": 16,
+                "control_n": 400,
+            },
+            "spearman_ties",
+            "average",
+        ),
+        "KnowledgeKnownScore ss": (
+            PK.KnowledgeKnownScore,
+            {
+                "codes": tk.Path("/k"),
+                "dialogues": tk.Path("/d"),
+                "tts": [],
+                "venv_python_path": py,
+                "settings": {},
+                "quantile": 0.25,
+                "max_rows": 0,
+                "batch": 16,
+                "control_n": 400,
+            },
+            "stable_softmax_from_config",
+            True,
+        ),
+    }
     for name, (cls, kw, knob, on) in cases.items():
         old, default, new = hashes(cls, kw, knob, on)
         check(old == default and new != old, f"5a {name}.{knob}: default hashes as before, set hashes anew")
@@ -357,9 +409,12 @@ def section_5():
     PH.subprocess.run = PK.subprocess.run = lambda cmd, **k: cmds.append(cmd)
     PH.worker_env = PK.worker_env = lambda **k: {}
     try:
-        old_jobs = [PH.PersonaHeldoutLoss(sets={"a": tk.Path("/s")}, train_config=tk.Path("/c.yaml"), venv_python_path=py),
-                    PH.PersonaHeldoutTurnPos(heldout=tk.Path("/s"), train_config=tk.Path("/c.yaml"), venv_python_path=py,
-                                             evals={"x": (None, None)})]  # fmt: skip
+        old_jobs = [
+            PH.PersonaHeldoutLoss(sets={"a": tk.Path("/s")}, train_config=tk.Path("/c.yaml"), venv_python_path=py),
+            PH.PersonaHeldoutTurnPos(
+                heldout=tk.Path("/s"), train_config=tk.Path("/c.yaml"), venv_python_path=py, evals={"x": (None, None)}
+            ),
+        ]
         for oj in old_jobs:
             del oj.stable_softmax_from_config
             oj.run()
@@ -455,8 +510,18 @@ def section_6():
                                     # the arm's loss weights (_arm_ce_weights): the fork's
                                     audio_other_weight=0.01, text_pad_weight=0.5, text_pad_target_share=None,
                                     text_loss_weight=1.0)  # fmt: skip
-            ev = MFL._make_eval_fn(knobs, None, core=Boom(), device="cpu", dep_q=8, text_epad_id=None,
-                                   eval_iter=batches(), fixed_batches=None, is_main=True, log=lambda m: None)  # fmt: skip
+            ev = MFL._make_eval_fn(
+                knobs,
+                None,
+                core=Boom(),
+                device="cpu",
+                dep_q=8,
+                text_epad_id=None,
+                eval_iter=batches(),
+                fixed_batches=None,
+                is_main=True,
+                log=lambda m: None,
+            )
             sm = MFL._make_sample_fn(knobs, None, core=Boom(), device="cpu", dep_q=8, text_epad_id=None,
                                      last={"b": next(batches())}, is_main=True, log=lambda m: None)  # fmt: skip
             res[full] = (bool(raises(lambda: ev(5), RuntimeError)), bool(raises(lambda: sm(5), RuntimeError)))
@@ -520,11 +585,14 @@ def section_7():
     check("ddp_no_sync" not in old_cfg and new_cfg.get("ddp_no_sync") is True,
           "7d the Haru renderer writes ddp_no_sync only when set")  # fmt: skip
     sup = ("stable_softmax", "nonfinite_aux_check")
-    check(render_launcher_fix_keys({"stable_softmax": True}, sup, who="t") == "stable_softmax: true\n"
-          and "nonfinite_aux_check: true" in render_launcher_fix_keys({"nonfinite_aux_check": True}, sup, who="t")
-          and raises(lambda: render_launcher_fix_keys({"nonfinite_aux_check": True}, ("stable_softmax",), who="t"),
-                     ValueError),
-          "7e nonfinite_aux_check renders only when set, and is refused by a launcher that does not read it")  # fmt: skip
+    check(
+        render_launcher_fix_keys({"stable_softmax": True}, sup, who="t") == "stable_softmax: true\n"
+        and "nonfinite_aux_check: true" in render_launcher_fix_keys({"nonfinite_aux_check": True}, sup, who="t")
+        and raises(
+            lambda: render_launcher_fix_keys({"nonfinite_aux_check": True}, ("stable_softmax",), who="t"), ValueError
+        ),
+        "7e nonfinite_aux_check renders only when set, and is refused by a launcher that does not read it",
+    )
     # the hashed hparams (SpeechFinetune hashes its hparams dict): absent at the default = main's hash, set = a new one
     from sisyphus.hash import sis_hash_helper as H
 

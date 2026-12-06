@@ -299,11 +299,11 @@ class FDBTurnTakingRescore(Job):
     """Re-scores a finished ``candor_turn_taking`` inference with MFDB turn-taking metric v2 (2026-09-28).
 
     v1 (the fork's eval_smooth_turn_taking.py, run by FullDuplexBenchEval_Evaluation) takes the first non-greeting
-    model speech anywhere in the clip as the response onset, so an opener ("Let me know.") or a mid-turn "Yeah." sets the
-    latency. v2 (``fdb_turn_taking_v2.py``) takes the first worded speech still going at or after the user's turn end and
-    reports earlier speech separately (``pre_turn_rate``). Reads the SpeechInference output only (no inference, no GPU);
-    the v1 job is untouched, so old numbers stay reproducible. Bump ``metric_version`` on any scoring change (the script
-    is not hashed).
+    model speech anywhere in the clip as the response onset, so an opener ("Let me know.") or a mid-turn "Yeah." sets
+    the latency. v2 (``fdb_turn_taking_v2.py``) takes the first worded speech still going at or after the user's turn
+    end and reports earlier speech separately (``pre_turn_rate``). Reads the SpeechInference output only (no inference,
+    no GPU); the v1 job is untouched, so old numbers stay reproducible. Bump ``metric_version`` on any scoring change
+    (the script is not hashed).
     """
 
     def __init__(self, *, in_audios: tk.Path, eval_venv_python: tk.AbstractPath, metric_version: int = 2):

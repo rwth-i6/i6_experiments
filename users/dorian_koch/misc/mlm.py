@@ -92,7 +92,8 @@ def text_infill_masking(
     spat_lens = source_spatial_dim.get_size_tensor()
     total_tokens = rf.reduce_sum(spat_lens, axis=spat_lens.dims).raw_tensor.item()
     print(
-        f"Masking {num_indices} spans, expect that to be {num_indices * lambda_poisson} masked tokens (of {total_tokens})",
+        f"Masking {num_indices} spans, expect that to be {num_indices * lambda_poisson} masked tokens (of "
+        f"{total_tokens})",
         mask_indices.device,
     )
 

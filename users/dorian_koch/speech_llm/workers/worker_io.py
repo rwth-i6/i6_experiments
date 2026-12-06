@@ -1,5 +1,6 @@
 """I/O helpers shared by the standalone i6 worker scripts (progress marker, clip-store reader, audio load, and the
-pipe protocol of ``speech_annotate_worker`` / ``ru_stress_worker`` / ``qwen3_tts_worker``: ``read_msg`` / ``write_msg``).
+pipe protocol of ``speech_annotate_worker`` / ``ru_stress_worker`` / ``qwen3_tts_worker``: ``read_msg`` /
+``write_msg``).
 
 The workers (``whisper_/parakeet_benchmark_inference.py``, ``voicebench_responses.py``, ``chatterbox_inference.py``,
 ``moshi_annotate_inference.py``) run as ``python <script>`` under a job venv with neither sisyphus nor i6_experiments

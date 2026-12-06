@@ -9,14 +9,15 @@ the evals and the analysis, with each caller's own conventions kept (external-re
       forced_choice ``(0.0, 0.0)``, MRQA ``None``; evalstats clips to [0, 1], MRQA rounds to 4 decimals as a list.
       Floats compare by ``==`` (bit-identical), not by tolerance.
   [2b] evalstats (a single file synced next to ``read_benchmarks.py``, no recipe import) carries its OWN copies, pinned
-      to ``text_scoring`` by AST (wrapper differences excepted); [3] a copy of it runs alone in an empty dir with an empty
-      PYTHONPATH and equals the old values; a ``text_scoring`` import in it fails ([2b] and [3]).
+      to ``text_scoring`` by AST (wrapper differences excepted); [3] a copy of it runs alone in an empty dir with an
+      empty PYTHONPATH and equals the old values; a ``text_scoring`` import in it fails ([2b] and [3]).
   [2] SINGLE: nobody but ``text_scoring`` defines ``count_words`` / ``words`` / ``wer`` / ``is_garbled`` /
       ``wilson_bounds`` or compiles the ``[A-Za-z0-9']+`` word pattern (AST over the callers and the recipe trees); the
-      ``evalstats.py`` is the one standalone exception ([2b]). CAN FAIL: mutants of the shared functions differ from the old copies, and
-      re-added copies are flagged.
+      ``evalstats.py`` is the one standalone exception ([2b]). CAN FAIL: mutants of the shared functions differ from the
+      old copies, and re-added copies are flagged.
 
-    ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd <setup root> && python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_text_metrics.py'
+    ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd <setup root> && python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_text_metrics.py'
 """
 
 import ast
@@ -381,8 +382,8 @@ def _renamed(stmt, rename):
 
 
 def evalstats_pins(es_src):
-    """What differs between evalstats' own copies and ``text_scoring``'s functions (the per-caller wrapper parts excepted:
-    ``wer``'s string assert, ``wilson``'s n == 0 return and [0, 1] clip)."""
+    """What differs between evalstats' own copies and ``text_scoring``'s functions (the per-caller wrapper parts
+    excepted: ``wer``'s string assert, ``wilson``'s n == 0 return and [0, 1] clip)."""
     es, ts = ast.parse(es_src), ast.parse((FD / "text_scoring.py").read_text())
     bad = []
     pairs = [("words", "words", {}), ("wer", "wer", {}), ("is_garbled", "is_garbled", {}),

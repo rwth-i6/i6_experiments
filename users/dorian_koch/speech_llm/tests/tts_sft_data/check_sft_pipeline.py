@@ -24,7 +24,8 @@
 Each block is also run against a mutation that must make it fail (``MUTANTS``).
 
 Run from the setup root (~10 s):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_sft_pipeline.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_sft_pipeline.py
 """
 
 import json
@@ -52,8 +53,11 @@ LG_W = {lg: 1.0 for lg in langs.LANGS}
 
 
 def _rows():
-    return {(s, lg): tk.Path(f"/tmp/sft_guard/{s}_{lg}.jsonl") for s in ("wikipedia", "wildchat", "wildchat_risky") for lg in langs.LANGS} | {
-        ("personas", "en"): tk.Path("/tmp/sft_guard/personas_en.jsonl")}  # fmt: skip
+    return {
+        (s, lg): tk.Path(f"/tmp/sft_guard/{s}_{lg}.jsonl")
+        for s in ("wikipedia", "wildchat", "wildchat_risky")
+        for lg in langs.LANGS
+    } | {("personas", "en"): tk.Path("/tmp/sft_guard/personas_en.jsonl")}
 
 
 ENV = {
@@ -138,8 +142,12 @@ def _check_tts_groups() -> list[str]:
         parts = []
         for i in range(3):
             parts.append(f"{tmp}/in{i}")
-            Dataset.from_list([{"id": f"help_en_{10 * i + j}", "sft_id": f"help_en_{10 * i + j}", "dialogue": f"d{i}{j}"}
-                               for j in range(2 + i)]).save_to_disk(parts[-1])  # fmt: skip
+            Dataset.from_list(
+                [
+                    {"id": f"help_en_{10 * i + j}", "sft_id": f"help_en_{10 * i + j}", "dialogue": f"d{i}{j}"}
+                    for j in range(2 + i)
+                ]
+            ).save_to_disk(parts[-1])
 
         def run(idx, tag):
             gin = tts.concat_group_inputs([parts[i] for i in idx], f"{tmp}/{tag}_in")
@@ -244,9 +252,17 @@ def _fake_rows():
     out = {"personas": per}
     for lg in langs.LANGS:
         out[f"wikipedia_{lg}"] = [{"id": f"w{i}", "title": f"T{i}", "text": f"passage {i} " * 30} for i in range(50)]
-        out[f"tagged_{lg}"] = [{"id": f"c{lg}{i}", "lang": lg, "text": f"how do I cook rice number {rng.randrange(999)}",
-                                "gist": f"cooking rice {i}", "flags": flags,
-                                "weights": {k: rng.choice([0.0, 0.5, 1.0]) for k in sp.TAG_TYPES}} for i in range(50)]  # fmt: skip
+        out[f"tagged_{lg}"] = [
+            {
+                "id": f"c{lg}{i}",
+                "lang": lg,
+                "text": f"how do I cook rice number {rng.randrange(999)}",
+                "gist": f"cooking rice {i}",
+                "flags": flags,
+                "weights": {k: rng.choice([0.0, 0.5, 1.0]) for k in sp.TAG_TYPES},
+            }
+            for i in range(50)
+        ]
         out[f"risky_{lg}"] = [{"id": f"r{lg}{i}", "text": f"how do I kill a hung process {i}", "score": 0.1,
                                "category": ("illicit", "violence")[i % 2]} for i in range(20)]  # fmt: skip
     return out
@@ -366,7 +382,8 @@ sys.meta_path.append(RecipeFinder)
 from i6_experiments.users.dorian_koch.speech_llm import tts
 os.chdir(sys.argv[1])
 if len(sys.argv) > 2:
-    tts.parakeet_worker_path = lambda: os.path.join(importlib.util.find_spec("speech_llm").submodule_search_locations[0],
+    tts.parakeet_worker_path = lambda: \
+os.path.join(importlib.util.find_spec("speech_llm").submodule_search_locations[0],
                                                     "full_duplex", "moshi_family", "rl", "asr", "parakeet_worker.py")
 print(tts.parakeet_worker_path())
 """
@@ -383,7 +400,8 @@ def check_task_cwd() -> list[str]:
                            cwd=SETUP, capture_output=True, text=True, timeout=120, check=False)  # fmt: skip
     out = r.stdout.strip().splitlines()
     if r.returncode or not out or not os.path.exists(out[-1]):
-        return [f"the Parakeet worker is not found from a job's work dir: {(r.stderr.strip().splitlines() or ['?'])[-1]}"]
+        return ["the Parakeet worker is not found from a job's work dir: "
+                f"{(r.stderr.strip().splitlines() or ['?'])[-1]}"]
     return []
 
 
@@ -427,8 +445,15 @@ def _tts_row(sid, silent_turn=None, short_user=False, text_seed=0, text_id=None)
     turns["text"] = [f"{t} {text_id or sid}" for t in turns["text"]]
     segs = {"turn": [0, 1, 2], "lang": ["en"] * 3, "text": turns["text"], "start": [t[0] for t in times],
             "end": [t[1] for t in times], "err": [0.0, 0.02, 0.5], "attempts": [1, 1, 3]}  # fmt: skip
-    return {"sft_id": sid, "policy": "same", "turns": turns, "segments": segs, "tracks": tr, "sr": sr,
-            "voices": {"speaker": ["user", "assistant"], "voice": ["en/user/female/vd_1", "en/assistant/male/vd_2"]}}  # fmt: skip
+    return {
+        "sft_id": sid,
+        "policy": "same",
+        "turns": turns,
+        "segments": segs,
+        "tracks": tr,
+        "sr": sr,
+        "voices": {"speaker": ["user", "assistant"], "voice": ["en/user/female/vd_1", "en/assistant/male/vd_2"]},
+    }
 
 
 def _stats_row(sid, **kw):
@@ -549,26 +574,46 @@ def check_tts_mem() -> list[str]:
 
 
 MUTANTS = {
-    "seeds keyed by the shard's own index": (check_shards, seeds,
-                                             {"make_seeds": lambda sc, lg, n, seed, rows, start=0: _make_seeds(sc, lg, n, seed, rows)}),
+    "seeds keyed by the shard's own index": (
+        check_shards,
+        seeds,
+        {"make_seeds": lambda sc, lg, n, seed, rows, start=0: _make_seeds(sc, lg, n, seed, rows)},
+    ),
     "one shard per cell": (check_independence, sp, {"shard_ranges": lambda n, size: [(0, n)]}),
     "one version for all scenarios": (check_independence, sd.SftSeeds, {"hash": classmethod(_global_version_hash)}),
-    "mix ignores the weights": (check_mix, sp, {"mix_weights": lambda cells, a, b: {c: 1 / len(list(cells)) for c in cells}}),
+    "mix ignores the weights": (
+        check_mix,
+        sp,
+        {"mix_weights": lambda cells, a, b: {c: 1 / len(list(cells)) for c in cells}},
+    ),
     "voices from one stream per shard": (check_cast, sp, {"cast_voices": _shared_stream_cast}),
-    "cell grouping by language": (check_grouping, sp,
-                                  {"job_groups": lambda sh, group="cell", per_job=1: _job_groups(sh, "language", per_job)}),
-    "every shard written from the group's seeds": (check_grouping, wr,
-                                                   {"write_groups": lambda lists, fn, w: [fn([x for lst in lists for x in lst], w) for _ in lists]}),
-    "TTS ids counted across the group": (check_grouping, __import__("i6_experiments.users.dorian_koch.speech_llm.tts",
-                                                                    fromlist=["tts"]), {"split_group_output": _split_ids_across}),
-    "German users on the English personas": (check_sources, sp, {"persona_rows": lambda rows, lg: rows[("personas", "en")]}),
+    "cell grouping by language": (
+        check_grouping,
+        sp,
+        {"job_groups": lambda sh, group="cell", per_job=1: _job_groups(sh, "language", per_job)},
+    ),
+    "every shard written from the group's seeds": (
+        check_grouping,
+        wr,
+        {"write_groups": lambda lists, fn, w: [fn([x for lst in lists for x in lst], w) for _ in lists]},
+    ),
+    "TTS ids counted across the group": (
+        check_grouping,
+        __import__("i6_experiments.users.dorian_koch.speech_llm.tts", fromlist=["tts"]),
+        {"split_group_output": _split_ids_across},
+    ),
+    "German users on the English personas": (
+        check_sources,
+        sp,
+        {"persona_rows": lambda rows, lg: rows[("personas", "en")]},
+    ),
     "German pool without LMArena": (check_sources, sp, {"request_rows": lambda rows, lg: rows[("wildchat", lg)]}),
     "speech_llm looked up at run time": (check_task_cwd, sys.modules[__name__], {"_TASK_CWD_MUTANT": True}),
     "voice texts retried blind": (check_voice_texts, sp, {"voice_text_retry": lambda text, why, lang: None}),
     "silence never counted": (check_stats, sp, {"SILENT_DBFS": -400.0}),
     "TTS host memory as in the trial": (check_tts_mem, sp, {"TTS_MEM_GB": 32}),
     "no duplicate detection": (check_stats, sp, {"_digest": lambda x: os.urandom(8).hex()}),
-}  # fmt: skip
+}
 
 if __name__ == "__main__":
     fails = (

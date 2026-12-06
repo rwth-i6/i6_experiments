@@ -38,7 +38,8 @@ def make_whitenoise_spectrogram(x: Tensor, *, spatial_dim: Dim, feature_dim: Dim
     # print(white_spatial_dim.get_dim_value())
     # print(spatial_dim.get_dim_value())
     assert white_spatial_dim.get_dim_value() >= spatial_dim.get_dim_value(), (
-        f"{white_spatial_dim.get_dim_value_tensor().raw_tensor.cpu().numpy()} < {spatial_dim.get_dim_value_tensor().raw_tensor.cpu().numpy()}"
+        f"{white_spatial_dim.get_dim_value_tensor().raw_tensor.cpu().numpy()} < "
+        f"{spatial_dim.get_dim_value_tensor().raw_tensor.cpu().numpy()}"
     )
     source = rf.replace_dim_v2(
         source, in_dim=white_spatial_dim, out_dim=spatial_dim, allow_expand=False, allow_shrink=True

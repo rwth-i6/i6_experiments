@@ -20,7 +20,8 @@ a manifest line pointing at missing files would silently shrink it. Checks, on t
 
 moshi_family venv (torch, sphn, aiohttp, soundfile), CPU, a few seconds::
 
-    ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
+    ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && \\
+        PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_doerg_record.py'
 """
 

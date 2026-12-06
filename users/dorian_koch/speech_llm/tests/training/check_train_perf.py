@@ -1,4 +1,5 @@
-"""Guard: the opt-in training-speed switches (``moshi_family.training.train_perf``, 2026-09-23) change kernels, not maths.
+"""Guard: the opt-in training-speed switches (``moshi_family.training.train_perf``, 2026-09-23) change kernels, not
+maths.
 
 WHY. Each switch replaces a computation by a faster one that must be the SAME function. A wrong
 "faster" version still trains -- the loss falls, nothing crashes -- so only a direct comparison can
@@ -48,7 +49,8 @@ for all of them), each with its real model class and real loss:
        logs ``real_frames_per_step`` / ``real_frames_per_s`` / ``mfu`` with the right values
 
 Run from the setup root, CPU, ~40 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_train_perf.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_train_perf.py
 """
 
 from typing import ClassVar
@@ -700,7 +702,8 @@ if _refused:
     ck(True, "rejected: base-Moshi row skip ignoring the delays", f"the loss refused it: {_refused}")
 else:
     _dl, _dg, _ = diff(REF_M, _res)
-    ck(_dl > 1e-4 or _dg > 1e-3, "rejected: base-Moshi row skip ignoring the delays", f"dloss {_dl:.1e}, grad {_dg:.1e}")
+    ck(_dl > 1e-4 or _dg > 1e-3, "rejected: base-Moshi row skip ignoring the delays", f"dloss {_dl:.1e}, grad "
+        f"{_dg:.1e}")
 
 # ---------------------------------------------------------------------------------------------
 print("[7] base Moshi full finetune (no LoRA, every parameter trains)")

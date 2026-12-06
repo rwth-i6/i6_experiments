@@ -1,4 +1,5 @@
-"""Guard: fp32 master weights under DDP keep every rank's gradients synchronised (``TrainConfig.fp32_master_keep_dtype``).
+"""Guard: fp32 master weights under DDP keep every rank's gradients synchronised
+(``TrainConfig.fp32_master_keep_dtype``).
 
 WHY. Found 2026-12-03 (haru_isft_v1, 4-GPU DDP, bf16 LoRA): ``Fp32MasterWeights.step`` re-typed each bf16 param for the
 optimizer step (``p.data = fp32_master``, then back). Assigning ``.data`` of another dtype makes autograd drop the
@@ -24,7 +25,8 @@ rank) on a LoRA-shaped toy: a frozen bf16 base, trainable bf16 A / B, optionally
   5. RESUME. keep_dtype on: N steps, ``save_trainer_state``, a fresh model restored with ``restore_trainer_state``, M
      more steps == N + M uninterrupted, bitwise. CAN FAIL: without the saved masters it differs.
 
-  CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_fp32_master_ddp.py
+  CUDA_HOME=/usr .venv/bin/python
+  recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_fp32_master_ddp.py
 """
 
 import itertools
@@ -226,8 +228,11 @@ def main() -> int:
             res = two_ranks({"mixed": mixed, "accum": accum, "no_sync": no_sync, "keep": True, "opt": "adamw",
                              "steps": steps})  # fmt: skip
             ok, why = ranks_equal(res)
-            check(ok, f"1 keep_dtype, {'bf16 + fp32' if mixed else 'all bf16'}, grad_accum {accum}"
-                      f"{' ddp_no_sync' if no_sync else ''}: ranks' grads and weights equal at every step ({why})")  # fmt: skip
+            check(
+                ok,
+                f"1 keep_dtype, {'bf16 + fp32' if mixed else 'all bf16'}, grad_accum {accum}"
+                f"{' ddp_no_sync' if no_sync else ''}: ranks' grads and weights equal at every step ({why})",
+            )
 
     # 2 EQUIVALENCE with one process on the concatenated batches (SGD: the update is linear in the gradient)
     for mixed in (False, True):
@@ -241,8 +246,11 @@ def main() -> int:
             two_ranks({"mixed": False, "accum": 3, "keep": False, "opt": "sgd", "steps": steps}) if not mixed else None
         )
         bad_err = master_update_error(bad[0]["rec"], ref, m0) if bad else float("nan")
-        check(err < 0.02, f"2 {'bf16 + fp32' if mixed else 'all bf16'}: 2-rank synced master update == one process on "
-                          f"the concatenated batches (relative error {err:.4f}; the unsynced old step: {bad_err:.3f})")  # fmt: skip
+        check(
+            err < 0.02,
+            f"2 {'bf16 + fp32' if mixed else 'all bf16'}: 2-rank synced master update == one process on "
+            f"the concatenated batches (relative error {err:.4f}; the unsynced old step: {bad_err:.3f})",
+        )
         if bad:
             check(
                 bad_err > 5 * err and bad_err > 0.05, f"2 CAN FAIL: the unsynced run is measurably off ({bad_err:.3f})"
@@ -286,7 +294,8 @@ def main() -> int:
         return w and st and sa["param_groups"] == sb["param_groups"]
 
     old, new = one(False), one(True)
-    check(same(old, new), "4 one process, 8 AdamW steps (wd, 2 groups, bf16 + fp32, grad_accum 2): keep_dtype on == off "
+    check(same(old, new), "4 one process, 8 AdamW steps (wd, 2 groups, bf16 + fp32, grad_accum 2): keep_dtype on == "
+                          "off "
                           "bitwise (bf16 weights, fp32 masters, optimizer state_dict)")  # fmt: skip
     check(
         not same(old, one(True, mutant=True)), "4 CAN FAIL: a keep_dtype step that drops the optimizer state is caught"

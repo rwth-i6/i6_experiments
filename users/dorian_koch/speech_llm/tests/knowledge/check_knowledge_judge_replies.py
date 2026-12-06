@@ -16,7 +16,8 @@ each prompt from a table. Before the fixes both jobs crashed only AFTER every ro
       the other rows take the LLM's question as before.
 
 CAN FAIL: the pre-fix code crashes in [1] and [3] (the check reports the exception). CPU, setup venv, ~1 min:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_judge_replies.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_judge_replies.py
 """
 
 import contextlib
@@ -146,8 +147,10 @@ def shared_parse():
         except ValueError:
             check(f"[2] numeric_quality refuses quality {q}", True)
     for q in ("4", "1", "7"):
-        check(f"[2] numeric_quality keeps int quality {q} (as before; range unchecked)",
-              kb.parse_judge_reply(f'{{"binary": 0, "quality": {q}}}', numeric_quality=True)["quality"] == json.loads(q))  # fmt: skip
+        check(
+            f"[2] numeric_quality keeps int quality {q} (as before; range unchecked)",
+            kb.parse_judge_reply(f'{{"binary": 0, "quality": {q}}}', numeric_quality=True)["quality"] == json.loads(q),
+        )
     check("[2] a missing quality is fine (LLMGrading's default 1)",
           kb.parse_judge_reply('{"binary": 1}', numeric_quality=True) == {"binary": 1})  # fmt: skip
 
@@ -163,8 +166,11 @@ def preprocess(tmp):
     job.out_hf = tk.Path(str(Path(tmp, "out_hf")))
     FakeOpenAI.REPLIES = [("LISTREPLY", NOT_AN_OBJECT), ("NONEREPLY", None), ("", GOOD_CLEAN)]
     err = run_in(tmp, job)
-    check("[3] LLMPreprocess finishes on a reply that is JSON but not an object, and on one with no content", err is None,
-          repr(err)[:300])  # fmt: skip
+    check(
+        "[3] LLMPreprocess finishes on a reply that is JSON but not an object, and on one with no content",
+        err is None,
+        repr(err)[:300],
+    )
     if err is not None:
         return
     out = list(load_from_disk(str(Path(tmp, "out_hf"))))

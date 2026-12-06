@@ -1,6 +1,7 @@
 """Instruction-prompt sources (``speech_llm.instruct_prompts``): oasst2 tree extraction and the rule filter.
 
-    cd <setup> && CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_instruct_prompts.py
+    cd <setup> && CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_instruct_prompts.py
 
 Can fail: a non-English, deleted or review-failed message used as a prompt or reference; a reply that is not the
 rank-0 one; a reply attached to a non-first turn; a code request or an over-long request passed to the LLM pass.
@@ -38,7 +39,9 @@ def main():
     ]
     got = {t["id"]: t["answer"] for t in oasst_first_turns(rows)}
     assert got == {"p1": "best reply", "p4": "only reply"}, got
-    assert rule_drop("Write a python function that sorts a list", "Here is a sorted function for you.") == "code_or_format"
+    assert (
+        rule_drop("Write a python function that sorts a list", "Here is a sorted function for you.") == "code_or_format"
+    )
     assert rule_drop("Hi", "hello there friend") == "question_length"
     assert rule_drop(" ".join(["word"] * 61), "a fine reply here") == "question_length"
     assert rule_drop("What causes the seasons on Earth?", "Axial tilt.") == "reference_short"

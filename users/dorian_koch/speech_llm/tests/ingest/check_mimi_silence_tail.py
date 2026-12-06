@@ -2,8 +2,8 @@
 
 WHY. ``RolloutGenerator._silence_tail_codes`` encodes the reply window's silence from a FRESH Mimi state, while the PCM
 path encodes user audio + zeros as one stream, so its first silence frames still carry the speech's encoder state:
-only a fraction of codebook-0 frames agree. ``seamless_encode_main.encode_span_with_tail`` stores the one-stream tail with
-the span; ``CodesSegmentSource`` hands it over as ``Segment.tail_codes``; ``RolloutGenerator.generate`` uses it.
+only a fraction of codebook-0 frames agree. ``seamless_encode_main.encode_span_with_tail`` stores the one-stream tail
+with the span; ``CodesSegmentSource`` hands it over as ``Segment.tail_codes``; ``RolloutGenerator.generate`` uses it.
 Real Mimi, real speech (JRE rows), CPU, ~1 min. The reference is the REAL PCM path: ``generate()`` on a ``user_pcm``
 segment with a recording stub for ``lm_gen`` (the frames it feeds the LM are the reference codes).
   [1] generate() on stored-tail codes feeds the same number of frames as on the PCM segment (7.3 s clip, 12 s capture:
@@ -137,7 +137,8 @@ with torch.no_grad():
     assert a_new >= 0.9, a_new
     assert a_fresh < 0.6, a_fresh
     print(
-        f"[1] generate(): stored tail feeds {stored_fed.shape[1]} frames as the PCM path; tail {a_new:.1%} of cb0 equal, fresh-state {a_fresh:.1%}"
+        f"[1] generate(): stored tail feeds {stored_fed.shape[1]} frames as the PCM path; tail {a_new:.1%} of cb0 "
+        f"equal, fresh-state {a_fresh:.1%}"
     )
 
     head_eq = float((stored[:, : n_full - 1] == old[:, : n_full - 1]).float().mean())
@@ -162,7 +163,8 @@ with torch.no_grad():
     a_bypass = tail_agree(bypass_fed)
     assert a_bypass < 0.6, a_bypass
     print(
-        f"[5] CAN FAIL: separate tail encode {a_sep:.1%}; pad-then-append makes {padded.shape[1]} frames, not {n_total}; "
+        f"[5] CAN FAIL: separate tail encode {a_sep:.1%}; pad-then-append makes {padded.shape[1]} frames, not "
+        f"{n_total}; "
         f"generate() bypassing the stored tail {a_bypass:.1%} (all fail [1])"
     )
 
@@ -197,7 +199,8 @@ for cap_s in (CAP + 0.1, 13.0):
     except RuntimeError:
         pass
 print(
-    f"[1b] capture_s={CAP}: generate() feeds {cap_fed.shape[1]} frames on the stored-tail path and {pcm_cap.shape[1]} on the PCM path; the separately rounded window feeds {mut_cap.shape[1]}; a longer capture raises"
+    f"[1b] capture_s={CAP}: generate() feeds {cap_fed.shape[1]} frames on the stored-tail path and {pcm_cap.shape[1]} "
+    f"on the PCM path; the separately rounded window feeds {mut_cap.shape[1]}; a longer capture raises"
 )
 
 # [1c] a stored tail with ZERO whole frames: span frame-aligned, 960 tail samples, capture_s=0.04. The jobs refuse a
@@ -213,7 +216,13 @@ with torch.no_grad():
         root0 = Path(d0)
         (root0 / "codes" / "pause").mkdir(parents=True)
         np.save(root0 / "codes/pause/a.npy", stored_tiny.numpy().astype(np.int16))
-        row = {"axis": "pause", "codes": "codes/pause/a.npy", "frame_rate": 12.5, "response_origin_s": 1.0, "focal_start_s": 0.0}  # fmt: skip
+        row = {
+            "axis": "pause",
+            "codes": "codes/pause/a.npy",
+            "frame_rate": 12.5,
+            "response_origin_s": 1.0,
+            "focal_start_s": 0.0,
+        }
         (root0 / "index.jsonl").write_text(json.dumps({**row, "tail_frames": 0, "span_remainder": 0}))
         seg_tiny = CodesSegmentSource(str(root0), seed=0).sample("pause", 0.0)
         (root0 / "index.jsonl").write_text(json.dumps(row))  # legacy row: no tail keys
@@ -240,9 +249,23 @@ with tempfile.TemporaryDirectory() as d:
     np.save(root / "codes/pause/a.npy", stored.numpy().astype(np.int16))
     np.save(root / "codes/pause/b.npy", old.numpy().astype(np.int16))
     rows = [
-        {"axis": "pause", "codes": "codes/pause/a.npy", "frame_rate": 12.5, "response_origin_s": 1.0, "focal_start_s": 0.0, "tail_frames": TAIL, "span_remainder": REM},
-        {"axis": "pause", "codes": "codes/pause/b.npy", "frame_rate": 12.5, "response_origin_s": 1.0, "focal_start_s": 0.0},
-    ]  # fmt: skip
+        {
+            "axis": "pause",
+            "codes": "codes/pause/a.npy",
+            "frame_rate": 12.5,
+            "response_origin_s": 1.0,
+            "focal_start_s": 0.0,
+            "tail_frames": TAIL,
+            "span_remainder": REM,
+        },
+        {
+            "axis": "pause",
+            "codes": "codes/pause/b.npy",
+            "frame_rate": 12.5,
+            "response_origin_s": 1.0,
+            "focal_start_s": 0.0,
+        },
+    ]
     (root / "index.jsonl").write_text("\n".join(json.dumps(x) for x in rows))
     src = CodesSegmentSource(str(root), seed=0)
     segs = {}
@@ -361,10 +384,12 @@ legacy_ids = {
 assert len(legacy_ids) == 1, legacy_ids
 assert sj.normalize_silence_tail_s(sj.MIMI_FRAME_S) == 0.08
 print(
-    f"[6b] 1e-5 / 0.04 / -1 / inf / nan refused by job and helper; 12, 12.0, np.float64 -> one hash; with np.int64 one alias {twelve.pop()!r}"
+    "[6b] 1e-5 / 0.04 / -1 / inf / nan refused by job and helper; 12, 12.0, np.float64 -> one hash; with np.int64 one "
+    f"alias {twelve.pop()!r}"
 )
 print(
-    f"[6] job hash unchanged at silence_tail_s=0; aliases {a_legacy!r} vs {a_new[0]!r} (4 distinct stored-tail aliases); old-pickle run() ok; negative refused"
+    f"[6] job hash unchanged at silence_tail_s=0; aliases {a_legacy!r} vs {a_new[0]!r} (4 distinct stored-tail "
+    "aliases); old-pickle run() ok; negative refused"
 )
 
 # [7] main()

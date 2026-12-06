@@ -2,10 +2,11 @@
 
 Checks, each through the real code:
 * [qe_reply] every spoken QE answer (``QE_REPLIES``) is read as its letter by the RL reward's speech parser
-  (``iwslt.tasks.qe_choice_speech``); the bracket form's text stream by ``qe_choice_text``, its speech by the speech one.
-* [rl_probe] ``iwslt.sft.rl_probe_rows`` == the RL source's probe rows (``moshi_family.rl.data.iwslt_source.IwsltItemSource``)
-  on tiny instruct tables, for asr / s2tt / qe / sqa; ``iwslt.sft_jobs.RL_PROBE`` == the RL task set's own
-  ``IwsltItems`` settings (``rl_spec.iwslt.iwslt_if_tasks``).
+  (``iwslt.tasks.qe_choice_speech``); the bracket form's text stream by ``qe_choice_text``, its speech by the speech
+  one.
+* [rl_probe] ``iwslt.sft.rl_probe_rows`` == the RL source's probe rows
+  (``moshi_family.rl.data.iwslt_source.IwsltItemSource``) on tiny instruct tables, for asr / s2tt / qe / sqa;
+  ``iwslt.sft_jobs.RL_PROBE`` == the RL task set's own ``IwsltItems`` settings (``rl_spec.iwslt.iwslt_if_tasks``).
 * [items] ``build_items`` on tiny tables with a fake LLM: no item's segment is an RL probe segment; every cell
   replies in its language (QE in English); SQA prompts end with the (translated) question; the QE letter points at
   the reference, both letters occur, both candidates are in the prompt; LLM outputs in the wrong language, unchanged
@@ -37,7 +38,8 @@ back), ``untranslated`` (the English answer kept), ``voice_abort`` (an unspeakab
 ``resume_no_arrow`` (a shard counted done without its Arrow file).
 
 Setup venv from the setup root (or a worktree view), CPU, ~20 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_iwslt_sft.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_iwslt_sft.py
 """
 
 from __future__ import annotations
@@ -87,18 +89,63 @@ def tiny_tables(tmp: str) -> dict:
         for k in range(40):
             base = f"{name}/seg{k}"
             dur = 1.0 + (k * 7) % 19
-            rows.append({"id": f"{base}/asr-en", "audio": audio, "duration": dur, "task": "asr", "src_lang": "en", "tgt_lang": "en",
-                             "prompt": "", "content": "", "text": f"{SENT['en']} {k}"})  # fmt: skip
-            rows.extend({"id": f"{base}/st-{lg}", "audio": audio, "duration": dur, "task": "st", "src_lang": "en", "tgt_lang": lg,
-                             "prompt": "", "content": "", "text": f"{SENT[lg]} {k}"} for lg in langs)  # fmt: skip
+            rows.append(
+                {
+                    "id": f"{base}/asr-en",
+                    "audio": audio,
+                    "duration": dur,
+                    "task": "asr",
+                    "src_lang": "en",
+                    "tgt_lang": "en",
+                    "prompt": "",
+                    "content": "",
+                    "text": f"{SENT['en']} {k}",
+                }
+            )
+            rows.extend(
+                {
+                    "id": f"{base}/st-{lg}",
+                    "audio": audio,
+                    "duration": dur,
+                    "task": "st",
+                    "src_lang": "en",
+                    "tgt_lang": lg,
+                    "prompt": "",
+                    "content": "",
+                    "text": f"{SENT[lg]} {k}",
+                }
+                for lg in langs
+            )
         out[name] = rows
-    out["librisqa"] = [{"id": f"librisqaI/1-2-{k}#0/sqa-en", "audio": audio, "duration": 1.0 + (k * 5) % 19, "task": "sqa",
-                            "src_lang": "en", "tgt_lang": "en", "prompt": "", "content": f"What did the committee approve {k}?",
-                            "text": f"The committee approved the budget {k}."} for k in range(40)]  # fmt: skip
+    out["librisqa"] = [
+        {
+            "id": f"librisqaI/1-2-{k}#0/sqa-en",
+            "audio": audio,
+            "duration": 1.0 + (k * 5) % 19,
+            "task": "sqa",
+            "src_lang": "en",
+            "tgt_lang": "en",
+            "prompt": "",
+            "content": f"What did the committee approve {k}?",
+            "text": f"The committee approved the budget {k}.",
+        }
+        for k in range(40)
+    ]
     # a second question on every other recording (same audio)
-    out["librisqa"] += [{"id": f"librisqaI/1-2-{k}#1/sqa-en", "audio": audio, "duration": 1.0 + (k * 5) % 19, "task": "sqa",
-                             "src_lang": "en", "tgt_lang": "en", "prompt": "", "content": f"What did the committee approve {k + 100}?",
-                             "text": f"The committee approved the budget {k}."} for k in range(0, 40, 2)]  # fmt: skip
+    out["librisqa"] += [
+        {
+            "id": f"librisqaI/1-2-{k}#1/sqa-en",
+            "audio": audio,
+            "duration": 1.0 + (k * 5) % 19,
+            "task": "sqa",
+            "src_lang": "en",
+            "tgt_lang": "en",
+            "prompt": "",
+            "content": f"What did the committee approve {k + 100}?",
+            "text": f"The committee approved the budget {k}.",
+        }
+        for k in range(0, 40, 2)
+    ]
     dirs = {}
     for name, rows in out.items():
         d = os.path.join(tmp, name)
@@ -133,9 +180,11 @@ def fake_llm(reqs):
         elif schema is S.TRANSLATE_QA_SCHEMA:
             lang = next(lg for lg, n in S.LLM_LANG.items() if f"into {n}." in prompt)
             k = prompt.split("approve ")[1].split("?")[0]
-            q = {"de": f"Was hat der Ausschuss genehmigt {k}? Die Frage ist das", "it": f"Che cosa ha approvato {k}? è la domanda",
+            q = {"de": f"Was hat der Ausschuss genehmigt {k}? Die Frage ist das", "it": f"Che cosa ha approvato {k}? è "
+                "la domanda",
                  "zh": f"委员会批准了什么{k}？"}[lang]  # fmt: skip
-            a = {"de": f"Der Ausschuss hat den Haushalt {k} genehmigt.", "it": f"La commissione ha approvato il bilancio {k}.",
+            a = {"de": f"Der Ausschuss hat den Haushalt {k} genehmigt.", "it": "La commissione ha approvato il "
+                f"bilancio {k}.",
                  "zh": f"委员会批准了预算{k}。"}[lang]  # fmt: skip
             if lang == "it" and int(k) % 3 == 0:
                 a = "The committee approved the budget and the plan for the year."
@@ -206,8 +255,12 @@ def check_rl_probe(dirs):
     for t in iwslt_if_tasks(data, words):
         s = t.source
         task = s.task
-        assert (s.n_probe, s.seed, s.min_audio_s, s.max_audio_s) == (rp["n_probe"], rp["seed"], rp["min_s"], rp["max_s"]), (
-            task, s)  # fmt: skip
+        assert (s.n_probe, s.seed, s.min_audio_s, s.max_audio_s) == (
+            rp["n_probe"],
+            rp["seed"],
+            rp["min_s"],
+            rp["max_s"],
+        ), (task, s)
         assert list(s.tgt_langs) == rp["langs"][task] and len(s.datasets) == len(rp["tables"][task]), (task, s)
     print("[rl_probe] ok")
 
@@ -238,8 +291,18 @@ def check_items(dirs):
             probe.add(S.segment_key(tabs[k]["id"][j]))
     # LibriSQA: every question on a probed recording (the recording = the id before "#") is excluded
     lq = cols["librisqa"]["id"]
-    rec = {lq[j].split("#")[0] for _, j in S.rl_probe_rows([cols["librisqa"]], "sqa", ("en",), n_probe=rp["n_probe"],
-                                                            seed=rp["seed"], min_s=rp["min_s"], max_s=rp["max_s"])}  # fmt: skip
+    rec = {
+        lq[j].split("#")[0]
+        for _, j in S.rl_probe_rows(
+            [cols["librisqa"]],
+            "sqa",
+            ("en",),
+            n_probe=rp["n_probe"],
+            seed=rp["seed"],
+            min_s=rp["min_s"],
+            max_s=rp["max_s"],
+        )
+    }
     sibs = [i for i in lq if i.split("#")[0] in rec and i.split("#")[1].startswith("1")]
     assert sibs, "items: no probed recording has a second question (the tables test nothing)"
     got = J.probe_segments(cols, rp)
@@ -307,9 +370,22 @@ def check_assemble():
     reply = {"wav": wav, "chars": chars, "spans": spans, "text": S.spoken_text(chars)}
     user = np.zeros(int(3.0 * W.SR_OUT), np.float32)
     user[: int(2.0 * W.SR_OUT)] = 0.1 * np.sin(np.arange(int(2.0 * W.SR_OUT)) / 5)
-    base = {"id": "iwslt_qe_de_000_0", "cell": "qe_de", "task": "qe", "lang": "de", "reply_lang": "en",
-            "source": "covost2", "row": 0, "row_id": "covost2/x/st-de", "duration": 3.0, "user_text": "hello there",
-            "gap_s": 0.5, "instruction_lang": "en", "system_prompt": "Which is better? A: x B: y", "meta": {}}  # fmt: skip
+    base = {
+        "id": "iwslt_qe_de_000_0",
+        "cell": "qe_de",
+        "task": "qe",
+        "lang": "de",
+        "reply_lang": "en",
+        "source": "covost2",
+        "row": 0,
+        "row_id": "covost2/x/st-de",
+        "duration": 3.0,
+        "user_text": "hello there",
+        "gap_s": 0.5,
+        "instruction_lang": "en",
+        "system_prompt": "Which is better? A: x B: y",
+        "meta": {},
+    }
     for form in ("spoken", "bracket"):
         r = S.qe_reply("A", random.Random(0), bracket_share=1.0 if form == "bracket" else 0.0)
         r = {**r, "spoken": "Answer A.", "text": r["text"] if form == "bracket" else "Answer A."}

@@ -44,7 +44,8 @@ CAN FAIL: the self-test re-runs every rule on an in-memory mutation of the REAL 
 re-introduces the bug the rule exists for (each old string asserted present), and requires a flag.
 
 Run from the setup root, no GPU, ~1 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_launcher_setup.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_launcher_setup.py
 """
 
 import ast
@@ -107,7 +108,8 @@ def _is_steps_times_accum(node) -> bool:
 
 
 def _seeks(tree, calls) -> tuple[list[int], int | None, int | None]:
-    """(lines of loader calls passing skip_batches=<start_step * grad_accum>, first resume line, first run_training line)."""
+    """(lines of loader calls passing skip_batches=<start_step * grad_accum>, first resume line, first run_training
+    line)."""
     skip_names = set()
     for n in ast.walk(tree):
         if isinstance(n, ast.Assign) and _is_steps_times_accum(n.value):
@@ -184,7 +186,8 @@ def analyse(src: str, core_src: str | None = None) -> tuple[dict, list[str], dic
     impl["resume_data_position"] = bool(seek_lines)
     for ln in seek_lines:
         if resume_line is None or ln < resume_line:
-            problems.append(f"{where}line {ln}: the loader seeks BEFORE the checkpoint scan -- start_step is not known yet")
+            problems.append(f"{where}line {ln}: the loader seeks BEFORE the checkpoint scan -- start_step is not known "
+                            "yet")
         if train_line is not None and ln > train_line:
             problems.append(f"{where}line {ln}: the loader seeks after the training loop started")
 
@@ -229,7 +232,8 @@ def analyse(src: str, core_src: str | None = None) -> tuple[dict, list[str], dic
     # Only a launcher that HAS a duplex CE call can ignore the key: RL's ``loss_norm`` is the GRPO
     # sequence normaliser (``grpo_loss(seq_norm=...)``), a different knob of the same name.
     if reads_norm and duplex and not impl["loss_norm"]:
-        problems.append(f"reads loss_norm but the duplex loss / weights at line(s) {ignoring or '(no build)'} ignore it")
+        problems.append(f"reads loss_norm but the duplex loss / weights at line(s) {ignoring or '(no build)'} ignore "
+                        "it")
 
     # train_perf
     impl["train_perf"] = any(_name(c.func) == "apply_train_perf" for c in calls)

@@ -28,7 +28,11 @@ def gen_voice(model, tokenizer, text_prompt, voice_description, device):
     return audio_arr
 
 
-DEFAULT_TEXT_PROMPT = "The quick brown fox jumps over the lazy dog. Who could have possibly predicted that trees would drop leaves in October? But the bus driver hasn't got a clue where he's going, and ends up taking a massive detour through some dreary industrial estate in London."
+DEFAULT_TEXT_PROMPT = (
+    "The quick brown fox jumps over the lazy dog. Who could have possibly predicted that trees would drop leaves in "
+    "October? But the bus driver hasn't got a clue where he's going, and ends up taking a massive detour through some "
+    "dreary industrial estate in London."
+)
 
 
 def main():

@@ -12,7 +12,8 @@ new Haru instruction-SFT arms and no existing one.
   [4] CAN FAIL: with the track's ``haru_isft_policy_hparams`` mutated to ``{}``, [3]'s new arm loses the key.
 
 Run from the setup root (setup venv, ~1 min: builds the corpus jobs, no manager, no GPU):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_2026_11_23.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_2026_11_23.py
 """
 
 import logging
@@ -50,8 +51,17 @@ check(
 
 
 def full_pass(policy):
-    run = T._arm(T.HARU_ISFT_V1_ARM, T.HARU_ISFT_V1_CORPUS, policy=policy, steps=T.HARU_ISFT_V1_STEPS, gpus=4,
-                 save_every=250, eval_every=500, heldout_max=512, card=dict(T.COMMON_CARD, change=T.CHANGE, why="guard"))  # fmt: skip
+    run = T._arm(
+        T.HARU_ISFT_V1_ARM,
+        T.HARU_ISFT_V1_CORPUS,
+        policy=policy,
+        steps=T.HARU_ISFT_V1_STEPS,
+        gpus=4,
+        save_every=250,
+        eval_every=500,
+        heldout_max=512,
+        card=dict(T.COMMON_CARD, change=T.CHANGE, why="guard"),
+    )
     cfg = run.adapter.render_config(run, run.adapter.batch_size, T.HARU_ISFT_V1_STEPS)
     return run._sis_id().split(".")[-1], cfg
 

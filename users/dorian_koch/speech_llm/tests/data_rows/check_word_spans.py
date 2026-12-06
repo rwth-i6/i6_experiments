@@ -39,8 +39,9 @@ Two modes (``job`` in the setup ``.venv``, ``loader`` in the moshi_family venv);
        stream = its stored codes) and the text row says "beep" there. CAN FAIL: a store that ignores the side censors
        a swapped read's assistant with the wrong channel.
 
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_word_spans.py job
-    ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd /home/tt201262/setups/2026-01-speech-llm && HF_HUB_OFFLINE=1 \\
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_word_spans.py job ./hpc-venv.py \\
+        --cluster i6-rz moshi_family --sh 'cd /home/tt201262/setups/2026-01-speech-llm && HF_HUB_OFFLINE=1 \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_word_spans.py loader'
 """
 
@@ -294,11 +295,18 @@ m_on, m_off = [], []
 b_on = plain(m_on, train_word_spans=SPANS, train_word_weight=WW)
 b_off = plain(m_off)
 ck(
-    all(x[2].shape[-1] == 3 and y[2].shape[-1] == 1 and torch.equal(x[0], y[0]) and torch.equal(x[1], y[1])
-        and torch.equal(x[2][..., 0], y[2][..., 0]) for x, y in zip(b_on, b_off))
-    and [m["row"] for m in m_on] == [m["row"] for m in m_off] and [m["swap"] for m in m_on] == [m["swap"] for m in m_off],
+    all(
+        x[2].shape[-1] == 3
+        and y[2].shape[-1] == 1
+        and torch.equal(x[0], y[0])
+        and torch.equal(x[1], y[1])
+        and torch.equal(x[2][..., 0], y[2][..., 0])
+        for x, y in zip(b_on, b_off)
+    )
+    and [m["row"] for m in m_on] == [m["row"] for m in m_off]
+    and [m["swap"] for m in m_on] == [m["swap"] for m in m_off],
     "codes + masks + rows + swap draws + row weights identical with and without the word spans",
-)  # fmt: skip
+)
 tot_err, tot_w, tot_miss, n_hit, n_swap_hit = [], 0, 0, 0, 0
 for b, m in zip(b_on, m_on):
     e, n_w, miss = item_errors(b[0][0], b[1][0], b[2][0], float(weights[m["row"]]))
@@ -314,8 +322,17 @@ ck(tot_w > 10 and tot_miss <= max(1, 0.03 * tot_w), "the token words that are le
 ck(n_hit > 5 and n_swap_hit > 0, "items with hits, swapped reads among them", f"{n_hit} of {N2}, {n_swap_hit} swapped")
 
 print("   CAN FAIL:", flush=True)
-Path(f"{tmp}/swapped_sides.json").write_text(json.dumps(dict(raw, rows={k: {("other" if s == "assistant" else "assistant"): h for s, h in v.items()}
-                          for k, v in raw["rows"].items()})))  # fmt: skip
+Path(f"{tmp}/swapped_sides.json").write_text(
+    json.dumps(
+        dict(
+            raw,
+            rows={
+                k: {("other" if s == "assistant" else "assistant"): h for s, h in v.items()}
+                for k, v in raw["rows"].items()
+            },
+        )
+    )
+)
 m_x = []
 e_x = []
 try:
@@ -333,8 +350,10 @@ shifted = dict(raw, rows={k: {s: [[[a + 0.2, b + 0.2] for a, b in h] for h in hs
 Path(f"{tmp}/shifted.json").write_text(json.dumps(shifted))
 m_s = []
 plain(m_s, train_word_spans=f"{tmp}/shifted.json", train_word_weight=WW)
-ck([m["row"] for m in m_s] != [m["row"] for m in m_on],
-   "spans shifted by 0.2 s: the rows with hits fail to build and are skipped (their words are not in the alignments)")  # fmt: skip
+ck(
+    [m["row"] for m in m_s] != [m["row"] for m in m_on],
+    "spans shifted by 0.2 s: the rows with hits fail to build and are skipped (their words are not in the alignments)",
+)
 
 print("\n3. the knowledge-mix loader", flush=True)
 concat = {"barge_lead_sec": [0.2, 0.8], "barge_min_answer_sec": 0.5, "barge_prob": 0.3, "dialogues": [2, 4],
@@ -342,8 +361,20 @@ concat = {"barge_lead_sec": [0.2, 0.8], "barge_min_answer_sec": 0.5, "barge_prob
 
 
 def mix(meta, **kw):
-    it = td.build_knowledge_mix_loader(JRE, KNOW, tok, batch_size=8, share=0.3, seed=0, knowledge_meta=META,
-                                       knowledge_concat=concat, item_meta=meta, train_row_weights=WPATH, **knobs, **kw)  # fmt: skip
+    it = td.build_knowledge_mix_loader(
+        JRE,
+        KNOW,
+        tok,
+        batch_size=8,
+        share=0.3,
+        seed=0,
+        knowledge_meta=META,
+        knowledge_concat=concat,
+        item_meta=meta,
+        train_row_weights=WPATH,
+        **knobs,
+        **kw,
+    )
     return [next(it) for _ in range(3)]
 
 
@@ -386,8 +417,14 @@ codes, mask, wt3 = tdc.collate_codes([(b[0][0], b[1][0], b[2][0]) for b in hit_i
 Bn, T = codes.shape[0], codes.shape[2]
 A = wt3[..., 1:3].clone()
 # the launcher's weights: LKW in the pre-change code's keywords, CEW in today's
-LKW = {"dep_q": 16, "weighted_mean": True, "text_epad_id": TEXT_EPAD_ID, "return_components": True, "text_epad_weight": 1.0,
-           "user_semantic_weight": 1.0}  # fmt: skip
+LKW = {
+    "dep_q": 16,
+    "weighted_mean": True,
+    "text_epad_id": TEXT_EPAD_ID,
+    "return_components": True,
+    "text_epad_weight": 1.0,
+    "user_semantic_weight": 1.0,
+}
 CEW = dataclasses.replace(tdc.PAPER_CE_WEIGHTS, weighted_mean=True, text_epad_id=TEXT_EPAD_ID, text_epad_weight=1.0,
                           user_semantic_weight=1.0)  # fmt: skip
 
@@ -417,8 +454,11 @@ ck(ratio_ok(ga_w[:, :8], ga_1[:, :8], A[..., 1].double()[:, None, :].expand(-1, 
 ck(ratio_ok(ga_w[:, 8:], ga_1[:, 8:], torch.ones_like(ga_1[:, 8:])), "user codebooks 8-15: 1 everywhere")
 A0 = torch.where(A != 1.0, torch.zeros_like(A), A)
 gt_0, ga_0, _, _ = grads(A0)
-ck(bool(torch.all(gt_0[A0[..., 0] == 0] == 0)) and bool(torch.all(ga_0[:, :8][(A0[..., 1] == 0)[:, None, :].expand(-1, 8, -1)] == 0)),
-   "weight 0: gradient exactly 0 on the masked text positions and assistant audio frames")  # fmt: skip
+ck(
+    bool(torch.all(gt_0[A0[..., 0] == 0] == 0))
+    and bool(torch.all(ga_0[:, :8][(A0[..., 1] == 0)[:, None, :].expand(-1, 8, -1)] == 0)),
+    "weight 0: gradient exactly 0 on the masked text positions and assistant audio frames",
+)
 ck("asst_word_text_frac" in c_w and "asst_word_audio_frac" in c_w, "components log the weighted shares")
 print("   CAN FAIL:", flush=True)
 SRC = inspect.getsource(tdc.duplex_ce_loss)
@@ -462,8 +502,11 @@ ones3 = torch.ones_like(wt3)
 ones3[..., 0] = wt3[..., 0]
 lt_w, la_w = ls_grads(LOSS_STEP_SRC, (codes, mask, wt3))
 lt_1, la_1 = ls_grads(LOSS_STEP_SRC, (codes, mask, ones3))
-ck(ratio_ok(lt_w, lt_1, A[..., 0].double()) and ratio_ok(la_w[:, :8], la_1[:, :8], A[..., 1].double()[:, None, :].expand(-1, 8, -1)),
-   "loss_step with train_word_spans: the word weights on text + assistant codebooks")  # fmt: skip
+ck(
+    ratio_ok(lt_w, lt_1, A[..., 0].double())
+    and ratio_ok(la_w[:, :8], la_1[:, :8], A[..., 1].double()[:, None, :].expand(-1, 8, -1)),
+    "loss_step with train_word_spans: the word weights on text + assistant codebooks",
+)
 mut = LOSS_STEP_SRC.replace("asst_sample_weight=extra[0][..., 1:3].to(device) if train_word_spans else None,", "")
 assert mut != LOSS_STEP_SRC, "the launcher's loss_step does not pass asst_sample_weight"
 mt, _ = ls_grads(mut, (codes, mask, wt3))
@@ -552,7 +595,8 @@ for (row, side), _i in list(store.index.items())[:12]:
         f"row {row} {side}: 'beep' in the words, no lexicon word",
     )
 ck(n_ok == 12, "stored codes kept outside every hit, replaced inside", f"{n_ok}/12")
-ck(n_chk > 3 and n_tone == n_chk and n_lvl >= n_chk - 1, "the censored span decodes to a ~1 kHz tone at the word's level",
+ck(n_chk > 3 and n_tone == n_chk and n_lvl >= n_chk - 1, "the censored span decodes to a ~1 kHz tone at the word's "
+                                                         "level",
    f"tone {n_tone}/{n_chk}, level within 3 dB {n_lvl}/{n_chk}")  # fmt: skip
 
 
@@ -596,8 +640,10 @@ asst_s, user_s, _ = streams(it_s)
 ck(np.array_equal(asst_n, cen_a[:, :nf]) and np.array_equal(user_n, cu[:, :nf]),
    "non-swapped read: assistant = the censored stored assistant, user = the stored other channel")  # fmt: skip
 want_s = (cen_o[0] if cen_o is not None else cu)[:, :nf]
-ck(np.array_equal(asst_s, want_s) and np.array_equal(user_s, ca[:, :nf]),
-   "swapped read: assistant = the other channel (censored if it has hits), user = the stored assistant UNcensored")  # fmt: skip
+ck(
+    np.array_equal(asst_s, want_s) and np.array_equal(user_s, ca[:, :nf]),
+    "swapped read: assistant = the other channel (censored if it has hits), user = the stored assistant UNcensored",
+)
 beep_ids = set(tok.text_tok.encode("beep"))
 ck(beep_ids & set(it_n[0][0].tolist()) != set(), "the text row holds the 'beep' tokens")
 

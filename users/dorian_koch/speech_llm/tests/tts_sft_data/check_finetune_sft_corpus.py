@@ -29,7 +29,9 @@ import types
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "workers", "tts"))  # the TTS job's flat imports
+sys.path.insert(
+    0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "workers", "tts")
+)  # the TTS job's flat imports
 # the row writer's module imports the TTS packages (not in this venv); stubbed as check_tts_bounded does
 for _name in ("chatterbox_fast", "chatterbox_fast_mtl", "chatterbox", "chatterbox.tts_turbo"):
     _m = types.ModuleType(_name)
@@ -84,8 +86,12 @@ def sft_corpus(root, lengths_s):
             {"speaker": "assistant", "start_time": n_s - 0.5, "end_time": float(n_s), "text": "hello", "lang": "en",
              "interrupted": False},
         ]  # fmt: skip
-        p = {"id": str(i), "voices": {"assistant": os.path.join(spk_dir, "a.wav"), "user": os.path.join(spk_dir, "u.wav")},
-             "exaggeration": {"assistant": 0.5, "user": 0.5}, "kind": "q3"}  # fmt: skip
+        p = {
+            "id": str(i),
+            "voices": {"assistant": os.path.join(spk_dir, "a.wav"), "user": os.path.join(spk_dir, "u.wav")},
+            "exaggeration": {"assistant": 0.5, "user": 0.5},
+            "kind": "q3",
+        }
         rows.append(
             make_row(p, tracks, SR, turns, [], [], spk_dir, "t_", {"system_prompt": "be nice"}, ["system_prompt"])
         )
@@ -104,9 +110,20 @@ def haru_job(root, train_data, max_s):
     job.out_config = _P(os.path.join(root, f"config_{max_s}.yaml"))
     job.duration_sec, job.num_epochs, job.max_steps = 100, None, 300  # SpeechFinetune's default duration_sec
     job.audio_jitter_sec, job.lora_rank, job.seed = 0.0, 128, 0
-    job.hparams = {"voice_dir": _P(root), "lr": 1e-5, "warmup_steps": 30, "grad_accum": 8, "audio_weight": 1.0,
-                       "text_pad_weight": 0.3, "text_segment_gap": 0.2, "text_at": "start", "text_offset": -1, "lead_in_frames": 4,
-                       "max_s": float(max_s), "save_every": 50}  # fmt: skip
+    job.hparams = {
+        "voice_dir": _P(root),
+        "lr": 1e-5,
+        "warmup_steps": 30,
+        "grad_accum": 8,
+        "audio_weight": 1.0,
+        "text_pad_weight": 0.3,
+        "text_segment_gap": 0.2,
+        "text_at": "start",
+        "text_offset": -1,
+        "lead_in_frames": 4,
+        "max_s": float(max_s),
+        "save_every": 50,
+    }
     job.adapter = finetune.HARU_LIB_ADAPTER
     return job
 
@@ -166,7 +183,8 @@ def main():
         got = finetune.corpus_durations(c)
         steps = finetune.resolve_max_steps(train_data=_P(c), duration_sec=60, num_epochs=1, max_steps=1, batch_size=2)
         check(list(got) == [60.0, 33.5, 60.0] and steps == 2,
-              f"5. codes corpus read from duration_sec ({list(got)}; 1 epoch of 3 windows at batch 2 = 2 steps, got {steps})")  # fmt: skip
+              f"5. codes corpus read from duration_sec ({list(got)}; 1 epoch of 3 windows at batch 2 = 2 steps, got "
+              f"{steps})")  # fmt: skip
     except ValueError as e:
         check(False, f"5. codes corpus read from duration_sec: raised {str(e)[:90]}")
 

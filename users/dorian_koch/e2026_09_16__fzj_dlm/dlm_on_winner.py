@@ -252,14 +252,20 @@ def describe_bundles(jobs: List[Any]) -> None:
             cfg = item["returnn_config"]
             c = getattr(cfg, "config", {}) or {}
             fd = c.get("forward_data") or {}
-            desc = {k: fd.get(k) for k in ("class", "partition_epoch", "seq_ordering") if isinstance(fd, dict) and k in fd}
+            desc = {
+                k: fd.get(k) for k in ("class", "partition_epoch", "seq_ordering") if isinstance(fd, dict) and k in fd
+            }
             files = []
             if isinstance(fd, dict):
                 for k in ("corpus_file", "path", "files", "seq_list_file"):
                     if k in fd:
                         v = fd[k]
                         v = v if isinstance(v, (list, tuple)) else [v]
-                        files += [str(getattr(x, "path", x)).split("/")[-3:] and "/".join(str(getattr(x, "path", x)).split("/")[-3:]) for x in v][:3]
+                        files += [
+                            str(getattr(x, "path", x)).split("/")[-3:]
+                            and "/".join(str(getattr(x, "path", x)).split("/")[-3:])
+                            for x in v
+                        ][:3]
             print(f"   {key}: {desc} {files} random_seed={c.get('random_seed')}")
     print(f"total GPU forwards: {total}")
 

@@ -74,7 +74,8 @@ def main() -> int:
         return 1
 
     print(
-        f"PASS  all {checked} pending SpeechInference jobs with a LoRA overlay carry --lora_rank (full overlays skipped)"
+        f"PASS  all {checked} pending SpeechInference jobs with a LoRA overlay carry --lora_rank (full overlays "
+        "skipped)"
     )
 
     # Non-vacuous: the check must be able to FAIL. Build the spec the broken call site built and

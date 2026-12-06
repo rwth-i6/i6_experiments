@@ -53,8 +53,19 @@ def load_mtl(device: str = "cuda", t3: str = "v3"):
     from chatterbox.mtl_tts import ChatterboxMultilingualTTS, Conditionals
 
     t3_file = T3_FILES[t3]
-    ckpt = Path(snapshot_download(REPO, allow_patterns=["ve.pt", t3_file, "s3gen.pt", "grapheme_mtl_merged_expanded_v1.json",
-                                                        "conds.pt", "Cangjie5_TC.json"]))  # fmt: skip
+    ckpt = Path(
+        snapshot_download(
+            REPO,
+            allow_patterns=[
+                "ve.pt",
+                t3_file,
+                "s3gen.pt",
+                "grapheme_mtl_merged_expanded_v1.json",
+                "conds.pt",
+                "Cangjie5_TC.json",
+            ],
+        )
+    )
     ve = VoiceEncoder()
     ve.load_state_dict(torch.load(ckpt / "ve.pt", weights_only=True))
     ve.to(device).eval()

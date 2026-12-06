@@ -3,11 +3,13 @@
 Mechanism (``label_free_hash.py``): the ten label-carrying job classes hash their label-free view unless their old,
 label-keyed hash is one of the jobs on disk on 2026-10-13 (``label_hash_legacy.py``).
 
-  [1] UNIT, every class, built through sisyphus's own constructor: two jobs that differ ONLY in their labels are one job;
+  [1] UNIT, every class, built through sisyphus's own constructor: two jobs that differ ONLY in their labels are one
+  job;
       a different input path is a different job; the label-free hash differs from the label-keyed one; a job whose
       label-keyed hash is listed as legacy keeps it (and keeps hashing its labels). CAN FAIL: the same comparison with
       the label-keyed view (a mutant ``canon`` that keeps the labels) finds the rename. A legacy arm renamed
-      later (``RENAMED_RUNS``, the three short-named arms 2026-10-14) keeps its legacy hash, and moves without the entry.
+      later (``RENAMED_RUNS``, the three short-named arms 2026-10-14) keeps its legacy hash, and moves without the
+      entry.
   [2] REAL GRAPH (two child processes, ~3 min each, in parallel): the whole graph as declared, and the graph with every
       arm declared from 2026-10-13 on RENAMED (``RENAME``: the four user-text arms, the constant-LR arm, the T 1 RL arm
       and the eval suffixes) -> the multiset of (class, hash) is identical. The rename must have taken effect (output
@@ -17,8 +19,9 @@ label-keyed hash is one of the jobs on disk on 2026-10-13 (``label_hash_legacy.p
       FAIL (e.g. ``--mutant PersonaSelfPlay``: the renamed arms' self-play moves).
 
 Run from the setup root (~4 min, no GPU):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_label_free_hash.py
-    ... check_label_free_hash.py --mutant PersonaSelfPlay     # must FAIL
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_label_free_hash.py ...
+    check_label_free_hash.py --mutant PersonaSelfPlay     # must FAIL
 """
 
 import argparse

@@ -1,4 +1,5 @@
-"""Guard: the user-text targets are ALIGNED with the user's audio on every loader path (2026-10-12, ``knowledge_user_text``).
+"""Guard: the user-text targets are ALIGNED with the user's audio on every loader path (2026-10-12,
+``knowledge_user_text``).
 
 The user-text head's targets (the user's words, delayed 6 frames) must move
 with the USER AUDIO through every transform: the prompt lead-in, the build-time onset pull-up, the concatenation's
@@ -13,15 +14,17 @@ dBFS; speech runs bridged over < ``BRIDGE`` silent frames). For each target the 
 ``t - prompt - 6``:
   * TOKENS: every word-token target lies in user speech dilated by ``TOL`` frames (0 outside is the pass bar);
   * ONSETS: every word that follows an EPAD (a word after a pause, i.e. a segment's first word) has its onset frame
-    within ``TOL`` frames of the start of the VAD speech segment it falls in (or the nearest one); distribution reported.
+    within ``TOL`` frames of the start of the VAD speech segment it falls in (or the nearest one); distribution
+    reported.
 Paths: plain (knowledge mix, no concat), concat (ab2's ``knowledge_concat`` cfg, 2-4 dialogues, gaps + barge-ins),
 windowed (10 s window: rows cropped), swapped (``build_data_loader(swap_channels=True)``: the user is the stored
 assistant channel, its words ``alignments``). Also:
   * ASSISTANT ROW: the codes (text row included) and masks of the knowledge items are bit-identical with
     ``knowledge_user_text`` on and off (plain + concat);
   * KNOB OFF = THE OLD CODE: on the real ab2_usertext corpora (p4 + v6 + its concat meta, swap, stored user
-    augmentation, user_text_delay 6), ``build_knowledge_mix_loader`` without the knob yields batches bit-identical to the
-    pre-change ``train_data.py`` + ``knowledge_concat.py`` (full_duplex ``6c2a1dca``, loaded from git), concat and not.
+    augmentation, user_text_delay 6), ``build_knowledge_mix_loader`` without the knob yields batches bit-identical to
+    the pre-change ``train_data.py`` + ``knowledge_concat.py`` (full_duplex ``6c2a1dca``, loaded from git), concat and
+    not.
 ``--selftest``: three mutants must fail the alignment checks -- an off-by-lead-in shift (targets 25 frames = 2 s late),
 a concat splice that ignores the gap (the piece offset without ``gap_frames``), a swap that keeps the old column
 (``alignments_other`` on a swapped read).
@@ -53,8 +56,9 @@ import moshi_family.corpora.knowledge_concat as kcat  # noqa: E402
 import moshi_family.training.train_data_common as tdc  # noqa: E402
 from moshi_family.personaplex import train_data as td  # noqa: E402
 
-#: the fixture (codes + meta.npz); CHECK_UTA_FIXTURE=<dir> runs the same checks on another build of the same 20 rows, e.g.
-#: ``.../fixture_ctc`` (2026-10-13: user words by CTC forced alignment, ``ctc_user_words`` + ``knowledge_user_words``)
+#: the fixture (codes + meta.npz); CHECK_UTA_FIXTURE=<dir> runs the same checks on another build of the same 20 rows,
+#: e.g. ``.../fixture_ctc`` (2026-10-13: user words by CTC forced alignment, ``ctc_user_words`` +
+#: ``knowledge_user_words``)
 FX = os.environ.get("CHECK_UTA_FIXTURE", "/hpcwork/p0023999/tt201262/user_words/fixture")
 P4, V6, V6_META = (
     "output/persona_v4/p1_data",
@@ -423,7 +427,8 @@ def part_assistant_row():
         real_tgt = any(not bool((a[-1] == tdc.USER_TEXT_IGNORE).all()) for a in on)
         ign = all(bool((b[-1] == tdc.USER_TEXT_IGNORE).all()) for b in off)
         check(
-            f"r1 knob on vs off (concat={concat}): codes (assistant text row included) + masks bit-identical; on = real "
+            f"r1 knob on vs off (concat={concat}): codes (assistant text row included) + masks bit-identical; on = "
+            "real "
             "targets, off = all-IGNORE",
             same and real_tgt and ign,
         )

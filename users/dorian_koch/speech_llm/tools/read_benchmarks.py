@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Runs the setup root's ``read_benchmarks.py``, the one benchmark ledger (per-grader tables, ``spoke`` / ``acc|spoke``).
+"""Runs the setup root's ``read_benchmarks.py``, the one benchmark ledger (per-grader tables, ``spoke`` /
+``acc|spoke``).
 
 This used to be an older copy that read only the pre-grader flat layout and ranked tags across graders in one table.
 

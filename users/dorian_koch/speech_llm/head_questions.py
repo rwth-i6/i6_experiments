@@ -1,4 +1,5 @@
-"""Rung B's question file from a user-text head's own transcripts (2026-10-18, the CTC-head variant of the gap ladder)."""
+"""Rung B's question file from a user-text head's own transcripts (2026-10-18, the CTC-head variant of the gap
+ladder)."""
 
 from __future__ import annotations
 
@@ -74,7 +75,8 @@ class HeadTranscriptQuestions(Job):
         yield Task("run", mini_task=True)
 
     def run(self):
-        """Verify the declared hypotheses sha256, take the transcript of each question at ``step``/``pop`` (every gold index must have one), write the (optionally de-duplicated) questions plus length stats."""
+        """Verify the declared hypotheses sha256, take the transcript of each question at ``step``/``pop`` (every gold
+        index must have one), write the (optionally de-duplicated) questions plus length stats."""
         if self.hypotheses_sha256 is not None:
             got = file_sha256(self.hypotheses.get_path())
             if got != self.hypotheses_sha256:

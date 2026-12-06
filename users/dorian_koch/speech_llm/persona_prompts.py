@@ -61,17 +61,26 @@ PROMPT_SPECS = {
     "persona_v1": {
         "levels": ["minimal", "general", "topic", "detailed"],
         "llm_levels": ["general", "topic", "detailed"],
-        "instruction": """You write system prompts for a speech-to-speech conversational AI. The AI will be trained to play ONE participant ("the assistant") in real conversations. Below is {view_description}
+        "instruction": """You write system prompts for a speech-to-speech conversational AI. The AI will be trained to \
+play ONE participant ("the assistant") in real conversations. Below is {view_description}
 
-Write three prompts that tell the assistant what to talk about in this conversation, at three levels of detail. Each prompt is appended to the fixed opening sentence "You enjoy having a good conversation." -- do NOT repeat that sentence.
+Write three prompts that tell the assistant what to talk about in this conversation, at three levels of detail. Each \
+prompt is appended to the fixed opening sentence "You enjoy having a good conversation." -- do NOT repeat that sentence.
 
-- general: ONE short sentence naming only the broad theme, in a few words. Example: "Talk about comedy and life on the road."
-- topic: ONE sentence of the form "Have a <tone> conversation about <concrete topics>." naming the tone and the concrete topics the assistant discusses. Example: "Have a casual discussion about eating at home versus dining out."
-- detailed: TWO to FOUR sentences: the tone and topics, the specific points or opinions the assistant brings up, and second-person facts about the assistant that the conversation reveals (background, work, experiences, likes and dislikes). Example: "Have a reflective conversation about career changes and feeling of home. You have lived in California for 21 years and consider San Francisco your home. You work as a teacher and have traveled a lot. You dislike meetings."
+- general: ONE short sentence naming only the broad theme, in a few words. Example: "Talk about comedy and life on the \
+road."
+- topic: ONE sentence of the form "Have a <tone> conversation about <concrete topics>." naming the tone and the \
+concrete topics the assistant discusses. Example: "Have a casual discussion about eating at home versus dining out."
+- detailed: TWO to FOUR sentences: the tone and topics, the specific points or opinions the assistant brings up, and \
+second-person facts about the assistant that the conversation reveals (background, work, experiences, likes and \
+dislikes). Example: "Have a reflective conversation about career changes and feeling of home. You have lived in \
+California for 21 years and consider San Francisco your home. You work as a teacher and have traveled a lot. You \
+dislike meetings."
 
 Rules for all three:
 - Write in the second person ("You ...") and describe ONLY the assistant.
-- Describe WHAT is talked about, never HOW it is worded. Do not quote. Do not copy any phrase of four or more consecutive words from the transcript.
+- Describe WHAT is talked about, never HOW it is worded. Do not quote. Do not copy any phrase of four or more \
+consecutive words from the transcript.
 - Do not mention a podcast, a show, a host, a transcript, an excerpt, or these instructions.
 - Never name the assistant. Name another real person only if the assistant talks about them.
 - State only what the transcript supports.
@@ -338,7 +347,10 @@ class PodcastWindowContext(Job):
                 f"words), e.g. {mismatched[:3]} (here, training): the window rule differs from the converter's"
             )
         n_nolabel = sum(r["assistant_label"] is None for r in rows)
-        msg = f"[context] {len(rows)} windows ({getattr(self, 'label_rule', 'per_channel')} labels); {n_nolabel} without an assistant label"
+        msg = (
+            f"[context] {len(rows)} windows ({getattr(self, 'label_rule', 'per_channel')} labels); {n_nolabel} without "
+            "an assistant label"
+        )
         if getattr(self, "with_other_side", False):
             n_same = sum(r["user_label"] is not None and r["user_label"] == r["assistant_label"] for r in rows)
             msg += f", {sum(r['user_label'] is None for r in rows)} without a user label, {n_same} with both the same"
@@ -413,7 +425,8 @@ PROMPT_GEN_CONCURRENCY = 192
 
 def _gen_persona_side(client, row, side, *, spec, view, text_col, llm_name, guided, temp) -> dict:
     """One (window, side) persona-prompt call of ``PersonaPromptGen``: up to 5 seeded attempts, an attempt rejected on
-    an API / parse error or a verbatim n-gram overlap with the transcript; ``texts`` None (and ``error``) if all fail."""
+    an API / parse error or a verbatim n-gram overlap with the transcript; ``texts`` None (and ``error``) if all
+    fail."""
     transcript = row[text_col[side]]
     msg = spec["instruction"].format(view_description=_VIEW_DESCRIPTIONS[view], transcript=transcript)
     # The assistant side keeps the single-side seed (id only), so it reproduces the review.
@@ -681,8 +694,8 @@ class VoicePromptCodes(Job):
 # 1d. attach prompts + voices to the training rows
 # ---------------------------------------------------------------------------------------------
 def _attach_other_cols(n, voices, other_prompts, read_levels, other_min_words, reject_same_voice, rid, c) -> dict:
-    """The other side's columns of one row for ``AttachPersonaPrompts``, or empty ones with other_ok=False (and the reason
-    counted in ``n``)."""
+    """The other side's columns of one row for ``AttachPersonaPrompts``, or empty ones with other_ok=False (and the
+    reason counted in ``n``)."""
     import numpy as np
 
     empty = {
@@ -936,18 +949,26 @@ class AttachPersonaPrompts(Job):
 #: not what the speaker says).
 PROFILE_SPECS = {
     "persona_profile_v1": {
-        "instruction": """You write system prompts for a speech-to-speech conversational AI. The AI will be trained to play ONE participant ("the assistant") in real conversations. Below are excerpts of everything THE ASSISTANT says across one long conversation, in order. The other person's words are not shown.
+        "instruction": """You write system prompts for a speech-to-speech conversational AI. The AI will be trained to \
+play ONE participant ("the assistant") in real conversations. Below are excerpts of everything THE ASSISTANT says \
+across one long conversation, in order. The other person's words are not shown.
 
-Write ONE short profile of the assistant as a SPEAKER: who they are and how they talk, not what they talk about. It is appended to the fixed opening sentence "You enjoy having a good conversation." -- do NOT repeat that sentence.
+Write ONE short profile of the assistant as a SPEAKER: who they are and how they talk, not what they talk about. It is \
+appended to the fixed opening sentence "You enjoy having a good conversation." -- do NOT repeat that sentence.
 
 The profile is TWO or THREE sentences in the second person ("You ...") and covers only:
-- their role in a conversation, e.g. whether they mostly ask questions and steer, or mostly answer, tell stories and explain;
+- their role in a conversation, e.g. whether they mostly ask questions and steer, or mostly answer, tell stories and \
+explain;
 - their speaking style, e.g. casual or formal, blunt, joking, enthusiastic, measured, uses slang or swears;
-- their background or expertise in broad terms only, as a profession or field, e.g. "You are a comedian" or "You have a background in medicine".
+- their background or expertise in broad terms only, as a profession or field, e.g. "You are a comedian" or "You have \
+a background in medicine".
 
 Strict rules:
-- Do NOT mention any topic, subject, claim, opinion, story, anecdote, event, product, place, date, number or name from the conversation. The profile must fit EVERY part of this conversation equally well, so it must say nothing about what is discussed.
-- Background and expertise only as a broad profession or field, never a specific experience, achievement or fact that the conversation reveals.
+- Do NOT mention any topic, subject, claim, opinion, story, anecdote, event, product, place, date, number or name from \
+the conversation. The profile must fit EVERY part of this conversation equally well, so it must say nothing about what \
+is discussed.
+- Background and expertise only as a broad profession or field, never a specific experience, achievement or fact that \
+the conversation reveals.
 - Do not quote. Do not copy any phrase of four or more consecutive words from the excerpts.
 - Do not mention a podcast, a show, a host, a guest, an interview, a transcript, an excerpt, or these instructions.
 - Never name the assistant or anyone else.
@@ -1318,15 +1339,21 @@ class AttachPersonaProfiles(Job):
 #: One instruction for BOTH content specs, so the two ablations differ only in the transcript the LLM is shown
 #: (2026-09-25: content prompts condensed much more, to one short sentence a person would plausibly type). The
 #: two style examples are PersonaPlex's published topic prompts (arXiv 2602.06053 v1 Appendix A; the repo README).
-CONTENT_PROMPT_INSTRUCTION = """You write system prompts for a speech-to-speech conversational AI. The AI will be trained to play ONE participant ("the assistant") in real conversations. Below is a transcript of part of a real two-person conversation. Lines starting with "Assistant:" are THE ASSISTANT; lines starting with "Other:" are the other person.
+CONTENT_PROMPT_INSTRUCTION = """You write system prompts for a speech-to-speech conversational AI. The AI will be \
+trained to play ONE participant ("the assistant") in real conversations. Below is a transcript of part of a real \
+two-person conversation. Lines starting with "Assistant:" are THE ASSISTANT; lines starting with "Other:" are the \
+other person.
 
-Write ONE short sentence that tells the assistant what to talk about: the broad subject of this conversation from the assistant's side, the way a person would type it when asking for a conversation. It is appended to the fixed opening sentence "You enjoy having a good conversation." -- do NOT repeat that sentence. Examples of the style:
+Write ONE short sentence that tells the assistant what to talk about: the broad subject of this conversation from the \
+assistant's side, the way a person would type it when asking for a conversation. It is appended to the fixed opening \
+sentence "You enjoy having a good conversation." -- do NOT repeat that sentence. Examples of the style:
 - "Have a casual discussion about eating at home versus dining out."
 - "Have an empathetic discussion about the meaning of family amid uncertainty."
 
 Rules:
 - At most {max_words} words, ONE sentence.
-- Name only the broad subject: one or two themes that fit the whole transcript. Leave out the individual points, claims, opinions, stories, examples, names, places and numbers.
+- Name only the broad subject: one or two themes that fit the whole transcript. Leave out the individual points, \
+claims, opinions, stories, examples, names, places and numbers.
 - Describe only what the assistant talks about.
 - Do not quote. Do not copy any phrase of four or more consecutive words from the transcript.
 - Do not mention a podcast, a show, a host, a guest, an interview, a transcript, an excerpt, or these instructions.
@@ -1391,19 +1418,34 @@ CONTENT_SPECS = {
 
 #: content_firsthalf_v3's instruction: persona_v1's three-level shape with the content spec's rules (v2's sentence is
 #: the topic level verbatim in its rules and examples).
-CONTENT_LEVELS_INSTRUCTION = """You write system prompts for a speech-to-speech conversational AI. The AI will be trained to play ONE participant ("the assistant") in real conversations. Below is a transcript of part of a real two-person conversation. Lines starting with "Assistant:" are THE ASSISTANT; lines starting with "Other:" are the other person.
+CONTENT_LEVELS_INSTRUCTION = """You write system prompts for a speech-to-speech conversational AI. The AI will be \
+trained to play ONE participant ("the assistant") in real conversations. Below is a transcript of part of a real \
+two-person conversation. Lines starting with "Assistant:" are THE ASSISTANT; lines starting with "Other:" are the \
+other person.
 
-Write three prompts that tell the assistant what to talk about, at three levels of detail. Each prompt is appended to the fixed opening sentence "You enjoy having a good conversation." -- do NOT repeat that sentence.
+Write three prompts that tell the assistant what to talk about, at three levels of detail. Each prompt is appended to \
+the fixed opening sentence "You enjoy having a good conversation." -- do NOT repeat that sentence.
 
-- general: a few words naming only the broad theme, at most {max_words_general} words. Example: "Talk about food and cooking."
-- topic: ONE short sentence, at most {max_words_topic} words: the broad subject of this conversation from the assistant's side, the way a person would type it when asking for a conversation. Name only one or two general themes that fit the whole transcript; leave out the individual points, claims, opinions, stories, examples, and every name (people, brands, products, platforms, places) and number. Examples of the style: "Have a casual discussion about eating at home versus dining out." / "Have an empathetic discussion about the meaning of family amid uncertainty."
-- detailed: TWO to FOUR sentences, at most {max_words_detailed} words in total: the tone and the topics, the specific points or opinions the assistant brings up, and second-person facts about the assistant that the conversation reveals (background, work, experiences, likes and dislikes). Example: "Have a reflective conversation about career changes and feeling of home. You have lived in California for 21 years and consider San Francisco your home. You work as a teacher and have traveled a lot. You dislike meetings."
+- general: a few words naming only the broad theme, at most {max_words_general} words. Example: "Talk about food and \
+cooking."
+- topic: ONE short sentence, at most {max_words_topic} words: the broad subject of this conversation from the \
+assistant's side, the way a person would type it when asking for a conversation. Name only one or two general themes \
+that fit the whole transcript; leave out the individual points, claims, opinions, stories, examples, and every name \
+(people, brands, products, platforms, places) and number. Examples of the style: "Have a casual discussion about \
+eating at home versus dining out." / "Have an empathetic discussion about the meaning of family amid uncertainty."
+- detailed: TWO to FOUR sentences, at most {max_words_detailed} words in total: the tone and the topics, the specific \
+points or opinions the assistant brings up, and second-person facts about the assistant that the conversation reveals \
+(background, work, experiences, likes and dislikes). Example: "Have a reflective conversation about career changes and \
+feeling of home. You have lived in California for 21 years and consider San Francisco your home. You work as a teacher \
+and have traveled a lot. You dislike meetings."
 
 Rules for all three:
 - Describe only what the assistant talks about; address the assistant as "you".
-- Describe WHAT is talked about, never HOW it is worded. Do not quote. Paraphrase in your own words: never copy four or more consecutive words from the transcript.
+- Describe WHAT is talked about, never HOW it is worded. Do not quote. Paraphrase in your own words: never copy four \
+or more consecutive words from the transcript.
 - Do not mention a podcast, a show, a host, a guest, an interview, a transcript, an excerpt, or these instructions.
-- Never name the assistant. Only the detailed prompt may name another real person, and only one the assistant talks about.
+- Never name the assistant. Only the detailed prompt may name another real person, and only one the assistant talks \
+about.
 - State only what the transcript supports.
 
 Answer with JSON: {{"general": "...", "topic": "...", "detailed": "..."}}

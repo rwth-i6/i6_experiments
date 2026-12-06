@@ -58,7 +58,8 @@ import numpy as np  # noqa: E402
 import soundfile as sf  # noqa: E402
 import torch  # noqa: E402
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "model_parity"))  # check_ppx_batch_parity
+# check_ppx_batch_parity
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "model_parity"))
 import check_ppx_batch_parity as bp  # noqa: E402  (the tiny float64 PersonaPlex; sets float64 as the default dtype)
 from moshi_family.personaplex import engine  # noqa: E402
 
@@ -421,7 +422,8 @@ def check_d10(td: Path, mutant):
         ppi.PersonaPlexModel, ppi.run_pairs, sys.argv = saved
     gc.collect()
     check(len(used) == 2 and not used[0].parent.exists(),
-          f"4f D10: the --silence_user wavs exist while run_pairs runs and are removed after main ({used[0].parent.name})")  # fmt: skip
+          "4f D10: the --silence_user wavs exist while run_pairs runs and are removed after main "
+          f"({used[0].parent.name})")  # fmt: skip
 
     # MoshiRAG reference encoder work dir
     from moshi_family.moshirag import offline_inference as mri
@@ -503,8 +505,10 @@ def check_d12(mutant):
 
     def legacy(tokenizer, ids):
         size = tokenizer.get_piece_size()
-        return ["<pad>" if int(t) in tt.TEXT_SPECIAL_IDS or int(t) < 0 or int(t) >= size else tokenizer.id_to_piece(int(t))
-                for t in ids]  # fmt: skip
+        return [
+            "<pad>" if int(t) in tt.TEXT_SPECIAL_IDS or int(t) < 0 or int(t) >= size else tokenizer.id_to_piece(int(t))
+            for t in ids
+        ]
 
     if mutant == "d12_global":
         mutate(tt, "text_pieces", 'special = getattr(tokenizer, "text_special_ids", TEXT_SPECIAL_IDS)',

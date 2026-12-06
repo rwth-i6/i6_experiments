@@ -150,7 +150,8 @@ def main():
         print(f"[moshi-offline] {done}/{len(wavs)} clips done", flush=True)
 
     print(
-        f"[moshi-offline] finished {done} clips; {truncated} possibly truncated (non-silent in last {args.tail_check_s}s of the {args.capture_s}s capture)",
+        f"[moshi-offline] finished {done} clips; {truncated} possibly truncated (non-silent in last "
+        f"{args.tail_check_s}s of the {args.capture_s}s capture)",
         flush=True,
     )
 

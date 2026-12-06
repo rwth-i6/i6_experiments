@@ -1,12 +1,12 @@
 """Run every standalone guard (``check_*.py`` / ``test_*.py``) and report which pass, fail or time out.
 
-The guards live in seven places (``ROOTS``) and run in three kinds of interpreter; ``guards_manifest.json`` (next to this file) says
-for each guard how it runs:
+The guards live in seven places (``ROOTS``) and run in three kinds of interpreter; ``guards_manifest.json`` (next to
+this file) says for each guard how it runs:
 
-* ``env``: ``login`` = the login node's ``python3``; ``setup`` = the setup's ``.venv`` (``CUDA_HOME=/usr``); ``module`` =
-  the setup ``.venv`` with ``PYTHONPATH=recipe/speech_llm/full_duplex:recipe``, run as ``-m <its dotted path under full_duplex>``
-  (a file without a ``__main__`` block under pytest instead); ``venv:<name>`` = the ``CreateVenv.<name>`` job venv (a
-  packed one mounts itself), same ``PYTHONPATH``.
+* ``env``: ``login`` = the login node's ``python3``; ``setup`` = the setup's ``.venv`` (``CUDA_HOME=/usr``); ``module``
+  = the setup ``.venv`` with ``PYTHONPATH=recipe/speech_llm/full_duplex:recipe``, run as ``-m <its dotted path under
+  full_duplex>`` (a file without a ``__main__`` block under pytest instead); ``venv:<name>`` = the ``CreateVenv.<name>``
+  job venv (a packed one mounts itself), same ``PYTHONPATH``.
 * ``pythonpath``: (``setup``) put ``recipe/speech_llm/full_duplex:recipe`` on ``PYTHONPATH`` as the other envs do.
 * ``sisyphus``: (any non-login env) also put ``recipe/sisyphus`` on ``PYTHONPATH``, for a guard that imports recipe
   modules (``from sisyphus import tk``) without inserting the path itself.
@@ -196,7 +196,8 @@ def print_report(report: dict, path: str = "") -> None:
     cpu = sum(r["seconds"] for r in res)
     print(f"\nguard run {report['at']} on {report['host']}: wall {report['wall_s']:.0f}s, summed {cpu:.0f}s  {path}")
     print("  " + ", ".join(f"{k} {len(v)}" for k, v in sorted(by.items())) +
-          f", GPU skipped {len(report['skipped_gpu'])}, unlisted {len(report['unlisted'])}, missing {len(report['missing'])}")  # fmt: skip
+          f", GPU skipped {len(report['skipped_gpu'])}, unlisted {len(report['unlisted'])}, missing "
+          f"{len(report['missing'])}")  # fmt: skip
     for k in ("fail", "timeout", "error"):
         for r in by.get(k, []):
             last = [ln for ln in r["tail"].strip().splitlines() if ln.strip()][-1:] or [""]

@@ -39,9 +39,10 @@ class MixingDataset(CachedDataset2):
     They must not have the same sequence tags.
 
     Sequences are chosen based on a mixing factor.
-    With a mixing factor of 0.75, a minibatch should contain on average 25% of data from the left dataset and 75% from the right dataset.
-    The % is based on the size of the data, not the amount of sequences.
-    So even with a 50/50 split, it may be possible to have a minibatch with a single long sequence from the left dataset and many short sequences from the right dataset.
+    With a mixing factor of 0.75, a minibatch should contain on average 25% of data from the left dataset and 75% from
+    the right dataset. The % is based on the size of the data, not the amount of sequences.
+    So even with a 50/50 split, it may be possible to have a minibatch with a single long sequence from the left dataset
+    and many short sequences from the right dataset.
 
     Both datasets work in steplock, meaning that they are at the same epoch at all times.
     This means that, under some configurations, an epoch of one dataset may be seen many times.
@@ -50,7 +51,8 @@ class MixingDataset(CachedDataset2):
     # TODO i overcomplicated some things in the design of this,
     1. I hyper optimized for memory usage, which makes the code very messy
     2. Because of 1, this doesnt scale well at all inside a MultiProcDataset
-    3. This supports random access, but I had to hack some stuff together because apparently other Datasets don't support that?
+    3. This supports random access, but I had to hack some stuff together because apparently other Datasets don't
+       support that?
     """
 
     def __init__(
@@ -72,8 +74,8 @@ class MixingDataset(CachedDataset2):
         :param data_key: key for the mixing process, mixing considers the size of the data
         :param how_to_handle_end_of_data_from_one_dataset: (deprecated) what to do when one dataset is exhausted
             exception: raise an exception, this should practically never be used in training
-            wrap_around: wrap around to the beginning of the dataset that is exhausted. Terminate when both datasets have terminated at least once.
-            early_exit: end epoch when one dataset has been exhausted
+            wrap_around: wrap around to the beginning of the dataset that is exhausted. Terminate when both datasets
+            have terminated at least once. early_exit: end epoch when one dataset has been exhausted
             wait: not implemented here
         :param control_dataset: which dataset is used for i.e. `get_data_dtype`
         """
@@ -103,6 +105,11 @@ class MixingDataset(CachedDataset2):
         self._reset_params()
 
     def _reset_params(self):
+        """Size the epoch from both datasets' ``num_seqs`` and the mixing ratio, and reset the chooser state.
+
+        Sets ``total_num_seqs_upper_bound`` (padded): the epoch ends with the first dataset, or with the last one when
+        both wrap around. Call after the child datasets know their ``num_seqs``.
+        """
         assert not (0 < self.right_dataset.num_seqs < 10) and not (0 < self.left_dataset.num_seqs < 10), (
             "mixing can go wrong when one dataset has very few seqs"
         )
@@ -133,7 +140,8 @@ class MixingDataset(CachedDataset2):
 
         if self.total_num_seqs_upper_bound > 0:
             print(
-                f"MixingDataset init: {self.left_dataset.num_seqs} + {self.right_dataset.num_seqs}, upperbound={self.total_num_seqs_upper_bound}, mixingratio={self.mixing_ratio}",
+                f"MixingDataset init: {self.left_dataset.num_seqs} + {self.right_dataset.num_seqs}, "
+                f"upperbound={self.total_num_seqs_upper_bound}, mixingratio={self.mixing_ratio}",
                 file=log.v4,
             )
         else:
@@ -247,7 +255,9 @@ class MixingDataset(CachedDataset2):
                 c0 = self.chooser_childindices[0] / max(1, child_lens[0])
                 c1 = self.chooser_childindices[1] / max(1, child_lens[1])
                 print(
-                    f"MixingDataset: optimal mixing ratio = {(self.datalens[1] / c1) / max(1, self.datalens[0] / c0 + self.datalens[1] / c1)} (assuming uniform random distribution)",
+                    "MixingDataset: optimal mixing ratio = "
+                    f"{(self.datalens[1] / c1) / max(1, self.datalens[0] / c0 + self.datalens[1] / c1)} (assuming "
+                    "uniform random distribution)",
                     file=log.v4,
                 )
                 if self.how_to_handle_end_of_data[dataset_index] == "exception":
@@ -387,14 +397,20 @@ class MixingDataset(CachedDataset2):
     def _print_progress(self):
         if self.left_dataset.num_seqs > 0:
             print(
-                f"MixingDataset: Left dataset: {self.chooser_childindices[0]}/{self.left_dataset.num_seqs} ({self.chooser_childindices[0] / self.left_dataset.num_seqs * 100}%) exhausted={self.datasets_exhausted[0]}, avg_datalen={self.datalens[0] / max(1, self.chooser_childindices[0])}",
+                f"MixingDataset: Left dataset: {self.chooser_childindices[0]}/{self.left_dataset.num_seqs} "
+                f"({self.chooser_childindices[0] / self.left_dataset.num_seqs * 100}%) "
+                f"exhausted={self.datasets_exhausted[0]}, "
+                f"avg_datalen={self.datalens[0] / max(1, self.chooser_childindices[0])}",
                 file=log.v4,
             )
         else:
             print("MixingDataset: Left dataset: empty", file=log.v4)
         if self.right_dataset.num_seqs > 0:
             print(
-                f"MixingDataset: Right dataset: {self.chooser_childindices[1]}/{self.right_dataset.num_seqs} ({self.chooser_childindices[1] / self.right_dataset.num_seqs * 100}%) exhausted={self.datasets_exhausted[1]}, avg_datalen={self.datalens[1] / max(1, self.chooser_childindices[1])}",
+                f"MixingDataset: Right dataset: {self.chooser_childindices[1]}/{self.right_dataset.num_seqs} "
+                f"({self.chooser_childindices[1] / self.right_dataset.num_seqs * 100}%) "
+                f"exhausted={self.datasets_exhausted[1]}, "
+                f"avg_datalen={self.datalens[1] / max(1, self.chooser_childindices[1])}",
                 file=log.v4,
             )
         else:
@@ -452,12 +468,13 @@ class MixingDataset2(CachedDataset2):
     They must not share the same sequence tags. # TODO why?
 
     Sequences are chosen based on mixing factors. The docstring for __init__ explains how to set them correctly.
-    The % is based on the size of the data, not the amount of sequences. TODO it should be possible to change this behaviour
-    So even with a 50/50 split, it may be possible to get a minibatch with a single long sequence from the first dataset and many short sequences from the second dataset.
+    The % is based on the size of the data, not the amount of sequences. TODO it should be possible to change this
+    behaviour So even with a 50/50 split, it may be possible to get a minibatch with a single long sequence from the
+    first dataset and many short sequences from the second dataset.
 
     All datasets work in steplock, meaning that they are at the same epoch number at all times.
-    A logical conclusion of this is that either some datasets will not be fully used (skipped to next epoch before all data could be read),
-    or that the data from the other dataset is reused (index wraps around back to the beginning)
+    A logical conclusion of this is that either some datasets will not be fully used (skipped to next epoch before all
+    data could be read), or that the data from the other dataset is reused (index wraps around back to the beginning)
     This behaviour can be controlled via `how_to_handle_end_of_data`
     """
 
@@ -482,7 +499,8 @@ class MixingDataset2(CachedDataset2):
         :param how_to_handle_end_of_data: what to do when a child dataset is exhausted (reached the end of its epoch)
             exception: raise an exception (not very useful)
             wrap_around: wrap around to the beginning of the dataset that is exhausted.
-                If all datasets have this property, then the MixinDataset epoch ends when all child datasets have wrapped around at least once
+                If all datasets have this property, then the MixinDataset epoch ends when all child datasets have
+                wrapped around at least once
             early_exit: end MixingDataset epoch when this dataset has been exhausted
             wait: similar to wrap_around, but once exhausted no further seqs will be gathered from this dataset
                 (it will wait until all other datasets are done). If all datasets have this property,
@@ -591,7 +609,8 @@ class MixingDataset2(CachedDataset2):
         )  # TODO do we still need this assert?
 
         print(
-            f"MixingDataset init: {' + '.join([str(a) for a in self.child_ds_lens])}, _estimated_num_seqs={self._estimated_num_seqs}, mixingratios={self.mixing_ratios}",
+            f"MixingDataset init: {' + '.join([str(a) for a in self.child_ds_lens])}, "
+            f"_estimated_num_seqs={self._estimated_num_seqs}, mixingratios={self.mixing_ratios}",
             file=log.v4,
         )
 
@@ -711,8 +730,8 @@ class MixingDataset2(CachedDataset2):
                 c0 = self.chooser_childindices[0] / max(1, self.child_ds_lens[0])
                 c1 = self.chooser_childindices[1] / max(1, self.child_ds_lens[1])
                 print(
-                    f"MixingDataset: optimal mixing ratio = {(self.datalens[1] / c1) / max(1, self.datalens[0]/c0 + self.datalens[1]/c1)} (assuming uniform random distribution)",
-                    file=log.v4,
+                    f"MixingDataset: optimal mixing ratio = {(self.datalens[1] / c1) / max(1, self.datalens[0]/c0 +
+                    self.datalens[1]/c1)} (assuming uniform random distribution)", file=log.v4,
                 )
                 """
                 if self.how_to_handle_end_of_data[dataset_index] == "exception":
@@ -840,7 +859,10 @@ class MixingDataset2(CachedDataset2):
                 print(f"{prefix}: empty", file=log.v4)
             else:
                 print(
-                    f"{prefix}: {self.chooser_childindices[ds_idx]}/{self.child_ds_lens[ds_idx]} ({self.chooser_childindices[ds_idx] / self.child_ds_lens[ds_idx] * 100}%) exhausted={self.datasets_exhausted[ds_idx]}, avg_datalen={self.datalens[ds_idx] / max(1, self.chooser_childindices[ds_idx])}",
+                    f"{prefix}: {self.chooser_childindices[ds_idx]}/{self.child_ds_lens[ds_idx]} "
+                    f"({self.chooser_childindices[ds_idx] / self.child_ds_lens[ds_idx] * 100}%) "
+                    f"exhausted={self.datasets_exhausted[ds_idx]}, "
+                    f"avg_datalen={self.datalens[ds_idx] / max(1, self.chooser_childindices[ds_idx])}",
                     file=log.v4,
                 )
 

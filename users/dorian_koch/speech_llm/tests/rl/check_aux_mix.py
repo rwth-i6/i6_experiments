@@ -12,14 +12,15 @@ source and table row):
      ``train_rows``); the knowledge items are the knowledge items the TWO-way mix (no aux) draws, in order; the aux
      items are the head of ``row_item_stream(aux, seed=[0, AUX_STREAM_TAG], rows=aux_rows)`` and all lie in
      ``aux_rows``. CAN FAIL: the aux order vs a stream seeded like the primary (seed 0) differs.
-  3. RESUME. ``skip_batches=7`` yields, slot for slot, the same (source, row) as batches 7.. of the fresh loader (per-item
-     draws are not replayed on resume, as in the two-way mix).
+  3. RESUME. ``skip_batches=7`` yields, slot for slot, the same (source, row) as batches 7.. of the fresh loader
+     (per-item draws are not replayed on resume, as in the two-way mix).
   4. REFUSALS. aux_share without aux_path, share + aux_share >= 1, and aux with train_row_weights raise.
   5. RENDER + LAUNCHER. ``finetune`` renders aux_data / aux_share / aux_train_rows only when set and refuses them
      without knowledge_data; the launcher reads the three keys (``check_launcher_config_reads`` covers the reads).
 
-Fixtures: primary = p4's corpus (persona_v4/p1_data) with a seeded 20k-row subset, aux = p3's corpus (persona_v3/p1_data,
-same schema as the Open Yap attach output) with a seeded 5k-row subset, knowledge = the v6 codes (no concat).
+Fixtures: primary = p4's corpus (persona_v4/p1_data) with a seeded 20k-row subset, aux = p3's corpus
+(persona_v3/p1_data, same schema as the Open Yap attach output) with a seeded 5k-row subset, knowledge = the v6 codes
+(no concat).
 
 moshi_family venv, CPU, ~3 min (setup root):
     ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd <setup> && HF_HUB_OFFLINE=1 python \\

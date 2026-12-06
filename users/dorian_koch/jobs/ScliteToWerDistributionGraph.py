@@ -414,7 +414,8 @@ class CompareTwoScliteWerDistributions(Job):
 
         if self.ignore_perfect_seqs:
             print(
-                f"Ignored {num_wers_ignored} (of {len(all_vals[0].keys())}) because they were perfect and ignore_perfect_seqs=True"
+                f"Ignored {num_wers_ignored} (of {len(all_vals[0].keys())}) because they were perfect and "
+                "ignore_perfect_seqs=True"
             )
 
         values_diff = []  # (value, weight)

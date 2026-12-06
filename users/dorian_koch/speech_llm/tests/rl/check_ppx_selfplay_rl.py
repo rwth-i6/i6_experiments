@@ -1,6 +1,6 @@
-"""Guard: self-play GRPO on PersonaPlex (``rl.rollouts.ppx_selfplay`` + ``rl.rewards.selfplay_reward``) samples the conversations the
-self-play benchmark samples, scores them under the distribution it sampled from, and routes each side's update to that
-side's policy.
+"""Guard: self-play GRPO on PersonaPlex (``rl.rollouts.ppx_selfplay`` + ``rl.rewards.selfplay_reward``) samples the
+conversations the self-play benchmark samples, scores them under the distribution it sampled from, and routes each
+side's update to that side's policy.
 
 Through the REAL ``PpxSelfPlayGenerator`` on tiny random PersonaPlex LMs (real LMModel + LMGen, float64, stub Mimi,
 a stub tokenizer through the real ``encode_system_prompt``), conversations whose two sides have prompts of DIFFERENT
@@ -26,12 +26,12 @@ lengths (and different lengths across rows):
      linearly to the end length; the probe gets the end length; ``seek`` resumes at the same draw.
   6. EARLY STOP (``stop_silent_s``, 2026-10-26; per conversation 2026-10-27). All-silent calls stop early, rows cut
      there keep log-prob parity, the probe runs the whole slot; each conversation ends at its own stop (``conversation_
-     stops``), and inside a scenario a stopped row's targets after its end are PAD and it trains nothing there (tokens nor PAD
-     weight) while the others run on. CAN FAIL: stop off, or speech, -> no stop; the old call-wide rule ->
+     stops``), and inside a scenario a stopped row's targets after its end are PAD and it trains nothing there (tokens
+     nor PAD weight) while the others run on. CAN FAIL: stop off, or speech, -> no stop; the old call-wide rule ->
      conversations end late; the post-end padding dropped, or the own-end cutoff dropped (each caught on its own).
-  7. WEB CHANNEL (``partner["web"]``, ``rl.rollouts.web_channel``). On codes a 160 ms delay: what each side's LMGen is fed at
-     step t == its partner's output of t - 3 (none: t - 1); the probe hears as before. CAN FAIL: the codes channel
-     unset -> not delayed.
+  7. WEB CHANNEL (``partner["web"]``, ``rl.rollouts.web_channel``). On codes a 160 ms delay: what each side's LMGen is
+     fed at step t == its partner's output of t - 3 (none: t - 1); the probe hears as before. CAN FAIL: the codes
+     channel unset -> not delayed.
   8. OVERLAPPED ROUND TRIP (the web spec's ``overlap``, rl_v2.md "Overlapped channel"). With a Mimi round trip and a
      waveform web channel (libopus, NS, gain, delay, loss), ``overlap`` gives exactly the rollout of the plain round
      trip fed each side's output one frame late (a silent inactive frame first): every step's LMGen input, the
@@ -178,10 +178,13 @@ def reference(models_ab, convs, n_frames):
     with quiet():
         ((ca, ta), (cb, tb)), _ = sp.converse_batched(
             *models_ab,
-            voices_a=[c["voices"][0] for c in convs], texts_a=[encode_system_prompt(tok, c["prompts"][0]) or [] for c in convs],
-            voices_b=[c["voices"][1] for c in convs], texts_b=[encode_system_prompt(tok, c["prompts"][1]) or [] for c in convs],
-            n_frames=n_frames, silence_frames=SIL,
-        )  # fmt: skip
+            voices_a=[c["voices"][0] for c in convs],
+            texts_a=[encode_system_prompt(tok, c["prompts"][0]) or [] for c in convs],
+            voices_b=[c["voices"][1] for c in convs],
+            texts_b=[encode_system_prompt(tok, c["prompts"][1]) or [] for c in convs],
+            n_frames=n_frames,
+            silence_frames=SIL,
+        )
     return (ca, ta), (cb, tb)
 
 
@@ -264,7 +267,9 @@ def check_logprob():
         import moshi_family.rl.rollouts.ppx_selfplay as mod
 
         orig = mod.PpxSelfPlayGenerator._batch
-        assert "_batch" not in mod.PpxSelfPlayGenerator.__dict__, "the driver (rl.rollouts.selfplay_rollouts) owns _batch"
+        assert "_batch" not in mod.PpxSelfPlayGenerator.__dict__, (
+            "the driver (rl.rollouts.selfplay_rollouts) owns _batch"
+        )
         keep = []
 
         def _batch(self, seg, side, conv, rows, ends=None, score=True):
@@ -377,11 +382,16 @@ def _bound(body):
 
 
 def _try_branches_cover(src, needed):
-    """EVERY import path of the file binds ``needed``: each ``try`` that holds a ``dialogue_text`` import must bind all of
-    them in its body AND in each ``except`` handler (a branch binding fewer, or nothing, fails: the manager env takes
+    """EVERY import path of the file binds ``needed``: each ``try`` that holds a ``dialogue_text`` import must bind all
+    of them in its body AND in each ``except`` handler (a branch binding fewer, or nothing, fails: the manager env takes
     the handler); a file without such a ``try`` must bind them at module level. At least one import path must exist."""
     tree = ast.parse(src)
-    tries = [t for t in ast.walk(tree) if isinstance(t, ast.Try) and any(_is_dialogue_import(n) for b in [t.body, *[h.body for h in t.handlers]] for n in b)]
+    tries = [
+        t
+        for t in ast.walk(tree)
+        if isinstance(t, ast.Try)
+        and any(_is_dialogue_import(n) for b in [t.body, *[h.body for h in t.handlers]] for n in b)
+    ]
     if not tries:
         return needed <= _bound(tree.body)
     return all(needed <= _bound(b) for t in tries for b in [t.body, *[h.body for h in t.handlers]])
@@ -407,9 +417,17 @@ def _i6_namespace(judge_src=None, bench_src=None):
         src = _read(os.path.join(I6, fname))
         tree = ast.parse(src)
         for node in tree.body:
-            tgt = node.name if isinstance(node, ast.FunctionDef) else (
-                node.targets[0].id if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) else
-                node.target.id if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) else None)  # fmt: skip
+            tgt = (
+                node.name
+                if isinstance(node, ast.FunctionDef)
+                else (
+                    node.targets[0].id
+                    if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
+                    else node.target.id
+                    if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+                    else None
+                )
+            )
             if tgt in names:
                 exec(compile(ast.Module([node], []), fname, "exec"), ns)
     return ns
@@ -427,8 +445,12 @@ class StubJudge(SelfPlayJudgeReward):
         h = sum(map(ord, transcript))
         sc = {"adherence_a": 1 + h % 5, "adherence_b": 1 + (h // 5) % 5, "coherence": 1 + (h // 25) % 5,
               "responsiveness": 1 + (h // 125) % 5}  # fmt: skip
-        return {"judged": {m: {"score": v, "reason": "r"} for m, v in sc.items()}, "judge_raw": "{}", "judge_retries": 0,
-                "error": ""}  # fmt: skip
+        return {
+            "judged": {m: {"score": v, "reason": "r"} for m, v in sc.items()},
+            "judge_raw": "{}",
+            "judge_retries": 0,
+            "error": "",
+        }
 
 
 def check_dialogue_imports():
@@ -444,7 +466,9 @@ def check_dialogue_imports():
           _try_branches_cover(bench_src, need_b))  # fmt: skip
     check("selfplay_reward binds all three in the try body AND in the ImportError handler",
           _try_branches_cover(reward_src, need_r))  # fmt: skip
-    handler = [ln for ln in reward_src.splitlines(keepends=True) if "from speech_llm.full_duplex.dialogue_text import" in ln]
+    handler = [
+        ln for ln in reward_src.splitlines(keepends=True) if "from speech_llm.full_duplex.dialogue_text import" in ln
+    ]
     assert len(handler) == 2, "mutation anchor moved in selfplay_reward.py (the handler's two imports)"
     dropped = reward_src
     for ln in handler:
@@ -453,11 +477,26 @@ def check_dialogue_imports():
           not _try_branches_cover(dropped, need_r))  # fmt: skip
     one = reward_src.replace(handler[0], "    pass\n", 1)
     check("CAN FAIL: a handler binding only some of the names is caught", not _try_branches_cover(one, need_r))
-    check("CAN FAIL: selfplay_judge importing only EMPTY_TRANSCRIPT is caught",
-          not _try_branches_cover(judge_src.replace("import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT, two_sided_transcript", "import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT"), need_j))  # fmt: skip
-    check("CAN FAIL: selfplay_bench without the parser import is caught",
-          not _try_branches_cover(bench_src.replace("import parse_judge_reply as parse_reply", "import EMPTY_TRANSCRIPT"), need_b))  # fmt: skip
-    dropped = judge_src.replace("import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT, two_sided_transcript", "import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT")
+    check(
+        "CAN FAIL: selfplay_judge importing only EMPTY_TRANSCRIPT is caught",
+        not _try_branches_cover(
+            judge_src.replace(
+                "import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT, two_sided_transcript",
+                "import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT",
+            ),
+            need_j,
+        ),
+    )
+    check(
+        "CAN FAIL: selfplay_bench without the parser import is caught",
+        not _try_branches_cover(
+            bench_src.replace("import parse_judge_reply as parse_reply", "import EMPTY_TRANSCRIPT"), need_b
+        ),
+    )
+    dropped = judge_src.replace(
+        "import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT, two_sided_transcript",
+        "import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT",
+    )
     assert dropped != judge_src, "mutation anchor moved in selfplay_judge.py"
     try:
         _i6_namespace(judge_src=dropped)
@@ -467,8 +506,12 @@ def check_dialogue_imports():
     check("CAN FAIL: selfplay_judge without two_sided_transcript in its dialogue_text import is caught", caught)
     dropped = bench_src.replace("import parse_judge_reply as parse_reply", "import EMPTY_TRANSCRIPT")
     assert dropped != bench_src, "mutation anchor moved in selfplay_bench.py"
-    check("CAN FAIL: selfplay_bench without the parse_reply import is caught", "parse_reply" not in _dialogue_bindings(dropped))
-    dropped = reward_src.replace("    from dialogue_text import parse_judge_reply as parse_reply  # noqa: F401  (re-exported)\n", "")
+    check(
+        "CAN FAIL: selfplay_bench without the parse_reply import is caught",
+        "parse_reply" not in _dialogue_bindings(dropped),
+    )
+    dropped = reward_src.replace("    from dialogue_text import parse_judge_reply as parse_reply  # noqa: F401  "
+                                 "(re-exported)\n", "")
     assert dropped != reward_src, "mutation anchor moved in selfplay_reward.py"
     check("CAN FAIL: selfplay_reward missing parse_reply in one branch is caught",
           not _try_branches_cover(dropped, {"EMPTY_TRANSCRIPT", "two_sided_transcript", "parse_reply"}))  # fmt: skip
@@ -477,8 +520,12 @@ def check_dialogue_imports():
 def check_reward(gen, batches):
     check_dialogue_imports()
     ns = _i6_namespace()
-    rubric = {"text": ns["SPJ2_RUBRICS"]["spj2_judge_v1"], "schema": ns["SPJ2_JSON_SCHEMA"], "metrics": list(ns["SPJ2_METRICS"]),
-              "reason_chars": ns["SPJ2_REASON_CHARS"]}  # fmt: skip
+    rubric = {
+        "text": ns["SPJ2_RUBRICS"]["spj2_judge_v1"],
+        "schema": ns["SPJ2_JSON_SCHEMA"],
+        "metrics": list(ns["SPJ2_METRICS"]),
+        "reason_chars": ns["SPJ2_REASON_CHARS"],
+    }
     # copies == originals
     wa = [
         {"text": "hello", "start": 0.2, "end": 0.5},
@@ -579,8 +626,11 @@ def check_source():
         lens = [s.meta["conversation_s"] for s in draws]
         step_const = all(len(set(lens[i : i + 4])) == 1 for i in range(0, 44, 4))
         check("source: A then B of one scenario per two draws", pairs_ok)
-        check("source: length constant within a step, 20 -> 60 s, capped",
-              step_const and lens[0] == 20.0 and lens[40] == 60.0 and lens[20] == 40.0 and max(lens) == 60.0, str(lens[::4]))  # fmt: skip
+        check(
+            "source: length constant within a step, 20 -> 60 s, capped",
+            step_const and lens[0] == 20.0 and lens[40] == 60.0 and lens[20] == 40.0 and max(lens) == 60.0,
+            str(lens[::4]),
+        )
         check("source: probe at the end length", all(s.meta["conversation_s"] == 60.0 for s in src.probe_segments()))
         src2 = ps.SelfPlayScenarioSource(man, length=(20.0, 60.0, 40), draws_per_step=4, log=lambda *_: None)
         src2.seek(20)
@@ -610,7 +660,9 @@ def check_early_stop():
         if all_silent:
             ps.TEXT_SPECIAL_IDS = frozenset(range(KW["text_card"] + 8))
         orig, keep = ps.PpxSelfPlayGenerator._batch, []
-        assert "_batch" not in ps.PpxSelfPlayGenerator.__dict__, "the driver (rl.rollouts.selfplay_rollouts) owns _batch"
+        assert "_batch" not in ps.PpxSelfPlayGenerator.__dict__, (
+            "the driver (rl.rollouts.selfplay_rollouts) owns _batch"
+        )
 
         def _batch(self, seg, side, conv, rows, ends=None, score=True):
             b = orig(self, seg, side, conv, rows, ends, score)
@@ -733,23 +785,27 @@ def check_early_stop():
     cm = [r.conv for b in b_min for r in b.rollouts]
     check("early stop minimum: none stops before stop_min_s", all(c["stopped"] and c["dur"] >= 3.0 - 1e-9 for c in cm),
           f"dur {sorted({round(c['dur'], 2) for c in cm})}")  # fmt: skip
-    got = ps.conversation_stops(lw, torch.tensor([0, 0, 9]), torch.tensor([20, 20, 20]), torch.tensor([20, 20, 20]), 10, 2,
-                                min_frames=12)  # fmt: skip
+    got = ps.conversation_stops(
+        lw, torch.tensor([0, 0, 9]), torch.tensor([20, 20, 20]), torch.tensor([20, 20, 20]), 10, 2, min_frames=12
+    )
     check("early stop minimum: the rule waits for it", got.tolist() == [20, 20, 20], got.tolist())
     infos = [r.info for b in b_min for r in b.rollouts]
     check("early stop metrics: per rollout stopped / conv_s, per batch stop_s_mean / call_s",
           all(i["stopped"] and i["conv_s"] >= 3.0 for i in infos)
           and all(b.stats["stop_s_mean"] >= 3.0 and b.stats["call_s"] < slot for b in b_min),
           sorted({(round(b.stats["stop_s_mean"], 2), round(b.stats["call_s"], 2)) for b in b_min}))  # fmt: skip
-    check("early stop per conversation: the batch reports the share", all(b.stats["stopped_early"] == 0.5 for b in b_mix),
-          sorted({b.stats["stopped_early"] for b in b_mix}))  # fmt: skip
+    check(
+        "early stop per conversation: the batch reports the share",
+        all(b.stats["stopped_early"] == 0.5 for b in b_mix),
+        sorted({b.stats["stopped_early"] for b in b_mix}),
+    )
 
 
 # ---- 7. web channel ------------------------------------------------------------------------------------------------
 def check_web():
-    """``partner["web"]`` (``rl.rollouts.web_channel``) on codes (no round trip): a 160 ms delay makes what each side's LMGen is
-    fed at step t its partner's output of step t - 1 - 2 (without it: t - 1); the probe hears as before. CAN FAIL: the
-    generator's codes channel unset. (The round trip's channel: ``test_web_channel``.)"""
+    """``partner["web"]`` (``rl.rollouts.web_channel``) on codes (no round trip): a 160 ms delay makes what each side's
+    LMGen is fed at step t its partner's output of step t - 1 - 2 (without it: t - 1); the probe hears as before. CAN
+    FAIL: the generator's codes channel unset. (The round trip's channel: ``test_web_channel``.)"""
     segs = scenario_pairs()
 
     def run(partner, mask_enabled=True, drop_codes=False):
@@ -769,7 +825,9 @@ def check_web():
             return _orig(heard)
 
         p.lm_gen.step = step
-        convs = [{"prompts": a.meta["prompts"], "voices": a.meta["voices"]} for a, _ in gen._pairs(segs) for _ in range(2)]
+        convs = [
+            {"prompts": a.meta["prompts"], "voices": a.meta["voices"]} for a, _ in gen._pairs(segs) for _ in range(2)
+        ]
         o = gen._run(convs, round(CONV_S * FR))
         return o, fed
 
@@ -817,9 +875,14 @@ def check_overlap():
         m = make_model(sampling=True)
         m.mimi = RoundMimi()
         with quiet():
-            gen = ps.PpxSelfPlayGenerator([m], num_samples=2, convs_per_call=6, conversation_s=CONV_S,
-                                          decode_audio=True,
-                                          partner={"mimi_roundtrip": True, "web": {**web, "overlap": overlap}})  # fmt: skip
+            gen = ps.PpxSelfPlayGenerator(
+                [m],
+                num_samples=2,
+                convs_per_call=6,
+                conversation_s=CONV_S,
+                decode_audio=True,
+                partner={"mimi_roundtrip": True, "web": {**web, "overlap": overlap}},
+            )
         gen._group, gen.mask_enabled = 2, mask_enabled
         fed = []
         p = gen.players[0]
@@ -827,8 +890,11 @@ def check_overlap():
         from moshi_family.utils import compile as CP
 
         scope = []  # the graph capture mode's scope at every step (thread_local while the channel's worker runs)
-        p.lm_gen.step = lambda heard, _o=orig: (fed.append(heard.detach().clone()), scope.append(int(CP.thread_local_capture_active())),
-                                                _o(heard))[2]  # fmt: skip
+        p.lm_gen.step = lambda heard, _o=orig: (
+            fed.append(heard.detach().clone()),
+            scope.append(int(CP.thread_local_capture_active())),
+            _o(heard),
+        )[2]
         pc = gen.partner
         if shifted:  # the reference: the plain channel, one frame more, fed (silence, inactive) then each output late
             o_start, o_step, buf = pc.start, pc.step, {}
@@ -855,7 +921,9 @@ def check_overlap():
                 return o_stats(*x)
 
             pc.start, pc.step, pc.stats = start, step, stats
-        convs = [{"prompts": a.meta["prompts"], "voices": a.meta["voices"]} for a, _ in gen._pairs(segs) for _ in range(2)]
+        convs = [
+            {"prompts": a.meta["prompts"], "voices": a.meta["voices"]} for a, _ in gen._pairs(segs) for _ in range(2)
+        ]
         o = gen._run(convs, round(CONV_S * FR))
         o["capture_scope"] = sorted(set(scope))
         return o, fed, pc
@@ -875,7 +943,8 @@ def check_overlap():
     late = not all(torch.equal(a, b) for a, b in zip(f1, run(False)[1]))
     check("overlap == plain round trip fed one frame late: LMGen inputs, rows, stored audio, web stats",
           fed and rows and pcm and same_stats and late and n > 0,
-          f"({len(f1)} steps: fed {fed}, rows {rows} {keys}, audio {pcm}, stats {same_stats}, differs from plain {late})")
+          f"({len(f1)} steps: fed {fed}, rows {rows} {keys}, audio {pcm}, stats {same_stats}, differs from plain "
+          f"{late})")
     probe = all(torch.equal(a, b) for a, b in zip(run(True, mask_enabled=False)[1], run(False, mask_enabled=False)[1]))
     check("overlap: the probe hears the plain channel", probe)
     with source_mutant(PartnerChannel, "_submit", "if self._primed:", "if True:"):

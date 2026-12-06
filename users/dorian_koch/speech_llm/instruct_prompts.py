@@ -20,7 +20,8 @@ kept/dropped examples go to ``examples.jsonl``.
 Multi-turn threads (2026-10-11): ``LoadInstructThreads`` (oasst2 rank-0 paths with 2-3 user turns) ->
 ``InstructThreadPrep`` (one LLM call per THREAD: keep only threads whose follow-ups make sense after any reasonable
 reply; every turn rewritten as speech with its own reference) -> the same TTS. One row per user turn, a thread's turns
-consecutive, plus ``thread_id`` / ``turn`` / ``n_turns`` (``moshi_family.rl.data.knowledge_segments.InstructThreadSource``).
+consecutive, plus ``thread_id`` / ``turn`` / ``n_turns``
+(``moshi_family.rl.data.knowledge_segments.InstructThreadSource``).
 """
 
 from __future__ import annotations
@@ -64,7 +65,8 @@ def rule_drop(question: str, reference: str) -> str | None:
 
 def oasst_first_turns(rows) -> list[dict]:
     """oasst2 message rows -> ``[{"id", "question", "answer"}]``: each English tree's first user turn and its best
-    assistant reply (rank 0; an unranked single reply counts as rank 0). Deleted or review-failed messages are skipped."""
+    assistant reply (rank 0; an unranked single reply counts as rank 0). Deleted or review-failed messages are
+    skipped."""
     ok = [r for r in rows if not r.get("deleted") and r.get("review_result") is not False]
     prompts = {
         r["message_id"]: r for r in ok if r["role"] == "prompter" and r["parent_id"] is None and r["lang"] == "en"

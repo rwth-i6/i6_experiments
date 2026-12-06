@@ -432,7 +432,8 @@ class PlotAttentionWeightsJobV2(Job):
         center_positions,
         upsampling_factor,
     ):
-        """Draw one subplot (weights, ticks, segment/centre markers, its own colorbar if unbounded); returns the image."""
+        """Draw one subplot (weights, ticks, segment/centre markers, its own colorbar if unbounded); returns the
+        image."""
         mat = ax.matshow(
             att_weights,
             cmap=plt.cm.get_cmap("Greys") if self.plot_w_color_gradient else plt.cm.get_cmap("Blues"),

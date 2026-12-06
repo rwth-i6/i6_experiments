@@ -150,10 +150,13 @@ off = td.build_data_loader(JRE, tok, batch_size=B1, seed=0, infinite=False, item
 b_on = [next(on) for _ in range(N1)]
 b_off = [next(off) for _ in range(N1)]
 ck(
-    all(len(x) == 3 and len(y) == 2 and torch.equal(x[0], y[0]) and torch.equal(x[1], y[1]) for x, y in zip(b_on, b_off))
-    and [m["row"] for m in m_on] == [m["row"] for m in m_off] and [m["swap"] for m in m_on] == [m["swap"] for m in m_off],
+    all(
+        len(x) == 3 and len(y) == 2 and torch.equal(x[0], y[0]) and torch.equal(x[1], y[1]) for x, y in zip(b_on, b_off)
+    )
+    and [m["row"] for m in m_on] == [m["row"] for m in m_off]
+    and [m["swap"] for m in m_on] == [m["swap"] for m in m_off],
     "codes + masks + rows + swap draws identical with and without the weights, item for item",
-)  # fmt: skip
+)
 e, n_down, n_one = weight_errors(b_on, m_on, B1)
 ck(e == 0 and n_down > 0 and n_one > 0, "third tensor = 1 on the prompt, the row's weight on its dialogue frames",
    f"{N1} items: {n_down} at {WT}, {n_one} at 1, {sum(m['swap'] for m in m_on)} swapped")  # fmt: skip
@@ -174,8 +177,19 @@ concat = {"barge_lead_sec": [0.2, 0.8], "barge_min_answer_sec": 0.5, "barge_prob
 
 
 def mix(meta, w):
-    it = td.build_knowledge_mix_loader(JRE, KNOW, tok, batch_size=B3, share=0.3, seed=0, knowledge_meta=META,
-                                       knowledge_concat=concat, item_meta=meta, train_row_weights=w, **knobs)  # fmt: skip
+    it = td.build_knowledge_mix_loader(
+        JRE,
+        KNOW,
+        tok,
+        batch_size=B3,
+        share=0.3,
+        seed=0,
+        knowledge_meta=META,
+        knowledge_concat=concat,
+        item_meta=meta,
+        train_row_weights=w,
+        **knobs,
+    )
     return [next(it) for _ in range(N3)]
 
 
@@ -254,8 +268,11 @@ gt_1, ga_1, l_1, _ = grads(None)
 for name, gw, g1 in (("text", gt_w, gt_1), ("assistant cb 0-7", ga_w[:, :8], ga_1[:, :8]),
                      ("user cb 8-15", ga_w[:, 8:], ga_1[:, 8:])):  # fmt: skip
     (lo0, hi0), (lo1, hi1) = ratios(gw.reshape(Bn, -1), g1.reshape(Bn, -1))
-    ck(near(lo0, WT) and near(hi0, WT) and near(lo1, 1.0) and near(hi1, 1.0),
-       f"{name}: x{WT} on the weighted row, x1 on the other", f"[{lo0:.7f}, {hi0:.7f}] / [{lo1:.7f}, {hi1:.7f}]")  # fmt: skip
+    ck(
+        near(lo0, WT) and near(hi0, WT) and near(lo1, 1.0) and near(hi1, 1.0),
+        f"{name}: x{WT} on the weighted row, x1 on the other",
+        f"[{lo0:.7f}, {hi0:.7f}] / [{lo1:.7f}, {hi1:.7f}]",
+    )
 _, _, l_all, _ = grads(torch.full((Bn, T), WT))
 ck(near(float(l_all), WT * float(l_1)), f"a batch of all-{WT} rows: {WT} x the loss (numerator only)",
    f"{float(l_all):.6f} vs {WT * float(l_1):.6f}")  # fmt: skip
@@ -354,8 +371,15 @@ ck(
     torch.equal(l_new, l_old) and c_new == c_old,
     "weight None: loss + every component bit-identical to the pre-change code",
 )
-l_one, _ = tdc.duplex_ce_loss(o, codes, mask, dep_q=16, weights=CEW, frames=tdc.FrameWeights(sample_frame_weight=torch.ones(Bn, T)),
-                              return_components=True)  # fmt: skip
+l_one, _ = tdc.duplex_ce_loss(
+    o,
+    codes,
+    mask,
+    dep_q=16,
+    weights=CEW,
+    frames=tdc.FrameWeights(sample_frame_weight=torch.ones(Bn, T)),
+    return_components=True,
+)
 ck(torch.equal(l_one, l_old), "all-ones weight: the same loss bit for bit")
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -380,7 +404,8 @@ def heldout_loss_kwargs(row_weights: bool) -> dict:
 
 
 # the RL SFT anchor opts in (``row_weights=True``, 2026-10-30); a held-out loss, built without it, must stay unweighted
-ck(heldout_loss_kwargs(False)["frames"].sample_frame_weight is None, "make_loss_step passes no sample weight by default")
+ck(heldout_loss_kwargs(False)["frames"].sample_frame_weight is None, "make_loss_step passes no sample weight by "
+                                                                     "default")
 ck(heldout_loss_kwargs(True)["frames"].sample_frame_weight is not None,
    "CAN FAIL: with row_weights=True it does (the anchor's path)")  # fmt: skip
 

@@ -14,7 +14,8 @@ behaves byte-for-byte like the per-script copies it replaced (external-review re
   longer, and 0.0 (not an IndexError from the percentile of no frames) on a clip shorter than one 20 ms hop (empty
   included). CAN FAIL: the old copy raises on those.
 
-    ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd <setup root> && python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_worker_io.py'
+    ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd <setup root> && python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_worker_io.py'
 """
 
 import ast

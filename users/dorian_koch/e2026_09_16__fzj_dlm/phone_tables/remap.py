@@ -39,7 +39,8 @@ for r, _, fs in os.walk(sys.argv[3]):
         txt = Path(os.path.join(r, f)).read_text(encoding="utf8")
         items = re.split(r'(?=item \[\d+\]:)', txt)
         def ivs(t):
-            return [(float(a), float(b), c) for a, b, c in re.findall(r'xmin = ([\d.]+)\s*xmax = ([\d.]+)\s*text = "(.*?)"', t)]
+            return [(float(a), float(b), c) for a, b, c in re.findall(r'xmin = ([\d.]+)\s*xmax = ([\d.]+)\s*text = '
+                                                                      r'"(.*?)"', t)]
         words = next(ivs(t) for t in items if 'name = "words"' in t)
         pi = next(i for i, t in enumerate(items) if 'name = "phones"' in t)
         phones = ivs(items[pi])

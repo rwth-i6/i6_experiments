@@ -31,17 +31,24 @@ from speech_llm.full_duplex.dialogue_text import EMPTY_TRANSCRIPT as EMPTY_TRANS
 #: Versioned rubrics. The CONTENT is hashed into every job (``rubric_digest``): editing one re-runs.
 COHERENCE_RUBRICS = {
     "coherence_v1": {
-        "instruction": """You are rating a transcript of a spoken conversation between two speakers, A and B. The transcript comes from automatic speech recognition of each speaker's own audio channel: expect recognition errors, missing punctuation and fragments. Each line is one utterance, in time order, with its start time in seconds; the speakers may overlap in time.
+        "instruction": """You are rating a transcript of a spoken conversation between two speakers, A and B. The \
+transcript comes from automatic speech recognition of each speaker's own audio channel: expect recognition errors, \
+missing punctuation and fragments. Each line is one utterance, in time order, with its start time in seconds; the \
+speakers may overlap in time.
 
-Rate how COHERENT this is as a dialogue: are the two speakers actually talking TO EACH OTHER -- answering what was asked, following up on what the other just said, building on a shared topic -- so that the exchange makes sense as a conversation between two people?
+Rate how COHERENT this is as a dialogue: are the two speakers actually talking TO EACH OTHER -- answering what was \
+asked, following up on what the other just said, building on a shared topic -- so that the exchange makes sense as a \
+conversation between two people?
 
-Ignore recognition errors, disfluencies, audio quality, politeness, and whether statements are true. Judge only whether the two sides respond to each other in a way that makes sense.
+Ignore recognition errors, disfluencies, audio quality, politeness, and whether statements are true. Judge only \
+whether the two sides respond to each other in a way that makes sense.
 
 5 = coherent dialogue: both speakers consistently respond to each other and the topic develops naturally.
 4 = mostly coherent: they respond to each other, with brief non-sequiturs or moments of talking past each other.
 3 = partly coherent: some real exchange, but frequent non-sequiturs, ignored questions, or parallel monologues.
 2 = barely coherent: the speakers mostly talk past each other; only occasional responses to the other.
-1 = not a dialogue: no meaningful exchange (one or both speakers silent or nearly silent, or the speech is unrelated or incoherent).
+1 = not a dialogue: no meaningful exchange (one or both speakers silent or nearly silent, or the speech is unrelated \
+or incoherent).
 
 Answer with JSON: {{"reason": "<one line>", "score": <1-5>}}
 
@@ -207,7 +214,8 @@ class SelfPlayCoherenceJudge(Job):
         return items
 
     def run(self):
-        """Serve the judge LLM with vLLM and score every conversation 1-5 (5 tries, each reseeded from the transcript seed); fail the job if more than 2% of calls fail; write rows and per-label stats."""
+        """Serve the judge LLM with vLLM and score every conversation 1-5 (5 tries, each reseeded from the transcript
+        seed); fail the job if more than 2% of calls fail; write rows and per-label stats."""
         import numpy as np
         from openai import OpenAI
 
@@ -303,6 +311,7 @@ class SelfPlayCoherenceJudge(Job):
             ci = s.get("ci95")
             ci_s = f"[{ci[0]:.2f}, {ci[1]:.2f}]" if ci else ""
             print(
-                f"[coherence] {label:28s} n={s.get('n')} mean={s.get('mean', float('nan')):.2f} {ci_s} hist={s.get('hist')}",
+                f"[coherence] {label:28s} n={s.get('n')} mean={s.get('mean', float('nan')):.2f} {ci_s} "
+                f"hist={s.get('hist')}",
                 flush=True,
             )

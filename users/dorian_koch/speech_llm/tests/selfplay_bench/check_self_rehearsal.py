@@ -65,7 +65,8 @@ ROLLOUTS = {
         "Good day, how is it going? is the Supreme Governor of the Church of England? The Queen is "
         "the Supreme Governor of the Church of England. Queen is the head of the Church of England."
     ),
-    367: "Hello, what's going on? Oh, that's right. Yeah, that's right. That's correct. That's right. Yeah. Yeah. Yeah.",
+    367: "Hello, what's going on? Oh, that's right. Yeah, that's right. That's correct. That's right. Yeah. Yeah. "
+         "Yeah.",
     428: "Good day. What's going on? is it made of? it a salad? Okay, it's a salad. Okay. Okay, okay. Okay. Okay.",
 }
 

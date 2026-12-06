@@ -11,7 +11,8 @@ cleanup and encode timing.
 
 Each fails on the code before the 2026-11-30 fix. Setup ``.venv``, CPU, seconds, from the setup root::
 
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_podcast_episode_worker.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_podcast_episode_worker.py
 """
 
 import os
@@ -111,8 +112,11 @@ try:
         t_enc = pem.encode_part(a, {"x": 1}, os.path.join(td, "m.jsonl"), os.path.join(td, "part"), "ep")
 finally:
     pem.subprocess.run, pem.json.dumps = real_run, real_dumps
-check("returns the encoder's seconds (~0.2), not the manifest write's", isinstance(t_enc, float) and 0.15 < t_enc < 0.45,
-      t_enc)  # fmt: skip
+check(
+    "returns the encoder's seconds (~0.2), not the manifest write's",
+    isinstance(t_enc, float) and 0.15 < t_enc < 0.45,
+    t_enc,
+)
 
 print("ALL PASS" if not fails else f"{len(fails)} FAILED: {fails}")
 sys.exit(1 if fails else 0)

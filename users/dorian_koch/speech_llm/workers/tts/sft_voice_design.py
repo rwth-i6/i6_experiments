@@ -19,7 +19,8 @@ MAX_CER, MIN_S, MAX_S = 0.08, 5.0, 16.0
 
 
 def gen(d: str, model: str) -> None:
-    """Generate the not-yet-existing voice-design clips of ``jobs.json`` in batches of 16, shortest text first, with a token budget from the text length (Chinese counts fewer characters per second)."""
+    """Generate the not-yet-existing voice-design clips of ``jobs.json`` in batches of 16, shortest text first, with a
+    token budget from the text length (Chinese counts fewer characters per second)."""
     import soundfile as sf
     import torch
     from qwen_tts import Qwen3TTSModel
@@ -43,7 +44,8 @@ def gen(d: str, model: str) -> None:
 
 
 def check(d: str, asr: str) -> None:
-    """Transcribe each designed clip, keep those with CER <= MAX_CER and a duration in [MIN_S, MAX_S] as ``voices/<lang>/<role>/<gender>/<name>.wav|txt``; raise if fewer than 80% pass."""
+    """Transcribe each designed clip, keep those with CER <= MAX_CER and a duration in [MIN_S, MAX_S] as
+    ``voices/<lang>/<role>/<gender>/<name>.wav|txt``; raise if fewer than 80% pass."""
     import shutil
 
     import soundfile as sf

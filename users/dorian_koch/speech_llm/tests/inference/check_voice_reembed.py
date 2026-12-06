@@ -17,7 +17,8 @@ after the fix.
 
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'PYTHONPATH=$PWD/recipe/speech_llm/full_duplex \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_voice_reembed.py'
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_voice_reembed.py --graph
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_voice_reembed.py --graph
 """
 
 import glob

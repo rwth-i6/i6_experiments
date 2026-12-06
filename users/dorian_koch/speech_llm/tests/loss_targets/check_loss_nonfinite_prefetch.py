@@ -14,7 +14,8 @@
 
 Setup venv, CPU, seconds::
 
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_loss_nonfinite_prefetch.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_loss_nonfinite_prefetch.py
 """
 
 import importlib.util
@@ -161,8 +162,20 @@ def shutdown_cases(mod, path: str) -> dict:
             time.sleep(0.05)
         out[case] = len(mine) == 1 and not mine[0].is_alive() and closed == [True]
     for case in ("exit_started", "exit_unstarted"):
-        r = subprocess.run([sys.executable, "-c", EXIT_CHILD, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"),
-                            path, case.split("_")[1]], capture_output=True, text=True, timeout=180, check=False)  # fmt: skip
+        r = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                EXIT_CHILD,
+                os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"),
+                path,
+                case.split("_")[1],
+            ],
+            capture_output=True,
+            text=True,
+            timeout=180,
+            check=False,
+        )
         line = next((x for x in r.stdout.splitlines() if x.startswith("EXIT")), r.stdout + r.stderr[-300:])
         out[case] = line.strip() == "EXIT alive=0 closed=1"
         out[case + "_seen"] = line.strip()
@@ -217,7 +230,9 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as td:
         rel = "full_duplex/moshi_family/train_data_common.py"
         repo = os.path.join(SETUP, "recipe", "speech_llm")
-        old_src = subprocess.run(["git", "-C", repo, "show", f"{PRE_FIX}:./{rel}"], capture_output=True, text=True, check=True).stdout
+        old_src = subprocess.run(
+            ["git", "-C", repo, "show", f"{PRE_FIX}:./{rel}"], capture_output=True, text=True, check=True
+        ).stdout
         path = os.path.join(td, "tdc_old.py")
         with open(path, "w") as f:
             f.write(old_src)

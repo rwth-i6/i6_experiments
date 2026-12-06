@@ -7,7 +7,8 @@ blocked in ``q.put`` on the full queue and the executor's exit join kept the pro
 completes; [2] the worker's ``__main__`` sets ``_STOP`` on any exception, the ASR server is started before the pool,
 and ``main`` never calls a blocking ``q.put``. Can fail: [1] with a plain ``q.put``.
 
-Run from the setup root: ``CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_worker_exit.py``
+Run from the setup root: ``CUDA_HOME=/usr .venv/bin/python
+recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_worker_exit.py``
 """
 
 import ast

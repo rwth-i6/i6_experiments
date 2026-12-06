@@ -3,13 +3,15 @@
 Hand copies of the launcher's cfg -> loader block in analysis scripts had drifted (audit SCRIPTS-03): a replay that
 drops ``aux_data`` / row weights / the word mask draws a different item population than the run trained on, and its
 listening page shows a stream the run never saw. ``train_loader_args(cfg)`` reads every loader knob (main() calls it;
-check_launcher_config_reads follows it), ``make_train_loader`` builds the loader, ``make_train_tokenizer`` the tokenizer.
+check_launcher_config_reads follows it), ``make_train_loader`` builds the loader, ``make_train_tokenizer`` the
+tokenizer.
 
   [1] the launcher's main() builds its loader and tokenizer only through them (no direct loader-builder call);
   [2] no analysis script imports the PersonaPlex loader builders (``build_data_loader`` / ``build_knowledge_mix_loader``
       from ``moshi_family.personaplex.train_data``); CAN FAIL: the pre-refactor dryrun script is flagged.
 
-Run from the setup root: python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_shared_train_loader.py
+Run from the setup root: python3
+recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_shared_train_loader.py
 """
 
 import ast

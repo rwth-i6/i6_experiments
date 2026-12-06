@@ -218,8 +218,8 @@ def _render_multitask_key(job: "RLFinetune") -> str:
 
 
 def _render_partner_key(job: "RLFinetune") -> str:
-    """``init_lora`` and ``selfplay_partner`` (``moshi_family.rl.rollouts.partner_channel.DEFAULT_SPEC``, one JSON line = valid
-    YAML), each rendered only when set -- every earlier self-play config renders exactly as before."""
+    """``init_lora`` and ``selfplay_partner`` (``moshi_family.rl.rollouts.partner_channel.DEFAULT_SPEC``, one JSON line
+    = valid YAML), each rendered only when set -- every earlier self-play config renders exactly as before."""
     import json
 
     out = f'init_lora: "{job.init_lora.get()}"\n' if getattr(job, "init_lora", None) is not None else ""
@@ -393,10 +393,12 @@ class RLFinetune(Job):
         "quality_judge": None,
         "quality_asr": "whisper",
         "quality_asr_model": None,
-        # reward-side Whisper beam width (2026-10-11; moshi_family.rl.rewards.quality.ASR_NUM_BEAMS): excluded at 5 = every
+        # reward-side Whisper beam width (2026-10-11;
+        # moshi_family.rl.rewards.quality.ASR_NUM_BEAMS): excluded at 5 = every
         # earlier ASR arm; 1 = greedy (asr_bench 2026-10-05)
         "quality_asr_num_beams": 5,
-        # the NeMo venv's python for quality_asr="parakeet" (2026-10-28; moshi_family.rl.asr.parakeet_worker): excluded at
+        # the NeMo venv's python for quality_asr="parakeet" (2026-10-28;
+        # moshi_family.rl.asr.parakeet_worker): excluded at
         # None = every earlier arm (none used parakeet: it needed NeMo in moshi_family_venv)
         "quality_asr_python": None,
         "rqmt": None,
@@ -444,7 +446,8 @@ class RLFinetune(Job):
         "knowledge_judge_version": "v1",
         # extra max_tokens per knowledge-judge call for a judge that reasons first (gpt-oss; 2026-10-18): excluded at 0
         "knowledge_judge_reasoning_tokens": 0,
-        # text-mode on-policy distillation (2026-10-11, moshi_family.rl.rewards.text_teacher): excluded at their defaults (off)
+        # text-mode on-policy distillation (2026-10-11, moshi_family.rl.rewards.text_teacher):
+        # excluded at their defaults (off)
         "text_teacher": None,
         "text_teacher_weight": 0.0,
         # question-in-prompt OPD (2026-10-16): the teacher gate (a graded teacher pass's teacher_grades.jsonl) and the
@@ -463,7 +466,8 @@ class RLFinetune(Job):
         "question_draw_offset": 0,
         "aux_seed": 0,
         "aux_prompt_set": "fixed",
-        # the echo reward's error rate (2026-10-16, rl.data.aux_tasks.ECHO_METRICS): excluded at "wer" (every run before)
+        # the echo reward's error rate (2026-10-16, rl.data.aux_tasks.ECHO_METRICS):
+        # excluded at "wer" (every run before)
         "aux_echo_metric": "wer",
         # PersonaPlex self-play GRPO (2026-10-01): excluded at their defaults
         "selfplay_scenarios": None,
@@ -485,7 +489,8 @@ class RLFinetune(Job):
         "selfplay_loss_norm_s": None,
         # multi-task GRPO (2026-10-03): excluded at None
         "multitask": None,
-        # rollout text sampler (2026-10-12, moshi_family.rl.rollouts.ppx_rollout.set_text_sampler): excluded at "released"
+        # rollout text sampler (2026-10-12, moshi_family.rl.rollouts.ppx_rollout.set_text_sampler):
+        # excluded at "released"
         "rollout_text_sampler": "released",
     }
 
@@ -601,11 +606,11 @@ class RLFinetune(Job):
         Self-play GRPO (``family="personaplex"``, ``segment_source="selfplay"``): ``selfplay_scenarios`` (a
         ``selfplay_bench.SelfPlayTrainScenarioSet`` dataset) are the prompts, ``n_probe_scenarios`` of them the fixed
         probe; conversations of ``conversation_s_start`` (default ``conversation_s``) growing linearly to
-        ``conversation_s`` over the run (the probe always at ``conversation_s``), ``convs_per_call`` per engine call, G = ``num_samples`` per
-        scenario; the reward is the ``judge_rubric`` (spj2) judge, ``quality_judge`` serving it. ``selfplay_policy``:
-        ``"shared"`` (one LoRA plays both sides) or ``"two_lora"`` (one per side). ``selfplay_stop_silent_s``: end a
-        conversation once both its sides have been silent this long (per conversation since 2026-10-27; 0 = off;
-        ``selfplay_stop_min_s``: never before that much of the conversation;
+        ``conversation_s`` over the run (the probe always at ``conversation_s``), ``convs_per_call`` per engine call, G
+        = ``num_samples`` per scenario; the reward is the ``judge_rubric`` (spj2) judge, ``quality_judge`` serving it.
+        ``selfplay_policy``: ``"shared"`` (one LoRA plays both sides) or ``"two_lora"`` (one per side).
+        ``selfplay_stop_silent_s``: end a conversation once both its sides have been silent this long (per conversation
+        since 2026-10-27; 0 = off; ``selfplay_stop_min_s``: never before that much of the conversation;
         ``moshi_family.rl.rollouts.ppx_selfplay`` "Early stop"; the probe always runs the whole slot).
 
         Multi-task GRPO (``segment_source="multitask"``, 2026-10-03; ``moshi_family.rl.multitask``): every step rolls
@@ -640,14 +645,24 @@ class RLFinetune(Job):
 
             assert judge_rubric in SPJ2_RUBRICS, judge_rubric
             # selfplay_reward (the recipe's reward spec): "rubric" (spj2 or selfplay_bench.SP_REWARD_RUBRICS) + the
-            # keys of moshi_family.rl.rewards.selfplay_reward.DEFAULT_REWARD_SPEC (components, weights, transcript format /
+            # keys of moshi_family.rl.rewards.selfplay_reward.DEFAULT_REWARD_SPEC (components, weights,
+            # transcript format /
             # gap / source text, judge sampling), shipped to the launcher in the rubric JSON's "reward"
             spec = dict(selfplay_reward or {})
             rubric_name = spec.pop("rubric", judge_rubric)
             assert selfplay_reward is None or judge_rubric == "spj2_judge_v1", "name the rubric in selfplay_reward"
-            unknown = set(spec) - {"components", "weights", "transcript_format", "transcript_gap_s", "transcript_overlap_words",
-                                   "transcript_source", "judge_temperature", "judge_max_tokens", "judge_attempts",
-                                   "rate_penalty"}  # fmt: skip
+            unknown = set(spec) - {
+                "components",
+                "weights",
+                "transcript_format",
+                "transcript_gap_s",
+                "transcript_overlap_words",
+                "transcript_source",
+                "judge_temperature",
+                "judge_max_tokens",
+                "judge_attempts",
+                "rate_penalty",
+            }
             assert not unknown, f"selfplay_reward: unknown keys {sorted(unknown)}"
             text, metrics = rubric_text_metrics(rubric_name)
             for c, m in (spec.get("components") or {}).items():
@@ -791,7 +806,8 @@ class RLFinetune(Job):
         )
         self.knowledge_reward = knowledge_reward
         self.answer_end_pad_s = answer_end_pad_s
-        # broad-spectrum pools (moshi_family.rl.data.knowledge_segments): further (category, questions, audio) sets next to
+        # broad-spectrum pools (moshi_family.rl.data.knowledge_segments):
+        # further (category, questions, audio) sets next to
         # knowledge_questions/_audio (labelled knowledge_base_category), category-balanced draws, a fixed probe shard of
         # n_probe_per_category per category, and the correctness judge's prompt version (knowledge_reward.JUDGE_SYSTEMS)
         if knowledge_sources is not None:
@@ -860,7 +876,10 @@ class RLFinetune(Job):
             family == "personaplex" and segment_source == "knowledge" and questions_per_episode == 1
             and text_teacher is None and init_lora is None and rollout_text_sampler == "released"
             and reward_transcript == "asr"
-        ), "teacher_grade_questions: released PersonaPlex, single-question knowledge, ASR transcripts, released sampler"  # fmt: skip
+        ), (
+            "teacher_grade_questions: released PersonaPlex, single-question knowledge, ASR transcripts, released "
+            "sampler"
+        )  # fmt: skip
         self.teacher_grade_questions = int(teacher_grade_questions)
         # ``opd_only``: the GRPO advantage is zeroed, every group takes the distillation-only update (rollouts still
         # judged and logged; moshi_family.rl.trainer.RLTrainerConfig.opd_only)
@@ -880,7 +899,8 @@ class RLFinetune(Job):
             "knowledge_train_cycle: single-question knowledge GRPO only"
         )
         self.knowledge_train_cycle = int(knowledge_train_cycle)
-        # auxiliary prompt tasks (moshi_family.rl.data.aux_tasks): ``{"knowledge": w, "sysq": w, "echo": w}`` per-draw task
+        # auxiliary prompt tasks (moshi_family.rl.data.aux_tasks): ``{"knowledge": w, "sysq": w, "echo":
+        # w}`` per-draw task
         # weights; ``question_draw_offset``: training draws start at that pool index (continuing from an RL init)
         assert aux_tasks is None or (
             set(aux_tasks) <= {"knowledge", "sysq", "echo"} and sum(float(v) for v in aux_tasks.values()) > 0
@@ -895,7 +915,8 @@ class RLFinetune(Job):
         self.aux_tasks = dict(sorted(aux_tasks.items())) if aux_tasks else None
         self.question_draw_offset = int(question_draw_offset)
         self.aux_seed = int(aux_seed)
-        # "fixed" = the probes' own wordings; "varied" = 10 training paraphrases per task (rl.data.aux_tasks, 2026-10-12)
+        # "fixed" = the probes' own wordings; "varied" = 10 training paraphrases per task (rl.data.aux_tasks,
+        # 2026-10-12)
         assert aux_prompt_set in ("fixed", "varied") and (aux_prompt_set == "fixed" or aux_tasks), aux_prompt_set
         self.aux_prompt_set = aux_prompt_set
         # the echo reward: 1 - min(1, WER) ("wer", every run before 2026-10-16) or 1 - min(1, CER) ("cer"; from
@@ -1028,8 +1049,8 @@ class RLFinetune(Job):
     def _run_shared_judge(self):
         """Multi-task GRPO with ONE judge model for both rewards (``multitask["selfplay_judge"] == quality_judge``,
         2026-10-18: a second card for a second grader is wasted): one vLLM server on the first visible GPU
-        (``max_model_len`` = the larger of the two judges'), serving both RL_JUDGE_* and RL_SP_JUDGE_*; the trainer on the
-        last GPU; the reward Whisper on the JUDGE's card (``RL_ASR_DEVICE=cuda:1``: the trainer process sees
+        (``max_model_len`` = the larger of the two judges'), serving both RL_JUDGE_* and RL_SP_JUDGE_*; the trainer on
+        the last GPU; the reward Whisper on the JUDGE's card (``RL_ASR_DEVICE=cuda:1``: the trainer process sees
         ``<trainer>,<judge>``, so its own card stays cuda:0 and ``launch_training`` still runs one rank, RLFinetune
         declaring 1 training GPU), so Whisper no longer takes turns with the rollouts (the launcher turns
         ``serialize_asr`` off). Placement only: nothing hashed or rendered changes."""
@@ -1104,10 +1125,11 @@ class RLFinetune(Job):
 class KnowledgeDrawSubsets(Job):
     """Seen vs unseen TRAINING questions of the knowledge RL arms, for a memorisation-vs-transfer eval. ``manifest``: an
     arm's ``out_knowledge_manifest`` (single pool). The draw order is rebuilt by the arms' own
-    ``moshi_family.rl.data.knowledge_segments.KnowledgeQuestionSource``, so draw ``i`` here is draw ``i`` there. ``seen``:
-    ``n`` questions sampled (``seed``) from draws ``[0, seen_draws)``; ``unseen``: ``n`` from draws ``[unseen_from, end)``,
-    which no arm of ``unseen_from // questions per step`` steps or fewer reached. Both are row subsets of the manifest's
-    ``questions`` (an ``LLMPreprocess`` out_hf, i.e. ``knowledge_benchmark_py(data=...)``'s format). ``stats.json``: pool
+    ``moshi_family.rl.data.knowledge_segments.KnowledgeQuestionSource``, so draw ``i`` here is draw ``i`` there.
+    ``seen``: ``n`` questions sampled (``seed``) from draws ``[0, seen_draws)``; ``unseen``: ``n`` from draws
+    ``[unseen_from, end)``, which no arm of ``unseen_from // questions per step`` steps or fewer reached. Both are row
+    subsets of the manifest's ``questions`` (an ``LLMPreprocess`` out_hf, i.e. ``knowledge_benchmark_py(data=...)``'s
+    format). ``stats.json``: pool
     sizes and the chosen question ids."""
 
     def __init__(self, *, manifest: tk.Path, seen_draws: int, unseen_from: int, n: int = 1000, seed: int = 0):

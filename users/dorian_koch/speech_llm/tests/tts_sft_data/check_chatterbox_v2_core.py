@@ -1,4 +1,5 @@
-"""Guard: ChatterboxInferenceV2's model-free logic and job wiring (``chatterbox_v2_core``, ``tts.ChatterboxInferenceV2``).
+"""Guard: ChatterboxInferenceV2's model-free logic and job wiring (``chatterbox_v2_core``,
+``tts.ChatterboxInferenceV2``).
 
 Asserted against the real module and the real job:
 
@@ -11,8 +12,8 @@ Asserted against the real module and the real job:
   * long segments are cut into TTS pieces at sentence ends under the length cap (an LLM-written 600-token turn ran an
     80 GB card out of memory), closing quotes staying with their sentence;
   * ``render``: every segment's edge silence is trimmed (a turn starts with speech; Multilingual V3 led with up to
-    1 s of silence), segments of a turn are joined with a pause by punctuation (``boundary_pause``: a speaker's pause after a
-    sentence or clause end, ``segment_gap`` inside a phrase), every turn is levelled to the same speech
+    1 s of silence), segments of a turn are joined with a pause by punctuation (``boundary_pause``: a speaker's pause
+    after a sentence or clause end, ``segment_gap`` inside a phrase), every turn is levelled to the same speech
     RMS (Multilingual V3 turns spanned 30 dB), words land on the dialogue timeline inside their segment;
   * pace: a segment off its speaking-rate band is regenerated and an in-pace attempt is preferred;
   * pauses: before a user turn they vary widely, before an assistant turn little;
@@ -24,7 +25,8 @@ Asserted against the real module and the real job:
 Each block is also run against a mutation that must make it fail (``MUTANTS``).
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_chatterbox_v2_core.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_chatterbox_v2_core.py
 """
 
 import os
@@ -104,8 +106,12 @@ def check_split(c) -> list[str]:
     """Long segments become TTS pieces cut at sentence ends (closing quotes stay with their sentence), none longer
     than the cap, none without letters, and the pieces join back to the text."""
     bad = []
-    for text, lang in (('Er sagte: "Das ist ein sehr langer Satz, der immer weitergeht." ' * 6, "de"),
-                       ("他说：“今天天气很好，我们一起去公园散步吧。”" * 6, "zh"), ("word " * 200, "en"), ("Short.", "en")):  # fmt: skip
+    for text, lang in (
+        ('Er sagte: "Das ist ein sehr langer Satz, der immer weitergeht." ' * 6, "de"),
+        ("他说：“今天天气很好，我们一起去公园散步吧。”" * 6, "zh"),
+        ("word " * 200, "en"),
+        ("Short.", "en"),
+    ):
         text = text.strip()
         ps = c.split_long(text, lang)
         cap = core.per_lang(core.MAX_ITEM_CHARS, lang)  # the real cap, whatever ``c`` is
@@ -141,7 +147,10 @@ def check_pace(c) -> list[str]:
         bad.append(f"pace: attempts {[r['attempts'] for r in res]}, want [2, 3, 1] (off-pace is regenerated)")
     if res[0]["k"] != 1:
         bad.append("pace: kept the off-pace attempt over the in-pace one with a higher error")
-    if c.pace_check(1, 2.5, None, c.short_cap(1, "de"))["pace_ok"] or not c.pace_check(1, 0.6, None, c.short_cap(1, "de"))["pace_ok"]:
+    if (
+        c.pace_check(1, 2.5, None, c.short_cap(1, "de"))["pace_ok"]
+        or not c.pace_check(1, 0.6, None, c.short_cap(1, "de"))["pace_ok"]
+    ):
         bad.append("short cap: a one-word segment of 2.5 s (a repeat) passes, or one of 0.6 s fails")
     if (c.speech_units("Das ist gut, oder?", "de"), c.speech_units("你好，世界！", "zh")) != (4, 4):
         bad.append("speech_units: words / Chinese characters miscounted")
@@ -178,7 +187,10 @@ def check_cut(c) -> list[str]:
                       {"turn": 1, "segment": 0, "lang": "de", "text": "Moment!"}],
             "gaps": [-0.3, 0.0]}  # fmt: skip
     wav = np.full(3000, 0.3, np.float32)  # 3 s of sound, five words of 0.4 s every 0.5 s from 0.2 s
-    ws = [{"text": w, "start": 0.2 + 0.5 * k, "end": 0.6 + 0.5 * k} for k, w in enumerate("eins zwei drei vier fünf".split())]
+    ws = [
+        {"text": w, "start": 0.2 + 0.5 * k, "end": 0.6 + 0.5 * k}
+        for k, w in enumerate("eins zwei drei vier fünf".split())
+    ]
     res = [{"wav": wav, "err": 0.0, "attempts": 1, "asr_text": "", "words": ws},
            {"wav": np.full(500, 0.3, np.float32), "err": 0.0, "attempts": 1, "asr_text": "", "words": []}]  # fmt: skip
     _tracks, turns, _segs, words = c.render(plan, res, SR, 0.1, None)
@@ -205,12 +217,18 @@ def check_cut(c) -> list[str]:
 def check_render(c) -> list[str]:
     plan = {
         "turns": [{"speaker": "user", "text": "Wie sagt man <en>bike</en>?"}, {"speaker": "assistant", "text": "Gut."}],
-        "segs": [[{"lang": "de", "text": "Wie sagt man"}, {"lang": "en", "text": "bike?"}], [{"lang": "de", "text": "Gut."}]],
-        "items": [{"turn": 0, "segment": 0, "lang": "de", "text": "Wie sagt man"},
-                  {"turn": 0, "segment": 1, "lang": "en", "text": "bike?"},
-                  {"turn": 1, "segment": 0, "lang": "de", "text": "Gut."}],
+        "segs": [
+            [{"lang": "de", "text": "Wie sagt man"}, {"lang": "en", "text": "bike?"}],
+            [{"lang": "de", "text": "Gut."}],
+        ],
+        "items": [
+            {"turn": 0, "segment": 0, "lang": "de", "text": "Wie sagt man"},
+            {"turn": 0, "segment": 1, "lang": "en", "text": "bike?"},
+            {"turn": 1, "segment": 0, "lang": "de", "text": "Gut."},
+        ],
         "gaps": [0.5, 0.0],
-    }  # fmt: skip
+    }
+
     def seg(amp):  # 0.2 s silence, 1 s at ``amp``, 0.3 s silence
         return np.concatenate([np.zeros(200, np.float32), np.full(1000, amp, np.float32), np.zeros(300, np.float32)])
 
@@ -251,7 +269,8 @@ def check_render(c) -> list[str]:
            "words": [{"text": "Ja", "start": 0.0, "end": 0.5}, {"text": "Gut", "start": 2.5, "end": 3.0}]}]  # fmt: skip
     _, t3, _, w3 = c.render(p3, r3, SR, 0.1, None)
     if abs((t3[0]["end_time"] - t3[0]["start_time"]) - 1.35) > 0.02:
-        bad.append(f"2 s inner silence not capped: turn lasts {t3[0]['end_time'] - t3[0]['start_time']:.2f} s, want 1.35")
+        bad.append(f"2 s inner silence not capped: turn lasts {t3[0]['end_time'] - t3[0]['start_time']:.2f} s, want "
+                   "1.35")
     if abs(w3[1]["start"] - 0.85) > 0.02:
         bad.append(f"word after a capped pause at {w3[1]['start']:.2f}, want 0.85")
     # a boundary after a sentence end / a clause gets a speaker's pause, not segment_gap
@@ -309,9 +328,17 @@ def check_job() -> list[str]:
     except AssertionError:
         pass
     here = Path(tts.__file__).resolve().parent
-    worker_files = ("workers/tts/chatterbox_v2_inference.py", "workers/tts/speech_annotate_worker.py", "workers/tts/speech_text_norm.py",
-                    "workers/tts/chatterbox_v2_core.py", "workers/tts/chatterbox_inference.py", "workers/tts/chatterbox_fast.py",
-                    "workers/tts/chatterbox_fast_mtl.py", "workers/tts/qwen3_tts_worker.py", "workers/tts/qwen3_tts_fast.py")  # fmt: skip
+    worker_files = (
+        "workers/tts/chatterbox_v2_inference.py",
+        "workers/tts/speech_annotate_worker.py",
+        "workers/tts/speech_text_norm.py",
+        "workers/tts/chatterbox_v2_core.py",
+        "workers/tts/chatterbox_inference.py",
+        "workers/tts/chatterbox_fast.py",
+        "workers/tts/chatterbox_fast_mtl.py",
+        "workers/tts/qwen3_tts_worker.py",
+        "workers/tts/qwen3_tts_fast.py",
+    )
     bad.extend(f"worker file {f} missing beside tts.py" for f in worker_files if not (here / f).exists())
     return bad
 
@@ -342,7 +369,15 @@ MUTANTS = {
     "no inner trim": (check_render, {"edge_trim": lambda wav, sr, **kw: (0, len(wav))}),
     "quotes cut off their sentence": (check_split, {"_SENT_END": __import__("re").compile(r"[.!?。！？；;…]+\\s*")}),
     "no length cap": (check_split, {"_split_long": lambda text, lang, max_chars: [text]}),
-    "turn lead kept": (check_render, {"edge_trim": lambda wav, sr, *, lead, trail, **kw: (0, core.edge_trim(wav, sr, lead=False, trail=trail, **kw)[1])}),
+    "turn lead kept": (
+        check_render,
+        {
+            "edge_trim": lambda wav, sr, *, lead, trail, **kw: (
+                0,
+                core.edge_trim(wav, sr, lead=False, trail=trail, **kw)[1],
+            )
+        },
+    ),
     "no levelling": (check_render, {"level_to": lambda wav, target, **kw: wav}),
     "pace ignored": (check_pace, {"_rank": lambda r: (False, r["err"])}),
     "one pause distribution": (check_gaps, {"DEFAULT_GAPS": {"*": [0.2, 0.4, -0.3, 0.6]}}),
@@ -354,7 +389,16 @@ MUTANTS = {
 }
 
 if __name__ == "__main__":
-    fails = check_segments(core) + check_split(core) + check_regen(core) + check_pace(core) + check_gaps(core) + check_cut(core) + check_render(core) + check_job()
+    fails = (
+        check_segments(core)
+        + check_split(core)
+        + check_regen(core)
+        + check_pace(core)
+        + check_gaps(core)
+        + check_cut(core)
+        + check_render(core)
+        + check_job()
+    )
     for f in fails:
         print("FAIL", f)
     for name, (fn, over) in MUTANTS.items():

@@ -7,7 +7,8 @@
   [3] ``SeamlessSegmentEncodeJob`` refuses a ``sample_rate`` its encoder never receives.
 Can fail: [1] with the flag always hashed or never forwarded, [3] without the assert.
 
-Run from the setup root: ``CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_data_job_knobs.py``
+Run from the setup root: ``CUDA_HOME=/usr .venv/bin/python
+recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_data_job_knobs.py``
 """
 
 import inspect
@@ -63,5 +64,6 @@ new = pinned_or_default(pi.PodcastDialogueSlice, "clamp_row_start", False, **sk)
 assert new.clamp_row_start is True, "a slicing that is not a pinned legacy job clamps"
 src = inspect.getsource(pi.podcast_sliced_codes)
 assert 'pinned_or_default(PodcastDialogueSlice, "clamp_row_start", False' in src
-print("[4] slicer: a row-start-straddling word starts at 0 for new slicings; the pinned ones (legacy_pins) keep their hash")
+print("[4] slicer: a row-start-straddling word starts at 0 for new slicings; the pinned ones (legacy_pins) keep their "
+      "hash")
 print("check_data_job_knobs: OK")

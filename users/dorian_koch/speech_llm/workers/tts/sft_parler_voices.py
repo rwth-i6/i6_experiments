@@ -34,8 +34,13 @@ def main(d: str) -> None:
         torch.manual_seed(j["seed"])
         desc, text = tok(j["instruct"], return_tensors="pt").to("cuda"), tok(j["text"], return_tensors="pt").to("cuda")
         with torch.inference_mode():
-            a = m.generate(input_ids=desc.input_ids, attention_mask=desc.attention_mask,
-                           prompt_input_ids=text.input_ids, prompt_attention_mask=text.attention_mask, do_sample=True)  # fmt: skip
+            a = m.generate(
+                input_ids=desc.input_ids,
+                attention_mask=desc.attention_mask,
+                prompt_input_ids=text.input_ids,
+                prompt_attention_mask=text.attention_mask,
+                do_sample=True,
+            )
         w = AF.resample(a.float().cpu().reshape(-1), m.config.sampling_rate, SR).numpy()
         tmp = f"{d}/wav/{j['id']}.part.wav"
         sf.write(tmp, w, SR)

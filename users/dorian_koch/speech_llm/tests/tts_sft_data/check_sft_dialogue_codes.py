@@ -234,8 +234,12 @@ def check_items(tok, items, table, label: str) -> tuple[bool, bool, int]:
         text = codes[0][mask.bool()].tolist()
         dec = tok.text_tok.decode([t for t in text if t not in (0, 3)])
         src = source[table.column("id")[r].as_py()]["words"]
-        want = {s: norm_words([w for w, st, k2 in zip(src["text"], src["start"], src["speaker"]) if k2 == s and st < MAX_SEC])
-                for s in ("assistant", "user")}  # fmt: skip
+        want = {
+            s: norm_words(
+                [w for w, st, k2 in zip(src["text"], src["start"], src["speaker"]) if k2 == s and st < MAX_SEC]
+            )
+            for s in ("assistant", "user")
+        }
         got = norm_words(dec.split())
         sa, su = similarity(got, want["assistant"]), similarity(got, want["user"])
         sims.append((round(sa, 3), round(su, 3)))

@@ -2,16 +2,18 @@
 mask 0 with a 1-frame audio pad in each direction) reach the REAL launched config of every new PersonaPlex arm,
 and no earlier arm moved.
 
-Mechanism: ``runs.RULE_PPX_WORDMASK`` / ``RULE_PPX_OPENYAP_MIX`` = "2026-09-29" = POLICY_LATEST; ``track_persona._ppx_arm``
-adds ``train_word_spans`` = ``ppx_word_spans(data)`` at weight 0 with ``train_word_pad_frames`` 1, and the Open Yap
-stratum (``aux_data`` = ``PPX_OPENYAP_DEFAULT["data"]`` at 0.35) with the arm's own row rules on its rows
-(``aux_train_rows`` / ``aux_train_row_weights`` / ``aux_train_word_spans``). On the REAL graph:
+Mechanism: ``runs.RULE_PPX_WORDMASK`` / ``RULE_PPX_OPENYAP_MIX`` = "2026-09-29" = POLICY_LATEST;
+``track_persona._ppx_arm`` adds ``train_word_spans`` = ``ppx_word_spans(data)`` at weight 0 with
+``train_word_pad_frames`` 1, and the Open Yap stratum (``aux_data`` = ``PPX_OPENYAP_DEFAULT["data"]`` at 0.35) with the
+arm's own row rules on its rows (``aux_train_rows`` / ``aux_train_row_weights`` / ``aux_train_word_spans``). On the REAL
+graph:
 
-  [1] epochs: 09-28b < 09-29 = POLICY_LATEST, known; the arms at 09-29 are exactly ab2_base_0929; a new 2-hour name is at
+  [1] epochs: 09-28b < 09-29 = POLICY_LATEST, known; the arms at 09-29 are exactly ab2_base_0929; a new 2-hour name is
+  at
       09-29 with baseline ab2_base_0929 (itself rated against ab2_base_0928b); the four 09-28b arms stay at 09-28b.
   [2] ab2_base_0929's hparams = ab2_base_0928b's + EXACTLY the eight 09-29 keys: the word spans are ab2_wordmask's own
-      FlaggedWordSpans(p4) job at weight 0 and pad 1; aux_data = the Open Yap corpus (= ab2_mix_jre_oy_know's), share 0.35;
-      aux_train_rows = IntersectRows([EpisodeEdgeRows(OY, 2%), LexiconRows(OY, explicit_v1, sexual, trainable)]),
+      FlaggedWordSpans(p4) job at weight 0 and pad 1; aux_data = the Open Yap corpus (= ab2_mix_jre_oy_know's), share
+      0.35; aux_train_rows = IntersectRows([EpisodeEdgeRows(OY, 2%), LexiconRows(OY, explicit_v1, sexual, trainable)]),
       aux_train_row_weights = ThresholdRowWeights(MonologueRows(OY).out_stretch, 20, 0.3), aux_train_word_spans =
       FlaggedWordSpans(OY).
   [3] REAL CONFIG: its ``render_config`` (what ``write_config`` writes) carries every key with those paths and
@@ -22,7 +24,8 @@ stratum (``aux_data`` = ``PPX_OPENYAP_DEFAULT["data"]`` at 0.35) with the arm's 
   [6] CAN FAIL: the checks of [2] / [3] applied to ab2_wordmask (09-28b) fail.
 
 Run from the setup root (~2 min, one config load, no GPU):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_2026_09_29.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_2026_09_29.py
 """
 
 import ast
@@ -85,7 +88,8 @@ NEW_KEYS = sorted(
 )
 
 print("[1] epochs, pins, baselines")
-check(B < N <= runs.POLICY_LATEST and N in runs.KNOWN_POLICIES, "09-28b < 09-29 <= POLICY_LATEST (10-16 since 2026-10-16), known")
+check(B < N <= runs.POLICY_LATEST and N in runs.KNOWN_POLICIES, "09-28b < 09-29 <= POLICY_LATEST (10-16 since "
+                                                                "2026-10-16), known")
 check(
     runs.RULE_PPX_WORDMASK == N == runs.RULE_PPX_OPENYAP_MIX
     and runs.PPX_WORD_WEIGHT == 0.0

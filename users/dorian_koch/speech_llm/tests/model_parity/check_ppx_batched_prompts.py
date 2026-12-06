@@ -128,7 +128,8 @@ def main():
     print(f"[ok] 2 positions after the prompts == B=1 for all {B} rows")
     assert all(tok), f"output tokens differ from B=1 (rows: {tok})"
     print(
-        f"[ok] 1 output tokens == B=1 for all {B} rows ({N_USER} user frames, prompt lengths {[len(p) for p in PROMPTS]})"
+        f"[ok] 1 output tokens == B=1 for all {B} rows ({N_USER} user frames, prompt lengths "
+        f"{[len(p) for p in PROMPTS]})"
     )
 
     tok, pos = compare(mask=False)

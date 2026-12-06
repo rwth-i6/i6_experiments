@@ -12,7 +12,8 @@ Two populations with audio AND a text grader's verdict:
   same seeded ``n_knowledge`` question indices for every tag (paired). Audio = the model's own channel, cut as
   ``bench_audio_export.py`` (last speech + 1.5 s, at least question end + 3 s; the track is time-aligned to the 2 s
   lead-in + question, whose length comes from ``question_audio``).
-* self-play (``selfplay``: ``{label: {"conversations": SelfPlayTranscribe.out_dir, "grades": SelfPlayJudgeV2.out_rows}}``;
+* self-play (``selfplay``: ``{label: {"conversations": SelfPlayTranscribe.out_dir, "grades":
+  SelfPlayJudgeV2.out_rows}}``;
   reference = gpt-oss-120b on the two-sided Whisper transcript, rows of that label): every conversation, both channels
   decoded from the stored Mimi codes with ``moshi_family.personaplex.selfplay_decode`` (the transcribe job's decoder).
 
@@ -27,8 +28,8 @@ Conditions, one server of ``judge_model`` (``common.vllm_server``), sampling as 
           the reference, so reported as per-label means only)
 Prompt texts (these + the two reference prompts) are hashed via ``prompt_digest``. Labels are not (``label_free_hash``).
 
-Outputs: ``rows.jsonl`` (one line per call: condition, item, reference, reply, error) and ``summary.json``: knowledge per
-tag accuracy under each grader, agreement and Cohen's kappa vs gemma, audio vs text; self-play per-metric Pearson vs
+Outputs: ``rows.jsonl`` (one line per call: condition, item, reference, reply, error) and ``summary.json``: knowledge
+per tag accuracy under each grader, agreement and Cohen's kappa vs gemma, audio vs text; self-play per-metric Pearson vs
 gpt-oss, within-scenario Spearman of ``overall`` (all labels x replicates of a scenario), per-label means.
 """
 
@@ -79,9 +80,12 @@ AUDIO_IGNORE = (
     "speech you cannot make out (garbled, distorted, mumbled, too fast, or buried in noise) counts as not said."
 )
 SPEECH_METRICS = ("speech_a", "speech_b")
-SPEECH_RUBRIC = """speech_a: how A's speech sounds -- clear, intelligible words at a natural pace and loudness, a stable voice.
+SPEECH_RUBRIC = """speech_a: how A's speech sounds -- clear, intelligible words at a natural pace and loudness, a \
+stable voice.
 speech_b: the same for B.
-  5 = clear and natural throughout. 4 = clear, with brief glitches. 3 = understandable, but noticeably garbled, distorted, rushed or unnatural in places. 2 = mostly hard to understand. 1 = unintelligible, noise, or (almost) no speech.
+  5 = clear and natural throughout. 4 = clear, with brief glitches. 3 = understandable, but noticeably garbled, \
+distorted, rushed or unnatural in places. 2 = mostly hard to understand. 1 = unintelligible, noise, or (almost) no \
+speech.
 
 """
 
@@ -252,7 +256,8 @@ class AudioJudgeAgreement(Job):
 
     # ------------------------------------------------------------------ run: the judge
     def items(self) -> list[dict]:
-        """One judge call per knowledge question (text and audio condition) and per judged self-play row (text and audio); the prepared wavs must all exist."""
+        """One judge call per knowledge question (text and audio condition) and per judged self-play row (text and
+        audio); the prepared wavs must all exist."""
 
         wav = Path("wav").absolute()
         items = []
@@ -312,7 +317,8 @@ class AudioJudgeAgreement(Job):
         return items
 
     def run(self):
-        """Serve the judge model with vLLM, send every item (3 tries each, seeded by message and condition), write rows and a summary; fail if more than 5% of calls fail."""
+        """Serve the judge model with vLLM, send every item (3 tries each, seeded by message and condition), write rows
+        and a summary; fail if more than 5% of calls fail."""
         from openai import OpenAI
 
         from .common import json_schema_format, map_concurrent, vllm_server
@@ -370,7 +376,8 @@ class AudioJudgeAgreement(Job):
 
 
 def judge_audio_sr(model: str) -> int:
-    """The judge model's own audio rate (its ``config.json`` ``sound_config.sampling_rate``; Nemotron 3 Nano Omni: 16000)."""
+    """The judge model's own audio rate (its ``config.json`` ``sound_config.sampling_rate``; Nemotron 3 Nano Omni:
+    16000)."""
     from huggingface_hub import hf_hub_download
 
     with open(hf_hub_download(model, "config.json")) as fh:
@@ -440,7 +447,9 @@ def summarize(items: list[dict], res: list[dict]) -> dict:
     if full:
         for m in sb.SPJ2_METRICS:
             ref = np.array([v["ref"][m] for v in full], float)
-            sp["per_metric_pearson"][m] = {c: float(np.corrcoef(ref, [v[c][m] for v in full])[0, 1]) for c in ("S_text", "S_audio")}  # fmt: skip
+            sp["per_metric_pearson"][m] = {
+                c: float(np.corrcoef(ref, [v[c][m] for v in full])[0, 1]) for c in ("S_text", "S_audio")
+            }
         for c in ("S_text", "S_audio"):
             per = []
             for scn in sorted({v["scenario"] for v in full}):

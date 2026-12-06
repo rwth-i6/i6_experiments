@@ -108,12 +108,14 @@ class CategorizeWordsByFreq(Job):
             ):
                 cur_perc_index += 1
                 print(
-                    f"Threshold of {percentile_cat_name} at\t{cur_freq} ({cur_freq / total_freq * 100:.2f}) frequency overstepped (last frequency: {freq} for word '{word}')"
+                    f"Threshold of {percentile_cat_name} at\t{cur_freq} ({cur_freq / total_freq * 100:.2f}) frequency "
+                    f"overstepped (last frequency: {freq} for word '{word}')"
                 )
                 print(f"{len(categorized[percentile_cat_name])} words in category {percentile_cat_name}")
 
         print(
-            f"{len(categorized[self.percentiles[cur_perc_index][0]])} words in category {self.percentiles[cur_perc_index][0]}"
+            f"{len(categorized[self.percentiles[cur_perc_index][0]])} words in category "
+            f"{self.percentiles[cur_perc_index][0]}"
         )
         print("Writing...")
         with uopen(self.out_category_to_word, "wt") as out:
@@ -293,17 +295,20 @@ def _pra_word_counts(pra_path: str) -> Tuple[collections.Counter, collections.Co
                     error_counter.update([w.lower() for w in error_words])  # normalize to lowercase
 
                     assert len(words) == numbers[0] + numbers[1] + numbers[2], (
-                        f"Expected {numbers[0]} words, {numbers[1]} substitutions and {numbers[2]} deletions, but found {len(words)} words in REF line for sequence {cur_seq_id}"
+                        f"Expected {numbers[0]} words, {numbers[1]} substitutions and {numbers[2]} deletions, but "
+                        f"found {len(words)} words in REF line for sequence {cur_seq_id}"
                     )
 
                     assert len(error_words) == numbers[1] + numbers[2], (
-                        f"Expected {numbers[1]} substitutions and {numbers[2]} deletions, but found {len(error_words)} error words in REF line for sequence {cur_seq_id}"
+                        f"Expected {numbers[1]} substitutions and {numbers[2]} deletions, but found {len(error_words)} "
+                        f"error words in REF line for sequence {cur_seq_id}"
                     )
                     total_ref = []
                     numbers = []
                 else:
                     print(
-                        f"Empty line, but total_ref = {len(total_ref)} and numbers = {numbers} for sequence {cur_seq_id}, skipping for now"
+                        f"Empty line, but total_ref = {len(total_ref)} and numbers = {numbers} for sequence "
+                        f"{cur_seq_id}, skipping for now"
                     )
 
     return word_counter, error_counter
@@ -397,12 +402,14 @@ class ExtractWordStatsFromSclite(Job):
         # do some sanity checks
         for word, count in error_counter.items():
             assert count == stats["deletions"].get(word, 0) + stats["substitutions"].get(word, 0), (
-                f"Word '{word}' has {count} errors, but {stats['deletions'].get(word, 0)} deletions and {stats['substitutions'].get(word, 0)} substitutions"
+                f"Word '{word}' has {count} errors, but {stats['deletions'].get(word, 0)} deletions and "
+                f"{stats['substitutions'].get(word, 0)} substitutions"
             )
 
         for word in stats["substitutions"]:
             assert error_counter[word] == stats["deletions"].get(word, 0) + stats["substitutions"].get(word, 0), (
-                f"Word '{word}' has {error_counter[word]} error, but {stats['deletions'].get(word, 0)} deletions and {stats['substitutions'].get(word, 0)} substitutions"
+                f"Word '{word}' has {error_counter[word]} error, but {stats['deletions'].get(word, 0)} deletions and "
+                f"{stats['substitutions'].get(word, 0)} substitutions"
             )
 
 
@@ -493,6 +500,11 @@ class FigureOutHowManyCorrectWordsAreBungedUp(Job):
         return super().hash(d)
 
     def read_report_dir(self, report: tk.Path) -> Dict[str, Tuple[List[bool], int, str, str]]:
+        """Parse ``sclite.pra`` into ``{utterance id: (flags, n_insertions, ref, hyp)}``.
+
+        ``flags`` has one entry per non-insertion reference word, True where the word is correct (sclite upper-cases
+        errors). A sequence whose counts do not match its lines is skipped with a printed note.
+        """
         cur_seq_id = None
         ret = {}
         total_ref = []
@@ -542,7 +554,8 @@ class FigureOutHowManyCorrectWordsAreBungedUp(Job):
                         numbers = []
                     else:
                         print(
-                            f"Empty line, but total_ref = {len(total_ref)} and numbers = {numbers} for sequence {cur_seq_id}, skipping for now"
+                            f"Empty line, but total_ref = {len(total_ref)} and numbers = {numbers} for sequence "
+                            f"{cur_seq_id}, skipping for now"
                         )
         return ret
 

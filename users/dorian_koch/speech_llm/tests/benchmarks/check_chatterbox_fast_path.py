@@ -18,7 +18,8 @@ The GPU half (the batched path really runs without ``generate``, and its speaker
 per-utterance path's) is ``check_chatterbox_fast_worker.py``.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_chatterbox_fast_path.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_chatterbox_fast_path.py
 """
 
 import ast
@@ -73,7 +74,8 @@ def worker_problems(src: str) -> list[str]:
             return
         if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "process_dialogue" and not guarded:
             bad.append(
-                f"main() line {node.lineno}: process_dialogue (model.generate path) outside 'if args.legacy_per_utterance'"
+                f"main() line {node.lineno}: process_dialogue (model.generate path) outside 'if "
+                "args.legacy_per_utterance'"
             )
         for c in ast.iter_child_nodes(node):
             visit(c, guarded)
@@ -148,7 +150,8 @@ def main():
     fails.extend(f"worker: {p}" for p in worker_problems(src))
     mutated = src.replace("            batch.append((i, dialogue, passthrough))",
                           "            process_dialogue(model, dialogue, device, args.speaker_directory, "
-                          "silence_length_sampler, args.out_dir, i)\n            batch.append((i, dialogue, passthrough))", 1)  # fmt: skip
+                          "silence_length_sampler, args.out_dir, i)\n            batch.append((i, dialogue, "
+                          "passthrough))", 1)  # fmt: skip
     if mutated == src:
         fails.append("could not build the mutated worker (the HF loop changed): update this guard")
     elif not worker_problems(mutated):

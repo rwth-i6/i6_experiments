@@ -1,12 +1,12 @@
-"""Guard: the SFT seeds' request draw from tagged WildChat (German: + LMArena) requests (``sft.requests.cell_requests`` / ``draw_request``
-/ ``make_seeds``, ``sft_pipeline.tag_row``), against the real module:
+"""Guard: the SFT seeds' request draw from tagged WildChat (German: + LMArena) requests (``sft.requests.cell_requests``
+/ ``draw_request`` / ``make_seeds``, ``sft_pipeline.tag_row``), against the real module:
 
   * deterministic: the same pool gives the same seeds, in any row order of the pool; shards of a cell give the seeds
     of the whole cell;
   * each cell draws on its own: one cell's seeds do not depend on another cell being drawn or on its size;
   * ``scenario_smoothing``: at 0 a request rated 0 for the scenario is never drawn, at 0.01 at the expected rate;
-  * a request with weight 0 for the scenario (smoothing 0), unsafe or unspeakable is never drawn; no request repeats in a cell
-    before every eligible one was used; higher weights come earlier on average;
+  * a request with weight 0 for the scenario (smoothing 0), unsafe or unspeakable is never drawn; no request repeats in
+    a cell before every eligible one was used; higher weights come earlier on average;
   * German continues into the fallback (English) pool after its own; service takes requests of weight >= 0.3 only and
     then a matter from the persona;
   * German's pool is WildChat + LMArena: both load into one pool with their ``source`` (an LMArena text WildChat has
@@ -20,7 +20,8 @@
 Each block is also run against a mutation that must make it fail (``MUTANTS``).
 
 Run from the setup root (~3 s):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_sft_seed_draw.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_sft_seed_draw.py
 """
 
 import json
@@ -170,7 +171,8 @@ def check_german_sources() -> list[str]:
             "".join(json.dumps({"id": f"w{i}", "text": f"Wie plane ich Anfrage {i}?"}) + "\n" for i in range(20))
         )
         ar.write_text("".join(json.dumps({"id": f"lmarena:a{i}", "text": t, "source": "lmarena"}) + "\n" for i, t in
-                              enumerate([f"Was koche ich heute, Variante {i}?" for i in range(20)] + ["Wie plane ich Anfrage 3?"])))  # fmt: skip
+                              enumerate([f"Was koche ich heute, Variante {i}?" for i in range(20)] + ["Wie plane ich "
+                                  "Anfrage 3?"])))  # fmt: skip
         loaded = sp.load_request_rows([str(wc), str(ar)])
     got = {src: sum(r["source"] == src for r in loaded) for src in ("wildchat", "lmarena")}
     if got != {"wildchat": 20, "lmarena": 20} or len(loaded) != 40:
@@ -189,16 +191,64 @@ def check_german_sources() -> list[str]:
         return {"role": "user", "content": [{"type": "text", "text": t, "image": None}]}
     ans = {"role": "assistant", "content": [{"type": "text", "text": "ANSWER TEXT"}]}
     first = "Was kann ich heute Abend mit Freunden kochen?"
-    a140 = pd.DataFrame([
-        {"id": "a", "language": "de", "is_code": False, "evaluation_order": 1, "conversation_a": [user(first), ans]},
-        {"id": "b", "language": "de", "is_code": False, "evaluation_order": 2, "conversation_a": [user("Und was trinke ich dazu am besten?"), ans]},
-        {"id": "c", "language": "en", "is_code": False, "evaluation_order": 1, "conversation_a": [user("What can I cook tonight with friends?"), ans]},
-        {"id": "d", "language": "de", "is_code": True, "evaluation_order": 1, "conversation_a": [user("Schreib mir eine Funktion zum Sortieren."), ans]},
-        {"id": "e", "language": "de", "is_code": False, "evaluation_order": 1, "conversation_a": [
-            {"role": "user", "content": [{"type": "image", "text": None, "image": "x"}, {"type": "text", "text": "Was ist auf dem Bild zu sehen?"}]}, ans]},
-    ])  # fmt: skip
-    a100 = pd.DataFrame([{"question_id": "q", "language": "German", "is_code": False,
-                          "conversation_a": [{"role": "user", "content": "Wie wird das Wetter morgen in Berlin?"}, ans]}])  # fmt: skip
+    a140 = pd.DataFrame(
+        [
+            {
+                "id": "a",
+                "language": "de",
+                "is_code": False,
+                "evaluation_order": 1,
+                "conversation_a": [user(first), ans],
+            },
+            {
+                "id": "b",
+                "language": "de",
+                "is_code": False,
+                "evaluation_order": 2,
+                "conversation_a": [user("Und was trinke ich dazu am besten?"), ans],
+            },
+            {
+                "id": "c",
+                "language": "en",
+                "is_code": False,
+                "evaluation_order": 1,
+                "conversation_a": [user("What can I cook tonight with friends?"), ans],
+            },
+            {
+                "id": "d",
+                "language": "de",
+                "is_code": True,
+                "evaluation_order": 1,
+                "conversation_a": [user("Schreib mir eine Funktion zum Sortieren."), ans],
+            },
+            {
+                "id": "e",
+                "language": "de",
+                "is_code": False,
+                "evaluation_order": 1,
+                "conversation_a": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "image", "text": None, "image": "x"},
+                            {"type": "text", "text": "Was ist auf dem Bild zu sehen?"},
+                        ],
+                    },
+                    ans,
+                ],
+            },
+        ]
+    )
+    a100 = pd.DataFrame(
+        [
+            {
+                "question_id": "q",
+                "language": "German",
+                "is_code": False,
+                "conversation_a": [{"role": "user", "content": "Wie wird das Wetter morgen in Berlin?"}, ans],
+            }
+        ]
+    )
     got = sources._lmarena_rows(a140, "de") + sources._lmarena_rows(a100, "de")
     if [(r["id"], r["source"]) for r in got] != [("lmarena:a", "lmarena"), ("lmarena:q", "lmarena")] or got[0][
         "text"
@@ -316,23 +366,58 @@ MUTANTS = {
     "weights ignored": (check_draw, rq, {"request_order": _uniform_order}),
     "draw with replacement": (check_draw, rq, {"draw_request": _with_replacement}),
     "requests assigned across cells": (check_determinism, sft_seeds, {"cell_requests": _global_assignment}),
-    "row order matters": (check_determinism, rq, {"request_order": lambda t, s, k, m=0.0, sm=0.0: [
-        r for r in t if rq.request_eligible(r) and r["weights"][s] > 0 and r["weights"][s] >= m]}),
-    "German waits for its zero-rated tail": (check_floors, rq, {"cell_requests": lambda sc, lg, seed, rows, sm=0.01: (
-        rq.request_order(rows.get("tagged") or [], sc, f"draw/{sc}/{lg}/{seed}", 0.0, sm)
-        + rq.request_order(rows.get("tagged_fallback") or [], sc, f"draw/{sc}/{lg}/{seed}/fallback", 0.0, sm))}),
-    "no German fallback": (check_floors, rq, {"cell_requests": lambda sc, lg, seed, rows, sm=0.01: _cell(
-        sc, lg, seed, {k: v for k, v in rows.items() if k != "tagged_fallback"}, sm)}),
+    "row order matters": (
+        check_determinism,
+        rq,
+        {
+            "request_order": lambda t, s, k, m=0.0, sm=0.0: [
+                r for r in t if rq.request_eligible(r) and r["weights"][s] > 0 and r["weights"][s] >= m
+            ]
+        },
+    ),
+    "German waits for its zero-rated tail": (
+        check_floors,
+        rq,
+        {
+            "cell_requests": lambda sc, lg, seed, rows, sm=0.01: (
+                rq.request_order(rows.get("tagged") or [], sc, f"draw/{sc}/{lg}/{seed}", 0.0, sm)
+                + rq.request_order(rows.get("tagged_fallback") or [], sc, f"draw/{sc}/{lg}/{seed}/fallback", 0.0, sm)
+            )
+        },
+    ),
+    "no German fallback": (
+        check_floors,
+        rq,
+        {
+            "cell_requests": lambda sc, lg, seed, rows, sm=0.01: _cell(
+                sc, lg, seed, {k: v for k, v in rows.items() if k != "tagged_fallback"}, sm
+            )
+        },
+    ),
     "service without a floor": (check_floors, rq, {"SERVICE_MIN_WEIGHT": 0.0}),
     "no smoothing": (check_smoothing, rq, {"request_prob": lambda r, s, sm: _prob(r, s, 0.0)}),
-    "German pool loads its first file only": (check_german_sources, sp, {"load_request_rows": lambda paths: _load(paths[:1])}),
-    "seeds without the request's source": (check_german_sources, sft_seeds, {"request_ref": lambda req: {
-        k: v for k, v in _ref(req).items() if k != "source"}}),
-    "German persona keeps its name": (check_german_sources, sources,
-                                      {"_PERSONA_NAME_DE": __import__("re").compile("^$")}),
-    "German persona keeps a name given in passing": (check_german_sources, sources, {"_PERSONA_NAMENS_DE": __import__("re").compile("^$")}),
+    "German pool loads its first file only": (
+        check_german_sources,
+        sp,
+        {"load_request_rows": lambda paths: _load(paths[:1])},
+    ),
+    "seeds without the request's source": (
+        check_german_sources,
+        sft_seeds,
+        {"request_ref": lambda req: {k: v for k, v in _ref(req).items() if k != "source"}},
+    ),
+    "German persona keeps its name": (
+        check_german_sources,
+        sources,
+        {"_PERSONA_NAME_DE": __import__("re").compile("^$")},
+    ),
+    "German persona keeps a name given in passing": (
+        check_german_sources,
+        sources,
+        {"_PERSONA_NAMENS_DE": __import__("re").compile("^$")},
+    ),
     "tutor = any tutoring": (check_tagger, sp, {"TAG_DEFS": {**sp.TAG_DEFS, "tutor": "a tutor in any subject"}}),
-}  # fmt: skip
+}
 
 if __name__ == "__main__":
     fails = (

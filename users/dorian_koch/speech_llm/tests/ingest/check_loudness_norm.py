@@ -15,7 +15,8 @@ above was a no-op on the pilot. Driven through ``apply_loudness_norm``, the func
   6. A synthetic 2-chunk episode stitched like DialogueSidon (linear cross-fade over the overlap),
      chunk 1 at -33 LUFS and chunk 2 at -21 LUFS, both peaking at 0.99: per_chunk brings BOTH chunks
      to -24 +-1 LU with no boosted sample above -1 dBFS (none above the input peak), a smooth gain
-     across the overlap and a small limited share; the old per_channel mode FAILS the same check (non-vacuity: this is the pilot's bug).
+     across the overlap and a small limited share; the old per_channel mode FAILS the same check (non-vacuity: this is
+     the pilot's bug).
   7. No mode key = the old per_channel record and audio, bit for bit; per_chunk without the separator
      grid in the provenance raises; a chunk below min_lufs is left at 0 dB, a silent chunk too; a tail
      chunk inside the previous cross-fade inherits the previous gain.
@@ -283,6 +284,7 @@ for c in "ab":
     assert all(abs(v - T) <= 1.0 for v in loud[c]["chunk_lufs_out"]), (c, loud[c])
 print(
     f"[8] real main(): clean + variant codes = encode(apply_loudness_norm(...)); recorded chunk LUFS out "
-    f"a {loud['a']['chunk_lufs_out']} b {loud['b']['chunk_lufs_out']} (in a {loud['a']['chunk_lufs_in']} b {loud['b']['chunk_lufs_in']})"
+    f"a {loud['a']['chunk_lufs_out']} b {loud['b']['chunk_lufs_out']} (in a {loud['a']['chunk_lufs_in']} b "
+    f"{loud['b']['chunk_lufs_in']})"
 )
 print("OK")

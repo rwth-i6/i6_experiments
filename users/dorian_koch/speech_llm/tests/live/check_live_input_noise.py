@@ -13,7 +13,8 @@ Drives the real ``_Chat.prep_input`` (fake core, no model):
 
 moshi_family venv, CPU, seconds::
 
-    ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
+    ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && \\
+        PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_live_input_noise.py'
 """
 

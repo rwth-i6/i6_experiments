@@ -10,7 +10,8 @@ run-from-``analysis/`` tools that import recipe code) has its module level execu
 ``sys.path.insert(0, "recipe")`` (``mutant``) must fail.
 
 Run from the setup root (or a worktree view), seconds:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_analysis_tools_import.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_analysis_tools_import.py
 """
 
 import glob

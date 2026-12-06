@@ -1,13 +1,13 @@
 """Guard: a run that exposes its checkpoints as outputs gets its evals started as each checkpoint is written.
 
 Sisyphus releases a job's outputs when the job finishes, so an eval waiting on ``run_dir`` of a 2,000-step RL run got no
-s250 result for days. ``RLFinetuneV2`` at ``RL2_POLICY_2026_11_05``+ and ``SpeechFinetune`` at ``POLICY_2026_11_05``+ expose checkpoint ``step`` as its own output
-(``checkpoint(step)``) and declares it available once written (``path_available``, as ``ReturnnTrainingJob`` does for
-its epochs); ``resolve_lora`` hands that output to ``ResolveOverlayCheckpoint(checkpoint=...)``. Older runs keep the
-run-dir route and their hashes.
+s250 result for days. ``RLFinetuneV2`` at ``RL2_POLICY_2026_11_05``+ and ``SpeechFinetune`` at ``POLICY_2026_11_05``+
+expose checkpoint ``step`` as its own output (``checkpoint(step)``) and declares it available once written
+(``path_available``, as ``ReturnnTrainingJob`` does for its epochs); ``resolve_lora`` hands that output to
+``ResolveOverlayCheckpoint(checkpoint=...)``. Older runs keep the run-dir route and their hashes.
 
-Drives the real ``CheckpointOutputs.path_available`` / ``checkpoint`` of ``RLFinetuneV2`` and ``SpeechFinetune`` (on an instance built without ``__init__``) through the
-real ``resolve_lora``; each acceptance paired with a rejection:
+Drives the real ``CheckpointOutputs.path_available`` / ``checkpoint`` of ``RLFinetuneV2`` and ``SpeechFinetune`` (on an
+instance built without ``__init__``) through the real ``resolve_lora``; each acceptance paired with a rejection:
   * complete checkpoint, run still training -> runnable; weights without ``config.json`` -> waiting;
   * a run without checkpoint outputs -> the run-dir resolver, waiting while the run trains;
   * the resolver on a run dir hashes as before (``checkpoint`` excluded from the hash when None);
@@ -17,7 +17,8 @@ real ``resolve_lora``; each acceptance paired with a rejection:
     self-play evals finished that way, their hashes stay).
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_checkpoint_early_eval.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_checkpoint_early_eval.py
 """
 
 from typing import ClassVar

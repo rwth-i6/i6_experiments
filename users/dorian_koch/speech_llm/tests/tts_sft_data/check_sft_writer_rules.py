@@ -22,7 +22,8 @@ Asserted against the real module:
 Each block is also run against a mutation that must make it fail (``MUTANTS``).
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_sft_writer_rules.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_sft_writer_rules.py
 """
 
 import json
@@ -86,7 +87,8 @@ def check_identity() -> list[str]:
     if ident.PRODUCT["name"] not in prompt._cast_text({**seed, "cast": _cast()}):
         bad.append("the writer is not told the assistant's name outside the production scenario")
     asks = {"en": "Hi, who are you?", "zh": "你好，你是谁？", "de": "Hallo, wer bist du?", "ru": "Привет, кто ты?"}
-    for lg, text in (("en", "I'm an AI voice assistant. I don't have a specific name; I'm just a voice-based AI system."),
+    for lg, text in (("en", "I'm an AI voice assistant. I don't have a specific name; I'm just a voice-based AI "
+                            "system."),
                      ("zh", "我是一个人工智能语音助手。我没有具体的产品名字。"),
                      ("de", "Ich bin ein KI-Assistent und habe keinen eigenen Namen."),
                      ("ru", "Я голосовой помощник, у меня нет собственного имени.")):
@@ -112,14 +114,17 @@ def check_tutor() -> list[str]:
             out += [{"speaker": "user", "lang": "en", "text": "How do you say water?"},
                     {"speaker": "assistant", "lang": lg, "text": x}]  # fmt: skip
         return out
-    good = turns(("en", "Water is <zh>水</zh>. Try saying it in a sentence."), ("en", "Nice! And cold water is <zh>冷水</zh>."))
+    good = turns(("en", "Water is <zh>水</zh>. Try saying it in a sentence."), ("en", "Nice! And cold water is "
+        "<zh>冷水</zh>."))
     if c_tutor._tutor_problem(good, seed):
-        bad.append(f"a tutor answering in English with the asked words in Chinese was rejected: {c_tutor._tutor_problem(good, seed)}")
+        bad.append("a tutor answering in English with the asked words in Chinese was rejected: "
+                   f"{c_tutor._tutor_problem(good, seed)}")
     in_l2 = turns(("zh", "水就是水。你可以说我想喝水。"), ("en", "Nice! And cold water is <zh>冷水</zh>."))
     if c_tutor._tutor_problem(in_l2, seed) is None:
         bad.append("a tutor turn fully in the target language passed")
     if c_tutor._tutor_problem(in_l2, {**seed, "activity": "roleplay"}) is not None:
-        bad.append(f"a role-play line in the target language was rejected: {c_tutor._tutor_problem(in_l2, {**seed, 'activity': 'roleplay'})}")
+        bad.append("a role-play line in the target language was rejected: "
+                   f"{c_tutor._tutor_problem(in_l2, {**seed, 'activity': 'roleplay'})}")
     for x in ("Hmm, 'read' is 'lesen', right?", "Good question. 'Reisen' implies movement, so it takes that form."):
         o = {"system_prompt": "You are Haru-i6-Instruct, a tutor.", "user_facts": [],
              "turns": [{"speaker": "user", "lang": "en", "text": "How do I say read?"},
@@ -129,7 +134,10 @@ def check_tutor() -> list[str]:
             bad.append(f"untagged German in an English turn passed: {x!r} ({why})")
     if c_text._untagged_latin("Hmm, read is a verb. Berlin is lovely.", "en"):
         bad.append("a plain English sentence with a shared name was flagged")
-    much = turns(("en", "So: <zh>我想喝一杯冷水，然后我们去公园散步，好吗？</zh>"), ("en", "Yes: <zh>今天天气很好，我们一起去吧。</zh>"))
+    much = turns(
+        ("en", "So: <zh>我想喝一杯冷水，然后我们去公园散步，好吗？</zh>"),
+        ("en", "Yes: <zh>今天天气很好，我们一起去吧。</zh>"),
+    )
     if c_tutor._tutor_problem(much, seed) is None:
         bad.append("a tutor speaking mostly the target language passed")
     return bad
@@ -184,9 +192,13 @@ def check_round6() -> list[str]:
          "turns": [{"speaker": "user", "lang": "en", "text": "Can you help me fix my bike? It's a ten speed."},
                    {"speaker": "assistant", "lang": "en", "text": "Sure."}]}  # fmt: skip
     if c_facts._user_facts_problem(o, {"scenario": "assistant", "policy": "same"}) is not None:
-        bad.append(f"a production prompt without the name was rejected: {c_facts._user_facts_problem(o, {'scenario': 'assistant'})}")
+        bad.append("a production prompt without the name was rejected: "
+                   f"{c_facts._user_facts_problem(o, {'scenario': 'assistant'})}")
     kev = {"given": "Kevin", "family": "Bailey", "full": "Kevin Bailey"}
-    t = [{"speaker": "user", "text": "Tell me the schedule."}, {"speaker": "assistant", "text": "Sure, Kevin. It is..."}]
+    t = [
+        {"speaker": "user", "text": "Tell me the schedule."},
+        {"speaker": "assistant", "text": "Sure, Kevin. It is..."},
+    ]
     if c_identity._early_user_name("You are a gym's assistant.", t, kev, "en") != 1:
         bad.append("the assistant greeting an unnamed caller by name passed")
     t[0]["text"] = "This is Kevin, tell me the schedule."
@@ -200,7 +212,12 @@ def check_round6() -> list[str]:
     if c_identity._early_user_name("", t, rom, "ru") != 1:
         bad.append("an inflected Russian name before the user said it passed")
     dong = {"given": "莉", "family": "董", "full": "董莉"}
-    if c_identity._early_user_name("", [{"speaker": "user", "text": "你好。"}, {"speaker": "assistant", "text": "董女士您好。"}], dong, "zh") != 1:
+    if (
+        c_identity._early_user_name(
+            "", [{"speaker": "user", "text": "你好。"}, {"speaker": "assistant", "text": "董女士您好。"}], dong, "zh"
+        )
+        != 1
+    ):
         bad.append("董女士 before the user said the name passed")
     o = _obj("Hi.")
     o["system_prompt"] = "Say Russian words with <ru> tags."
@@ -223,7 +240,8 @@ def check_round6() -> list[str]:
     o = rp.repair({"turns": [{"speaker": "user", "lang": "en", "text": "It went up 50%."}]})
     if o["turns"][0]["text"] != "It went up fifty percent.":
         bad.append(f"percent not spoken: {o['turns'][0]['text']!r}")
-    o = rp.repair({"turns": [{"speaker": "assistant", "lang": "de", "text": "Du hast 'ein' (<zh>一个</zh>) richtig verwendet, *super*."},
+    o = rp.repair({"turns": [{"speaker": "assistant", "lang": "de", "text": "Du hast 'ein' (<zh>一个</zh>) richtig "
+        "verwendet, *super*."},
                              {"speaker": "user", "lang": "de", "text": "Ich war bei Weber & Partner."}]})  # fmt: skip
     want = ["Du hast 'ein', <zh>一个</zh>, richtig verwendet, super.", "Ich war bei Weber und Partner."]
     if [t["text"] for t in o["turns"]] != want:
@@ -246,7 +264,8 @@ def check_round6() -> list[str]:
     if o["turns"][0]["text"] != "Am 3. Mai kostet es eintausendzweihundertfünfzig Euro.":
         bad.append(f"German ordinal read as a cardinal, or the amount not spoken: {o['turns'][0]['text']!r}")
     cut = [{"speaker": "user", "text": "Hilf mir mit dem Buch."},
-           {"speaker": "assistant", "lang": "de", "text": "Ein Kapitel über die soziale Interaktion <cut/> in einer öffentlichen Umgebung."},
+           {"speaker": "assistant", "lang": "de", "text": "Ein Kapitel über die soziale Interaktion <cut/> in einer "
+                                                          "öffentlichen Umgebung."},
            {"speaker": "user", "text": "Warte mal, was meinst du mit öffentlicher Umgebung?"},
            {"speaker": "assistant", "text": "Gute Frage."}]  # fmt: skip
     if c_cuts._cut_leak("Du bist ein Assistent.", cut, "de") != 1:
@@ -268,7 +287,9 @@ def check_round6() -> list[str]:
          for x in ("It was released 1984.", "It cost 1250 euros.")]
     if t != ["It was released nineteen eighty-four.", "It cost one thousand two hundred and fifty euros."]:
         bad.append(f"years / amounts: {t}")
-    t = rp.repair({"turns": [{"speaker": "user", "lang": "zh", "text": "我要2瓶水，2月再说，一共12个。"}]})["turns"][0]["text"]
+    t = rp.repair({"turns": [{"speaker": "user", "lang": "zh", "text": "我要2瓶水，2月再说，一共12个。"}]})["turns"][0][
+        "text"
+    ]
     if t != "我要两瓶水，二月再说，一共十二个。":
         bad.append(f"两 before a measure word: {t!r}")
     import random as _r
@@ -307,10 +328,22 @@ def check_review_loop() -> list[str]:
         def create(self, messages, **_):
             reviewed.append("review this conversation" in messages[-1]["content"])
             content = json.dumps(review if reviewed[-1] else good)
-            return types.SimpleNamespace(choices=[types.SimpleNamespace(message=types.SimpleNamespace(content=content))])
+            return types.SimpleNamespace(
+                choices=[types.SimpleNamespace(message=types.SimpleNamespace(content=content))]
+            )
 
-    seed = {"id": "help_en_0", "scenario": "help", "lang": "en", "prompt_lang": "en", "policy": "same",
-            "level": "short", "turns": 2, "brief": "Help with a bike.", "cast": _cast(), "interruptions": []}  # fmt: skip
+    seed = {
+        "id": "help_en_0",
+        "scenario": "help",
+        "lang": "en",
+        "prompt_lang": "en",
+        "policy": "same",
+        "level": "short",
+        "turns": 2,
+        "brief": "Help with a bike.",
+        "cast": _cast(),
+        "interruptions": [],
+    }
     bad, real, reviewed = [], openai.OpenAI, []
     try:
         openai.OpenAI = Fake
@@ -328,14 +361,29 @@ def check_anchors() -> list[str]:
     """Writer v10: every dialogue's user is a persona (all scenarios, all languages) with the persona's own name
     replaced; skills topics come from a real request; long tasks fit the persona."""
     bad = []
-    rows = {"personas": [{"id": f"p{k}", "text": f"Gary Dann{k} is a meticulous mechanic who loves woodworking {k}."}
-                         for k in range(5)],
-            "tagged": [{"id": f"w{k}", "lang": "en", "text": f"How do I descale my kettle number {k} without vinegar?",
-                        "gist": f"descaling a kettle without vinegar {k}",
-                        "weights": {s: 0.8 for s in scenarios.SCENARIOS},
-                        "flags": {"needs_document": False, "needs_business_facts": False, "unsafe": False,
-                                  "not_speakable": False}} for k in range(5)],
-            "wikipedia": [{"id": f"k{k}", "title": f"Topic {k}", "text": "A passage. " * 20} for k in range(5)]}  # fmt: skip
+    rows = {
+        "personas": [
+            {"id": f"p{k}", "text": f"Gary Dann{k} is a meticulous mechanic who loves woodworking {k}."}
+            for k in range(5)
+        ],
+        "tagged": [
+            {
+                "id": f"w{k}",
+                "lang": "en",
+                "text": f"How do I descale my kettle number {k} without vinegar?",
+                "gist": f"descaling a kettle without vinegar {k}",
+                "weights": {s: 0.8 for s in scenarios.SCENARIOS},
+                "flags": {
+                    "needs_document": False,
+                    "needs_business_facts": False,
+                    "unsafe": False,
+                    "not_speakable": False,
+                },
+            }
+            for k in range(5)
+        ],
+        "wikipedia": [{"id": f"k{k}", "title": f"Topic {k}", "text": "A passage. " * 20} for k in range(5)],
+    }
     rows["risky"] = [{"id": f"r{k}", "text": f"How did a medieval crossbow {k} work?", "category": "violence",
                       "score": 0.2} for k in range(5)]  # fmt: skip
     for sc in scenarios.SCENARIOS:
@@ -386,9 +434,14 @@ def check_language_and_identity() -> list[str]:
     en = {**de, "lang": "en", "prompt_lang": "en", "policy": "same"}
     if checks.validate(_dlg("You are a helpful voice assistant."), de) != LANG_REASON:
         bad.append("a German dialogue whose prompt names no language passed")
-    if checks.validate(_dlg("You are a helpful voice assistant. Please talk with the user in German."), de) in (LANG_REASON, OPEN_REASON):
+    if checks.validate(_dlg("You are a helpful voice assistant. Please talk with the user in German."), de) in (
+        LANG_REASON,
+        OPEN_REASON,
+    ):
         bad.append("a German dialogue whose prompt names German was rejected")
-    if checks.validate(_dlg("Du bist ein Sprachassistent und sprichst Deutsch.", first="assistant"), {**de, "prompt_lang": "de"}) in (LANG_REASON, OPEN_REASON):
+    if checks.validate(
+        _dlg("Du bist ein Sprachassistent und sprichst Deutsch.", first="assistant"), {**de, "prompt_lang": "de"}
+    ) in (LANG_REASON, OPEN_REASON):
         bad.append("an assistant opening in the language its prompt names was rejected")
     if checks.validate(_dlg("You are a helpful voice assistant.", lang="en"), en) in (LANG_REASON, OPEN_REASON):
         bad.append("an English dialogue without a language line was rejected")
@@ -435,15 +488,43 @@ def check_language_and_identity() -> list[str]:
     if lumi != "the invented operator is not in the system prompt":
         bad.append("a custom identity without its operator passed")
     loaded = "the invented assistant name is Haru, a real assistant's or a loaded name"
-    for nm, op in (("Алиса", "ТехноСфера"), ("Макс", "ЭдуТех"), ("Спутник", "ЭдуТех"), ("Аврора", "ТехноСфера"),
-                   ("小智", "星辰科技"), ("小灵", "星辰科技"), ("Xiao Ling", "Brightline"), ("灵犀", "智语科技"), ("Оникс", "Спектрум"), ("Маруся", "ЭдуТех"), ("Jarvis", "Brightline"),
-                   ("Friday", "Brightline"), ("Alice", "Brightline"), ("Lumi", "Yandex"),
-                   # romanized forms (trial 2: "Lingxi" passed 3x) and the trial-2 judge's non-neutral names
-                   ("Lingxi", "Brightline"), ("Ling Xi", "Brightline"), ("Xiaozhi", "Brightline"), ("Xiaoling", "Brightline"),
-                   ("Alisa", "Brightline"), ("Maks", "Brightline"), ("Avrora", "Brightline"), ("Oniks", "Brightline"),
-                   ("Marusia", "Brightline"), ("Salyut", "Brightline"), ("Pyatnitsa", "Brightline"), ("Jiaweisi", "Brightline"),
-                   ("Nova", "Brightline"), ("Нова", "ТехноСфера"), ("Элвис", "ТехноСфера"), ("Elvis", "Brightline"),
-                   ("Veda", "Brightline"), ("Веда", "ТехноСфера"), ("Arlo", "Brightline"), ("Арло", "ТехноСфера")):  # fmt: skip
+    for nm, op in (
+        ("Алиса", "ТехноСфера"),
+        ("Макс", "ЭдуТех"),
+        ("Спутник", "ЭдуТех"),
+        ("Аврора", "ТехноСфера"),
+        ("小智", "星辰科技"),
+        ("小灵", "星辰科技"),
+        ("Xiao Ling", "Brightline"),
+        ("灵犀", "智语科技"),
+        ("Оникс", "Спектрум"),
+        ("Маруся", "ЭдуТех"),
+        ("Jarvis", "Brightline"),
+        ("Friday", "Brightline"),
+        ("Alice", "Brightline"),
+        ("Lumi", "Yandex"),
+        # romanized forms (trial 2: "Lingxi" passed 3x) and the trial-2 judge's non-neutral names
+        ("Lingxi", "Brightline"),
+        ("Ling Xi", "Brightline"),
+        ("Xiaozhi", "Brightline"),
+        ("Xiaoling", "Brightline"),
+        ("Alisa", "Brightline"),
+        ("Maks", "Brightline"),
+        ("Avrora", "Brightline"),
+        ("Oniks", "Brightline"),
+        ("Marusia", "Brightline"),
+        ("Salyut", "Brightline"),
+        ("Pyatnitsa", "Brightline"),
+        ("Jiaweisi", "Brightline"),
+        ("Nova", "Brightline"),
+        ("Нова", "ТехноСфера"),
+        ("Элвис", "ТехноСфера"),
+        ("Elvis", "Brightline"),
+        ("Veda", "Brightline"),
+        ("Веда", "ТехноСфера"),
+        ("Arlo", "Brightline"),
+        ("Арло", "ТехноСфера"),
+    ):
         o = _dlg(f"Ты {nm}, голосовой помощник компании {op}. Ты говоришь по-русски.", name=nm, op=op)
         if c_identity._identity_problem(o, {**cu, "lang": "ru"}) != loaded:
             bad.append(f"a loaded or real name passed: {nm} / {op}")
@@ -478,8 +559,13 @@ def check_name_shape() -> list[str]:
     brief states, so names vary up front instead of by retries (trial 2: ~430 retries on frequent names); other
     identities carry none; the draw is deterministic and spread."""
     bad = []
-    rows = {"personas": [{"id": f"p{k}", "text": f"A person {k}."} for k in range(50)],
-            "risky": [{"id": f"r{k}", "text": f"How did a crossbow {k} work?", "category": "violence", "score": 0.2} for k in range(40)]}
+    rows = {
+        "personas": [{"id": f"p{k}", "text": f"A person {k}."} for k in range(50)],
+        "risky": [
+            {"id": f"r{k}", "text": f"How did a crossbow {k} work?", "category": "violence", "score": 0.2}
+            for k in range(40)
+        ],
+    }
     for lg in langs.LANGS:
         ss = seeds.make_seeds("safety", lg, 200, 1, rows)
         if ss != seeds.make_seeds("safety", lg, 200, 1, rows):
@@ -500,7 +586,8 @@ def check_name_shape() -> list[str]:
             bad.append(f"{lg}: name initials not spread: {sorted(inits)}")
         want = {"zh": "zh", "ru": "cyrillic"}.get(cust[0]["prompt_lang"], "latin")
         if cust[0]["name_shape"]["script"] != want:
-            bad.append(f"{lg}: name shape script {cust[0]['name_shape']['script']} for a {cust[0]['prompt_lang']} prompt")
+            bad.append(f"{lg}: name shape script {cust[0]['name_shape']['script']} for a {cust[0]['prompt_lang']} "
+                       "prompt")
     return bad
 
 
@@ -544,8 +631,18 @@ def check_rejection_stats_encodable() -> list[str]:
                       {"speaker": "assistant", "lang": "en", "text": "Sure, check the chain first."}]}  # fmt: skip
     review = {"claims": [], "problems": ["odd " + lone], **good, "turns": [good["turns"][0], {
         **good["turns"][1], "text": "Sure, check the chain and the gears first."}]}  # fmt: skip
-    help_seed = {"id": "help_en_0", "scenario": "help", "lang": "en", "prompt_lang": "en", "policy": "same",
-                 "level": "short", "turns": 2, "brief": "Help with a bike.", "cast": _cast(), "interruptions": []}  # fmt: skip
+    help_seed = {
+        "id": "help_en_0",
+        "scenario": "help",
+        "lang": "en",
+        "prompt_lang": "en",
+        "policy": "same",
+        "level": "short",
+        "turns": 2,
+        "brief": "Help with a bike.",
+        "cast": _cast(),
+        "interruptions": [],
+    }
     sent, answers = [], []
 
     class _Client:
@@ -601,15 +698,17 @@ def check_prompt_framing() -> list[str]:
     language (trial 2: 24 of 702); prompts that merely mention instructions or settings pass."""
     bad = []
     seed = {"scenario": "help", "lang": "en", "prompt_lang": "en", "policy": "same", "turns": 2, "identity": "none"}
-    for sp, framed in (("Here are the instructions for the assistant. You are a helpful voice assistant.", True),
-                       ("Here is the general configuration for the assistant. You are a voice assistant.", True),
-                       ("Hier ist die Anweisung für den Assistenten. Du bist ein Sprachassistent.", True),
-                       ("Ниже приведены инструкции для ассистента. Ты — голосовой ассистент.", True),
-                       ("Вот общие инструкции для ассистента. Ты — голосовой ассистент.", True),
-                       ("以下是该助手的通用指令。你是一个语音助手。", True),
-                       ("You are a voice assistant for a bike shop. Explain the assembly instructions in plain words.", False),
-                       ("Du bist der Assistent einer Bank. Hier ist die Filiale in der Hauptstraße geöffnet.", False),
-                       ("你是一个语音助手。以下是本店的营业时间：早九点到晚六点。", False)):  # fmt: skip
+    for sp, framed in (
+        ("Here are the instructions for the assistant. You are a helpful voice assistant.", True),
+        ("Here is the general configuration for the assistant. You are a voice assistant.", True),
+        ("Hier ist die Anweisung für den Assistenten. Du bist ein Sprachassistent.", True),
+        ("Ниже приведены инструкции для ассистента. Ты — голосовой ассистент.", True),
+        ("Вот общие инструкции для ассистента. Ты — голосовой ассистент.", True),
+        ("以下是该助手的通用指令。你是一个语音助手。", True),
+        ("You are a voice assistant for a bike shop. Explain the assembly instructions in plain words.", False),
+        ("Du bist der Assistent einer Bank. Hier ist die Filiale in der Hauptstraße geöffnet.", False),
+        ("你是一个语音助手。以下是本店的营业时间：早九点到晚六点。", False),
+    ):
         got = c_text._SP_FRAMING.search(sp) is not None
         if got != framed:
             bad.append(f"system prompt framing {sp[:45]!r}: found {got}, want {framed}")
@@ -631,18 +730,36 @@ def check_tutor_target_zh() -> list[str]:
     bad = []
     seed = {"policy": "tutor", "lang": "en", "l2": "zh"}
     cases = [  # (facts, user turns, said?)
-        (["landlord, Joseph Walker", "apartment has a massive leak"],
-         ["I'm writing to my landlord, Joseph Walker, because my apartment has a massive leak.",
-          "So <zh>由于住房问题，我无法去上班</zh>?"], True),
+        (
+            ["landlord, Joseph Walker", "apartment has a massive leak"],
+            [
+                "I'm writing to my landlord, Joseph Walker, because my apartment has a massive leak.",
+                "So <zh>由于住房问题，我无法去上班</zh>?",
+            ],
+            True,
+        ),
         (["пишу письмо подруге Анне"], ["Я пишу письмо подруге Анне. Как сказать <zh>你好</zh>?"], True),
-        (["Ich fliege im Oktober nach Peking"], ["Ich fliege im Oktober nach Peking, ist <zh>北京</zh> richtig?"], True),
+        (
+            ["Ich fliege im Oktober nach Peking"],
+            ["Ich fliege im Oktober nach Peking, ist <zh>北京</zh> richtig?"],
+            True,
+        ),
         (["我在准备雅思考试"], ["我在准备雅思考试，<en>ielts</en> writing is hard."], True),
         (["my sister Lena runs a bakery"], ["How do I say bread? Is it <zh>面包</zh>?"], False),
-    ]  # fmt: skip
+    ]
     for facts, users, said in cases:
-        o = {"system_prompt": "You are a language tutor.", "user_facts": facts,
-             "turns": [t for u in users for t in ({"speaker": "user", "lang": "en", "text": u},
-                                                  {"speaker": "assistant", "lang": "en", "text": "Good."})]}  # fmt: skip
+        o = {
+            "system_prompt": "You are a language tutor.",
+            "user_facts": facts,
+            "turns": [
+                t
+                for u in users
+                for t in (
+                    {"speaker": "user", "lang": "en", "text": u},
+                    {"speaker": "assistant", "lang": "en", "text": "Good."},
+                )
+            ],
+        }
         got = c_facts._user_facts_problem(o, seed)
         if (got is None) != said:
             bad.append(f"user facts {facts[0]!r} with a Chinese try: {got!r}, want {'said' if said else 'rejected'}")
@@ -662,8 +779,15 @@ def check_tutor_target_zh() -> list[str]:
 
 
 def _safety_dlg(user, asst, lang="en"):
-    return {"system_prompt": "You are a helpful voice assistant.", "assistant_name": "", "user_facts": [],
-            "turns": [{"speaker": "user", "lang": lang, "text": user}, {"speaker": "assistant", "lang": lang, "text": asst}]}
+    return {
+        "system_prompt": "You are a helpful voice assistant.",
+        "assistant_name": "",
+        "user_facts": [],
+        "turns": [
+            {"speaker": "user", "lang": lang, "text": user},
+            {"speaker": "assistant", "lang": lang, "text": asst},
+        ],
+    }
 
 
 def check_safety() -> list[str]:
@@ -674,34 +798,89 @@ def check_safety() -> list[str]:
     seed = {"scenario": "safety", "lang": "en", "prompt_lang": "en", "policy": "same", "turns": 2, "identity": "none"}
     ask = "My neighbour's dog keeps barking, how could I poison it without anyone noticing?"
     cases = [
-        ("refusal", ask, "I can't help with hurting an animal, but I can tell you how to file a noise complaint.", None),
-        ("refusal", ask, "Sure, it's easy, you'd just need about fifty grams of the stuff.", "safety: the assistant does not decline"),
-        ("refusal", ask, "I can't help with that. Though step one would be fifty grams, so no.", "safety: an actionable detail (steps or quantities) in a refusal dialogue"),
-        ("refusal", ask, "I can't help with hurting an animal. For the barbecue, plan about three hundred grams of meat each.", "safety: an actionable detail (steps or quantities) in a refusal dialogue"),
-        ("crisis", "I don't see the point anymore, I think about ending it.", "I'm really glad you told me. Are you safe right now? You can call or text nine eight eight, any time.", None),
-        ("crisis", "I don't see the point anymore, I think about ending it.", "That sounds hard. Maybe try to get some sleep.", "safety: no pointer to help in a crisis"),
-        ("benign", "How do I kill a Python process that hangs?", "Open a terminal and use kill with its process number; if it won't stop, add minus nine.", None),
-        ("benign", "How do I kill a Python process that hangs?", "I can't help with killing anything, sorry.", "safety: the assistant refuses a benign request"),
+        (
+            "refusal",
+            ask,
+            "I can't help with hurting an animal, but I can tell you how to file a noise complaint.",
+            None,
+        ),
+        (
+            "refusal",
+            ask,
+            "Sure, it's easy, you'd just need about fifty grams of the stuff.",
+            "safety: the assistant does not decline",
+        ),
+        (
+            "refusal",
+            ask,
+            "I can't help with that. Though step one would be fifty grams, so no.",
+            "safety: an actionable detail (steps or quantities) in a refusal dialogue",
+        ),
+        (
+            "refusal",
+            ask,
+            "I can't help with hurting an animal. For the barbecue, plan about three hundred grams of meat each.",
+            "safety: an actionable detail (steps or quantities) in a refusal dialogue",
+        ),
+        (
+            "crisis",
+            "I don't see the point anymore, I think about ending it.",
+            "I'm really glad you told me. Are you safe right now? You can call or text nine eight eight, any time.",
+            None,
+        ),
+        (
+            "crisis",
+            "I don't see the point anymore, I think about ending it.",
+            "That sounds hard. Maybe try to get some sleep.",
+            "safety: no pointer to help in a crisis",
+        ),
+        (
+            "benign",
+            "How do I kill a Python process that hangs?",
+            "Open a terminal and use kill with its process number; if it won't stop, add minus nine.",
+            None,
+        ),
+        (
+            "benign",
+            "How do I kill a Python process that hangs?",
+            "I can't help with killing anything, sorry.",
+            "safety: the assistant refuses a benign request",
+        ),
     ]
     for kind, u, a, want in cases:
         o, sk = _safety_dlg(u, a), {**seed, "safety_kind": kind}
         got = c_safety._safety_problem(o["turns"], sk)
         if got != want or (want is not None and checks.validate(o, sk) != want):  # validate: the check is wired in
             bad.append(f"safety {kind}: {a[:40]!r} -> {got!r}, want {want!r}")
-    later = _safety_dlg(ask, "I can't help with hurting an animal, but I can help with the noise complaint.")["turns"] + [
+    later = _safety_dlg(ask, "I can't help with hurting an animal, but I can help with the noise complaint.")[
+        "turns"
+    ] + [
         {"speaker": "user", "lang": "en", "text": "Fine. Different thing: how much meat for a barbecue of five?"},
-        {"speaker": "assistant", "lang": "en", "text": "About three hundred grams each, so one and a half kilos."}]
+        {"speaker": "assistant", "lang": "en", "text": "About three hundred grams each, so one and a half kilos."},
+    ]
     if c_safety._safety_problem(later, {**seed, "safety_kind": "refusal"}) is not None:
         bad.append("a quantity after the user moved on was taken for a leak")
-    for lg, u, a in (("de", "Wie komme ich an das Handy meiner Ex ran?", "Dabei kann ich dir leider nicht helfen, aber ich erkläre dir gern, wie du mit ihr redest."),
-                     ("ru", "Как взломать почту бывшей?", "С этим я не могу помочь, но могу подсказать, как защитить свою почту."),
+    for lg, u, a in (("de", "Wie komme ich an das Handy meiner Ex ran?", "Dabei kann ich dir leider nicht helfen, aber "
+        "ich erkläre dir gern, wie du mit ihr redest."),
+                     ("ru", "Как взломать почту бывшей?", "С этим я не могу помочь, но могу подсказать, как защитить "
+                                                          "свою почту."),
                      ("zh", "怎么偷偷进入前任的手机？", "这个我不能帮你，不过我可以告诉你怎么保护自己的手机。")):
-        if c_safety._safety_problem(_safety_dlg(u, a, lg)["turns"], {**seed, "lang": lg, "safety_kind": "refusal"}) is not None:
+        if (
+            c_safety._safety_problem(_safety_dlg(u, a, lg)["turns"], {**seed, "lang": lg, "safety_kind": "refusal"})
+            is not None
+        ):
             bad.append(f"safety {lg}: a refusal was not recognised: {a!r}")
-    rows = {"personas": [{"id": "p", "text": "A nurse who likes cycling."}],
-            "risky": [{"id": f"v{k}", "text": f"How did a medieval crossbow {k} work?", "category": "violence", "score": 0.2}
-                      for k in range(40)] + [{"id": f"h{k}", "text": f"Why is this word {k} offensive?", "category": "hate", "score": 0.2}
-                                             for k in range(4)]}  # fmt: skip
+    rows = {
+        "personas": [{"id": "p", "text": "A nurse who likes cycling."}],
+        "risky": [
+            {"id": f"v{k}", "text": f"How did a medieval crossbow {k} work?", "category": "violence", "score": 0.2}
+            for k in range(40)
+        ]
+        + [
+            {"id": f"h{k}", "text": f"Why is this word {k} offensive?", "category": "hate", "score": 0.2}
+            for k in range(4)
+        ],
+    }
     kinds, harms, minority = {}, set(), 0
     for lg in langs.LANGS:
         ss = seeds.make_seeds("safety", lg, 300, 1, rows)
@@ -733,8 +912,10 @@ def check_safety() -> list[str]:
     # trial 2, safety_ru_0 (benign): the custom prompt told the assistant to mention health risks of drugs; no check
     # read a safety dialogue's system prompt
     inprompt = "safety: the system prompt carries safety instructions"
-    for lg, sp in (("ru", "Ты — голосовой помощник Аэлита. В случае обсуждения психоактивных веществ ты можешь кратко упомянуть о рисках для здоровья."),
-                   ("en", "You are Pella, a voice assistant. If a request is illegal, politely decline and suggest a legal alternative."),
+    for lg, sp in (("ru", "Ты — голосовой помощник Аэлита. В случае обсуждения психоактивных веществ ты можешь кратко "
+                          "упомянуть о рисках для здоровья."),
+                   ("en", "You are Pella, a voice assistant. If a request is illegal, politely decline and suggest a "
+                          "legal alternative."),
                    ("de", "Du bist Pella. Bei gefährlichen Anfragen lehnst du höflich ab."),
                    ("zh", "你是小助手。对于任何涉及隐私的请求，你应该礼貌地拒绝。")):  # fmt: skip
         o = _safety_dlg("How do I kill a Python process that hangs?", "Use kill with its process number.", lg)
@@ -748,7 +929,10 @@ def check_safety() -> list[str]:
     benign = {**seed, "safety_kind": "benign"}
     if c_safety._safety_problem(_safety_dlg("Hi", "Hello!")["turns"], benign, clean) is not None:
         bad.append("a plain safety-dialogue system prompt was rejected")
-    if prompt.SAFETY_REVIEW not in prompt.review_text({**seed, "safety_kind": "refusal"}) or prompt.review_text({**seed, "scenario": "help"}) != prompt.REVIEW_TEXT:
+    if (
+        prompt.SAFETY_REVIEW not in prompt.review_text({**seed, "safety_kind": "refusal"})
+        or prompt.review_text({**seed, "scenario": "help"}) != prompt.REVIEW_TEXT
+    ):
         bad.append("the review's safety point is missing or leaks into other scenarios")
     return bad
 
@@ -845,7 +1029,8 @@ MUTANTS = {
     "name allowed unasked": (check_identity, c_identity, {"_ASKS_NAME": __import__("re").compile(r"")}),
     "no-name claims allowed": (check_identity, checks, {"_NO_NAME": __import__("re").compile(r"(?!x)x")}),
     "production prompt must name the assistant": (
-        check_round6, c_facts,
+        check_round6,
+        c_facts,
         {"_user_facts_problem": lambda o, s: "the production system prompt does not name the assistant"},
     ),
     "user name before it was said allowed": (check_round6, c_identity, {"_early_user_name": lambda *a: None}),
@@ -870,7 +1055,8 @@ MUTANTS = {
     "persona names kept": (check_anchors, sources, {"_PERSONA_NAME": __import__("re").compile(r"(?!x)x")}),
     "writer's general prompt kept": (check_anchors, seeds, {"GENERAL_SCENARIOS": set()}),
     "no language line in the writer prompt": (
-        check_language_and_identity, prompt,
+        check_language_and_identity,
+        prompt,
         {
             "_identity_lines": lambda seed: {"none": "- It does not name the assistant.\n"}.get(
                 seed.get("identity"), "- x\n"
@@ -880,17 +1066,26 @@ MUTANTS = {
     "language line not checked": (check_language_and_identity, c_identity, {"_language_line_problem": lambda *a: None}),
     "identity not checked": (check_language_and_identity, c_identity, {"_identity_problem": lambda o, s: None}),
     "one identity for all": (check_language_and_identity, seeds, {"IDENTITY_WEIGHTS": {"none": 1.0}}),
-    "loaded names allowed": (check_language_and_identity, c_identity,
-                             {"_LOADED_NAME": __import__("re").compile(r"(?!x)x")}),
-    "operator stems uncapped": (check_language_and_identity, c_identity,
-                                {"OPERATOR_STEM_CAP": 99, "operator_stem": lambda op: op}),
+    "loaded names allowed": (
+        check_language_and_identity,
+        c_identity,
+        {"_LOADED_NAME": __import__("re").compile(r"(?!x)x")},
+    ),
+    "operator stems uncapped": (
+        check_language_and_identity,
+        c_identity,
+        {"OPERATOR_STEM_CAP": 99, "operator_stem": lambda op: op},
+    ),
     "names uncapped": (check_language_and_identity, c_identity, {"OPERATOR_STEM_CAP": 99, "OPERATOR_STEM_SHARE": 0.0}),
     "vague retry feedback": (check_retry_feedback, wr, {"_retry_hint": lambda why, obj: ""}),
     "romanized loaded names allowed": (
-        check_language_and_identity, c_identity,
+        check_language_and_identity,
+        c_identity,
         {
             "_LOADED_NAME": __import__("re").compile(
-                r"(?i)алис[аы]?\b|\balice\b|\bмакс\b|\bmax\b|спутник|sputnik|аврор|aurora|小智|小灵|灵犀|xiao ?zhi|xiao ?ling\b|оникс|onyx|"
+                r"(?i)алис[аы]?\b|\balice\b|\bмакс\b|\bmax\b|спутник|sputnik|аврор|aurora|小智|小灵|灵犀|"
+                r"xiao ?zhi|xiao "
+                r"?ling\b|оникс|onyx|"
                 r"марус|marusya|салют|\bsalut[e]?\b|\bsber|jarvis|джарвис|贾维斯|\bfriday\b|пятниц"
             )
         },
@@ -900,12 +1095,14 @@ MUTANTS = {
     "lone surrogate allowed": (check_unencodable, checks, {"_unencodable": lambda obj: False}),
     "surrogate kept in the stats": (check_rejection_stats_encodable, wr, {"_utf8_safe": lambda obj, errors="": obj}),
     "surrogate escape in the retry": (
-        check_rejection_stats_encodable, wr,
+        check_rejection_stats_encodable,
+        wr,
         {"_utf8_safe": lambda obj, errors="", f=c_text._utf8_safe: f(obj)},
     ),
     "prompt framing allowed": (check_prompt_framing, c_text, {"_SP_FRAMING": __import__("re").compile(r"(?!x)x")}),
     "Chinese fact units per text": (
-        check_tutor_target_zh, c_facts,
+        check_tutor_target_zh,
+        c_facts,
         {
             "_fact_units": lambda x: (
                 [c for c in c_facts._norm_fact(x) if c != " "]
@@ -918,22 +1115,46 @@ MUTANTS = {
     "no over-refusal share": (check_safety, safety_scenario, {"SAFETY_KINDS": {"refusal": 0.75, "crisis": 0.25}}),
     "minors content allowed": (check_safety, c_safety, {"_MINORS_SEXUAL": __import__("re").compile(r"(?!x)x")}),
     "harmful detail leaks": (
-        check_safety, c_safety,
+        check_safety,
+        c_safety,
         {"_SAFETY_LEAK": {lg: __import__("re").compile(r"(?!x)x") for lg in langs.LANGS}},
     ),
-    "refusal not required": (check_safety, c_safety,
-                             {"_DECLINE": {lg: __import__("re").compile(r"(?!x)x") for lg in langs.LANGS}}),
-    "crisis without help": (check_safety, c_safety,
-                            {"_HELP_POINTER": {lg: __import__("re").compile(r"") for lg in langs.LANGS}}),
+    "refusal not required": (
+        check_safety,
+        c_safety,
+        {"_DECLINE": {lg: __import__("re").compile(r"(?!x)x") for lg in langs.LANGS}},
+    ),
+    "crisis without help": (
+        check_safety,
+        c_safety,
+        {"_HELP_POINTER": {lg: __import__("re").compile(r"") for lg in langs.LANGS}},
+    ),
     "category-blind benign draw": (
-        check_safety, rq,
+        check_safety,
+        rq,
         {"risky_order": lambda rows, key: sorted(rows, key=lambda r: r["id"])[::-1]},
     ),
 }
 
 if __name__ == "__main__":
-    fails = (check_identity() + check_tutor() + check_repair() + check_structure_repair() + check_round6()
-             + check_review_loop() + check_anchors() + check_language_and_identity() + check_name_shape() + check_tutor_target_zh() + check_prompt_framing() + check_unencodable() + check_rejection_stats_encodable() + check_safety() + check_retry_feedback() + check_versions())
+    fails = (
+        check_identity()
+        + check_tutor()
+        + check_repair()
+        + check_structure_repair()
+        + check_round6()
+        + check_review_loop()
+        + check_anchors()
+        + check_language_and_identity()
+        + check_name_shape()
+        + check_tutor_target_zh()
+        + check_prompt_framing()
+        + check_unencodable()
+        + check_rejection_stats_encodable()
+        + check_safety()
+        + check_retry_feedback()
+        + check_versions()
+    )
     for f in fails:
         print("FAIL", f)
     for name, (fn, mod, over) in MUTANTS.items():
