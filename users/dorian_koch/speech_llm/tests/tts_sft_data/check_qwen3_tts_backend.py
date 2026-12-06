@@ -266,16 +266,16 @@ with tempfile.TemporaryDirectory() as tmp:
     try:
         p = check_plan(tmp)
         check_synth(p)
-    except Exception as e:
+    except Exception as e:  # a guard failure, reported below
         bad.append(f"plan/synth raised {type(e).__name__}: {e}")
     check_worker(tmp)
 try:
     check_decode()
-except Exception as e:
+except Exception as e:  # a guard failure, reported below
     bad.append(f"decode raised {type(e).__name__}: {e}")
 try:
     check_capture_no_autograd()
-except Exception as e:
+except Exception as e:  # a guard failure, reported below
     bad.append(f"capture check raised {type(e).__name__}: {e}")
 for b in bad:
     print("FAIL", b)

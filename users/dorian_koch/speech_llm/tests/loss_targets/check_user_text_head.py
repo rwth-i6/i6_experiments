@@ -493,7 +493,7 @@ def part_mid():
         from moshi_family.training.train_perf import apply_train_perf
 
         perf = apply_train_perf(m, contiguous_step_inputs=True, fused_causal_attention=True, fused_lora_add=True)
-    except Exception as e:
+    except Exception as e:  # reported; the rest still runs
         perf = f"not applicable on CPU: {e!r}"[:80]
     print(f"  part 6: train_perf {perf}", flush=True)
     m.train()

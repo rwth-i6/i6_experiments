@@ -459,7 +459,7 @@ def check_open_failures(src: str) -> None:
         try:
             Rec([good, bad], "badindex", stage=False)
             return False
-        except Exception:
+        except Exception:  # pyarrow's error for a non-arrow file
             pass
         return len(made) == 1 and made[0]._fds == []
 
@@ -514,7 +514,7 @@ def check_open_failures(src: str) -> None:
         on()
         try:
             caught, how = not cases[case](), "case failed"
-        except Exception as e:
+        except Exception as e:  # a mutant that crashes the reader is caught too
             caught, how = True, f"raised {type(e).__name__}"
         finally:
             off()
@@ -574,7 +574,7 @@ def check_staging(old, src: str) -> None:
         on()
         try:
             caught, how = not staging_cases(old, src, f"m{i}")[case], "case failed"
-        except Exception as e:
+        except Exception as e:  # a mutant that crashes the reader is caught too
             caught, how = True, f"raised {type(e).__name__}"
         finally:
             off()

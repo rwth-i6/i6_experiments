@@ -199,7 +199,7 @@ class InstructPromptPrep(VllmRowJob):
                             return {"keep": False, "reason": "llm_empty_rewrite"}
                         return {"keep": keep, "reason": str(d.get("reason") or "").strip(), "question": q,
                                 "reference": ref}  # fmt: skip
-                    except Exception as e:
+                    except Exception as e:  # retried, then counted as a drop
                         err = repr(e)
                 return {"keep": False, "reason": f"llm_fail: {err[:80]}"}
 
@@ -433,7 +433,7 @@ class InstructThreadPrep(VllmRowJob):
                             "reason": str(d.get("reason") or "").strip(),
                             "turns": out if keep else [],
                         }
-                    except Exception as e:
+                    except Exception as e:  # retried, then counted as a drop
                         err = repr(e)
                 return {"keep": False, "reason": f"llm_fail: {err[:80]}", "turns": []}
 

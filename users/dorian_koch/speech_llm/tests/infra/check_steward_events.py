@@ -88,7 +88,7 @@ def call(fn, job):
     try:
         fn(job)
         return None
-    except Exception as e:
+    except Exception as e:  # the stand-in job may upset the Zeyer handler; the writer must still run
         return e
 
 

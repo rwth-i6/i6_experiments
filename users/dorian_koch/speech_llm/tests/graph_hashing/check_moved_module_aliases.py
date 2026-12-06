@@ -69,7 +69,7 @@ for obj, sub, name in ((legacy_str_hashed(tk.Path("/tmp/x.wav")), "hashing", "le
     data = old_pickle(obj, f"{PKG}.{sub}.{name}", f"{PKG}.{name}")
     try:
         back = pickle.loads(data)
-    except Exception as e:
+    except Exception as e:  # the failure is the finding
         fails.append(f"a pickle naming {PKG}.{name} does not load: {type(e).__name__}: {e}")
         continue
     if type(back) is not type(obj):

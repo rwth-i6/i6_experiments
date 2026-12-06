@@ -120,7 +120,7 @@ def check_d4(d, clips, mutant):
     try:
         again = run_on(m, d, clips, 1, "d4_again")
         err = None
-    except Exception as e:
+    except Exception as e:  # the unfixed path crashes on the batch mismatch
         again, err = None, repr(e)[:120]
     check(again == fresh, f"1 D4: B=1 after B=3 on one model (same .pt voice) == a fresh B=1 model ({err or 'ran'})")
 

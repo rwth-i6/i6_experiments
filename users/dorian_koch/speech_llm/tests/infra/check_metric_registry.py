@@ -41,7 +41,7 @@ def check(max_rows=MAX_ROWS) -> dict:
     for d in dirs:
         try:
             namer = M.Namer(M.Layout.from_run_dir(d), strict=True)
-        except Exception as e:
+        except Exception as e:  # reported, not raised
             problems.append(f"{d}: layout: {type(e).__name__}: {e}")
             continue
         for p in sorted(glob.glob(os.path.join(d, "metrics.*.jsonl"))):

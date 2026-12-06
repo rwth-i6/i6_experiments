@@ -180,7 +180,7 @@ def main():
         )
         try:
             err, got, printed = run_job(f"http://[bad/dl/{TOKEN}/f.bin?key={TOKEN}", None, attempts=1)
-        except Exception as e:
+        except Exception as e:  # the redaction itself raising (urlsplit on an unmatched "[")
             err, got, printed = e, None, ""
         report(
             "[8] a URL Python cannot parse either: the job still fails with its own error, the token printed nowhere",

@@ -594,7 +594,7 @@ def run_all() -> list:
         for check in (check_knowledge, check_fdb, check_mtr, check_mtr_jobs):
             try:
                 check(root, fails)
-            except Exception as e:
+            except Exception as e:  # a crash is a failure too, reported with the others
                 fails.append(f"{check.__name__} crashed: {type(e).__name__}: {e}"[:300])
     return fails
 

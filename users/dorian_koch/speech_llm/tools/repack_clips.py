@@ -125,7 +125,7 @@ def main():
         try:
             # A merge dir is symlinks by construction; that is the case we are here for.
             res = repack_wav_dir(d, dry_run=not args.apply, follow_symlinks=True)
-        except Exception as exc:
+        except Exception as exc:  # one bad dir must not abandon the rest
             totals["failed"] += 1
             print(f"[FAIL] {d}: {type(exc).__name__}: {exc}", flush=True)
             continue

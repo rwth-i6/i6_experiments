@@ -95,7 +95,7 @@ def run_in(tmp, job):
     try:
         job.run()
         return None
-    except Exception as e:
+    except Exception as e:  # the pre-fix crash is the failure this reports
         return e
     finally:
         os.chdir(cwd)

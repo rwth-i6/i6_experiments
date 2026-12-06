@@ -30,7 +30,7 @@ def _writes(path: str, mutant: bool) -> str:
     try:
         for _ in range(N_WRITES):
             rn.write_sink_manifest(path)
-    except Exception as e:
+    except Exception as e:  # reported to the parent
         return f"{type(e).__name__}: {e}"
     finally:
         if mutant:

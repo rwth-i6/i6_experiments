@@ -118,7 +118,7 @@ def session(core, m, voice):
         with (patched(sp, "prime_from_codes", prime), patched(PersonaPlexDuplex, "voice_mimi", lambda self: VOICE_MIMI),
               contextlib.redirect_stdout(open(os.devnull, "w"))):  # fmt: skip
             core.begin_sync(voice, "You enjoy having a good conversation.")
-    except Exception as e:
+    except Exception as e:  # a mutant may not get this far
         return None, list(VOICE_MIMI.calls), {"error": f"{type(e).__name__}: {e}", "model_mimi": len(m.mimi.calls)}
     return got.get("codes"), list(VOICE_MIMI.calls), {**core.session_info, "model_mimi": len(m.mimi.calls)}
 

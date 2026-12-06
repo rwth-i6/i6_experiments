@@ -344,7 +344,7 @@ def main() -> int:
     for fn in CASES:
         try:
             fn(mutant)
-        except Exception as e:
+        except Exception as e:  # a crash in one case is that case's failure
             check(False, f"{fn.__name__} raised {type(e).__name__}: {e}")
     print(f"{len(FAILS)} FAILED" if FAILS else "ALL PASS", flush=True)
     return 1 if FAILS else 0

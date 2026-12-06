@@ -131,7 +131,7 @@ def main():
     try:
         arms = build(a.mutant)
         fails = check(arms)
-    except Exception as e:
+    except Exception as e:  # the mutant's TypeError is a failed check
         arms, fails = {}, [f"graph build raised {type(e).__name__}: {e}"]
     for name, (job, deps) in arms.items():
         print(f"{name}: {job._sis_id()}")

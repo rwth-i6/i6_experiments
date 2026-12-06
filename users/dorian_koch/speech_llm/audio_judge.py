@@ -350,7 +350,7 @@ class AudioJudgeAgreement(Job):
                         model=model, messages=[{"role": "user", "content": content}], max_tokens=6144, **kw
                     )
                     return {"reply": parse(resp.choices[0].message.content), "error": ""}
-                except Exception as e:
+                except Exception as e:  # retried like the reference graders
                     err = f"{type(e).__name__}: {e}"[:300]
             return {"reply": None, "error": err}
 
