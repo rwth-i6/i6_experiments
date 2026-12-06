@@ -45,7 +45,7 @@ def make_seeds(scenario: str, lang: str, n: int, seed: int, rows: dict, start: i
     """``n`` seeds of ``scenario`` for users speaking ``lang``, indices ``start`` .. ``start + n - 1``: seed ``k`` is
     deterministic in (``seed``, ``k``) and the cell's request order (:func:`cell_requests`) alone, so a shard of a cell
     is the same whatever the cell's size; ``cast``: the people's names and genders (own random stream)."""
-    from ..sft_names import draw_cast
+    from ..lib.sft_names import draw_cast
 
     seq = cell_requests(scenario, lang, seed, rows, smoothing) if scenario in REQUEST_SCENARIOS else []
     risky = risky_order(rows.get("risky") or [], f"risky/{lang}/{seed}") if scenario == "safety" else []

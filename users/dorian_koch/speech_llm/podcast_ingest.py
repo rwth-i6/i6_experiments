@@ -1303,7 +1303,7 @@ def podcast_sliced_codes(
     everything, so the fan-out matches the ingest and a re-slice parallelises the same way.
     """
     repo = duplexchat_repo()
-    from .legacy_pins import pinned_or_default
+    from .hashing.legacy_pins import pinned_or_default
 
     slice_dirs = []
     for d in episode_shard_dirs:

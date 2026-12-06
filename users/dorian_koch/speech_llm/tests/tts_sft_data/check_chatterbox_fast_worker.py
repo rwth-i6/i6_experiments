@@ -26,12 +26,14 @@ from pathlib import Path
 import torch
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
-K = SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm"
+K = SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/workers/tts"
 VOICES = SETUP / "work/i6_experiments/users/dorian_koch/jobs/io/AggregateFoldersJob.2XetebWr32eR/output/out_folders"
 os.environ.setdefault("HF_HOME", "/hpcwork/p0023999/common_hf_home")
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
-sys.path.insert(0, str(K))  # the worker's sibling imports (chatterbox_fast, clip_codec), as when the job runs it
+sys.path.insert(
+    0, str(K)
+)  # the worker's sibling imports (clip_codec: one level up), as in the job
 spec = importlib.util.spec_from_file_location("chatterbox_inference", K / "chatterbox_inference.py")
 W = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(W)

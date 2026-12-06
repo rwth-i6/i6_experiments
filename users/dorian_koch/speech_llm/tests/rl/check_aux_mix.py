@@ -145,7 +145,7 @@ for name, kw in (
 
 # ---- 5: render ----------------------------------------------------------------------------------------------------
 src_ft = Path(
-    os.path.join(SETUP, "recipe/i6_experiments/users/dorian_koch/speech_llm/finetune_adapters.py")
+    os.path.join(SETUP, "recipe/i6_experiments/users/dorian_koch/speech_llm/lib/finetune_adapters.py")
 ).read_text()
 check(
     "[5] finetune renders aux_data / aux_share / aux_train_rows",

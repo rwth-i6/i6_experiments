@@ -26,7 +26,7 @@ import json
 import re
 
 from sisyphus import Job, Task, tk
-from .label_free_hash import label_free_hash, values_canon
+from .hashing.label_free_hash import label_free_hash, values_canon
 
 _TOK = re.compile(r"[a-z0-9']+")
 _P = 1000003  # rolling-hash multiplier (uint64 arithmetic wraps)

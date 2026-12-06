@@ -44,7 +44,7 @@ import threading
 from sisyphus import Job, Task, tk
 
 from .common import json_schema_format, map_concurrent, prepend_pythonpath, vllm_gpu_mem_gb, vllm_server
-from .label_free_hash import hash_bytes, label_free_hash, values_canon
+from .hashing.label_free_hash import hash_bytes, label_free_hash, values_canon
 from .podcast_ingest import _moshi_pythonpath
 from .row_filters import lexicon_digest, lexicon_hits, lexicon_patterns, norm_words
 from .selfplay_judge import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT, two_sided_transcript  # the v1 transcript builder

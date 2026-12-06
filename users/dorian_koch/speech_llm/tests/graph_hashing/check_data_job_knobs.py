@@ -57,7 +57,7 @@ assert json.loads(slice_words(asr, 0, 10.0, 20.0))[0]["start"] < 0, "CAN FAIL: t
 assert json.loads(slice_words(asr, 0, 10.0, 20.0, True))[0]["start"] == 0.0, "clamped start is not 0"
 sk = {"mimi_venv_python": p, "repo_dir": p, "in_dir": p}
 assert pi.PodcastDialogueSlice(**sk, clamp_row_start=False)._sis_id() != pi.PodcastDialogueSlice(**sk)._sis_id()
-from i6_experiments.users.dorian_koch.speech_llm.legacy_pins import pinned_or_default  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.hashing.legacy_pins import pinned_or_default  # noqa: E402
 
 new = pinned_or_default(pi.PodcastDialogueSlice, "clamp_row_start", False, **sk)
 assert new.clamp_row_start is True, "a slicing that is not a pinned legacy job clamps"

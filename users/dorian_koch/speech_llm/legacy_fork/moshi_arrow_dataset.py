@@ -40,7 +40,7 @@ from finetune.data.interleaver import (
 )
 from finetune.data.dataset import parse_data_sources
 
-from i6_experiments.users.dorian_koch.speech_llm.moshi_arrow_config import ArrowDataConfig
+from i6_experiments.users.dorian_koch.speech_llm.legacy_fork.moshi_arrow_config import ArrowDataConfig
 
 _log = logging.getLogger(__name__)
 

@@ -65,7 +65,7 @@ def apply_mutant(cls_name):
     """The label-free view of ``cls_name`` keeps every label (a label leaking back into the hash)."""
     import importlib
 
-    from i6_experiments.users.dorian_koch.speech_llm import label_hash_legacy
+    from i6_experiments.users.dorian_koch.speech_llm.hashing import label_hash_legacy
 
     assert cls_name in label_hash_legacy.LEGACY_LABEL_HASHED, cls_name
     for mod in (
@@ -113,7 +113,7 @@ def child(mode: str, mutant: str | None, out: str) -> None:
     for (mod, attr), new in RENAME.items():
         m = sys.modules[f"{DORIANK}.{mod}"]
         assert getattr(m, attr) == (new if mode == "rename" else getattr(m, attr)), (mod, attr)
-    from i6_experiments.users.dorian_koch.speech_llm import label_free_hash as lfh
+    from i6_experiments.users.dorian_koch.speech_llm.hashing import label_free_hash as lfh
 
     jobs = list(tk.sis_graph.jobs())
     rows = sorted(f"{type(j).__name__}\t{j._sis_id().rsplit('.', 1)[-1]}" for j in jobs)
@@ -135,8 +135,8 @@ def unit() -> None:
     """[1]: every class through its real constructor (sisyphus's JobSingleton -> cls.hash)."""
     from sisyphus import tk
 
-    from i6_experiments.users.dorian_koch.speech_llm import label_free_hash as lfh
-    from i6_experiments.users.dorian_koch.speech_llm import label_hash_legacy
+    from i6_experiments.users.dorian_koch.speech_llm.hashing import label_free_hash as lfh
+    from i6_experiments.users.dorian_koch.speech_llm.hashing import label_hash_legacy
     from i6_experiments.users.dorian_koch.speech_llm.persona_heldout import PersonaHeldoutSummary, PersonaHeldoutTurnPos
     from i6_experiments.users.dorian_koch.speech_llm.persona_selfplay import PersonaSelfPlay
     from i6_experiments.users.dorian_koch.speech_llm.result_notify import ResultNotify

@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duple
 from moshi_family.offline_cli import build_parser
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
-HARNESS = SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/inference_harness.py"
+HARNESS = SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/lib/inference_harness.py"
 
 #: Flags run_offline_driver can put on the command line, read out of its source so the two cannot
 #: drift apart silently. --lora_weights/--lora_config go only to the *fork* drivers (module is None),

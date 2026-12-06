@@ -143,7 +143,9 @@ def main():
     strict = "--strict" in sys.argv
     config_manager.load_configs(["recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"])
     if "--mutant" in sys.argv and sys.argv[sys.argv.index("--mutant") + 1] == "unwrap_legacy":
-        from i6_experiments.users.dorian_koch.speech_llm.legacy_path_hash import as_legacy_strings as unwrap_legacy
+        from i6_experiments.users.dorian_koch.speech_llm.hashing.legacy_path_hash import (
+            as_legacy_strings as unwrap_legacy,
+        )
 
         for j in tk.sis_graph.jobs():
             for k, v in list(vars(j).items()):

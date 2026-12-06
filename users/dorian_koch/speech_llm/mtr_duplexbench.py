@@ -41,7 +41,7 @@ def _pythonpath_env() -> dict:
     """Subprocess env with PYTHONPATH = speech_llm/full_duplex (so ``import mtr`` + ``moshi_family``
     resolve), reusing the moshi_family seam."""
     from .common import prepend_pythonpath
-    from .inference_harness import _moshi_family_pythonpath
+    from .lib.inference_harness import _moshi_family_pythonpath
 
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
@@ -219,7 +219,7 @@ class MTRDuplexInference(Job):
         if self.batch_size != 1:
             cmd += ["--batch_size", str(self.batch_size)]
 
-        from .inference_harness import run_with_optional_retrieval
+        from .lib.inference_harness import run_with_optional_retrieval
 
         def _drive(extra_args, extra_env=None):
             env = _pythonpath_env()
@@ -686,7 +686,7 @@ def mtr_benchmark_py(
         "retrieval_llm": retrieval_llm,
         "batch_size": batch_size,
     }
-    from .legacy_pins import MTR_FIXED_ENGINE_BACKENDS, pinned_or_default
+    from .hashing.legacy_pins import MTR_FIXED_ENGINE_BACKENDS, pinned_or_default
 
     if mtr_backend in MTR_FIXED_ENGINE_BACKENDS and engine_version == 1:
         # engine 1 is the unfixed engine of these backends: only its pinned cells keep it (legacy_pins)

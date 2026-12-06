@@ -42,7 +42,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .clip_codec import COL_AUDIO_FLAC, decode_row, encode_exact, numpy_rows
+from ..workers.clip_codec import COL_AUDIO_FLAC, decode_row, encode_exact, numpy_rows
 
 #: Column names in the arrow layout. ``audio`` holds the raw samples; keeping the sample rate
 #: per-row (rather than as dataset metadata) means a mixed-rate merge is representable instead of

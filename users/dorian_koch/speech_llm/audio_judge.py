@@ -48,8 +48,8 @@ from sisyphus import Job, Task, tk
 from . import knowledge_benchmark as kb
 from . import selfplay_bench as sb
 from .common import worker_env
-from .worker_io import last_speech
-from .label_free_hash import label_free_hash, values_canon
+from .workers.worker_io import last_speech
+from .hashing.label_free_hash import label_free_hash, values_canon
 
 NEMOTRON_OMNI = "nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16"
 LEAD, TAIL, MIN_AFTER_Q = 2.0, 1.5, 3.0
@@ -219,7 +219,7 @@ class AudioJudgeAgreement(Job):
         import soundfile as sf
         from datasets import load_from_disk
 
-        from .clip_codec import audio_columns, decode_row, numpy_rows
+        from .workers.clip_codec import audio_columns, decode_row, numpy_rows
 
         wav = Path("wav").absolute()
         for label, v in self.selfplay.items():

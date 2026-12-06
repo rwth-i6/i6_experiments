@@ -54,9 +54,10 @@ import importlib
 from datasets import load_from_disk, Dataset, Features, List, Value, Audio
 
 try:  # imported as part of the package (tests)
-    from .clip_codec import wav_to_flac
-    from .worker_io import write_progress as _write_progress
-except ImportError:  # run as a script under the job venv: the sibling file
+    from ..clip_codec import wav_to_flac
+    from ..worker_io import write_progress as _write_progress
+except ImportError:  # run as a script under the job venv: the shared helpers sit one level up, in workers/
+    sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from clip_codec import wav_to_flac
     from worker_io import write_progress as _write_progress
 from concurrent.futures import ProcessPoolExecutor

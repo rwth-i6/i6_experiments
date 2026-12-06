@@ -31,7 +31,7 @@ import datasets
 from datasets import Dataset, Features, Sequence, Value, concatenate_datasets, load_from_disk
 
 from i6_experiments.users.dorian_koch.jobs.hf import HfMergeShards
-from i6_experiments.users.dorian_koch.speech_llm.clip_store import merge_clip_datasets, write_clips
+from i6_experiments.users.dorian_koch.speech_llm.lib.clip_store import merge_clip_datasets, write_clips
 from i6_experiments.users.dorian_koch.speech_llm.knowledge_benchmark import MergeMoshiOutputsViaSymlinks
 
 datasets.disable_progress_bars()
@@ -186,7 +186,7 @@ def main():
         assert [p.creator.shard for p in new_m.shard_paths] == [0, 1, 2]
         src = _read(
             os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-            "chatterbox_inference.py")
+            "workers/tts/chatterbox_inference.py")
         )
         assert '"id": f"{args.id_prefix}dialogue_{i}"' in src and '"--id_prefix"' in src, "worker ignores --id_prefix"
         # ... and the data: old shards + add_shard_to_id copy == prefixed shards + link merge

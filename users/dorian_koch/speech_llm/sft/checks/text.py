@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import re
 
-from ...chatterbox_v2_core import CUT
+from ...workers.tts.chatterbox_v2_core import CUT
 from ..langs import LANGS
 
 _SCRIPT = {"zh": re.compile(r"[㐀-鿿]"), "ru": re.compile(r"[Ѐ-ӿ]"), "en": re.compile(r"[A-Za-z]"),
@@ -99,7 +99,7 @@ def _utf8_safe(obj, errors: str = "backslashreplace"):
 
 def _turns_problem(turns: list[dict], seed: dict) -> str | None:
     """``validate``: speakers alternate from the seed's opener; every turn is non-empty, unformatted, well tagged."""
-    from ...chatterbox_v2_core import parse_segments
+    from ...workers.tts.chatterbox_v2_core import parse_segments
 
     first = seed.get("opens", "user")
     second = "assistant" if first == "user" else "user"

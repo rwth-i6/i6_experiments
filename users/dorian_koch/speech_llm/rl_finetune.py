@@ -615,9 +615,9 @@ class RLFinetune(Job):
         = ``{"num_samples", "probe_samples", "reward_transcript"}`` and its own judge ``multitask["selfplay_judge"]``
         (``selfplay_judge_max_model_len``). run() serves the two judges on the first two GPUs, the trainer on the
         last: ``rqmt`` gpu >= 3."""
-        from .experiment_card import check_card
+        from .lib.experiment_card import check_card
 
-        # experiment card (speech_llm.experiment_card): not hashed, written by write_config
+        # experiment card (speech_llm.lib.experiment_card): not hashed, written by write_config
         self.card = check_card(card)
         if self.card is not None:
             self.out_card = self.output_path("experiment_card.json")
@@ -950,7 +950,7 @@ class RLFinetune(Job):
     def write_config(self):
         prepare_run_dir(self.out_rundir.get())
         if getattr(self, "card", None) is not None:
-            from .experiment_card import write_card
+            from .lib.experiment_card import write_card
 
             write_card(self, self.out_card.get_path(), self.out_card_md.get_path())
         if self.segment_source in ("knowledge", "multitask"):
@@ -1084,7 +1084,7 @@ class RLFinetune(Job):
         # (launch_training inherits os.environ for its torchrun subprocess).
         import os
 
-        from .inference_harness import run_with_optional_retrieval
+        from .lib.inference_harness import run_with_optional_retrieval
 
         self.retrieval_llm = self.quality_judge  # keys the GPU split in run_with_optional_retrieval
         self.retrieval_llm_max_model_len = getattr(self, "judge_max_model_len", None)

@@ -274,7 +274,7 @@ def check_wiring():
     assert "impossible_checkpoint_reason(s, max_steps=max_steps, save_every=save_every)" in src, src
     assert qke.SAVE_EVERY == SAVE_EVERY
     # The trainer's template default is the constant the rule assumes.
-    ft_src = (SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/finetune_adapters.py").read_text()
+    ft_src = (SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/lib/finetune_adapters.py").read_text()
     assert f'hp.get("save_every", {SAVE_EVERY})' in ft_src, (
         "finetune_adapters.py's save_every default drifted from SAVE_EVERY"
     )

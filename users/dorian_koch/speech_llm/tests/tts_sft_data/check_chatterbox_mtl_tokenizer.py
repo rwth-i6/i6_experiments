@@ -22,7 +22,7 @@ from types import SimpleNamespace
 os.environ.setdefault("HF_HOME", "/hpcwork/p0023999/common_hf_home")
 os.environ["HF_HUB_OFFLINE"] = "1"
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
-sys.path.insert(0, str(SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm"))
+sys.path.insert(0, str(SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/workers/tts"))
 
 import chatterbox_fast_mtl as cm  # noqa: E402
 from chatterbox.models.t3.modules.t3_config import T3Config  # noqa: E402

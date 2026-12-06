@@ -40,7 +40,7 @@ SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_d
 sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
 
-from i6_experiments.users.dorian_koch.speech_llm import read_results  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.tools import read_results  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.result_notify import (  # noqa: E402
     ResultNotify,
     summarize_metrics_jsonl,

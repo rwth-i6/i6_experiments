@@ -29,7 +29,8 @@ SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_d
 HERE = Path(__file__).absolute().parent.parent.parent  # speech_llm/
 sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / "workers"))  # asr_worker_client
+sys.path.insert(0, str(HERE / "workers" / "tts"))  # chatterbox_v2_inference
 os.environ.setdefault("CUDA_HOME", "/usr")
 for name in ("chatterbox_fast", "chatterbox_fast_mtl", "chatterbox", "chatterbox.tts_turbo"):
     m = types.ModuleType(name)

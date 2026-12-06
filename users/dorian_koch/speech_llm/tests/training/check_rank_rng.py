@@ -146,7 +146,7 @@ def main():
     sup = ("rank_rng",)
     assert finetune.render_launcher_fix_keys({}, sup, who="t") == ""
     assert finetune.render_launcher_fix_keys({"rank_rng": True}, sup, who="t").strip() == "rank_rng: true"
-    src = Path(finetune.__file__).with_name("finetune_adapters.py").read_text()
+    src = (Path(finetune.__file__).parent / "lib" / "finetune_adapters.py").read_text()
     body = src[src.index("def _render_moshi_lib_config") :].split("\ndef ", 1)[0]
     assert '"rank_rng"' in body, "the base-Moshi renderer does not take rank_rng"
     print("  ok   [3] base-Moshi read_knobs reads rank_rng; launcher_fix_hparams adds it for base Moshi from "

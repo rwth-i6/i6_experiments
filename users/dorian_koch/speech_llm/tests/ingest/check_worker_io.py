@@ -35,7 +35,8 @@ from datasets import Dataset
 
 HERE = Path(__file__).resolve().parent
 SPEECH = HERE.parent.parent
-sys.path.insert(0, str(SPEECH))  # the workers' own import mode: siblings as top-level modules
+sys.path.insert(0, str(SPEECH / "workers" / "eval"))  # the workers' own import mode: siblings as top-level modules
+sys.path.insert(0, str(SPEECH / "workers"))  # ... and the helpers they share
 import clip_codec  # noqa: E402
 import worker_io  # noqa: E402
 
@@ -269,11 +270,11 @@ GONE = {
     "_to_mono_16k",
 }
 WORKERS = (
-    "whisper_benchmark_inference.py",
-    "parakeet_benchmark_inference.py",
-    "voicebench_responses.py",
-    "chatterbox_inference.py",
-    "moshi_annotate_inference.py",
+    "workers/eval/whisper_benchmark_inference.py",
+    "workers/eval/parakeet_benchmark_inference.py",
+    "workers/eval/voicebench_responses.py",
+    "workers/tts/chatterbox_inference.py",
+    "workers/eval/moshi_annotate_inference.py",
     "common.py",
 )
 
@@ -295,14 +296,17 @@ def single():
         check(not defined(src), f"{w}: defines none of {sorted(GONE)}", str(defined(src)) if defined(src) else "")
         check(imports_worker_io(src), f"{w}: imports worker_io")
     check(
-        defined((SPEECH / "worker_io.py").read_text()) >= {"write_progress", "open_clips", "load_audio"},
+        defined((SPEECH / "workers/worker_io.py").read_text()) >= {"write_progress", "open_clips", "load_audio"},
         "worker_io defines them",
     )
     print("[4] CAN FAIL: a re-added copy is caught")
     for w, copy in (
-        ("whisper_benchmark_inference.py", "\n\ndef load_audio(entry):\n    return entry\n"),
-        ("parakeet_benchmark_inference.py", "\n\nclass _LazyArrowClips:\n    pass\n"),
-        ("chatterbox_inference.py", "\n\ndef _write_progress(done, total, path='progress.json'):\n    pass\n"),
+        ("workers/eval/whisper_benchmark_inference.py", "\n\ndef load_audio(entry):\n    return entry\n"),
+        ("workers/eval/parakeet_benchmark_inference.py", "\n\nclass _LazyArrowClips:\n    pass\n"),
+        (
+            "workers/tts/chatterbox_inference.py",
+            "\n\ndef _write_progress(done, total, path='progress.json'):\n    pass\n",
+        ),
         ("common.py", "\n\ndef write_progress(done, total, path='progress.json'):\n    pass\n"),
     ):
         mutant = (SPEECH / w).read_text() + copy

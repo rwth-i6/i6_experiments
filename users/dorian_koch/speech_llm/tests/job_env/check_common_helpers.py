@@ -127,19 +127,24 @@ _n = len(failures)
 for name, path in (
     (
         "chatterbox_benchmark_inference.py",
-        SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/chatterbox_benchmark_inference.py",
+        SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/workers/tts/chatterbox_benchmark_inference.py",
     ),
-    ("chatterbox_inference.py", SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/chatterbox_inference.py"),
+    (
+        "chatterbox_inference.py",
+        SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/workers/tts/chatterbox_inference.py",
+    ),
 ):
     src = path.read_text()
     if "torch.manual_seed" not in src:
         failures.append(f"{name}: no torch.manual_seed -- the TTS sampling is unseeded again")
     if "hash(" in src.replace("hashlib", "").replace("_hash(", "") and "sha1" not in src:
         failures.append(f"{name}: derives a seed from builtin hash(), which is salted per process")
-ben = (SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/chatterbox_benchmark_inference.py").read_text()
+ben = (
+    SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/workers/tts/chatterbox_benchmark_inference.py"
+).read_text()
 if "torch.manual_seed(SEED + i)" not in ben:
     failures.append("chatterbox_benchmark_inference.py: seed is not derived from the clip index")
-conv = (SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/chatterbox_inference.py").read_text()
+conv = (SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/workers/tts/chatterbox_inference.py").read_text()
 if "seed_for_dialogue" not in conv or "sha1" not in conv:
     failures.append("chatterbox_inference.py: no stable per-dialogue seed (seed_for_dialogue/sha1)")
 ok("TTS determinism     both workers seed torch per item, from a stable (non-salted) hash", _n)
@@ -158,7 +163,7 @@ ok("TTS determinism     both workers seed torch per item, from a stable (non-sal
 # This checks it still does -- a regression here reads as an ordinary refactor and costs a day.
 _n = len(failures)
 _bench_src = (
-    SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/chatterbox_benchmark_inference.py"
+    SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/workers/tts/chatterbox_benchmark_inference.py"
 ).read_text()
 
 # Source half: the synthesis loop must SPOOL each clip. Match the CODE line, not the file text --
@@ -284,7 +289,7 @@ else:
 # wrote float32. A format with two writers that disagree on dtype is a format nobody can reason
 # about, and neither reader complains because open_clips casts on the way out.
 _n = len(failures)
-_cs_src = (SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/clip_store.py").read_text()
+_cs_src = (SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/lib/clip_store.py").read_text()
 _cs_appends = [
     ln.strip() for ln in _cs_src.splitlines() if "rows[COL_AUDIO].append(" in ln and not ln.strip().startswith("#")
 ]
@@ -312,7 +317,9 @@ for name in _HEAVY:
     stub.__getattr__ = lambda _attr: MagicMock()  # noqa: B023
     sys.modules[name] = stub
 
-worker_src = (SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/chatterbox_inference.py").read_text()
+worker_src = (
+    SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/workers/tts/chatterbox_inference.py"
+).read_text()
 worker = {"__name__": "chatterbox_inference_under_test", "__file__": "chatterbox_inference.py"}
 try:
     exec(compile(worker_src, "chatterbox_inference.py", "exec"), worker)
@@ -379,7 +386,9 @@ for name in _HEAVY2:
     stub.__getattr__ = lambda _attr: MagicMock()  # noqa: B023
     sys.modules[name] = stub
 
-bench_src = (SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/chatterbox_benchmark_inference.py").read_text()
+bench_src = (
+    SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/workers/tts/chatterbox_benchmark_inference.py"
+).read_text()
 bench = {"__name__": "chatterbox_benchmark_under_test", "__file__": "chatterbox_benchmark_inference.py"}
 try:
     exec(compile(bench_src, "chatterbox_benchmark_inference.py", "exec"), bench)
@@ -476,8 +485,8 @@ ok("server start      a timed-out start kills the server's process group", _n)
 # One copy of the server scaffolding: a fix to the shared one (leak on a failed start) must reach every server.
 _n = len(failures)
 _copies = []
-for _p in sorted((SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm").glob("*.py")):
-    if _p.name == "common.py":
+for _p in sorted((SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm").rglob("*.py")):
+    if _p.name == "common.py" or "tests" in _p.parts:
         continue
     for _ln in _p.read_text().splitlines():
         _m = re.match(r"def (_?terminate\w*|\w*free_port)\(", _ln)

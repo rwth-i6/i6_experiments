@@ -57,7 +57,7 @@ def _moshi_family_pythonpath() -> str:
     """Dir to put on PYTHONPATH so ``python -m moshi_family.<driver>`` resolves the local library
     (``common.moshi_family_lib_parent``: ``recipe/speech_llm/full_duplex``, found by an UNRESOLVED walk up from the
     recipe tree -- the recipe top level is not importable as ``speech_llm`` in a Sisyphus worker)."""
-    from .common import moshi_family_lib_parent
+    from ..common import moshi_family_lib_parent
 
     lib = moshi_family_lib_parent()
     if not os.path.isdir(os.path.join(lib, "moshi_family")):
@@ -289,7 +289,7 @@ def run_offline_driver(
         else:
             cmd += ["--seed", str(seed)]
     cmd += list(extra_args)
-    from .common import worker_env
+    from ..common import worker_env
 
     # HF_HOME/HF_HUB_CACHE as every job (settings.py sets HF_HOME; HF_HUB_CACHE = its hub/), offline per driver
     env = worker_env(offline=module in HF_OFFLINE_DRIVERS, pythonpath=pythonpath or None)
@@ -318,12 +318,12 @@ def run_with_optional_retrieval(job, drive) -> None:
     if not retrieval_llm:
         drive((), None)
         return
-    from .common import vllm_server
+    from ..common import vllm_server
 
     # GPU split: vLLM retrieval server on the first visible GPU, the offline driver (the
     # speech model + its reference encoder) on the last one. VERIFY(moshirag): tune for the
     # actual GPU memory once the model is staged (gemma-4-31B may want >1 GPU of its own).
-    from .common import visible_gpus
+    from ..common import visible_gpus
 
     # SLURM always sets CUDA_VISIBLE_DEVICES; unset (a bare test host): every card nvidia-smi lists
     visible = visible_gpus()
@@ -403,7 +403,7 @@ class BackendInferenceMixin:
         extra args are spliced in here so both callers stay one line. With ``collect`` the
         driver's ``(argv, env)`` is appended to it instead (the per-GPU fan-out runs them all)."""
         module = getattr(self, "offline_module", None)
-        script_path = None if module else Path(__file__).resolve().parent.parent / self.offline_script
+        script_path = None if module else Path(__file__).resolve().parents[2] / self.offline_script
         pythonpath = _moshi_family_pythonpath() if module else None
         lora_weights = self.lora_weights.get() if self.lora_weights is not None else None
         lora_config = self.lora_config.get() if self.lora_config is not None else None

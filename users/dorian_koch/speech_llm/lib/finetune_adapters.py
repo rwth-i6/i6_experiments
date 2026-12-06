@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Callable
 
 
 if TYPE_CHECKING:
-    from .finetune import SpeechFinetune
+    from ..finetune import SpeechFinetune
 
 
 # --------------------------------------------------------------------------- #
@@ -183,7 +183,7 @@ MOSHI_ADAPTER = FinetuneAdapter(
     base_model="kyutai/moshiko-pytorch-bf16",
     weights_name="lora.safetensors",
     render_config=partial(_render_moshi_finetune_config, hf_repo_id="kyutai/moshiko-pytorch-bf16"),
-    launcher_module="i6_experiments.users.dorian_koch.speech_llm.moshi_finetune_launcher",
+    launcher_module="i6_experiments.users.dorian_koch.speech_llm.legacy_fork.moshi_finetune_launcher",
     pythonpath_package="moshi_finetune",
 )
 

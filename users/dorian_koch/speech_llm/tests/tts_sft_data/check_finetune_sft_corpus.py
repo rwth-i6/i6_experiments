@@ -29,7 +29,7 @@ import types
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # the TTS job's flat imports
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "workers", "tts"))  # the TTS job's flat imports
 # the row writer's module imports the TTS packages (not in this venv); stubbed as check_tts_bounded does
 for _name in ("chatterbox_fast", "chatterbox_fast_mtl", "chatterbox", "chatterbox.tts_turbo"):
     _m = types.ModuleType(_name)

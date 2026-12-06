@@ -155,7 +155,7 @@ def run_step(core, batch, **kw):
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import raises, source_mutant  # noqa: E402
 
-from i6_experiments.users.dorian_koch.speech_llm import finetune_adapters as FA  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.lib import finetune_adapters as FA  # noqa: E402
 from moshi_family.training import salad_teacher as ST  # noqa: E402
 from moshi_family.training import train_data_common as TDC  # noqa: E402
 from moshi_family.modules import lora as LORA  # noqa: E402

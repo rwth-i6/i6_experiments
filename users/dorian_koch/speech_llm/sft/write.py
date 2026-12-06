@@ -7,7 +7,7 @@ import json
 import os
 import time
 
-from ..chatterbox_v2_core import CUT
+from ..workers.tts.chatterbox_v2_core import CUT
 from .checks import validate
 from .checks.identity import IdentityCap
 from .checks.text import _utf8_safe
@@ -197,7 +197,7 @@ def assistant_voice_lang(obj: dict, seed: dict) -> str:
     """The language the assistant speaks most in the dialogue (characters; Chinese ones count three): its voice
     prompt comes from that language's pool, since Chatterbox carries the prompt's accent into every language (a
     German-pool voice speaking Russian after a switch sounded German, 2026-11-17)."""
-    from ..chatterbox_v2_core import parse_segments
+    from ..workers.tts.chatterbox_v2_core import parse_segments
 
     n: dict = {}
     for t in obj["turns"]:

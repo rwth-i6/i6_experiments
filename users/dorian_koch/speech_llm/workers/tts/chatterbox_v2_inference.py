@@ -36,14 +36,17 @@ import argparse
 import json
 import os
 import random
+import sys
 import time
 
 import numpy as np
 import torch
 from datasets import Audio, Dataset, Features, Sequence, Value, load_from_disk
 
-import chatterbox_fast
-import chatterbox_fast_mtl
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # workers/: clip_codec, asr_worker_client
+
+import chatterbox_fast  # noqa: E402  (the siblings: run as a script)
+import chatterbox_fast_mtl  # noqa: E402
 import chatterbox_inference as v1
 import chatterbox_v2_core as core
 from clip_codec import wav_to_flac

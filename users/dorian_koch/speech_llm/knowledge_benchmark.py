@@ -21,7 +21,7 @@ import os
 import time
 from pathlib import Path
 
-from .clip_store import is_clip_dataset, merge_clip_datasets, open_clips
+from .lib.clip_store import is_clip_dataset, merge_clip_datasets, open_clips
 from .common import (
     add_torchcodec_to_env,
     merge_jsonl_parts,
@@ -150,7 +150,7 @@ def llm_preprocess(*, in_hf: tk.Path, llm_name: str = "google/gemma-4-31B-it") -
     """The ``LLMPreprocess`` of ``in_hf``: one of the question sets built before 2026-10-29 keeps its LLM-echoed gold
     (``legacy_pins``), every other set takes the source gold. Build question sets through this, never with an
     explicit ``gold_from_source``."""
-    from .legacy_pins import pinned_or_default
+    from .hashing.legacy_pins import pinned_or_default
 
     return pinned_or_default(LLMPreprocess, "gold_from_source", False, in_hf=in_hf, llm_name=llm_name)
 
@@ -336,7 +336,7 @@ class ChatterboxSingleSpeakerInference(Job):
         return job_progress_fraction(self)
 
     def run(self):
-        script_path = Path(__file__).resolve().parent / "chatterbox_benchmark_inference.py"
+        script_path = Path(__file__).resolve().parent / "workers" / "tts" / "chatterbox_benchmark_inference.py"
         args = [
             "--in_hf",
             self.in_hf.get(),
@@ -567,7 +567,7 @@ class WhisperTranscription(Job):
     def run(self):
         parakeet = getattr(self, "asr", None) is not None
         script = "parakeet_benchmark_inference.py" if parakeet else "whisper_benchmark_inference.py"
-        script_path = Path(__file__).resolve().parent / script
+        script_path = Path(__file__).resolve().parent / "workers" / "eval" / script
         args = [
             "--in_dir",
             self.in_dir.get(),
@@ -866,7 +866,7 @@ def default_knowledge_asr(reply: tk.Path) -> str | None:
     """Whisper (None) for replies whose job existed on 2026-10-29 (``knowledge_whisper_tags.WHISPER_REPLIES``), else
     :data:`KNOWLEDGE_DEFAULT_ASR`. Keyed by the replies, not the tag: the tag is a label, and a label never decides a
     hash (renaming an arm must move nothing)."""
-    from .knowledge_whisper_tags import WHISPER_REPLIES
+    from .hashing.knowledge_whisper_tags import WHISPER_REPLIES
 
     key = reply_key(reply)
     if WHISPER_REPLIES is None:  # bootstrap: record the declared replies

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 
-from ...chatterbox_v2_core import CUT
+from ...workers.tts.chatterbox_v2_core import CUT
 
 #: a CEFR level code in a turn, written or spelled out (the tutor brief: never said aloud)
 _LEVEL_SAID = re.compile(r"(?<![\w-])[ABC] ?[12](?!\w)|(?<![\w-])[ABC] (one|two|eins|zwei)\b")
@@ -21,7 +21,7 @@ TUTOR_MAX_L2 = 0.5
 def _tutor_problem(turns: list[dict], seed: dict) -> str | None:
     """``validate``: a tutor talks in the learner's language (a role-play line may be in the target one), spells out
     no romanisation, keeps the target language to the practised words and uses it in most turns."""
-    from ...chatterbox_v2_core import parse_segments
+    from ...workers.tts.chatterbox_v2_core import parse_segments
 
     l1, l2, n_l2, n_all, with_l2, n_asst = seed["lang"], seed["l2"], 0, 0, 0, 0
     roleplay = seed.get("activity") == "roleplay"

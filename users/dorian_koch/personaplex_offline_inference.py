@@ -1,6 +1,6 @@
 """Offline PersonaPlex inference driver for the benchmarks.
 
-Thin CLI over `speech_llm/personaplex_engine.py` (the science layer). Lives directly under
+Thin CLI over `speech_llm/lib/personaplex_engine.py` (the science layer). Lives directly under
 `dorian_koch/` -- like `moshi_offline_inference.py` -- so a bare `import moshi` resolves to
 PersonaPlex's fork in the active venv, not the sibling `speech_llm/` package.
 
@@ -26,7 +26,7 @@ from pathlib import Path
 # holds our recipe `moshi.py`, which would shadow the PersonaPlex fork's `moshi` package and
 # break `import moshi` inside the engine (it imports i6_experiments, absent in this venv).
 # The engine has no speech_llm-relative imports, so a standalone file load is safe.
-_engine_path = Path(__file__).resolve().parent / "speech_llm" / "personaplex_engine.py"
+_engine_path = Path(__file__).resolve().parent / "speech_llm" / "lib" / "personaplex_engine.py"
 _spec = importlib.util.spec_from_file_location("personaplex_engine", _engine_path)
 ppx = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ppx)

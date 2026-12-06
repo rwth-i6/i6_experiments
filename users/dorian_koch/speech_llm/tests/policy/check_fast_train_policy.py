@@ -43,7 +43,8 @@ import sisyphus.job  # noqa: E402
 import yaml  # noqa: E402
 from sisyphus import tk  # noqa: E402
 
-from i6_experiments.users.dorian_koch.speech_llm import audex_finetune, finetune, finetune_adapters, rl_finetune  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm import audex_finetune, finetune, rl_finetune  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.lib import finetune_adapters  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.doriank import runs  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.doriank.tracks.persona import track_persona  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.doriank.train_config import (  # noqa: E402

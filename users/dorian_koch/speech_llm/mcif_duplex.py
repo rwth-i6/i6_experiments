@@ -138,7 +138,7 @@ def write_hyp_dict(path, hyps: dict) -> None:
 def transcribe_replies(clips, items: list[dict], parakeet_python: str, annotate_python: str) -> dict:
     """``{clip: {backend: transcript}}`` of the replies ``clips`` (a ``clip_store`` mapping) each item needs
     (``ASR_BY_LANG`` of its language); the body of ``McifDuplexTranscribe``."""
-    from .asr_worker_client import ASR_BATCH, WorkerProc, annotate_valid, call_sliced, parakeet_valid
+    from .workers.asr_worker_client import ASR_BATCH, WorkerProc, annotate_valid, call_sliced, parakeet_valid
 
     need = {}  # backend -> {clip: language}
     for it in items:
@@ -155,7 +155,7 @@ def transcribe_replies(clips, items: list[dict], parakeet_python: str, annotate_
         else:
             langs = set(by_clip.values())
             assert len(langs) == 1, langs  # one forced language per backend
-            worker = str(Path(__file__).resolve().parent / "speech_annotate_worker.py")
+            worker = str(Path(__file__).resolve().parent / "workers" / "tts" / "speech_annotate_worker.py")
             spec = {"asr_model": QWEN3_ASR_MODEL, "aligner_model": None, "device": "cuda", "batch_size": ASR_BATCH}
             w = WorkerProc([annotate_python, worker, json.dumps(spec)], "qwen3")
             kw, valid = {"language": langs.pop()}, annotate_valid
@@ -247,7 +247,7 @@ class McifDuplexClips(Job):
     def run(self):
         from datasets import Audio, load_from_disk
 
-        from .clip_store import write_clips
+        from .lib.clip_store import write_clips
 
         ds = load_from_disk(self.dataset.get_path())["test"].cast_column("audio", Audio(decode=False))
         meta = ds.remove_columns(["audio"]).to_list()
@@ -277,7 +277,7 @@ class McifDuplexTranscribe(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def run(self):
-        from .clip_store import open_clips
+        from .lib.clip_store import open_clips
         from .common import worker_env
 
         os.environ.update(worker_env(offline=True, pythonpath=None))
@@ -308,7 +308,7 @@ class McifDuplexHyps(Job):
         yield Task("run", mini_task=True)
 
     def run(self):
-        from .clip_store import open_clips
+        from .lib.clip_store import open_clips
 
         items = json.loads(Path(self.items.get_path()).read_text())
         trans = json.loads(Path(self.transcripts.get_path()).read_text())

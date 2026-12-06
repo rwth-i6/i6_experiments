@@ -5,7 +5,7 @@ already done without changing a single job id, re-running anything, or altering 
 ``clip_store.open_clips`` reads either layout, so consumers do not notice.
 
     # look first -- this is the default and it writes nothing
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/repack_clips.py
+    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tools/repack_clips.py
 
     # then, deliberately
     ... repack_clips.py --apply --limit 1
@@ -34,7 +34,7 @@ sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 os.environ.setdefault("HF_DATASETS_DISABLE_PROGRESS_BARS", "1")
 
-from i6_experiments.users.dorian_koch.speech_llm.clip_store import repack_wav_dir  # noqa: E402  (sys.path)
+from i6_experiments.users.dorian_koch.speech_llm.lib.clip_store import repack_wav_dir  # noqa: E402  (sys.path)
 
 WORK = SETUP / "work/i6_experiments/users/dorian_koch/speech_llm"
 

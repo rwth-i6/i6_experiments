@@ -26,9 +26,9 @@ from sisyphus import Job, Task
 
 from . import common as _common
 from .common import HF_CACHE_DIR, HF_HOME_DIR, last_jsonl_value, moshi_family_lib_parent, recipe_root, worker_env
-from .moshi_arrow_config import ArrowDataConfig
+from .legacy_fork.moshi_arrow_config import ArrowDataConfig
 from .speech_inference import CheckpointOutputs
-from .finetune_adapters import (  # re-exported: callers and job pickles resolve finetune.<name>
+from .lib.finetune_adapters import (  # re-exported: callers and job pickles resolve finetune.<name>
     AUDEX_STAGE0_FAST_TRAIN_PERF as AUDEX_STAGE0_FAST_TRAIN_PERF,
     AUDEX_STAGE1_FAST_TRAIN_PERF as AUDEX_STAGE1_FAST_TRAIN_PERF,
     FAST_TRAIN_PRESETS as FAST_TRAIN_PRESETS,
@@ -456,10 +456,10 @@ class SpeechFinetune(CheckpointOutputs, Job):
         card: dict | None = None,
         hf_cache_dir=None,
     ):
-        from .experiment_card import check_card
+        from .lib.experiment_card import check_card
 
         self.adapter = adapter
-        # Experiment card (why / the one change / baseline / ...; speech_llm.experiment_card): NOT hashed (popped in
+        # Experiment card (why / the one change / baseline / ...; speech_llm.lib.experiment_card): NOT hashed (popped in
         # hash()), written by write_config to output/experiment_card.{json,md}.
         self.card = check_card(card)
         if self.card is not None:
@@ -541,7 +541,7 @@ class SpeechFinetune(CheckpointOutputs, Job):
 
     def write_config(self):
         if getattr(self, "card", None) is not None:
-            from .experiment_card import write_card
+            from .lib.experiment_card import write_card
 
             write_card(self, self.out_card.get_path(), self.out_card_md.get_path())
         write_finetune_config(self, self.adapter)

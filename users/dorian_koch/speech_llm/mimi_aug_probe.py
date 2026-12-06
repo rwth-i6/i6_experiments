@@ -68,7 +68,7 @@ class MimiAugmentationProbe(Job):
     def run(self):
         import os
 
-        worker = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mimi_aug_probe_worker.py")
+        worker = os.path.join(os.path.dirname(os.path.abspath(__file__)), "workers", "eval", "mimi_aug_probe_worker.py")
 
         # The worker runs under the JOB venv, whose sys.path has neither the recipe tree nor the
         # owned `moshi_family` package -- Sisyphus puts the recipe root on the WORKER's path

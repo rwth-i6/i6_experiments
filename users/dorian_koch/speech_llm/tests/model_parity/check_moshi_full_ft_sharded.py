@@ -185,7 +185,7 @@ def check_policy():
     import yaml
     from sisyphus import tk
 
-    from i6_experiments.users.dorian_koch.speech_llm import finetune_adapters
+    from i6_experiments.users.dorian_koch.speech_llm.lib import finetune_adapters
     from speech_llm.full_duplex.sis_recipe.doriank import policies, runs
     from speech_llm.full_duplex.sis_recipe.doriank.train_config import MOSHI_LIB, MOSHI_LIB_FULL, Corpus
 

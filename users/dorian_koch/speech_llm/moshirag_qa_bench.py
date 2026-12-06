@@ -220,8 +220,8 @@ class MRQAData(Job):
         import numpy as np
         from datasets import Dataset
 
-        from .clip_store import write_clips
-        from .mrqa_upstream import extract_answer_variants
+        from .lib.clip_store import write_clips
+        from .lib.mrqa_upstream import extract_answer_variants
 
         ref = []
 
@@ -298,8 +298,8 @@ class MRQAResponses(Job):
         import numpy as np
         from datasets import load_from_disk
 
-        from .clip_store import open_clips, write_clips
-        from .mrqa_upstream import tail_stop_length, tokens_to_plain_text
+        from .lib.clip_store import open_clips, write_clips
+        from .lib.mrqa_upstream import tail_stop_length, tokens_to_plain_text
 
         ref = load_from_disk(self.reference.get())
         clips = open_clips(self.inference_dir.get())
@@ -484,7 +484,7 @@ class MRQAScore(Job):
         retried here, everything after a reply arrives is upstream's."""
         from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
 
-        from . import mrqa_upstream as up
+        from .lib import mrqa_upstream as up
         from .common import map_concurrent, vllm_server
 
         with open(self.responses.get()) as fh:

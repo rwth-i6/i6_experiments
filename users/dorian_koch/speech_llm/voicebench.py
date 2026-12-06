@@ -37,7 +37,7 @@ from .knowledge_benchmark import (
     sharded_knowledge_inference,
 )
 from .speech_backends import MOSHI_BACKEND, offline_routing_kwargs
-from .label_free_hash import label_free_hash
+from .hashing.label_free_hash import label_free_hash
 
 # Pinned upstream commit — reproducibility contract. Bumping this re-hashes the whole chain (intended).
 VOICEBENCH_REPO = "https://github.com/MatthewCYM/VoiceBench.git"
@@ -99,7 +99,7 @@ class VoiceBenchData(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def run(self):
-        script_path = Path(__file__).resolve().parent / "voicebench_data.py"
+        script_path = Path(__file__).resolve().parent / "workers" / "eval" / "voicebench_data.py"
         run_worker_script(
             self.venv_python_path.get(),
             script_path,
@@ -164,7 +164,7 @@ class VoiceBenchResponses(Job):
         return job_progress_fraction(self)
 
     def run(self):
-        script_path = Path(__file__).resolve().parent / "voicebench_responses.py"
+        script_path = Path(__file__).resolve().parent / "workers" / "eval" / "voicebench_responses.py"
         out_jsonl = self.out_jsonl.get()
 
         # Per-GPU fan-out: replies strided by index across workers, each writing its
@@ -229,7 +229,7 @@ class VoiceBenchScore(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def run(self):
-        script_path = Path(__file__).resolve().parent / "voicebench_score_runner.py"
+        script_path = Path(__file__).resolve().parent / "workers" / "eval" / "voicebench_score_runner.py"
         args = [
             "--repo",
             self.repo.get(),

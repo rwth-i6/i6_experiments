@@ -344,12 +344,12 @@ def chatterbox_module():
     stub_module(
         "chatterbox.tts_turbo", ChatterboxTurboTTS=type("T", (), {"from_pretrained": staticmethod(lambda **k: None)})
     )
-    stub_module(f"{pkg}.chatterbox_fast", speed_s3gen=lambda model: None)
-    stub_module(f"{pkg}.chatterbox_fast_mtl")
+    stub_module(f"{pkg}.workers.tts.chatterbox_fast", speed_s3gen=lambda model: None)
+    stub_module(f"{pkg}.workers.tts.chatterbox_fast_mtl")
     stub_module("torchcodec")
     import importlib
 
-    return importlib.import_module(f"{pkg}.chatterbox_inference")
+    return importlib.import_module(f"{pkg}.workers.tts.chatterbox_inference")
 
 
 def check_chatterbox(mutant):

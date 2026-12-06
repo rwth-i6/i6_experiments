@@ -7,7 +7,7 @@ years of old results at once. So: group by arm, order by step, and sort ``--rece
 
 Dependency-free and sisyphus-free (the login node's system python3, 3.9):
 
-    python3 recipe/i6_experiments/users/dorian_koch/speech_llm/read_results.py --recent 40      # newest results
+    python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tools/read_results.py --recent 40      # newest results
     python3 .../read_results.py a8_long ppx_rl_sp_mono                                         # some arms
     python3 .../read_results.py --raw a17_diag                                                 # full JSON
 
@@ -266,7 +266,7 @@ def renamed_runs() -> dict[str, str]:
     """``label_free_hash.RENAMED_RUNS`` ({new name: old name}), read from the source so this script needs no package."""
     import ast
 
-    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "label_free_hash.py")) as f:
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hashing", "label_free_hash.py")) as f:
         src = f.read()
     for node in ast.parse(src).body:
         if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", None) == "RENAMED_RUNS":

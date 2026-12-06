@@ -1,6 +1,6 @@
 """Guard: an experiment card (``SpeechFinetune`` / ``RLFinetune`` ``card=``) never reaches the Sisyphus hash.
 
-The card (``speech_llm.experiment_card``) says why a run exists, its one change and its baseline, and is written to
+The card (``speech_llm.lib.experiment_card``) says why a run exists, its one change and its baseline, and is written to
 ``<job>/output/experiment_card.{json,md}`` by ``write_config``. It is documentation: adding or rewording one must not
 re-hash the run (a re-hash orphans a finished arm and retrains it). Both jobs pop ``card`` in ``hash()``.
 
@@ -30,7 +30,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 import sisyphus.job  # noqa: E402
 from sisyphus import Job, tk  # noqa: E402
 
-from i6_experiments.users.dorian_koch.speech_llm.experiment_card import write_card  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.lib.experiment_card import write_card  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.finetune import MOSHI_LIB_ADAPTER, SpeechFinetune  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.rl_finetune import RLFinetune  # noqa: E402
 

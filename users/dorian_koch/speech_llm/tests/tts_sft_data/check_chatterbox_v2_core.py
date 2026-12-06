@@ -41,7 +41,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 from sisyphus import job as sis_job  # noqa: E402
 from sisyphus import tk  # noqa: E402
 
-from i6_experiments.users.dorian_koch.speech_llm import chatterbox_v2_core as core  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.workers.tts import chatterbox_v2_core as core  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm import tts  # noqa: E402
 
 SR = 1000
@@ -309,9 +309,9 @@ def check_job() -> list[str]:
     except AssertionError:
         pass
     here = Path(tts.__file__).resolve().parent
-    worker_files = ("chatterbox_v2_inference.py", "speech_annotate_worker.py", "speech_text_norm.py",
-                    "chatterbox_v2_core.py", "chatterbox_inference.py", "chatterbox_fast.py",
-                    "chatterbox_fast_mtl.py", "qwen3_tts_worker.py", "qwen3_tts_fast.py")  # fmt: skip
+    worker_files = ("workers/tts/chatterbox_v2_inference.py", "workers/tts/speech_annotate_worker.py", "workers/tts/speech_text_norm.py",
+                    "workers/tts/chatterbox_v2_core.py", "workers/tts/chatterbox_inference.py", "workers/tts/chatterbox_fast.py",
+                    "workers/tts/chatterbox_fast_mtl.py", "workers/tts/qwen3_tts_worker.py", "workers/tts/qwen3_tts_fast.py")  # fmt: skip
     bad.extend(f"worker file {f} missing beside tts.py" for f in worker_files if not (here / f).exists())
     return bad
 

@@ -39,7 +39,7 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).absolute().parent.parent.parent  # speech_llm/
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / "workers" / "tts"))
 for name in ("chatterbox_fast", "chatterbox_fast_mtl", "chatterbox", "chatterbox.tts_turbo"):
     m = types.ModuleType(name)
     m.ChatterboxTurboTTS = None
@@ -148,8 +148,8 @@ def synthesize(model, items, slots=64):
 def check_worker(tmp):
     wd = Path(tmp) / "w"
     wd.mkdir()
-    for sibling in ("qwen3_tts_worker.py", "worker_io.py", "clip_codec.py"):  # the worker imports worker_io
-        shutil.copy(HERE / sibling, wd / sibling)
+    for sibling in ("tts/qwen3_tts_worker.py", "worker_io.py", "clip_codec.py"):  # the worker imports worker_io
+        shutil.copy(HERE / "workers" / sibling, wd / Path(sibling).name)
     (wd / "qwen3_tts_fast.py").write_text(FAKE_Q3)
     v1, v2 = Path(tmp) / "a.wav", Path(tmp) / "b.wav"
     v1.write_bytes(b"")

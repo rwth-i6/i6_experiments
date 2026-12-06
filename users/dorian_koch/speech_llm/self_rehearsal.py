@@ -58,7 +58,7 @@ from sisyphus import Job, Task, tk
 
 from datasets import Dataset, load_from_disk
 
-from .clip_store import COL_INDEX, COL_MONOLOGUE, is_clip_dataset
+from .lib.clip_store import COL_INDEX, COL_MONOLOGUE, is_clip_dataset
 from .quick_knowledge_eval import alias_match
 
 #: Openers observed on every one of 1,000 base-Moshi rollouts. The model greets into the

@@ -43,7 +43,7 @@ from sisyphus import tk  # noqa: E402
 from sisyphus.job_path import AbstractPath  # noqa: E402
 from sisyphus.loader import config_manager  # noqa: E402
 
-from i6_experiments.users.dorian_koch.speech_llm import legacy_path_hash as lph  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.hashing import legacy_path_hash as lph  # noqa: E402
 
 FAILS = []
 #: the frozen sites (``legacy_path_hash.LEGACY_SITES``), as the label the walk gives their wrappers
@@ -75,7 +75,7 @@ def main():
         assert orig is not cwd_root
     gs.JOB_ADD_STACKTRACE_WITH_DEPTH = 0
     config_manager.load_configs(["recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"])
-    from i6_experiments.users.dorian_koch.speech_llm.inference_harness import resolve_args
+    from i6_experiments.users.dorian_koch.speech_llm.lib.inference_harness import resolve_args
 
     if mutant == "path_hash":  # after the load: the graph's own registrations may depend on these ids
         lph.LegacyStrHashedPath._sis_hash = AbstractPath._sis_hash

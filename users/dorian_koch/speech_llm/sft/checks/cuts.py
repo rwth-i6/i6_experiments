@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import re
 
-from ...chatterbox_v2_core import CUT
+from ...workers.tts.chatterbox_v2_core import CUT
 
 
 def _cuts_problem(sp: str, turns: list[dict], seed: dict) -> str | None:
     """``validate``: the interruption marks: their count and the words around them; no reaction to unheard words.
     (``repair`` drops a cut outside a non-final assistant turn, so its place needs no check.)"""
-    from ...chatterbox_v2_core import plain_text, speech_units
+    from ...workers.tts.chatterbox_v2_core import plain_text, speech_units
 
     want = len(seed.get("interruptions") or [])
     cuts = [(k, t) for k, t in enumerate(turns) if CUT in t["text"]]

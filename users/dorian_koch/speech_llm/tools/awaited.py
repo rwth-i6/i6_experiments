@@ -4,7 +4,7 @@ Waiting on a result used to mean a background monitor or a note in a session's c
 ends. Mark it here instead; any later session (or the digest) asks which marked results have landed, with their numbers
 and what they were for:
 
-    python3 recipe/i6_experiments/users/dorian_koch/speech_llm/awaited.py add \\
+    python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tools/awaited.py add \\
         --tag 'benchmark/llm_judge-parakeet_v3/n1000/*' --expect 5 \\
         --why "Parakeet v3 vs Whisper reply ASR: decides the knowledge default" --next "run analysis/asr_compare.py"
     python3 .../awaited.py              # every open item: READY (all its results landed, numbers shown) or waiting

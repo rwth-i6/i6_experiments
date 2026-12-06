@@ -236,7 +236,7 @@ class SftDesignVoices(Job):
                                      self.n_user, self.seed, self.region)  # fmt: skip
             with open(f"{w}/jobs.json", "w", encoding="utf-8") as f:
                 json.dump(jobs, f, ensure_ascii=False, indent=1)
-        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sft_voice_design.py")
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "workers", "tts", "sft_voice_design.py")
         subprocess.run([self.tts_python.get(), script, "gen", w, snapshot_download(self.model)], check=True)
         subprocess.run([self.annotate_python.get(), script, "check", w, self.asr_model], check=True)
         if os.path.isdir(self.out_dir.get()):
@@ -289,7 +289,7 @@ class RlDesignVoices(Job):
             return jobs
 
         resume_json(f"{w}/jobs.json", build)  # a retry resumes from a complete manifest; a cut one is rebuilt
-        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sft_voice_design.py")
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "workers", "tts", "sft_voice_design.py")
         print(f"[RlDesignVoices] start: {self.n_female} female + {self.n_male} male", flush=True)
         subprocess.run([self.tts_python.get(), script, "gen", w, snapshot_download(self.model)], check=True)
         subprocess.run([self.annotate_python.get(), script, "check", w, self.asr_model], check=True)

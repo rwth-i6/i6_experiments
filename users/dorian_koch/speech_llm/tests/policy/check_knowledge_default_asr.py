@@ -33,7 +33,7 @@ from sisyphus.loader import config_manager  # noqa: E402
 
 config_manager.load_configs(["recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"])
 from i6_experiments.users.dorian_koch.speech_llm import knowledge_benchmark as kb  # noqa: E402
-from i6_experiments.users.dorian_koch.speech_llm.knowledge_whisper_tags import WHISPER_REPLIES  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.hashing.knowledge_whisper_tags import WHISPER_REPLIES  # noqa: E402
 
 print("[1] the graph's default resolutions")
 calls = dict(kb.DEFAULT_ASR_CALLS)

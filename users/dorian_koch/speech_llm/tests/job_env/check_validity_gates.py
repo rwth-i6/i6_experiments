@@ -112,7 +112,7 @@ def check_mtr_parse_gate():
 
 
 def check_annotate_gate():
-    path = SL / "moshi_annotate_inference.py"
+    path = SL / "workers/eval/moshi_annotate_inference.py"
     ns = load_defs(path, {"ANNOTATE_MAX_DROP_FRAC", "check_annotate_drop_rate"})
     gate = ns["check_annotate_drop_rate"]
     check(not raises(gate, 2500, 2500), "annotation: no dropped row passes")

@@ -124,7 +124,7 @@ class MoshiAnnotate(Job):
             sys.path.insert(0, recipe_root)
         import moshi_finetune
 
-        moshi_annotate_path = Path(__file__).resolve().parent / "moshi_annotate_inference.py"
+        moshi_annotate_path = Path(__file__).resolve().parent / "workers" / "eval" / "moshi_annotate_inference.py"
 
         args = [
             "--in_hf",
@@ -239,7 +239,7 @@ class MoshiAnnotateUserWords(Job):
             sys.path.insert(0, recipe_root)
         import moshi_finetune
 
-        script = Path(__file__).resolve().parent / "moshi_annotate_inference.py"
+        script = Path(__file__).resolve().parent / "workers" / "eval" / "moshi_annotate_inference.py"
         out_hf = self.out_hf.get()
         pythonpath = prepend_pythonpath(str(Path(moshi_finetune.__file__).parent.parent), os.environ.get("PYTHONPATH"))
 

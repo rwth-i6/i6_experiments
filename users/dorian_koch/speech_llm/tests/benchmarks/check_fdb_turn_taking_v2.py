@@ -31,7 +31,7 @@ import tempfile
 ROOT = os.getcwd()
 FORK_EVAL = os.path.join(ROOT, "recipe/moshified_fdb_v1_v15/evaluation")
 AUDIO = os.path.realpath(os.path.join(ROOT, "output/fdb/personaplex_family_postport/candor_turn_taking/audio"))
-sys.path.insert(0, os.path.join(ROOT, "recipe/i6_experiments/users/dorian_koch/speech_llm"))
+sys.path.insert(0, os.path.join(ROOT, "recipe/i6_experiments/users/dorian_koch/speech_llm/workers/eval"))
 sys.path.insert(0, FORK_EVAL)
 
 import fdb_turn_taking_v2 as v2  # noqa: E402
@@ -113,7 +113,7 @@ def main():
             for c in CLIPS:
                 shutil.copytree(os.path.join(AUDIO, c), os.path.join(tmp, c))
         else:
-            lib = os.path.join(ROOT, "recipe/i6_experiments/users/dorian_koch/speech_llm")
+            lib = os.path.join(ROOT, "recipe/i6_experiments/users/dorian_koch/speech_llm/lib")
             env = dict(os.environ, PYTHONPATH=lib)
             subprocess.run([os.path.join(ROOT, ".venv/bin/python"), "-c", UNPACK, AUDIO, tmp, *CLIPS], check=True, env=env)
         fails = checks(v2, tmp)

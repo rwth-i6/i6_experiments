@@ -487,7 +487,7 @@ def section_7():
           f"7c launcher fixes: none at 12-01, nonfinite_aux_check at 12-03 for {sorted(new)}")  # fmt: skip
 
     from i6_experiments.users.dorian_koch.speech_llm.finetune import HARU_LIB_ADAPTER
-    from i6_experiments.users.dorian_koch.speech_llm.finetune_adapters import render_launcher_fix_keys
+    from i6_experiments.users.dorian_koch.speech_llm.lib.finetune_adapters import render_launcher_fix_keys
 
     class Pth:
         def __init__(self, p):

@@ -29,7 +29,7 @@ from sisyphus import graph, tk  # noqa: E402
 from sisyphus.loader import config_manager  # noqa: E402
 
 config_manager.load_configs(["recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"])
-from i6_experiments.users.dorian_koch.speech_llm import legacy_pins as lp  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.hashing import legacy_pins as lp  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.knowledge_benchmark import LLMPreprocess  # noqa: E402
 
 FAILURES = []

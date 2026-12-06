@@ -230,7 +230,9 @@ ck(
     vc.column("id").to_pylist() == ann.column("id").to_pylist()[:n_vc],
     f"row-aligned with the annotated slice ({n_vc} rows)",
 )
-sys.path.insert(0, os.path.join(SETUP, "recipe", "i6_experiments", "users", "dorian_koch", "speech_llm"))
+sys.path.insert(
+    0, os.path.join(SETUP, "recipe", "i6_experiments", "users", "dorian_koch", "speech_llm", "workers", "tts")
+)
 from knowledge_voice_convert import assign_voices  # noqa: E402
 
 full = assign_voices(ann.num_rows, 1000, 0, PILOT_SLICE)
@@ -638,7 +640,7 @@ ck(
 # ------------------------------------------------------------------------------------------------------------------
 print("[7] renderer + launcher")
 with open(
-    os.path.join(SETUP, "recipe", "i6_experiments", "users", "dorian_koch", "speech_llm", "finetune_adapters.py")
+    os.path.join(SETUP, "recipe", "i6_experiments", "users", "dorian_koch", "speech_llm", "lib", "finetune_adapters.py")
 ) as fh:
     src_f = fh.read()
 ck(

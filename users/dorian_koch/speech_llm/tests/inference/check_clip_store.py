@@ -34,7 +34,7 @@ sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-from i6_experiments.users.dorian_koch.speech_llm.clip_store import (  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.lib.clip_store import (  # noqa: E402
     is_clip_dataset,
     materialise_clips,
     merge_clip_datasets,
@@ -305,7 +305,7 @@ try:
     # guard is worth, so the cap is lowered instead: the fixture's 4,800 samples then span several
     # chunks, which is the code path that was broken.
     _n = len(failures)
-    import i6_experiments.users.dorian_koch.speech_llm.clip_store as _cs
+    import i6_experiments.users.dorian_koch.speech_llm.lib.clip_store as _cs
 
     total_samples = sum(a.size for a, _ in CLIPS.values())
     tiny_cap = 1000
@@ -338,7 +338,7 @@ try:
     # used for an arrow source. Without the second assert the fix silently regresses to a shape
     # that only fails at corpus scale, i.e. never in a test.
     _n = len(failures)
-    import i6_experiments.users.dorian_koch.speech_llm.clip_store as _cs2
+    import i6_experiments.users.dorian_koch.speech_llm.lib.clip_store as _cs2
 
     mat_out = tmp / "materialised"
     calls = {"n": 0}
@@ -397,7 +397,7 @@ try:
     _n = len(failures)
     import weakref
 
-    import i6_experiments.users.dorian_koch.speech_llm.clip_store as _cs
+    import i6_experiments.users.dorian_koch.speech_llm.lib.clip_store as _cs
 
     N_CLIPS, CHUNK_ROWS = 30, 3
     SAMPLES = 100_000

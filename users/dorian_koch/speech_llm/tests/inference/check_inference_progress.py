@@ -317,8 +317,8 @@ print(f"check_inference_progress: rl_voice_pool marker {mid:.3f} after the embed
 import ast  # noqa: E402
 import textwrap  # noqa: E402
 
-for script in ("whisper_benchmark_inference.py", "parakeet_benchmark_inference.py", "chatterbox_benchmark_inference.py",
-               "voicebench_responses.py"):  # fmt: skip
+for script in ("workers/eval/whisper_benchmark_inference.py", "workers/eval/parakeet_benchmark_inference.py", "workers/tts/chatterbox_benchmark_inference.py",
+               "workers/eval/voicebench_responses.py"):  # fmt: skip
     text = _src(script)
     calls = [n for n in ast.walk(ast.parse(text.replace("write_prog(", "wp(")))
              if isinstance(n, ast.Call) and getattr(n.func, "id", "") in ("write_progress",)]  # fmt: skip

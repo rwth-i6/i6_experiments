@@ -40,7 +40,7 @@ import os
 
 from sisyphus import Job, Task, tk
 
-from .clip_store import is_clip_dataset, materialise_clips
+from .lib.clip_store import is_clip_dataset, materialise_clips
 from .knowledge_benchmark import (
     LoadRawDataset,
     SubsampleDataset,

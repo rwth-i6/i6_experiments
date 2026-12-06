@@ -771,7 +771,7 @@ class KnowledgeVoiceConvert(Job):
         ]
         run_worker_script(
             self.venv_python_path.get(),
-            Path(__file__).resolve().parent / "knowledge_voice_convert.py",
+            Path(__file__).resolve().parent / "workers" / "tts" / "knowledge_voice_convert.py",
             args,
             log_label="knowledge voice conversion",
             env_hook=env_hook,

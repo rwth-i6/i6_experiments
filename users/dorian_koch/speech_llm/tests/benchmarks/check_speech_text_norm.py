@@ -17,7 +17,9 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-spec = importlib.util.spec_from_file_location("speech_text_norm", os.path.join(HERE, "..", "..", "speech_text_norm.py"))
+spec = importlib.util.spec_from_file_location(
+    "speech_text_norm", os.path.join(HERE, "..", "..", "workers", "tts", "speech_text_norm.py")
+)
 norm = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(norm)
 

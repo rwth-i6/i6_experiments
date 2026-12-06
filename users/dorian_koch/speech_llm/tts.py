@@ -302,7 +302,7 @@ class ChatterboxInference(Job):
         return job_progress_fraction(self)
 
     def run(self):
-        tts_script_path = Path(__file__).resolve().parent / "chatterbox_inference.py"
+        tts_script_path = Path(__file__).resolve().parent / "workers" / "tts" / "chatterbox_inference.py"
 
         work_dir = os.path.join(os.getcwd(), "chatterbox_inference_workdir")
         os.makedirs(work_dir, exist_ok=True)
@@ -494,7 +494,7 @@ class ChatterboxInferenceV2(Job):
         in_prefixes: list[str] | None = None,
         seed_by_part: bool = False,
     ):
-        from . import chatterbox_v2_core as core
+        from .workers.tts import chatterbox_v2_core as core
 
         assert (in_hf is None) != (in_hfs is None), "in_hf or in_hfs"
         assert in_hfs is None or (len(in_prefixes or []) == len(in_hfs) and shard is None and not id_prefix)
@@ -599,9 +599,9 @@ class ChatterboxInferenceV2(Job):
 
     def _run(self, scratch: str):
         """Build the worker argv (a group input is concatenated into ``scratch`` and split again afterwards), run one worker per GPU on sub-shards, then merge the per-GPU parts and stats."""
-        from . import chatterbox_v2_core as core
+        from .workers.tts import chatterbox_v2_core as core
 
-        here = Path(__file__).resolve().parent
+        here = Path(__file__).resolve().parent / "workers" / "tts"
         cfg = {**self.config, "chunk": self.chunk, "qwen3_slots": self.qwen3_slots}
         group = self.in_hfs is not None
         if group:  # one input, split again below
@@ -704,7 +704,7 @@ class ParlerTTSInference(Job):
                 yield output_filename
 
     def run(self):
-        tts_script_path = Path(__file__).resolve().parent / "parlertts_inference.py"
+        tts_script_path = Path(__file__).resolve().parent / "workers" / "tts" / "parlertts_inference.py"
 
         args = ["--voices_per_prompt", self.voices_per_prompt, "--out_dir", self.out_dir]
         for desc in self.voice_descriptions:

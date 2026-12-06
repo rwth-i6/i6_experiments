@@ -30,7 +30,7 @@ from collections import defaultdict
 from sisyphus import Job, Task, tk
 
 from .common import run_worker_script
-from .inference_harness import _moshi_family_pythonpath
+from .lib.inference_harness import _moshi_family_pythonpath
 
 FILELIST_URL = "https://raw.githubusercontent.com/facebookresearch/seamless_interaction/main/assets/filelist.csv"
 #: What ``FILELIST_URL`` (``main``, hashed as the default) resolves to: the last commit touching the file (2025-08-16),

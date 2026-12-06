@@ -6,9 +6,9 @@ import os
 import sys
 import subprocess
 from .common import run_task, vllm_gpu_mem_gb, vllm_server
-from .file_tree_store import tree_root
+from .lib.file_tree_store import tree_root
 from .speech_inference import SpeechInference
-from .inference_harness import FDB_TASK_MAP
+from .lib.inference_harness import FDB_TASK_MAP
 from i6_experiments.users.dorian_koch.jobs.venv import CreateVenv
 from functools import lru_cache
 
@@ -321,7 +321,7 @@ class FDBTurnTakingRescore(Job):
         import moshified_fdb_v1_v15
 
         fork_eval_dir = os.path.join(os.path.dirname(moshified_fdb_v1_v15.__file__), "evaluation")
-        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fdb_turn_taking_v2.py")
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "workers", "eval", "fdb_turn_taking_v2.py")
         with tree_root(self.in_audios.get_path()) as root:  # packed tree (file_tree_store) or a plain one
             self._score(script, fork_eval_dir, root)
 

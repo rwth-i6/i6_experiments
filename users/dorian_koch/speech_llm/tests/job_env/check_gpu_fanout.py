@@ -382,7 +382,7 @@ def check_retrieval_needs_two_gpus():
     import contextlib
     import types
 
-    from i6_experiments.users.dorian_koch.speech_llm import inference_harness
+    from i6_experiments.users.dorian_koch.speech_llm.lib import inference_harness
 
     seen = []
 
@@ -507,7 +507,7 @@ def check_wiring():
             "speech_inference.py",
             "common.py",
             "finetune.py",
-            "inference_harness.py",
+            "lib/inference_harness.py",
         )
     }
     # converted jobs
@@ -528,21 +528,21 @@ def check_wiring():
     )
     # workers take the flags the jobs send
     for w, flag in (
-        ("chatterbox_inference.py", "--sub_shard"),
-        ("chatterbox_v2_inference.py", "--sub_shard"),
-        ("moshi_annotate_inference.py", "--sub_shard"),
-        ("chatterbox_benchmark_inference.py", "--shard"),
-        ("whisper_benchmark_inference.py", "--shard"),
-        ("voicebench_responses.py", "--shard"),
+        ("workers/tts/chatterbox_inference.py", "--sub_shard"),
+        ("workers/tts/chatterbox_v2_inference.py", "--sub_shard"),
+        ("workers/eval/moshi_annotate_inference.py", "--sub_shard"),
+        ("workers/tts/chatterbox_benchmark_inference.py", "--shard"),
+        ("workers/eval/whisper_benchmark_inference.py", "--shard"),
+        ("workers/eval/voicebench_responses.py", "--shard"),
     ):
         assert f'"{flag}"' in (K / w).read_text(), (w, flag)
     # the index sidecar both writers emit is what the merge reads
-    for w in ("whisper_benchmark_inference.py", "voicebench_responses.py"):
+    for w in ("workers/eval/whisper_benchmark_inference.py", "workers/eval/voicebench_responses.py"):
         assert '+ ".idx", "w")' in (K / w).read_text(), w
     # vLLM: tensor-parallel over the visible GPUs
     assert '"--tensor-parallel-size", str(n_gpus)' in src["common.py"]
     # the retrieval seam's pin survives the fan-out's pin
-    assert "{**pinned_env, **(extra_env or {})}" in src["inference_harness.py"]
+    assert "{**pinned_env, **(extra_env or {})}" in src["lib/inference_harness.py"]
     # settings: the cluster minimum, applied to GPU jobs only
     st = (SETUP / "settings.py").read_text()
     assert re.search(r"^\s*MIN_GPUS_PER_JOB = \d+", st, re.M), "settings.MIN_GPUS_PER_JOB"

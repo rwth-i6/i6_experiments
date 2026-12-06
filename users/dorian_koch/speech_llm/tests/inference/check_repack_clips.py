@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 sys.argv = [sys.argv[0]]
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe/i6_experiments/users/dorian_koch/speech_llm"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe/i6_experiments/users/dorian_koch/speech_llm/tools"))
 import repack_clips as rc  # noqa: E402
 
 tmp = Path(tempfile.mkdtemp(prefix="check_repack_"))

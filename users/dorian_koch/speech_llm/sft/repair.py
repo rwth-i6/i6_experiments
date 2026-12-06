@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 
-from ..chatterbox_v2_core import CUT
+from ..workers.tts.chatterbox_v2_core import CUT
 from . import load_data
 from .checks.text import _CJK
 from .identity import PRODUCT

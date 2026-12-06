@@ -11,9 +11,12 @@ from datasets import Features, Value, Sequence, Audio, Dataset, load_from_disk
 
 try:  # imported as part of the package (tests)
     from . import chatterbox_fast, chatterbox_fast_mtl
-    from .clip_codec import wav_to_flac
-    from .worker_io import write_progress as _write_progress
-except ImportError:  # run as a script under the job venv: the sibling files
+    from ..clip_codec import wav_to_flac
+    from ..worker_io import write_progress as _write_progress
+except ImportError:  # run as a script under the job venv: the shared helpers sit one level up, in workers/
+    import sys
+
+    sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import chatterbox_fast
     import chatterbox_fast_mtl
     from clip_codec import wav_to_flac

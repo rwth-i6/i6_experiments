@@ -3,7 +3,7 @@ pass's instructions."""
 
 from __future__ import annotations
 
-from ..chatterbox_v2_core import CUT
+from ..workers.tts.chatterbox_v2_core import CUT
 from .identity import PRODUCT
 from .langs import LANGS, LEVELS
 from .seeds import INTERRUPT_KINDS

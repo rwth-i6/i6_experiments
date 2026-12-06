@@ -5,7 +5,7 @@ Imports moshi_finetune.train, swaps out its data loader for our arrow-capable
 version, then runs the same fire.Fire(train) CLI.  Zero edits to the fork.
 
 Usage:
-    python -m i6_experiments.users.dorian_koch.speech_llm.moshi_finetune_launcher \
+    python -m i6_experiments.users.dorian_koch.speech_llm.legacy_fork.moshi_finetune_launcher \
         /path/to/config.yaml
 """
 
@@ -39,7 +39,7 @@ assert hasattr(train_module, "build_data_loader"), (
 )
 
 # Import our arrow-capable loader.
-from i6_experiments.users.dorian_koch.speech_llm.moshi_arrow_dataset import (
+from i6_experiments.users.dorian_koch.speech_llm.legacy_fork.moshi_arrow_dataset import (
     build_data_loader as arrow_build_data_loader,
 )
 
@@ -54,10 +54,10 @@ def main():
     # The config.yaml path is the sole CLI arg (see MoshiFinetune.run). Load the
     # ArrowDataConfig sidecar written beside it and install it before fire builds
     # the data loader. No-op default if the sidecar is absent.
-    from i6_experiments.users.dorian_koch.speech_llm.moshi_arrow_config import (
+    from i6_experiments.users.dorian_koch.speech_llm.legacy_fork.moshi_arrow_config import (
         ArrowDataConfig,
     )
-    from i6_experiments.users.dorian_koch.speech_llm import moshi_arrow_dataset
+    from i6_experiments.users.dorian_koch.speech_llm.legacy_fork import moshi_arrow_dataset
 
     if len(sys.argv) > 1:
         cfg = ArrowDataConfig.load_beside(sys.argv[1])

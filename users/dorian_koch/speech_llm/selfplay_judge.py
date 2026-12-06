@@ -23,7 +23,7 @@ import os
 from sisyphus import Job, Task, tk
 
 from .common import json_schema_format, map_concurrent, vllm_gpu_mem_gb, vllm_server
-from .label_free_hash import label_free_hash, values_canon
+from .hashing.label_free_hash import label_free_hash, values_canon
 
 # re-exported; a mutation anchor of check_ppx_selfplay_rl
 from speech_llm.full_duplex.dialogue_text import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT, two_sided_transcript

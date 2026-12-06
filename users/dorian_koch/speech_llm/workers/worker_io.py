@@ -100,7 +100,7 @@ def last_speech(y, sr, hop=0.02) -> float:
 def open_clips(path: str):
     """Return an int-keyed {index: (samples, sample_rate) | wav path} view of a clip store.
 
-    Mirrors speech_llm/clip_store.py (which this worker cannot import: no sisyphus / i6_experiments under the job
+    Mirrors speech_llm/lib/clip_store.py (which this worker cannot import: no sisyphus / i6_experiments under the job
     venv). Accepts BOTH layouts: a dir of <i>.wav (original) and a single arrow dataset (storage="hf"). Column names
     must match clip_store."""
     p = str(path)

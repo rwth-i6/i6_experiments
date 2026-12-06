@@ -356,7 +356,7 @@ class SftParlerVoices(Job):
         import shutil
         import subprocess
 
-        w, here = self.out_work.get(), os.path.dirname(os.path.abspath(__file__))
+        w, here = self.out_work.get(), os.path.join(os.path.dirname(os.path.abspath(__file__)), "workers", "tts")
         # a retry resumes from a complete manifest without re-reading the texts; a cut one is rebuilt
         resume_json(f"{w}/jobs.json", lambda: parler_jobs(
             voice_prompt_texts(self.texts.get(), ["en"])["en"], self.n_per_gender, self.seed))  # fmt: skip

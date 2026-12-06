@@ -297,7 +297,9 @@ def stage_graph(mutant, tmp):
 
 def stage_annotate(mutant, tmp):
     sys.path.insert(0, os.path.join(SETUP, "recipe"))
-    sys.path.insert(0, os.path.join(SETUP, "recipe", "i6_experiments", "users", "dorian_koch", "speech_llm"))
+    sys.path.insert(
+        0, os.path.join(SETUP, "recipe", "i6_experiments", "users", "dorian_koch", "speech_llm", "workers", "eval")
+    )
     import numpy as np
     from datasets import Dataset, Features, Sequence, Value, load_from_disk
 

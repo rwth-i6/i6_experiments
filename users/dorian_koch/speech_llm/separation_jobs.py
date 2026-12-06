@@ -19,7 +19,7 @@ import os
 from sisyphus import Job, Task, tk
 
 from .common import job_progress_fraction, run_worker_script
-from .inference_harness import _moshi_family_pythonpath
+from .lib.inference_harness import _moshi_family_pythonpath
 
 
 class SpeakerSeparationBenchmarkJob(Job):

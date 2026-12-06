@@ -19,8 +19,8 @@ import json
 
 from sisyphus import Job, Task, tk
 
-from .audex_audioqa import AudioQA
-from .clip_store import open_clips
+from .lib.audex_audioqa import AudioQA
+from .lib.clip_store import open_clips
 
 
 class AudexSpeechQA(Job):

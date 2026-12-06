@@ -63,7 +63,7 @@ def main():
     import soundfile as sf
     from datasets import Audio, Dataset, Features, List, Sequence, Value, load_from_disk
 
-    sys.path.insert(0, D)
+    sys.path.insert(0, os.path.join(D, "workers"))
     import clip_codec
 
     def wav(x, sr, subtype="PCM_16"):
@@ -88,13 +88,13 @@ def main():
     print("[ok] wav_to_flac: exact on PCM_16 WAV (mono/stereo); float WAV, FLAC, garbage, empty -> None")
 
     ns = {"Audio": Audio, "wav_to_flac": clip_codec.wav_to_flac, "os": os, "np": np}
-    ann = os.path.join(D, "moshi_annotate_inference.py")
+    ann = os.path.join(D, "workers/eval/moshi_annotate_inference.py")
     _from_source(ann, ["_audio_cell"], ns)
     src = Path(ann).read_text()
     assert src.count('"audio_assistant": _audio_cell(') == 1 and src.count('"audio_user": _audio_cell(') == 1, (
         "MoshiAnnotate rows are not built through _audio_cell"
     )
-    tts = os.path.join(D, "chatterbox_inference.py")
+    tts = os.path.join(D, "workers/tts/chatterbox_inference.py")
     ns2 = _from_source(
         tts,
         ["_audio_value", "dialogue_features"],

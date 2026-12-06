@@ -1,6 +1,6 @@
 """Guard: MRQA's scorer is upstream moshi-rag's scorer, byte for byte, and its stop rule is upstream's loop.
 
-``speech_llm/mrqa_upstream.py`` is a GENERATED port of ``kyutai-labs/moshi-rag``'s ``moshi/moshi/evaluate`` (see its
+``speech_llm/lib/mrqa_upstream.py`` is a GENERATED port of ``kyutai-labs/moshi-rag``'s ``moshi/moshi/evaluate`` (see its
 docstring). A hand edit there -- a "harmless" prompt tidy-up, a stricter parser -- would silently move every MRQA
 number away from the paper's protocol, and nothing downstream could tell. So this re-derives every ported segment
 from the pinned upstream source and asserts it appears verbatim, then drives the behaviour that matters for the
@@ -22,7 +22,7 @@ import textwrap
 from pathlib import Path
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
-PORT = SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/mrqa_upstream.py"
+PORT = SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/lib/mrqa_upstream.py"
 
 
 def load_port(text: str):

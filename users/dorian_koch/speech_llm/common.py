@@ -11,7 +11,7 @@ import random
 import getpass
 from contextlib import ExitStack, contextmanager
 
-from .worker_io import write_progress  # the worker-side marker writer lives next to the workers (no sisyphus import)
+from .workers.worker_io import write_progress  # the workers' marker writer (no sisyphus import)
 
 #: The HF **hub** cache -- the directory that holds ``models--*`` / ``datasets--*``. This is the
 #: value for ``HF_HUB_CACHE``, NOT for ``HF_HOME``.

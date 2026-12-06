@@ -32,7 +32,7 @@ sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-from i6_experiments.users.dorian_koch.speech_llm import file_tree_store as fts  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.lib import file_tree_store as fts  # noqa: E402
 
 
 def snapshot(root) -> dict:
@@ -125,7 +125,7 @@ def run_checks(tmp: Path) -> list[str]:
             check(True, f"pack_tree refuses a tree with a {name}")
 
     # 5. a clip_store dataset is not mistaken for a tree
-    from i6_experiments.users.dorian_koch.speech_llm.clip_store import write_clips
+    from i6_experiments.users.dorian_koch.speech_llm.lib.clip_store import write_clips
     import numpy as np
 
     clips = tmp / "clips"

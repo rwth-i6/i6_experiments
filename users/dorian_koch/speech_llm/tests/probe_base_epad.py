@@ -32,7 +32,7 @@ model = MoshiModel("kyutai/moshiko-pytorch-bf16", device="cuda", batch_size=N_CL
 sr = model.sample_rate
 tok = model.state.text_tokenizer
 
-from i6_experiments.users.dorian_koch.speech_llm.clip_store import open_clips
+from i6_experiments.users.dorian_koch.speech_llm.lib.clip_store import open_clips
 clips = open_clips(CLIPS)
 idxs = sorted(clips.keys())[:N_CLIPS]
 print(f"[probe] {len(idxs)} prompts from {CLIPS}", flush=True)

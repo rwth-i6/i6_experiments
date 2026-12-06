@@ -27,11 +27,11 @@ from pathlib import Path
 
 from sisyphus import Job, Task, tk
 
-from .clip_store import is_clip_dataset, materialise_clips, open_clips, write_clips
+from .lib.clip_store import is_clip_dataset, materialise_clips, open_clips, write_clips
 from .common import nested_shard, run_cmds_per_gpu, visible_gpus
-from .file_tree_store import is_tree_dataset, pack_tree
+from .lib.file_tree_store import is_tree_dataset, pack_tree
 
-from .inference_harness import (
+from .lib.inference_harness import (
     BackendInferenceMixin,
     StreamOptions,
     write_pair_manifest,

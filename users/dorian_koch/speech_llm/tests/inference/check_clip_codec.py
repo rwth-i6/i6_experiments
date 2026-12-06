@@ -33,8 +33,8 @@ import datasets
 import numpy as np
 from datasets import Dataset, Features, Sequence, Value, load_from_disk
 
-from i6_experiments.users.dorian_koch.speech_llm import clip_codec
-from i6_experiments.users.dorian_koch.speech_llm.clip_store import (
+from i6_experiments.users.dorian_koch.speech_llm.workers import clip_codec
+from i6_experiments.users.dorian_koch.speech_llm.lib.clip_store import (
     materialise_clips,
     merge_clip_datasets,
     open_clips,
@@ -42,7 +42,7 @@ from i6_experiments.users.dorian_koch.speech_llm.clip_store import (
 )
 
 datasets.disable_progress_bars()
-D = os.path.join(os.getcwd(), "recipe/i6_experiments/users/dorian_koch/speech_llm")
+D = os.path.join(os.getcwd(), "recipe/i6_experiments/users/dorian_koch/speech_llm/workers")
 F = os.path.join(os.getcwd(), "recipe/speech_llm/full_duplex/moshi_family")
 SR = 24000
 HYBRID = Features(

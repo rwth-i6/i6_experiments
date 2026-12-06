@@ -36,7 +36,7 @@ from typing import Callable
 
 from sisyphus import tk
 
-from .legacy_path_hash import legacy_str_hashed
+from .hashing.legacy_path_hash import legacy_str_hashed
 from .moshi_client import MoshiFileClient, _ws_url, moshi_server
 
 

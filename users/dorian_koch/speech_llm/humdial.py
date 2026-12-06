@@ -27,8 +27,8 @@ from typing import ClassVar
 
 from sisyphus import Job, Task, tk
 
-from .file_tree_store import materialise_tree, pack_tree
-from .inference_harness import BackendInferenceMixin, write_pair_manifest
+from .lib.file_tree_store import materialise_tree, pack_tree
+from .lib.inference_harness import BackendInferenceMixin, write_pair_manifest
 
 #: the scorer (``humdial.layout.CODE_REPO`` / ``CODE_COMMIT``, which the guard clones too; 2026-05-28, head on 2026-11-30)
 HUMDIAL_CODE_REPO = "https://github.com/ASLP-lab/Hum-Dial"
@@ -376,7 +376,7 @@ class HumDialJudge(Job):
 
     def run(self):
         from .common import vllm_server
-        from .file_tree_store import tree_root
+        from .lib.file_tree_store import tree_root
 
         # gpt-oss's harmony tokenizer caches its vocab in /tmp/tiktoken-rs-cache, shared by every user of a node: a dir
         # another user created there refuses ours (test node 2026-11-30, HTTP 500 on every request)

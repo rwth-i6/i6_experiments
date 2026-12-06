@@ -27,8 +27,8 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 
 import numpy as np  # noqa: E402
 
-from i6_experiments.users.dorian_koch.speech_llm import clip_store, file_tree_store  # noqa: E402
-from i6_experiments.users.dorian_koch.speech_llm import output_checksums as oc  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.lib import clip_store, file_tree_store  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.lib import output_checksums as oc  # noqa: E402
 
 FAILS = []
 

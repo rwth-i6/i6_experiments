@@ -63,7 +63,7 @@ def _obj(text):
 def _cast():
     import random
 
-    from i6_experiments.users.dorian_koch.speech_llm.sft_names import draw_cast
+    from i6_experiments.users.dorian_koch.speech_llm.lib.sft_names import draw_cast
 
     return draw_cast("en", random.Random(0))
 

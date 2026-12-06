@@ -82,7 +82,7 @@ def _files() -> list[Path]:
         if parts & {"models", "third_party", "tests", "__pycache__"}:
             continue
         out.append(p)
-    out += [p for p in (I6 / "speech_llm").glob("*.py")] + list(I6.glob("*.py"))
+    out += [p for p in (I6 / "speech_llm").rglob("*.py") if "tests" not in p.relative_to(I6).parts] + list(I6.glob("*.py"))
     return sorted(out)
 
 

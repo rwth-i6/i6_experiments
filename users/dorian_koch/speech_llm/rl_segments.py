@@ -17,7 +17,7 @@ import os
 from sisyphus import Job, Task, tk
 
 from .common import run_worker_script
-from .inference_harness import _moshi_family_pythonpath
+from .lib.inference_harness import _moshi_family_pythonpath
 
 
 class RLFisherSegments(Job):

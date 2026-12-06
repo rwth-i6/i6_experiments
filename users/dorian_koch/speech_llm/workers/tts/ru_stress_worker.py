@@ -15,8 +15,9 @@ import os
 import sys
 
 try:  # imported as part of the package (tests)
-    from .worker_io import read_msg as read, write_msg as write
-except ImportError:  # run as a script under its job venv: the sibling file
+    from ..worker_io import read_msg as read, write_msg as write
+except ImportError:  # run as a script under the job venv: the shared helpers sit one level up, in workers/
+    sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from worker_io import read_msg as read, write_msg as write
 
 

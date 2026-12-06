@@ -17,7 +17,7 @@ SETUP = os.getcwd()
 sys.path[:0] = [f"{SETUP}/recipe", f"{SETUP}/recipe/sisyphus"]
 
 from i6_experiments.users.dorian_koch.speech_llm import speech_backends as SB  # noqa: E402
-from i6_experiments.users.dorian_koch.speech_llm.inference_harness import resolve_args  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.lib.inference_harness import resolve_args  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.doriank.venvs import duplex_vocoder_addon_venv  # noqa: E402
 
 SPECS = {

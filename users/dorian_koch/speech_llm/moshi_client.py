@@ -67,7 +67,7 @@ def moshi_server(
         # Run our seed wrapper as a script (not -m) so it can monkeypatch moshi.server.seed_all
         # before main(); the pip venv resolves ``import moshi.server`` from its site-packages.
         os.environ["MOSHI_SERVER_SEED"] = str(int(seed))
-        wrapper = os.path.join(os.path.dirname(__file__), "moshi_seeded_server.py")
+        wrapper = os.path.join(os.path.dirname(__file__), "workers", "eval", "moshi_seeded_server.py")
         cmd = [python_exe, wrapper]
     else:
         cmd = [python_exe or sys.executable, "-m", server_module]

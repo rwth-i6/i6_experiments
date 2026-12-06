@@ -32,8 +32,8 @@ from sisyphus import global_settings as gs  # noqa: E402
 from sisyphus import tk  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm import speech_inference as SI  # noqa: E402
-from i6_experiments.users.dorian_koch.speech_llm.clip_store import open_clips  # noqa: E402
-from i6_experiments.users.dorian_koch.speech_llm.file_tree_store import is_tree_dataset  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.lib.clip_store import open_clips  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.lib.file_tree_store import is_tree_dataset  # noqa: E402
 
 STUB_DRIVER = r"""
 import argparse, json, os, shutil, sys

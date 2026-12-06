@@ -17,11 +17,14 @@ from chatterbox.tts_turbo import ChatterboxTurboTTS
 from datasets import Dataset, load_from_disk
 
 try:  # the marker writer of the other chatterbox worker (same venv)
-    from .worker_io import write_progress
-except ImportError:  # run as a script under the job venv: the sibling file
+    from ..worker_io import write_progress
+except ImportError:  # run as a script under the job venv: the shared helpers sit one level up, in workers/
+    import sys
+
+    sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from worker_io import write_progress
 
-# NOTE: deliberately duplicated from speech_llm/clip_store.py -- see the note in
+# NOTE: deliberately duplicated from speech_llm/lib/clip_store.py -- see the note in
 # chatterbox_inference.py. This runs under the chatterbox job venv, which has neither sisyphus nor
 # i6_experiments importable (clip_store is fine on its own, but lives next to common.py whose first
 # line is `from sisyphus import tk`). Keep the column names identical to clip_store's.

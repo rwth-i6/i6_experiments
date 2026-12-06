@@ -18,8 +18,8 @@ import re
 
 from sisyphus import Job, Task, tk
 
-from .audex_audioqa import AudioQA, resolve
-from .clip_store import open_clips
+from .lib.audex_audioqa import AudioQA, resolve
+from .lib.clip_store import open_clips
 
 # --- audiogen constants (verbatim from run_audio_gen_vllm.py) --------------------------------------
 _CAUSAL_CHUNK_FRAMES, MIN_TTS_FRAMES, CODEC_FPS = 5, 50, 50

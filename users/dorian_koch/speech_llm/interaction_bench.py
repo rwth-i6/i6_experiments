@@ -57,7 +57,7 @@ def ib_grader_venv() -> tk.Path:
 
 
 def _full_duplex_dir() -> str:
-    from .inference_harness import _moshi_family_pythonpath
+    from .lib.inference_harness import _moshi_family_pythonpath
 
     return _moshi_family_pythonpath()
 

@@ -21,7 +21,7 @@ import soundfile as sf
 from datasets import Dataset
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "workers", "eval"))
 import parakeet_benchmark_inference as PK  # noqa: E402
 
 SRC = PK.__file__

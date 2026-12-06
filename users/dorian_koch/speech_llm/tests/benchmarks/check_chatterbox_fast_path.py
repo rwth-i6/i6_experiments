@@ -37,7 +37,7 @@ from sisyphus import tk  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm import tts  # noqa: E402
 
-K = SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm"
+K = SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/workers/tts"
 FLAG = "--legacy_per_utterance"
 
 
