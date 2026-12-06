@@ -32,12 +32,14 @@ moshi_family venv, CPU, ~6 min (setup root):
 """
 
 import argparse
+import contextlib
 import hashlib
 import importlib.util
 import os
 import subprocess
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 SETUP = os.getcwd()
@@ -318,6 +320,26 @@ def paths(tmp):
 GONE_FROM_TDC = ("paper_weight_loss",)
 
 
+@contextlib.contextmanager
+def old_module_names(old_kc=None):
+    """Bind the pre-move dotted names an ``OLD_REV`` module imports (``moshi_family.train_data_common`` -> today's;
+    ``moshi_family.knowledge_concat`` -> ``old_kc``, on its new name too), restored afterwards: independent of the
+    readability-step-6 alias (``moshi_family/_moved.py``), and nothing stays bound to the old revision."""
+    bind = {"moshi_family.train_data_common": tdc}
+    if old_kc is not None:
+        bind["moshi_family.knowledge_concat"] = bind["moshi_family.corpora.knowledge_concat"] = old_kc
+    saved = {k: sys.modules.get(k) for k in bind}
+    sys.modules.update(bind)
+    try:
+        yield
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+
+
 def load_old(name, relpath):
     src = subprocess.run(
         ["git", "-C", FD, "show", f"{OLD_REV}:./{relpath}"], capture_output=True, text=True, check=True
@@ -331,7 +353,8 @@ def load_old(name, relpath):
     for n in gone:
         setattr(tdc, n, None)
     try:
-        spec.loader.exec_module(mod)
+        with old_module_names():
+            spec.loader.exec_module(mod)
     finally:
         for n in gone:
             delattr(tdc, n)
@@ -356,19 +379,37 @@ def part_knob_off_is_old():
         )
         new = td.build_knowledge_mix_loader(P4, V6, tok, **kw)
         nb = [next(new) for _ in range(5)]
-        real = sys.modules["moshi_family.corpora.knowledge_concat"]
-        sys.modules["moshi_family.corpora.knowledge_concat"] = (
-            old_kc  # the old train_data imports it inside the generator
-        )
-        try:
+        with old_module_names(old_kc):  # the old train_data imports it inside the generator
             old = old_td.build_knowledge_mix_loader(P4, V6, tok, **kw)
             ob = [next(old) for _ in range(5)]
-        finally:
-            sys.modules["moshi_family.corpora.knowledge_concat"] = real
-        same = all(len(a) == len(b) and all(torch.equal(x, y) for x, y in zip(a, b)) for a, b in zip(nb, ob))
         check(
-            f"k1 knob off = the pre-change code ({OLD_REV}) on p4 + v6, concat={concat}: 5 batches bit-identical", same
+            f"k1 knob off = the pre-change code ({OLD_REV}) on p4 + v6, concat={concat}: 5 batches bit-identical",
+            same_batches(nb, ob),
         )
+        if concat:  # CAN FAIL: the old loader really reads the bound old_kc (its stream one item short differs)
+            mut = types.ModuleType("mutant_knowledge_concat")
+            mut.__dict__.update(old_kc.__dict__)
+
+            def skip_first(*a, _real=old_kc.knowledge_concat_stream, **k):
+                stream = _real(*a, **k)
+                next(stream)
+                yield from stream
+
+            mut.knowledge_concat_stream = skip_first
+            with old_module_names(mut):
+                mutant = old_td.build_knowledge_mix_loader(P4, V6, tok, **kw)
+                mb = [next(mutant) for _ in range(5)]
+            check(
+                "k1 CAN FAIL: the old loader on an old knowledge_concat one item short differs",
+                not same_batches(nb, mb),
+            )
+    gone = [k for k in ("moshi_family.knowledge_concat",) if sys.modules.get(k) is old_kc]
+    check("k1 the old revision is unbound afterwards", not gone, f"{gone}")
+
+
+def same_batches(a_batches, b_batches):
+    """Batch lists equal tensor for tensor (only over the shorter list's length)."""
+    return all(len(a) == len(b) and all(torch.equal(x, y) for x, y in zip(a, b)) for a, b in zip(a_batches, b_batches))
 
 
 def part_assistant_row():
