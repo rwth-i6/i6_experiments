@@ -42,7 +42,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 
-from moshi_family.train_data_common import batched_row_loader  # noqa: E402
+from moshi_family.training.train_data_common import batched_row_loader  # noqa: E402
 
 FAILURES: list[str] = []
 
@@ -198,7 +198,7 @@ def check_personaplex_loader_seeks():
 
 
 def check_moshirag_loader_seeks():
-    import moshi_family.moshirag_train_data as mrd
+    import moshi_family.training.moshirag_train_data as mrd
 
     class Tok:
         def build_codes(self, assistant, user, sample_rate, alignments, reference, *, encode_reference, rng):
@@ -224,7 +224,7 @@ def _fake_moshi_build_data_loader(path, tok, *, batch_size, seed=0, infinite=Tru
 
 def check_audex_loaders_seek():
     import moshi_family.audex.train_data as atd
-    import moshi_family.moshi_train_data as mtd
+    import moshi_family.training.moshi_train_data as mtd
 
     with _patched(mtd, build_data_loader=_fake_moshi_build_data_loader):
         _seek_checks(
@@ -356,7 +356,7 @@ def core_sequence_src() -> str:
     """``finetune_core.run_finetune``'s source: the seek of every launcher on the shared core."""
     import ast
 
-    src = (SETUP / "recipe/speech_llm/full_duplex/moshi_family/finetune_core.py").read_text()
+    src = (SETUP / "recipe/speech_llm/full_duplex/moshi_family/training/finetune_core.py").read_text()
     fn = next(n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == "run_finetune")
     return ast.get_source_segment(src, fn)
 
@@ -428,7 +428,7 @@ def reads_resume_default(src) -> bool:
 def check_resume_default():
     """The core's helper: absent = on, an explicit false = off, an unseekable loader = off when absent and refused when
     asked for. CAN FAIL: the pre-2026-12-01 default (off) is caught."""
-    import moshi_family.finetune_core as fc
+    import moshi_family.training.finetune_core as fc
 
     def table(read):
         out = [read(None), read(False), read(True), read(None, seekable=False)]

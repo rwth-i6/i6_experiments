@@ -6,7 +6,7 @@ sys.path.insert(0, "recipe/sisyphus")
 sys.path.insert(0, "recipe/speech_llm/full_duplex")
 os.environ.setdefault("CUDA_HOME", "/usr")
 import torch
-from moshi_family.train_data_common import CeWeights, duplex_ce_loss, TEXT_PADDING_ID, TEXT_ROW
+from moshi_family.training.train_data_common import CeWeights, duplex_ce_loss, TEXT_PADDING_ID, TEXT_ROW
 
 fails = []
 def ck(c, label, e=""):

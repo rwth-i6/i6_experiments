@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duple
 
 import torch
 
-from moshi_family.train_loop import (
+from moshi_family.training.train_loop import (
     LEGACY_STATE_NAME,
     TRAINER_STATE_NAME,
     find_latest_checkpoint,

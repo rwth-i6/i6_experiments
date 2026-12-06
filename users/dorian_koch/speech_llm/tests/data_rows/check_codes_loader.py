@@ -51,13 +51,13 @@ def find_setup_root(start):
 SETUP = find_setup_root(HERE)
 sys.path.insert(0, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"))
 
-from moshi_family.moshi_train_data import (  # noqa: E402
+from moshi_family.training.moshi_train_data import (  # noqa: E402
     MoshiDataConfig,
     MoshiTokenizer,
     UserAugmentCfg,
     build_mixed_data_loader,
 )
-from moshi_family.train_data_common import (  # noqa: E402
+from moshi_family.training.train_data_common import (  # noqa: E402
     MAX_CONSECUTIVE_ROW_FAILURES,
     normalize_alignments,
     TEXT_PADDING_ID,
@@ -355,7 +355,7 @@ def main():
     assert cls is not None, "PodcastCodesTrainData is gone -- the codes corpus has no producer"
     emitted = {n.value for n in _ast.walk(cls) if isinstance(n, _ast.Constant) and isinstance(n.value, str)}
     loader_src = Path(
-        os.path.join(SETUP, "recipe/speech_llm/full_duplex/moshi_family/train_data_common.py")
+        os.path.join(SETUP, "recipe/speech_llm/full_duplex/moshi_family/training/train_data_common.py")
     ).read_text()
     dec = loader_src.split("def decode_codes_row")[1].split("\ndef ")[0]
     required = {"codes_assistant", "codes_user", "n_codebooks", "n_frames", "frame_rate", "alignments"}

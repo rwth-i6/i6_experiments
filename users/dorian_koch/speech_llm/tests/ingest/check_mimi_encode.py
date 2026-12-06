@@ -34,7 +34,7 @@ import torch
 from datasets import load_from_disk
 
 from moshi.models import loaders as ml
-from moshi_family.podcast_ingest_main import MIMI_FRAME, encode_pair
+from moshi_family.ingest.podcast_ingest_main import MIMI_FRAME, encode_pair
 
 K = ml.CheckpointInfo.from_hf_repo("kyutai/moshiko-pytorch-bf16").get_mimi(device="cpu")
 K.set_num_codebooks(8)

@@ -1,4 +1,4 @@
-"""Guard: SALAD-style distillation in PersonaPlex SFT (``moshi_family.salad_teacher``, 2026-12-05; the alpha 0.5 arm of
+"""Guard: SALAD-style distillation in PersonaPlex SFT (``moshi_family.training.salad_teacher``, 2026-12-05; the alpha 0.5 arm of
 ``track_persona_en_sft``). Everything runs through the real code: the real loader (``build_data_loader`` with
 ``distill_input_delay``) on fixture rows in the real ``SftDialogueCodes`` format, the launcher's real ``_make_loss_step`` and a tiny real
 PersonaPlex LM (+ LoRA with non-zero B, fp32, CPU, ``stable_softmax`` on as in the arm).
@@ -156,11 +156,11 @@ sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _l
 from _guardlib import raises, source_mutant  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm import finetune_adapters as FA  # noqa: E402
-from moshi_family import salad_teacher as ST  # noqa: E402
-from moshi_family import train_data_common as TDC  # noqa: E402
+from moshi_family.training import salad_teacher as ST  # noqa: E402
+from moshi_family.training import train_data_common as TDC  # noqa: E402
 from moshi_family.modules import lora as LORA  # noqa: E402
 from moshi_family.rl.rewards.text_teacher import N_SPECIAL, qctx_prompt, renorm_content  # noqa: E402
-from moshi_family.train_data_common import normalize_alignments  # noqa: E402
+from moshi_family.training.train_data_common import normalize_alignments  # noqa: E402
 
 #: the launcher's weights for the guard's run (loss_norm weight, EPAD at 1.0, user semantic 1.0)
 CEW = dataclasses.replace(TDC.PAPER_CE_WEIGHTS, weighted_mean=True, text_epad_id=TDC.TEXT_EPAD_ID, text_epad_weight=1.0,
@@ -230,7 +230,7 @@ ck(all(raises(lambda k=k: FA._ppx_distill_yaml({"distill_alpha": 0.5, k: 1.0}, "
 # ---- [3] causality (loader records vs the raw rows)
 # -------------------------------------------------------------------
 print("[3] causality of the teacher's turns", flush=True)
-from moshi_family.train_data_common import read_arrow_table  # noqa: E402
+from moshi_family.training.train_data_common import read_arrow_table  # noqa: E402
 
 table = read_arrow_table(DATA)
 fr = tok.frame_rate

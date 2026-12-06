@@ -1,4 +1,4 @@
-"""Guard: the user-text INPUT stream (``moshi_family.user_text_stream``, 2026-10-18; ``LMGen(user_stream=)``).
+"""Guard: the user-text INPUT stream (``moshi_family.training.user_text_stream``, 2026-10-18; ``LMGen(user_stream=)``).
 
 WHY. The user-text head's token of frame t-1 is fed back as an input at frame t (``proj(text_emb(u))`` added to the
 embedding sum). It can go silently wrong in five ways: the one-frame shift is off (training then teaches a shortcut or
@@ -40,8 +40,8 @@ import torch
 
 from moshi_family.personaplex.models import loaders
 from moshi_family.personaplex.models.lm import AUDIO_TOKENS_PER_STREAM, LMGen, LMModel
-from moshi_family.train_data_common import TEXT_PADDING_ID, USER_TEXT_IGNORE
-from moshi_family.user_text_stream import USER_STREAM_NONE, UserTextStream, shift_one, user_stream_tokens
+from moshi_family.training.train_data_common import TEXT_PADDING_ID, USER_TEXT_IGNORE
+from moshi_family.training.user_text_stream import USER_STREAM_NONE, UserTextStream, shift_one, user_stream_tokens
 
 torch.set_default_dtype(torch.float64)
 FAILS = []
@@ -312,8 +312,8 @@ def part_oracle_tokens():
 
     from huggingface_hub import hf_hub_download
     from moshi_family.personaplex.train_data import PersonaPlexDataConfig, PersonaPlexTokenizer
-    from moshi_family.train_data_common import user_text_targets
-    from moshi_family.user_text_stream import oracle_tokens
+    from moshi_family.training.train_data_common import user_text_targets
+    from moshi_family.training.user_text_stream import oracle_tokens
 
     repo = "nvidia/personaplex-7b-v1"
     hf_hub_download(repo, loaders.TEXT_TOKENIZER_NAME)  # offline: from the cache

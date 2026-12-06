@@ -163,7 +163,7 @@ class RagifyReferences(Job):
     ``question`` + ``answer`` -- no extra LLM call.
 
     The spoken text is left UNCHANGED: ``<ret>`` is a TEXT-stream token injected at *tokenization*
-    (``moshi_family.moshirag_train_data.MoshiRagTokenizer``), never spoken, so it must NOT enter the
+    (``moshi_family.training.moshirag_train_data.MoshiRagTokenizer``), never spoken, so it must NOT enter the
     TTS text. (The ``insert_ret``/``ragify_dialogue`` helpers above are a paper illustration of where
     ``<ret>`` lands in the token stream; the real pipeline does that injection at tokenization, not
     here.)

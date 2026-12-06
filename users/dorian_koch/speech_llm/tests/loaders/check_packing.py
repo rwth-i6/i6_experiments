@@ -8,7 +8,7 @@ sys.path.insert(0, "recipe/sisyphus")
 sys.path.insert(0, "recipe/speech_llm/full_duplex")
 os.environ.setdefault("CUDA_HOME", "/usr")
 import numpy as np
-from moshi_family.moshi_train_data import pack_clips_into_window
+from moshi_family.training.moshi_train_data import pack_clips_into_window
 
 fails = []
 

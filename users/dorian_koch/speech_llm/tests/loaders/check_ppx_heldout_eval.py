@@ -57,7 +57,7 @@ from sisyphus import tk
 
 import i6_experiments.users.dorian_koch.speech_llm.persona_prompts as pp
 from i6_experiments.users.dorian_koch.speech_llm import finetune as ft
-from moshi_family.train_loop import TrainConfig, run_training
+from moshi_family.training.train_loop import TrainConfig, run_training
 
 SETUP = Path(os.getcwd())
 FAILURES = []
@@ -296,7 +296,7 @@ def _calls_in(fn, name):
 
 _prep_in = [f for f, n in _fns.items() if _calls_in(n, "_prepare_eval")]
 _loader_in = [f for f, n in _fns.items() if _calls_in(n, "make_train_loader")]
-_core = (SETUP / "recipe/speech_llm/full_duplex/moshi_family/finetune_core.py").read_text()
+_core = (SETUP / "recipe/speech_llm/full_duplex/moshi_family/training/finetune_core.py").read_text()
 _rf = ast.get_source_segment(_core, next(n for n in ast.parse(_core).body if getattr(n, "name", "") == "run_finetune"))
 check(
     "heldout_loss.prepare_cache(eval_data, tok, eval_cache)" in ast.unparse(_fns["_prepare_eval"])

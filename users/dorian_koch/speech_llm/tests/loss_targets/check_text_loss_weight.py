@@ -28,7 +28,7 @@ sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe/speech_llm/full_duplex"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-from moshi_family.train_data_common import (  # noqa: E402
+from moshi_family.training.train_data_common import (  # noqa: E402
     CeWeights,
     duplex_ce_loss,
 )

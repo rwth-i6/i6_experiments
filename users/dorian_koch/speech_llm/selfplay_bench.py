@@ -503,7 +503,7 @@ def scenario_rows(scenarios: list, voices: list[dict], *, replicates: int, seed:
 
 class EvalVoiceCodes(Job):
     """``n`` voice-prompt clips from a pinned public TEST set no finetune of ours trained on (default ESB GigaSpeech
-    test, one clip per recording), encoded exactly like the training clips. Worker: ``moshi_family.eval_voice_codes``
+    test, one clip per recording), encoded exactly like the training clips. Worker: ``moshi_family.corpora.eval_voice_codes``
     (see its docstring for the seeded selection). CPU, ~3 min for 96 clips."""
 
     def __init__(
@@ -533,7 +533,7 @@ class EvalVoiceCodes(Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "moshi_family.eval_voice_codes",
+            "moshi_family.corpora.eval_voice_codes",
             "--out",
             self.out_dir.get_path(),
             "--n",
@@ -557,7 +557,7 @@ class EvalVoiceCodes(Job):
 
 class RlVoicePool(Job):
     """The RL voice pool: distinct voices for every RL scenario, a TRAIN split and a HELD-OUT split (eval / live only).
-    Worker ``moshi_family.rl_voice_pool`` (its docstring: windows, the two speaker embedders, privacy filter against
+    Worker ``moshi_family.corpora.rl_voice_pool`` (its docstring: windows, the two speaker embedders, privacy filter against
     ``references``, dedupe at the same-speaker ``thresholds`` of either model, held-out draw away from
     ``heldout_exclude``, independent verification). ``new``: ``{origin: voice dir}`` of synthetic voices made for this
     pool (held-out candidates); ``train_only``: ``{origin: voice dir}`` of synthetic voices that may only train (the SFT
@@ -611,7 +611,7 @@ class RlVoicePool(Job):
         env = dict(os.environ)
         env["PYTHONPATH"] = prepend_pythonpath(_moshi_pythonpath(), env.get("PYTHONPATH"))
         env.setdefault("HF_HUB_OFFLINE", "1")
-        cmd = [self.venv_python_path.get(), "-u", "-m", "moshi_family.rl_voice_pool", path]
+        cmd = [self.venv_python_path.get(), "-u", "-m", "moshi_family.corpora.rl_voice_pool", path]
         print("[rl-voice-pool] start: " + " ".join(cmd), flush=True)
         subprocess.run(cmd, env=env, check=True)
 

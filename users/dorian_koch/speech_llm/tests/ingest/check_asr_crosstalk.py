@@ -31,7 +31,7 @@ def find_setup_root(start):
 
 
 SETUP = find_setup_root(__file__)
-ASR_PY = os.path.join(SETUP, "recipe", "speech_llm", "full_duplex", "moshi_family", "podcast_asr.py")
+ASR_PY = os.path.join(SETUP, "recipe", "speech_llm", "full_duplex", "moshi_family", "ingest", "podcast_asr.py")
 SCORE_PY = os.path.join(SETUP, "analysis", "score_asr.py")
 
 

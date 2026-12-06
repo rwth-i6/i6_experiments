@@ -22,7 +22,7 @@ sys.path.insert(0, "recipe/speech_llm/full_duplex")
 import numpy as np
 import torch
 
-from moshi_family.train_data_common import (
+from moshi_family.training.train_data_common import (
     TEXT_EPAD_ID,
     TEXT_PADDING_ID,
     DuplexTokenizerBase,
@@ -213,7 +213,7 @@ ok("non-vacuous    the unclamped row really does speak over silence; the clamped
 # earlier word clobber a later one. normalize_alignments now sorts (stable). Fixture: two words whose
 # token runs overlap, given in reverse file order -- the stream must equal the sorted one, and the
 # unsorted placement must genuinely differ (else this proves nothing).
-from moshi_family.train_data_common import normalize_alignments  # noqa: E402
+from moshi_family.training.train_data_common import normalize_alignments  # noqa: E402
 
 _n = len(failures)
 _late = ("late", (1.20, 1.60), "assistant")

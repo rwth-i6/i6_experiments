@@ -236,7 +236,7 @@ check(
     "instruct_prompts.n_words is text_scoring.count_words",
 )
 meta = [{"audio_length_s": 5.0, "text": t or "", "id": f"s_{i}"} for i, t in enumerate(TEXTS[:300])]
-evc = load_by_path(FD / "moshi_family" / "eval_voice_codes.py", "evc_under_test")
+evc = load_by_path(FD / "moshi_family" / "corpora" / "eval_voice_codes.py", "evc_under_test")
 
 
 def OLD_candidates(meta, *, min_sec, max_sec, min_wps):
@@ -290,7 +290,7 @@ for rel in (
     "moshi_family/rl/rollouts/ppx_policy.py",
     "moshi_family/rl/rewards/knowledge_reward.py",
     "moshi_family/rl/forced_choice.py",
-    "moshi_family/eval_voice_codes.py",
+    "moshi_family/corpora/eval_voice_codes.py",
 ):
     extra = defs(FD / rel)
     bad += [f"{rel}: def {x}" for x in sorted(extra)]

@@ -1,4 +1,4 @@
-"""Guard: the opt-in training-speed switches (``moshi_family.train_perf``, 2026-09-23) change kernels, not maths.
+"""Guard: the opt-in training-speed switches (``moshi_family.training.train_perf``, 2026-09-23) change kernels, not maths.
 
 WHY. Each switch replaces a computation by a faster one that must be the SAME function. A wrong
 "faster" version still trains -- the loss falls, nothing crashes -- so only a direct comparison can
@@ -67,7 +67,7 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duple
 import numpy as np
 import torch
 
-from moshi_family import train_perf as tp_mod
+from moshi_family.training import train_perf as tp_mod
 from moshi_family.build import LoraConfig, apply_lora_to
 from moshi_family.models import lm as base_lm
 from moshi_family.models import loaders as base_loaders
@@ -75,7 +75,7 @@ from moshi_family.modules import lora as lora_mod
 from moshi_family.modules import transformer as tr
 from moshi_family.personaplex.models import lm as ppx_lm
 from moshi_family.personaplex.models import loaders
-from moshi_family.train_data_common import (
+from moshi_family.training.train_data_common import (
     MOSHI_FORK_CE_WEIGHTS,
     PAPER_CE_WEIGHTS,
     TEXT_EPAD_ID,
@@ -84,8 +84,8 @@ from moshi_family.train_data_common import (
     collate_codes,
     duplex_ce_loss,
 )
-from moshi_family.train_loop import is_lora_param
-from moshi_family.train_perf import apply_train_perf
+from moshi_family.training.train_loop import is_lora_param
+from moshi_family.training.train_perf import apply_train_perf
 
 fails = []
 
@@ -468,7 +468,7 @@ except ValueError:
 
 # ---------------------------------------------------------------------------------------------
 print("[5] launcher wiring (every launcher on these modules)")
-LIBDIR = Path(inspect.getsourcefile(sys.modules["moshi_family.train_perf"])).parent
+LIBDIR = Path(inspect.getsourcefile(sys.modules["moshi_family.training.train_perf"])).parent.parent  # moshi_family/
 ALL_BOOL = {"contiguous_step_inputs", "fused_causal_attention", "fused_lora_add", "depformer_skip_masked"}
 #: launcher -> (keys it must read, the fast-forward marker that must sit under `if depformer_skip_masked`,
 #: the call that must carry model_flops_per_frame=)
@@ -963,7 +963,7 @@ ck(
 import json as _json  # noqa: E402
 import tempfile  # noqa: E402
 
-from moshi_family.train_loop import TrainConfig, run_training  # noqa: E402
+from moshi_family.training.train_loop import TrainConfig, run_training  # noqa: E402
 
 
 def _loop(peak):

@@ -17,7 +17,7 @@ import queue
 import threading
 import time
 
-PATH = os.path.join(os.getcwd(), "recipe/speech_llm/full_duplex/moshi_family/podcast_episode_main.py")
+PATH = os.path.join(os.getcwd(), "recipe/speech_llm/full_duplex/moshi_family/ingest/podcast_episode_main.py")
 spec = importlib.util.spec_from_file_location("pem", PATH)
 pem = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pem)

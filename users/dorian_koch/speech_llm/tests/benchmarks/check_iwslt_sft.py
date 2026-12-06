@@ -245,7 +245,7 @@ def check_items(dirs):
     got = J.probe_segments(cols, rp)
     for i in sibs:
         assert S.segment_key(i) in got, f"items: {i} shares a probed recording but is not excluded"
-    from moshi_family.sft_dialogue_corpus import heldout
+    from moshi_family.corpora.sft_dialogue_corpus import heldout
 
     drops = {}
     for sh, its, st in zip(shards, items, stats["shards"]):
@@ -293,7 +293,7 @@ def check_items(dirs):
 
 
 def check_assemble():
-    from moshi_family.sft_dialogue_corpus import assistant_words, decode_tracks
+    from moshi_family.corpora.sft_dialogue_corpus import assistant_words, decode_tracks
     from speech_llm.full_duplex.iwslt import sft as S
     from speech_llm.full_duplex.iwslt import sft_speak as W
     from speech_llm.full_duplex.iwslt import tasks as it

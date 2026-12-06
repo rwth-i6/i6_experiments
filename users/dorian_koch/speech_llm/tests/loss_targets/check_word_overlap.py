@@ -28,7 +28,7 @@ import torch
 from huggingface_hub import hf_hub_download
 
 from finetune.data.interleaver import Interleaver  # the reference
-from moshi_family.train_data_common import TEXT_EPAD_ID, TEXT_PADDING_ID, DuplexTokenizerBase
+from moshi_family.training.train_data_common import TEXT_EPAD_ID, TEXT_PADDING_ID, DuplexTokenizerBase
 
 sp = sentencepiece.SentencePieceProcessor(hf_hub_download("kyutai/moshiko-pytorch-bf16", "tokenizer_spm_32k_3.model"))
 FR = 12.5

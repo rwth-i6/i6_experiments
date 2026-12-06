@@ -32,9 +32,9 @@ PKG = os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex", "moshi_fa
 
 # Every module that defines a duplex tokenizer, plus the base they all derive from.
 SOURCES = [
-    "train_data_common.py",
-    "moshi_train_data.py",
-    "moshirag_train_data.py",
+    os.path.join("training", "train_data_common.py"),
+    os.path.join("training", "moshi_train_data.py"),
+    os.path.join("training", "moshirag_train_data.py"),
     os.path.join("personaplex", "train_data.py"),
     os.path.join("audex", "train_data.py"),
 ]

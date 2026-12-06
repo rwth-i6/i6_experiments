@@ -1,6 +1,6 @@
 """Guard: the English SFT dialogues as rows of the PersonaPlex SFT anchor (the MT v9 ablation's second anchor part,
 ``track_rl_v2.mt_v9_en_sft_anchor``; converter ``persona_knowledge.SftDialogueCodes`` -> worker
-``moshi_family.sft_dialogue_codes``).
+``moshi_family.corpora.sft_dialogue_codes``).
 
 WHY. A converted row can be silently wrong and still train: the user's track or words stored as the assistant's (the
 model would learn to be the user), the user's voice clip as the voice prompt, a German system prompt in the "English"
@@ -56,8 +56,8 @@ from datasets import Dataset, load_from_disk  # noqa: E402
 from speech_llm.full_duplex.rl_spec.components import SftAnchor  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl import track_rl_v2 as m  # noqa: E402
 
-from moshi_family.sft_dialogue_codes import select_rows  # noqa: E402
-from moshi_family.train_data_common import decode_codes_row  # noqa: E402
+from moshi_family.corpora.sft_dialogue_codes import select_rows  # noqa: E402
+from moshi_family.training.train_data_common import decode_codes_row  # noqa: E402
 
 MAX_SEC = 60.0
 fails = []
@@ -115,10 +115,10 @@ ck(rows.num_rows == len(job.cells) and summary["failed"] == 0, f"{rows.num_rows}
 
 from huggingface_hub import hf_hub_download  # noqa: E402
 
-from moshi_family.persona_voice_codes import encode_voice_prompt  # noqa: E402
+from moshi_family.corpora.persona_voice_codes import encode_voice_prompt  # noqa: E402
 from moshi_family.personaplex.models import loaders  # noqa: E402
-from moshi_family.podcast_ingest_main import encode_pair  # noqa: E402
-from moshi_family.openyap_ingest_main import normalize_per_track  # noqa: E402
+from moshi_family.ingest.podcast_ingest_main import encode_pair  # noqa: E402
+from moshi_family.ingest.openyap_ingest_main import normalize_per_track  # noqa: E402
 
 MIMI_FILE = hf_hub_download("nvidia/personaplex-7b-v1", loaders.MIMI_NAME)
 mimi = loaders.get_mimi(MIMI_FILE, DEVICE)  # the worker's device: the same encode, so the codes match exactly

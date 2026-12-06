@@ -48,14 +48,14 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 
-from moshi_family import train_data_common as tdc  # noqa: E402
+from moshi_family.training import train_data_common as tdc  # noqa: E402
 from moshi_family.models import loaders as moshi_loaders  # noqa: E402
 from moshi_family.models.lm import LMModel as MoshiLM  # noqa: E402
 from moshi_family.personaplex import heldout_loss as HL  # noqa: E402
 from moshi_family.personaplex.finetune_launcher import _ForwardTrain  # noqa: E402
 from moshi_family.personaplex.models import loaders as ppx_loaders  # noqa: E402
 from moshi_family.personaplex.models.lm import LMModel as PpxLM  # noqa: E402
-from moshi_family.train_loop import TrainConfig, run_training  # noqa: E402
+from moshi_family.training.train_loop import TrainConfig, run_training  # noqa: E402
 
 MOSHI_FAMILY = FULL_DUPLEX / "moshi_family"
 TINY = {

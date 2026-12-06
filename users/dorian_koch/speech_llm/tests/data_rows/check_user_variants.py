@@ -38,16 +38,16 @@ import torch
 from datasets import Dataset, Sequence, load_from_disk
 
 from moshi.models import loaders as ml
-from moshi_family.podcast_ingest_main import encode_pair
-from moshi_family.podcast_mimi_encode import part_features, user_stream_variants
+from moshi_family.ingest.podcast_ingest_main import encode_pair
+from moshi_family.ingest.podcast_mimi_encode import part_features, user_stream_variants
 from moshi_family.personaplex.train_data import (
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
     build_data_loader,
     system_prompt_prefix,
 )
-from moshi_family.podcast_slice_main import slice_codes
-from moshi_family.train_data_common import (
+from moshi_family.ingest.podcast_slice_main import slice_codes
+from moshi_family.training.train_data_common import (
     NoisePool,
     UserAugmentCfg,
     build_noise_track,
@@ -216,7 +216,7 @@ ep_dir, dlg_dir = os.path.join(tmp, "episodes"), os.path.join(tmp, "dialogues")
 Dataset.from_dict({n: [v] for n, v in ep.items()}, features=feats).save_to_disk(os.path.join(ep_dir, "parts", "part_00000"))
 (duplexchat,) = glob.glob("work/i6_core/tools/git/CloneGitRepositoryJob.*/output/DuplexChat/src")[:1]
 subprocess.run(
-    [sys.executable, os.path.abspath("recipe/speech_llm/full_duplex/moshi_family/podcast_slice_main.py"),
+    [sys.executable, os.path.abspath("recipe/speech_llm/full_duplex/moshi_family/ingest/podcast_slice_main.py"),
      "--in_dir", ep_dir, "--out_dir", dlg_dir, "--repo_src", os.path.abspath(duplexchat), "--min_dialogues_per_episode", "0"],
     check=True, cwd=tmp, env={**os.environ, "PYTHONPATH": os.path.abspath("recipe/speech_llm/full_duplex")},
 )

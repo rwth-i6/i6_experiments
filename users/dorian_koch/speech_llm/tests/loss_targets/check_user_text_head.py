@@ -69,7 +69,7 @@ sys.path.insert(0, os.path.join(SETUP, "recipe"))
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-import moshi_family.train_data_common as tdc  # noqa: E402
+import moshi_family.training.train_data_common as tdc  # noqa: E402
 from moshi_family.personaplex import train_data as td  # noqa: E402
 
 PPX_WEIGHTS = dataclasses.replace(
@@ -337,7 +337,7 @@ def tiny_lm():
 
 def part_model():
     from moshi_family.build import LoraConfig, apply_lora_to, overlay_state_dict
-    from moshi_family.train_loop import is_lora_param, save_trained_params
+    from moshi_family.training.train_loop import is_lora_param, save_trained_params
 
     base = tiny_lm()
     T = 12
@@ -476,7 +476,7 @@ def part_mid():
     import re
 
     from moshi_family.build import LoraConfig, apply_lora_to
-    from moshi_family.train_loop import is_lora_param
+    from moshi_family.training.train_loop import is_lora_param
 
     m = tiny_lm4()
     apply_lora_to(m, LoraConfig(rank=4, scaling=2.0), dtype=torch.float32)
@@ -488,7 +488,7 @@ def part_mid():
                 p.normal_(0, 0.02, generator=torch.Generator().manual_seed(3))
     m.transformer.checkpointing = True  # the launcher's gradient checkpointing (non-reentrant)
     try:
-        from moshi_family.train_perf import apply_train_perf
+        from moshi_family.training.train_perf import apply_train_perf
 
         perf = apply_train_perf(m, contiguous_step_inputs=True, fused_causal_attention=True, fused_lora_add=True)
     except Exception as e:  # noqa: BLE001  (reported; the rest still runs)
@@ -589,7 +589,7 @@ def part_mid():
 def part_lr():
     import math
 
-    from moshi_family import train_loop as tl
+    from moshi_family.training import train_loop as tl
 
     def lrs_of(schedule):
         torch.manual_seed(0)
@@ -810,7 +810,7 @@ def part_ctc():
     # 8e through the launcher's composition on a tiny LMModel + LoRA (bf16 hidden): finite, the head and the LoRA get
     # gradient, kind "ce" (the default) = the pre-change call, LP -> backbone grad = knob-off grad
     from moshi_family.build import LoraConfig, apply_lora_to
-    from moshi_family.train_loop import is_lora_param
+    from moshi_family.training.train_loop import is_lora_param
 
     base = tiny_lm()
     apply_lora_to(base, LoraConfig(rank=4, scaling=2.0), dtype=torch.float32)
@@ -930,7 +930,7 @@ def selftest():
         return out
 
     orig_capture, orig_layer_hook = tdc.make_user_text_capture, tdc.LayerOutputCapture._hook
-    from moshi_family import train_loop as _tl
+    from moshi_family.training import train_loop as _tl
 
     orig_lr_scale = _tl.lr_scale
 

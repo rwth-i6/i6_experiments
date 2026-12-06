@@ -10,7 +10,7 @@ and the two call for opposite fixes:
     accuracy falls because nothing intelligible comes out. The trainer / LR / regulariser is.
 
 No A-series run could answer it, because the probe generated the model's full reply, scored it to a
-single 0/1 bit, and threw the text away. It now keeps them (``moshi_family.knowledge_probe``), and
+single 0/1 bit, and threw the text away. It now keeps them (``moshi_family.training.knowledge_probe``), and
 this job turns what a run kept into one self-contained page.
 
 **Why probe resolution, not checkpoints.** ``attach_knowledge_evals`` already re-runs inference on

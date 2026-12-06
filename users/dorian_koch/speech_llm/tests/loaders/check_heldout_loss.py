@@ -62,7 +62,7 @@ from moshi_family.personaplex import heldout_set as HS
 from moshi_family.personaplex.models import lm as ppx_lm
 from moshi_family.personaplex.models import loaders
 from moshi_family.personaplex.train_data import build_data_loader
-from moshi_family.train_data_common import TEXT_EPAD_ID
+from moshi_family.training.train_data_common import TEXT_EPAD_ID
 
 SETUP = os.getcwd()
 LIB = os.path.join(SETUP, "recipe", "speech_llm", "full_duplex", "moshi_family")
@@ -394,7 +394,7 @@ n_rows = int(ts0.num_rows)
 w8 = os.path.join(tmp, "row_weights.npy")
 np.save(w8, np.array([0.3, 1.0, 0.5, 1.0][:n_rows] + [1.0] * max(0, n_rows - 4), dtype=np.float32))
 sp8 = os.path.join(tmp, "spans.json")
-from moshi_family.train_data_common import normalize_alignments  # noqa: E402
+from moshi_family.training.train_data_common import normalize_alignments  # noqa: E402
 
 
 def _hits(i):

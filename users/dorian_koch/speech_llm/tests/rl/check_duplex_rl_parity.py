@@ -51,7 +51,7 @@ from moshi_family.rl.rollouts.moshi_policy import MoshiRolloutGenerator
 from moshi_family.rl.rollouts.ppx_rollout import TARGET_ROW
 from moshi_family.rl.rollout import AXES, AXIS_KNOWLEDGE, Segment
 from moshi_family.rl.tests.trainer import check_ppx_rollout_parity as kg
-from moshi_family.train_data_common import TEXT_PADDING_ID
+from moshi_family.training.train_data_common import TEXT_PADDING_ID
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import patched
 

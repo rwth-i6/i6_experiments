@@ -127,8 +127,8 @@ from moshi_family.models.lm import LMModel as MoshiLM
 from moshi_family.personaplex.finetune_launcher import _ForwardTrain
 from moshi_family.personaplex.models import loaders
 from moshi_family.personaplex.models.lm import LMModel
-from moshi_family.train_data_common import MOSHI_FORK_CE_WEIGHTS, PAPER_CE_WEIGHTS, duplex_ce_loss
-from moshi_family.train_loop import is_lora_param
+from moshi_family.training.train_data_common import MOSHI_FORK_CE_WEIGHTS, PAPER_CE_WEIGHTS, duplex_ce_loss
+from moshi_family.training.train_loop import is_lora_param
 
 TINY = dict(dim=32, num_heads=2, num_layers=2, hidden_scale=2.0, text_card=100, context=64,
             depformer_dim=16, depformer_dim_feedforward=32, depformer_num_heads=2, depformer_num_layers=1)
@@ -175,7 +175,7 @@ def ppx_fsdp_spread(through_wrapper):
     fp32 compute here so the comparison is exact), different data per rank. Synchronised means: the gathered
     gradient == the MEAN of the ranks' own unsharded gradients. -> max deviation (inf if the path raises)."""
     from torch.distributed.device_mesh import init_device_mesh
-    from moshi_family.fsdp_full_ft import shard_for_full_ft
+    from moshi_family.training.fsdp_full_ft import shard_for_full_ft
 
     kw = dict(loaders._lm_kwargs)
     kw.update(TINY, dep_q=16)
@@ -482,7 +482,7 @@ def main():
         f"[ok] source can fail      a static_graph other than a literal False is flagged ({mutated[0].split(': ', 1)[1]})"
     )
 
-    core_src = (FULL_DUPLEX / "moshi_family/finetune_core.py").read_text()
+    core_src = (FULL_DUPLEX / "moshi_family/training/finetune_core.py").read_text()
     assert "ddp_wrap" in core_src
     core_bad = ddp_kwarg_offenders("finetune_core", ast.parse(core_src))
     assert not core_bad, core_bad

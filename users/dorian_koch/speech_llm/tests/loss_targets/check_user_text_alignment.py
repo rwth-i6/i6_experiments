@@ -47,8 +47,8 @@ sys.path.insert(0, FD)
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-import moshi_family.knowledge_concat as kcat  # noqa: E402
-import moshi_family.train_data_common as tdc  # noqa: E402
+import moshi_family.corpora.knowledge_concat as kcat  # noqa: E402
+import moshi_family.training.train_data_common as tdc  # noqa: E402
 from moshi_family.personaplex import train_data as td  # noqa: E402
 
 #: the fixture (codes + meta.npz); CHECK_UTA_FIXTURE=<dir> runs the same checks on another build of the same 20 rows, e.g.
@@ -356,13 +356,15 @@ def part_knob_off_is_old():
         )
         new = td.build_knowledge_mix_loader(P4, V6, tok, **kw)
         nb = [next(new) for _ in range(5)]
-        real = sys.modules["moshi_family.knowledge_concat"]
-        sys.modules["moshi_family.knowledge_concat"] = old_kc  # the old train_data imports it inside the generator
+        real = sys.modules["moshi_family.corpora.knowledge_concat"]
+        sys.modules["moshi_family.corpora.knowledge_concat"] = (
+            old_kc  # the old train_data imports it inside the generator
+        )
         try:
             old = old_td.build_knowledge_mix_loader(P4, V6, tok, **kw)
             ob = [next(old) for _ in range(5)]
         finally:
-            sys.modules["moshi_family.knowledge_concat"] = real
+            sys.modules["moshi_family.corpora.knowledge_concat"] = real
         same = all(len(a) == len(b) and all(torch.equal(x, y) for x, y in zip(a, b)) for a, b in zip(nb, ob))
         check(
             f"k1 knob off = the pre-change code ({OLD_REV}) on p4 + v6, concat={concat}: 5 batches bit-identical", same

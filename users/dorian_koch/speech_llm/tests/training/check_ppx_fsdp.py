@@ -50,16 +50,16 @@ import torch.distributed as dist
 from torch.distributed.device_mesh import init_device_mesh
 
 sys.path.insert(0, os.environ["FULL_DUPLEX"])
-from moshi_family.fsdp_full_ft import (
+from moshi_family.training.fsdp_full_ft import (
     RESUME_DIR, RESUME_MARKER, complete_resume_states, global_norm, like_sharded,
     resume_sharded_checkpoint, save_sharded_checkpoint, shard_for_full_ft,
 )
 from moshi_family.personaplex.finetune_launcher import _ForwardTrain
 from moshi_family.personaplex.models import loaders
 from moshi_family.personaplex.models.lm import LMModel
-from moshi_family.train_data_common import PAPER_CE_WEIGHTS, duplex_ce_loss
-from moshi_family.train_loop import TrainConfig, classify_param, run_training, split_depth_temporal_params
-from moshi_family.train_perf import apply_train_perf
+from moshi_family.training.train_data_common import PAPER_CE_WEIGHTS, duplex_ce_loss
+from moshi_family.training.train_loop import TrainConfig, classify_param, run_training, split_depth_temporal_params
+from moshi_family.training.train_perf import apply_train_perf
 
 rank = int(os.environ["RANK"])
 dist.init_process_group("gloo")

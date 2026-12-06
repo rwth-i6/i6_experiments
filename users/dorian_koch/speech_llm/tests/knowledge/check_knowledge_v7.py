@@ -19,7 +19,7 @@ ingest. So everything runs through the real code on real data (moshi_family_venv
      the channel is silent outside the assistant turns and the 80 ms speech-activity envelope matches v6's within turns
      (timing kept); the speaker check says the converted turns sound like the TARGET voice more than like the v6
      voice (Chatterbox's own voice encoder).
-  4. WORKER (``moshi_family.knowledge_codes`` with --voice_pool / --assistant_audio / --user_augment) on 8 real pilot
+  4. WORKER (``moshi_family.corpora.knowledge_codes`` with --voice_pool / --assistant_audio / --user_augment) on 8 real pilot
      rows: voice prompt = the pool voice the row was converted to; the user codes ~= v6's (same audio; CPU vs the GPU
      build), the assistant codes differ from v6's (new voice); 3 user variants, each != clean, records == the draws
      ``augment_user_variant`` makes for that row id; the variants == the offline encode of the augmented waveform
@@ -55,7 +55,7 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from datasets import load_from_disk  # noqa: E402
 
-from moshi_family.train_data_common import decode_codes_row, read_arrow_table  # noqa: E402
+from moshi_family.training.train_data_common import decode_codes_row, read_arrow_table  # noqa: E402
 
 #: full_duplex commit before the augment_user_variant refactor (parity reference for [1])
 REF_COMMIT = "fc1b4cff"
@@ -91,7 +91,7 @@ tmp = tempfile.mkdtemp(prefix="know_v7_")
 print("[1] augmentation refactor: user_stream_variants == the pinned version; b-only == the full call's b")
 import pyarrow as pa  # noqa: E402
 
-import moshi_family.podcast_mimi_encode as pme  # noqa: E402
+import moshi_family.ingest.podcast_mimi_encode as pme  # noqa: E402
 
 noise_dir = os.path.join(tmp, "noise")
 os.makedirs(noise_dir)
@@ -138,7 +138,7 @@ ck(same_w, "the augmented waveforms handed to the encoder are identical (3 varia
 # The pinned source runs against today's train_data_common, whose AugmentDraw grew the telephone / codec fields
 # (2026-11-19, None when they do not fire); its ``dataclasses.asdict`` records carry them, today's ``record()`` drops
 # them so stored records stay as they were. Compare against the pinned records as they were written then.
-from moshi_family.train_data_common import _LATE_DRAW_FIELDS  # noqa: E402
+from moshi_family.training.train_data_common import _LATE_DRAW_FIELDS  # noqa: E402
 
 old_meta_then = {
     k: [{f: x for f, x in r.items() if not (f in _LATE_DRAW_FIELDS and x is None)} for r in v] if k in ("a", "b") else v
@@ -286,7 +286,7 @@ load_from_disk(os.path.realpath(os.path.join(V6, PILOT_SLICE, "moshi_annotate"))
 load_from_disk(os.path.realpath(PILOT)).select(range(N)).save_to_disk(vc_d)
 out = os.path.join(tmp, "k", "dataset")
 env = dict(os.environ, PYTHONPATH=os.pathsep.join([LIB, os.path.join(SETUP, "recipe")]))
-cmd = [sys.executable, "-m", "moshi_family.knowledge_codes", "--out", out, "--voice_pool", os.path.realpath(POOL),
+cmd = [sys.executable, "-m", "moshi_family.corpora.knowledge_codes", "--out", out, "--voice_pool", os.path.realpath(POOL),
        "--assistant_audio", f"{PILOT_SLICE}={vc_d}", "--user_augment", json.dumps(cfg), "--system_prompt", QA_ROLE,
        "--loudness_norm", json.dumps(LOUDNESS), "--device", "cpu", "--workers", "2",
        "--progress", os.path.join(tmp, "progress.json"), f"{PILOT_SLICE}={ann_d}"]  # fmt: skip
@@ -378,9 +378,9 @@ ck(
 # variants == the offline encode of the augmented waveform, row 0 (the worker's own prep, re-run here)
 from huggingface_hub import hf_hub_download  # noqa: E402
 
-from moshi_family.knowledge_codes import prepare_row  # noqa: E402
+from moshi_family.corpora.knowledge_codes import prepare_row  # noqa: E402
 from moshi_family.personaplex.models import loaders  # noqa: E402
-from moshi_family.podcast_ingest_main import encode_pair  # noqa: E402
+from moshi_family.ingest.podcast_ingest_main import encode_pair  # noqa: E402
 
 mimi = loaders.get_mimi(hf_hub_download("nvidia/personaplex-7b-v1", loaders.MIMI_NAME), "cpu")
 at_ = read_arrow_table(ann_d)
@@ -401,7 +401,7 @@ print(f"    worker summary: voices {summ.get('voices')}, augment effects {summ.g
 print("[5] mixed loader + concat on p4's corpus and a 3-voice table of the worker rows")
 from datasets import Dataset  # noqa: E402
 
-import moshi_family.knowledge_concat as kc  # noqa: E402
+import moshi_family.corpora.knowledge_concat as kc  # noqa: E402
 from moshi_family.personaplex.train_data import (  # noqa: E402
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
@@ -424,7 +424,7 @@ k3 = os.path.join(tmp, "k3")
 K3.save_to_disk(k3)
 meta_p = os.path.join(tmp, "meta.npz")
 r = subprocess.run(
-    [sys.executable, "-m", "moshi_family.knowledge_concat", "--codes", k3, "--out", meta_p,
+    [sys.executable, "-m", "moshi_family.corpora.knowledge_concat", "--codes", k3, "--out", meta_p,
      f"{PILOT_SLICE}={os.path.realpath(os.path.join(V6, PILOT_SLICE, 'chatterbox_inference'))}"],
     env=env, capture_output=True, text=True, check=False,
 )  # fmt: skip

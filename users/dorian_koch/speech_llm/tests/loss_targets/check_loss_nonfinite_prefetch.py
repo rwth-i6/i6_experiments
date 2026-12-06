@@ -1,4 +1,4 @@
-"""Guard: two silent-failure paths in ``moshi_family/train_data_common.py``.
+"""Guard: two silent-failure paths in ``moshi_family/training/train_data_common.py``.
 
   1. NON-FINITE LOGITS. ``duplex_ce_loss`` raises when a text or audio logit at a VALID position is NaN or inf, and
      still accepts the NaN that ``forward`` puts at invalid positions (finite loss). CAN FAIL: without the check the
@@ -31,7 +31,7 @@ sys.path.insert(0, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"))
 
 import torch  # noqa: E402
 
-import moshi_family.train_data_common as tdc  # noqa: E402
+import moshi_family.training.train_data_common as tdc  # noqa: E402
 
 FAILS: list = []
 #: the speech_llm commit before the prefetch shutdown fix (the CAN-FAIL reference)

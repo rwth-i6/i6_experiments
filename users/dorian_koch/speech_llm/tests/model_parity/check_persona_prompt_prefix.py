@@ -118,7 +118,7 @@ print(
 # ---- 2. the codes loader --------------------------------------------------------------------
 from datasets import Dataset  # noqa: E402
 
-from moshi_family.moshi_train_data import MoshiDataConfig, MoshiTokenizer  # noqa: E402
+from moshi_family.training.moshi_train_data import MoshiDataConfig, MoshiTokenizer  # noqa: E402
 
 K, F, FR = 8, 250, 12.5
 ca = rng.integers(0, 2048, size=(K, F)).astype(np.int16)

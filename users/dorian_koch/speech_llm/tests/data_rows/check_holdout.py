@@ -44,7 +44,7 @@ class _FakeTable:
 
 def _corpus(n, **kw):
     """Build a _Corpus without touching disk: only the row-index arithmetic is under test."""
-    import moshi_family.moshi_train_data as mtd
+    import moshi_family.training.moshi_train_data as mtd
 
     orig = mtd.read_arrow_table
     mtd.read_arrow_table = lambda path: _FakeTable(n)
@@ -203,7 +203,7 @@ def _eval_source_and_gate(src: str):
     """``_build_eval_source`` and ``MoshiAdapter.eval_fn`` of a (possibly mutated) launcher source, on the REAL
     ``read_knobs`` of a ``holdout_every`` + ``eval_fixed_batches`` config, the loaders replaced by a stub stream ->
     (fixed batches built, the callback reaches run_training)."""
-    import moshi_family.moshi_train_data as mtd
+    import moshi_family.training.moshi_train_data as mtd
 
     g: dict = {"__name__": "moshi_family.moshi_finetune_launcher"}
     exec(compile(src, "<launcher>", "exec"), g)

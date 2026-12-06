@@ -155,7 +155,7 @@ class Tok:
 def concat_table(td, n_rows=3):
     from datasets import Dataset
 
-    from moshi_family.train_data_common import read_arrow_table
+    from moshi_family.training.train_data_common import read_arrow_table
 
     rng = np.random.default_rng(0)
     rows = {k: [] for k in ("id", "codes_assistant", "codes_user", "n_codebooks", "n_frames", "frame_rate",
@@ -180,7 +180,7 @@ def concat_table(td, n_rows=3):
 
 
 def check_concat(mutant):
-    from moshi_family import knowledge_concat as kc
+    from moshi_family.corpora import knowledge_concat as kc
 
     if mutant == "concat_by_row":
         mutate(kc, "assemble", "ra, ru, words = rows[i]",

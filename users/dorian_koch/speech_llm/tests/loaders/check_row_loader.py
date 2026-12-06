@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duple
 
 import torch
 
-from moshi_family.train_data_common import (
+from moshi_family.training.train_data_common import (
     batched_row_loader,
     prefetch_batches,
     shard_rng,
@@ -164,7 +164,7 @@ import logging  # noqa: E402
 
 import pyarrow as pa  # noqa: E402
 
-import moshi_family.train_data_common as tdc  # noqa: E402
+import moshi_family.training.train_data_common as tdc  # noqa: E402
 
 id_table = pa.table({"id": [f"ep{i}@a#w0" for i in range(NUM_ROWS)]})
 
@@ -268,7 +268,9 @@ print(f"[ok] guard can fail                the old unlimited skip spins ({got} r
 # only consecutive failures, so a partly broken corpus in a mix trained on silently with a log line per bad row).
 import ast  # noqa: E402
 
-_mtd = os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex", "moshi_family", "moshi_train_data.py")
+_mtd = os.path.join(
+    os.getcwd(), "recipe", "speech_llm", "full_duplex", "moshi_family", "training", "moshi_train_data.py"
+)
 with open(_mtd) as _f:
     _mtd_src = _f.read()
 _fn = next(

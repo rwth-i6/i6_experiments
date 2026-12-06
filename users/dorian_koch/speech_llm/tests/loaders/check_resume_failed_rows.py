@@ -34,7 +34,7 @@ sys.path.insert(0, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"))
 import numpy as np  # noqa: E402
 import yaml  # noqa: E402
 
-import moshi_family.train_data_common as tdc  # noqa: E402
+import moshi_family.training.train_data_common as tdc  # noqa: E402
 from moshi_family.haru.finetune_launcher import micro_batches  # noqa: E402
 
 FAILS: list = []

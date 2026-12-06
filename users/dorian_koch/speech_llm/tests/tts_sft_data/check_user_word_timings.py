@@ -449,8 +449,8 @@ def stage_codes(mutant, tmp):
     import torch
     from datasets import load_from_disk
 
-    import moshi_family.knowledge_codes as kc
-    import moshi_family.train_data_common as tdc
+    import moshi_family.corpora.knowledge_codes as kc
+    import moshi_family.training.train_data_common as tdc
     from moshi_family.personaplex import train_data as td
 
     ann_on, ann_off = os.path.join(tmp, "ann_on"), os.path.join(tmp, "ann_off")
@@ -564,7 +564,7 @@ def stage_codes(mutant, tmp):
         f"({refused})",
     )
     # c6 / c7 BACKFILL: the assistant-only codes build + the add-on sidecar (annotate stage a4) -> the attach worker
-    import moshi_family.knowledge_user_words as kuw
+    import moshi_family.corpora.knowledge_user_words as kuw
 
     side = os.path.join(tmp, "side_off")
     plain_off = build(os.path.join(tmp, "codes_plain_off"), ann_off, False)

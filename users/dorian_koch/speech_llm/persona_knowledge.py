@@ -14,7 +14,7 @@ PersonaPlex paper built its own QA data (arXiv 2602.06053, section 3.2):
     knowledge row gets that reference clip as its voice prompt, encoded like the JRE voices. It is not cut from any
     dialogue, so it cannot leak a row's content;
   * audio + text: the JRE rows' conventions (loudness, offline Mimi encode) plus the A21 clamp that a codes
-    corpus can only get at build time. See the worker ``moshi_family.knowledge_codes`` for each step.
+    corpus can only get at build time. See the worker ``moshi_family.corpora.knowledge_codes`` for each step.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ class KnowledgeDialogueCodes(Job):
         row's assistant channel is read from there (row-aligned, ids checked) instead of the annotated corpus;
       * ``voice_pool``: ``KnowledgeVoicePool.out_dir`` (then ``voice_dir`` / ``voice_alias`` must be None): each
         row's voice prompt = its pool voice's codes (the ``voice`` the conversion recorded), plus a ``voice_id``
-        column (``moshi_family.knowledge_concat`` groups by it);
+        column (``moshi_family.corpora.knowledge_concat`` groups by it);
       * ``user_augment`` (+ ``noise_pool``): the ingest's ``{"variants", "seed", "augment"}`` dict: stored augmented
         variants of the USER channel (``codes_user_aug``, ``n_user_aug``, ``user_aug_json``) made by the ingest's
         own ``podcast_mimi_encode.augment_user_variants`` from the TTS waveform, encoded like the clean codes.
@@ -76,7 +76,7 @@ class KnowledgeDialogueCodes(Job):
     whose assistant half is discarded: V - 1 fewer encode calls per row and no second encode of the clean ``a``. NOT
     bit-identical (Mimi's codes depend on the batch shape and row index: measured on 44 real rows, 0.22% of the
     variants' tokens differ; accepted). Hashed only when True: ``batch_variants=False`` = the jobs declared before
-    (the v6 / v7 call sites pin it). ``moshi_family.knowledge_codes.user_variant_columns``.
+    (the v6 / v7 call sites pin it). ``moshi_family.corpora.knowledge_codes.user_variant_columns``.
     """
 
     def __init__(
@@ -183,7 +183,7 @@ class KnowledgeDialogueCodes(Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "moshi_family.knowledge_codes",
+            "moshi_family.corpora.knowledge_codes",
             "--out",
             self.out_dir.get_path(),
             *voice_args,
@@ -210,7 +210,7 @@ class KnowledgeDialogueCodes(Job):
 
 class SftDialogueCodes(Job):
     """Cells of the SFT dialogue corpus (``sft_pipeline``, the corpus of Haru instruction SFT) -> one PersonaPlex codes
-    corpus, built like ``KnowledgeDialogueCodes``'s rows (worker ``moshi_family.sft_dialogue_codes``: steps and columns
+    corpus, built like ``KnowledgeDialogueCodes``'s rows (worker ``moshi_family.corpora.sft_dialogue_codes``: steps and columns
     there), so the PersonaPlex loader and the RL SFT anchor read it as they read Open Yap.
 
     ``cells``: ``[(name, cell dataset)]``; per cell, ``per_cell`` rows drawn (seeded by ``seed`` and the name) from Haru
@@ -281,7 +281,7 @@ class SftDialogueCodes(Job):
         if self.noise_pool is not None:
             aug["noise_pool"] = self.noise_pool.get_path()
         return [
-            self.venv_python_path.get(), "-m", "moshi_family.sft_dialogue_codes",
+            self.venv_python_path.get(), "-m", "moshi_family.corpora.sft_dialogue_codes",
             "--out", out,
             "--voice_dir", self.voice_dir.get_path(),
             "--voice_sec", str(self.voice_sec),
@@ -307,7 +307,7 @@ class SftDialogueCodes(Job):
 
 class KnowledgeConcatMeta(Job):
     """Per-row turn metadata of a ``KnowledgeDialogueCodes`` corpus for concatenating its dialogues back to back
-    (ablation ab_epad1_know30_concat, 2026-09-25; worker ``moshi_family.knowledge_concat``).
+    (ablation ab_epad1_know30_concat, 2026-09-25; worker ``moshi_family.corpora.knowledge_concat``).
 
     The annotated corpora keep only the assistant's words; the TTS outputs keep each turn's speaker / start / end.
     Joined by id (``<name>/<TTS id>``), per codes row: the user's first-turn start, the last (assistant) turn's
@@ -337,7 +337,7 @@ class KnowledgeConcatMeta(Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "moshi_family.knowledge_concat",
+            "moshi_family.corpora.knowledge_concat",
             "--codes",
             self.codes.get_path(),
             "--out",
@@ -352,7 +352,7 @@ class KnowledgeConcatMeta(Job):
 class KnowledgeUserWordsCTC(Job):
     """The USER side's word timings of TTS'd knowledge dialogues by CTC forced alignment of the KNOWN script
     (backfill, 2026-10-13, for the knowledge rows; worker
-    ``moshi_family.ctc_user_words``: torchaudio's MMS_FA aligner as published, per user turn of the TTS script on the
+    ``moshi_family.corpora.ctc_user_words``: torchaudio's MMS_FA aligner as published, per user turn of the TTS script on the
     annotated user channel inside the turn's TTS span). Chosen over the annotate stage's Whisper user pass
     (``MoshiAnnotateUserWords``) on cost: that pass measured ~1x the assistant pass, ~10 GPU-h for the 60,000 v6 rows,
     above the ~6 GPU-h bound; the two agree on onsets (220 seeded v6 rows: |CTC - Whisper| median 0.48 Mimi frames, 82%
@@ -393,7 +393,7 @@ class KnowledgeUserWordsCTC(Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "moshi_family.ctc_user_words",
+            "moshi_family.corpora.ctc_user_words",
             "--out_root",
             self.out_root.get_path(),
             "--device",
@@ -412,8 +412,8 @@ class KnowledgeUserWordsCTC(Job):
 
 class KnowledgeQuestionWordsCTC(Job):
     """Gold word timings of the knowledge BENCHMARK's question clips (2026-10-18; the user-text input stream's oracle,
-    ``moshi_family.user_text_stream``): each single-speaker clip aligned to its own question text as one user turn,
-    by the same MMS_FA forced aligner as :class:`KnowledgeUserWordsCTC` (worker ``moshi_family.ctc_user_words
+    ``moshi_family.training.user_text_stream``): each single-speaker clip aligned to its own question text as one user turn,
+    by the same MMS_FA forced aligner as :class:`KnowledgeUserWordsCTC` (worker ``moshi_family.corpora.ctc_user_words
     questions``). ``questions``: the out_hf the clips were made from; ``audio``: its
     ``ChatterboxSingleSpeakerInference`` tts_output (clip store). ``out_words``: jsonl ``{index, words: [{text, start,
     end}]}`` (seconds from the clip start) = ``offline_inference --user_text_oracle``; ``out_stats``."""
@@ -430,7 +430,7 @@ class KnowledgeQuestionWordsCTC(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def run(self):
-        cmd = [self.venv_python_path.get(), "-m", "moshi_family.ctc_user_words", "questions"]
+        cmd = [self.venv_python_path.get(), "-m", "moshi_family.corpora.ctc_user_words", "questions"]
         cmd += ["--clips", self.audio.get_path(), "--questions", self.questions.get_path()]
         cmd += ["--out", self.out_words.get_path(), "--device", "cuda"]
         print(" ".join(cmd), flush=True)
@@ -441,7 +441,7 @@ class KnowledgeQuestionWordsCTC(Job):
 
 class KnowledgeAttachUserWords(Job):
     """An existing knowledge codes corpus + the USER side's word timings (backfill, 2026-10-13, for the knowledge
-    rows; worker ``moshi_family.knowledge_user_words``).
+    rows; worker ``moshi_family.corpora.knowledge_user_words``).
 
     ``codes``: a ``KnowledgeDialogueCodes(user_words=False)`` dataset (v6); ``corpora``: ``[(name, annotated dir,
     MoshiAnnotateUserWords sidecar)]`` with the codes build's names, in its order; ``loudness_norm`` / ``max_sec``:
@@ -488,7 +488,7 @@ class KnowledgeAttachUserWords(Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "moshi_family.knowledge_user_words",
+            "moshi_family.corpora.knowledge_user_words",
             "--codes",
             self.codes.get_path(),
             "--out",
@@ -608,7 +608,7 @@ class KnowledgeKnownScore(Job):
 
 class KnowledgeVoicePool(Job):
     """The assistant voices of the knowledge corpus v7 (2026-09-28: varied assistant voices, as in the
-    JRE training data, drawn at random; worker ``moshi_family.knowledge_voices``,
+    JRE training data, drawn at random; worker ``moshi_family.corpora.knowledge_voices``,
     CPU, minutes).
 
     ``n`` voice clips drawn uniformly (``seed``) from the (episode, speaker) clips that ``train_data``'s rows (p4's
@@ -657,7 +657,7 @@ class KnowledgeVoicePool(Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "moshi_family.knowledge_voices",
+            "moshi_family.corpora.knowledge_voices",
             "--out",
             self.out_dir.get_path(),
             "--summary",

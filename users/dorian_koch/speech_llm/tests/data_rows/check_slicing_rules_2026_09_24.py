@@ -59,8 +59,8 @@ from i6_experiments.users.dorian_koch.speech_llm.podcast_ingest import (
     PodcastCodesTrainData,
     select_windows,
 )
-from moshi_family.podcast_mimi_encode import part_features
-from moshi_family.podcast_slice_main import PRE_ROLL_MARGIN_SEC, drop_short_intruders, pre_roll_start
+from moshi_family.ingest.podcast_mimi_encode import part_features
+from moshi_family.ingest.podcast_slice_main import PRE_ROLL_MARGIN_SEC, drop_short_intruders, pre_roll_start
 
 (DUPLEXCHAT,) = sorted(glob.glob("work/i6_core/tools/git/CloneGitRepositoryJob.*/output/DuplexChat/src"))[:1]
 sys.path.insert(0, DUPLEXCHAT)
@@ -172,7 +172,7 @@ def run_slicer(tag, *extra):
     subprocess.run(
         [
             sys.executable,
-            os.path.abspath("recipe/speech_llm/full_duplex/moshi_family/podcast_slice_main.py"),
+            os.path.abspath("recipe/speech_llm/full_duplex/moshi_family/ingest/podcast_slice_main.py"),
             "--in_dir",
             ep_dir,
             "--out_dir",

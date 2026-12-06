@@ -57,13 +57,13 @@ import torch.distributed as dist
 from torch.distributed.device_mesh import init_device_mesh
 
 sys.path.insert(0, os.environ["FULL_DUPLEX"])
-import moshi_family.fsdp_full_ft as F
+import moshi_family.training.fsdp_full_ft as F
 import moshi_family.moshi_finetune_launcher as ml
 from moshi_family.build import overlay_state_dict
-from moshi_family.finetune_core import ShardedFullCheckpoints
+from moshi_family.training.finetune_core import ShardedFullCheckpoints
 from moshi_family.models import loaders
 from moshi_family.models.lm import LMModel
-from moshi_family.train_data_common import MOSHI_FORK_CE_WEIGHTS, duplex_ce_loss
+from moshi_family.training.train_data_common import MOSHI_FORK_CE_WEIGHTS, duplex_ce_loss
 
 rank = int(os.environ["RANK"])
 dist.init_process_group("gloo")

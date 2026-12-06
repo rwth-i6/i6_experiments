@@ -47,7 +47,7 @@ def check(name, cond, detail=""):
 
 
 print("[1] resume world size")
-from moshi_family import train_loop  # noqa: E402
+from moshi_family.training import train_loop  # noqa: E402
 
 world = train_loop._world_size()
 check("same world resumes", not raises(lambda: train_loop.check_resume_world({"world": world}, "x")))
@@ -60,7 +60,7 @@ check('the full-FT sidecar records "world"', '"world": world,' in src)
 check("the full-FT resume calls check_resume_world", "check_resume_world(state, trainer_state_path(cdir))" in src)
 
 print("[2] the loss mask is a contiguous suffix")
-from moshi_family.train_data_common import USER_TEXT_IGNORE, collate_codes, dialogue_frames  # noqa: E402
+from moshi_family.training.train_data_common import USER_TEXT_IGNORE, collate_codes, dialogue_frames  # noqa: E402
 
 
 def mask(bits):
@@ -90,7 +90,7 @@ u = item(5, torch.full((5,), USER_TEXT_IGNORE, dtype=torch.long))
 check("a mixed long-extra batch is refused", raises(lambda: collate_codes([u, item(5)]), AssertionError))
 
 print("[4] UserTextStream.save is atomic")
-from moshi_family import user_text_stream as uts  # noqa: E402
+from moshi_family.training import user_text_stream as uts  # noqa: E402
 
 dim = 8
 s = uts.UserTextStream(torch.nn.Linear(dim, 11, bias=False), dim)
@@ -126,7 +126,7 @@ check("another kind is untouched", [r for r in got if r.get("kind") == "sample"]
 check("a monotone stream is unchanged", evalstats.drop_relogged(rows[:4]) == rows[:4])
 
 print("[6] ingest part numbering")
-from moshi_family.podcast_ingest_main import next_part_index  # noqa: E402
+from moshi_family.ingest.podcast_ingest_main import next_part_index  # noqa: E402
 
 with tempfile.TemporaryDirectory() as d:
     check("an empty dir starts at 0", next_part_index(d) == 0)

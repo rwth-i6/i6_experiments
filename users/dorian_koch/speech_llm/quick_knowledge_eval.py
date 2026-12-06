@@ -20,7 +20,7 @@ replaced by free ones. The first two data stages are constructed identically to
 
 Modularity:
   * ``normalize_answer`` / ``alias_match``  -- ``speech_llm.full_duplex.text_scoring`` (one copy; the in-training
-    probe ``moshi_family.knowledge_probe`` imports the same file).
+    probe ``moshi_family.training.knowledge_probe`` imports the same file).
   * ``AliasMatchGrading``                   -- a drop-in, GPU-free replacement for ``LLMGrading``
     (identical eval_results.jsonl / summary.json schema, so every downstream printer/ResultNotify
     works unchanged).

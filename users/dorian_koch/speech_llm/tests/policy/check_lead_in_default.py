@@ -46,7 +46,7 @@ KNOWLEDGE_SITES = {
     "speech_llm/full_duplex/moshi_family/duplex/reply.py::run_pairs",
     "speech_llm/full_duplex/moshi_family/moshi_engine.py::run_pairs",
     "speech_llm/full_duplex/moshi_family/kame_engine.py::run_pairs",
-    "speech_llm/full_duplex/moshi_family/knowledge_probe.py::run_knowledge_probe",
+    "speech_llm/full_duplex/moshi_family/training/knowledge_probe.py::run_knowledge_probe",
     "speech_llm/full_duplex/moshi_family/rl/data/knowledge_segments.py::LEAD_IN_S",
     "speech_llm/full_duplex/moshi_family/haru/rl.py::HaruRolloutGenerator.__init__",
     "speech_llm/full_duplex/moshi_family/rl/rollouts/ppx_policy.py::PpxRolloutGenerator.__init__",

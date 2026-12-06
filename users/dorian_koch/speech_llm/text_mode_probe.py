@@ -1,4 +1,4 @@
-"""Text-only knowledge probe of a Moshi-family LM (``moshi_family.text_mode_probe``)."""
+"""Text-only knowledge probe of a Moshi-family LM (``moshi_family.training.text_mode_probe``)."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ class TextModeKnowledgeProbe(Job):
 
     def run(self):
         env = worker_env(offline=True)
-        cmd = [self.venv_python_path.get(), "-u", "-m", "moshi_family.text_mode_probe"]
+        cmd = [self.venv_python_path.get(), "-u", "-m", "moshi_family.training.text_mode_probe"]
         cmd += ["--family", self.family, "--hf_repo", self.hf_repo]
         cmd += ["--questions", self.questions.get_path(), "--out", self.out_json.get_path()]
         if self.overlay is not None:

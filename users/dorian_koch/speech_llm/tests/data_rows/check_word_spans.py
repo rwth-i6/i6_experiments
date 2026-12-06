@@ -158,8 +158,8 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 import moshi_family.personaplex.train_data as td  # noqa: E402
-import moshi_family.train_data_common as tdc  # noqa: E402
-from moshi_family.train_data_common import TEXT_EPAD_ID, TEXT_PADDING_ID, read_arrow_table  # noqa: E402
+import moshi_family.training.train_data_common as tdc  # noqa: E402
+from moshi_family.training.train_data_common import TEXT_EPAD_ID, TEXT_PADDING_ID, read_arrow_table  # noqa: E402
 
 LIB = os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex")
 LAUNCHER = os.path.join(LIB, "moshi_family", "personaplex", "finetune_launcher.py")

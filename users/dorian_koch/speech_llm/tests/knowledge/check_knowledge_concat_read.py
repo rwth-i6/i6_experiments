@@ -1,6 +1,6 @@
 """Guard: knowledge concatenation reads its rows through the shared row read (``train_data_common``).
 
-``moshi_family.knowledge_concat.knowledge_concat_stream`` once carried its own copy of the read (codes decode, stored
+``moshi_family.corpora.knowledge_concat.knowledge_concat_stream`` once carried its own copy of the read (codes decode, stored
 user-variant draw, prompt and voice columns). It now calls ``read_stored_dialogue`` / ``read_prompt_and_voice``.
 Driven for real on a toy codes corpus (``check_haru_sft_anchor.corpus``, one prompt and voice for every row):
 
@@ -76,7 +76,7 @@ def toy(td, *, list_prompt=False):
     """The toy corpus with ONE prompt and voice for all rows (an item's pieces must share them)."""
     import pyarrow as pa
 
-    from moshi_family.train_data_common import read_arrow_table
+    from moshi_family.training.train_data_common import read_arrow_table
 
     t = read_arrow_table(anc.corpus(td, n_rows=N_ROWS, frames12=F))
     for col in ("context", "context_other", "voice_codes", "voice_codes_other"):
@@ -88,7 +88,7 @@ def toy(td, *, list_prompt=False):
 
 
 def meta_of():
-    from moshi_family.knowledge_concat import ConcatMeta
+    from moshi_family.corpora.knowledge_concat import ConcatMeta
 
     n = N_ROWS
     return ConcatMeta(
@@ -103,7 +103,7 @@ def meta_of():
 
 
 def run(table, *, user_augment, n_items, seed=(3, 5)):
-    from moshi_family.knowledge_concat import ConcatCfg, knowledge_concat_stream
+    from moshi_family.corpora.knowledge_concat import ConcatCfg, knowledge_concat_stream
 
     tok, plans = Tok(), []
 
@@ -121,7 +121,7 @@ def run(table, *, user_augment, n_items, seed=(3, 5)):
 
 
 def check_pieces(table, *, user_augment) -> None:
-    from moshi_family.knowledge_concat import USER_AUG_TAG
+    from moshi_family.corpora.knowledge_concat import USER_AUG_TAG
 
     seed, n_items = (3, 5), 12
     items, plans = run(table, user_augment=user_augment, n_items=n_items, seed=seed)
@@ -159,7 +159,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mutant", choices=sorted(MUTANTS))
     mutant = ap.parse_args().mutant
-    from moshi_family import knowledge_concat as kc
+    from moshi_family.corpora import knowledge_concat as kc
 
     src = textwrap.dedent(inspect.getsource(kc.knowledge_concat_stream))
     if mutant:

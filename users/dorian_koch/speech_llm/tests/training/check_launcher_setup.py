@@ -61,7 +61,7 @@ DUPLEX_LOSSES = {"duplex_ce_loss"}
 CE_WEIGHT_BUILDERS = {"CeWeights", "personaplex_ce_weights"}
 RESUME_CALLS = {"resume_from_checkpoint", "restore_trainer_state", "resume"}
 #: The shared launcher core (not a launcher itself: no ``*launcher.py`` name).
-CORE = MOSHI_FAMILY / "finetune_core.py"
+CORE = MOSHI_FAMILY / "training" / "finetune_core.py"
 #: Calls that build a DDP wrapper.
 DDP_BUILDERS = {"DistributedDataParallel", "ddp_wrap"}
 EXPECTED_AT_LEAST = {

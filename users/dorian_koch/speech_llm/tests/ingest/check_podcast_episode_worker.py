@@ -1,4 +1,4 @@
-"""Guard: the podcast episode worker's (``moshi_family/podcast_episode_main.py``) download wait, reference-clip
+"""Guard: the podcast episode worker's (``moshi_family/ingest/podcast_episode_main.py``) download wait, reference-clip
 cleanup and encode timing.
 
   [1] ``next_download``: a queue read that times out just before the last download queues its result, with every
@@ -27,7 +27,7 @@ import numpy as np
 SETUP = next((p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir()), Path.cwd())
 sys.path.insert(0, str(SETUP / "recipe" / "speech_llm" / "full_duplex"))
 
-from moshi_family import podcast_episode_main as pem  # noqa: E402
+from moshi_family.ingest import podcast_episode_main as pem  # noqa: E402
 
 fails = []
 

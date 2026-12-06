@@ -1,6 +1,6 @@
 """Regression guard for the shared training-data primitives.
 
-``moshi_family/train_data_common.py`` consolidated four helpers that had been copy-pasted across
+``moshi_family/training/train_data_common.py`` consolidated four helpers that had been copy-pasted across
 the base-Moshi / PersonaPlex / MoshiRAG training paths. Consolidation is only safe if the surviving
 implementation is *numerically identical* to the ones it replaced -- a subtly different loss or
 collate would still train, still converge, and be invisible in a loss curve.
@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duple
 import numpy as np
 import torch
 
-from moshi_family.train_data_common import (
+from moshi_family.training.train_data_common import (
     AUDIO_OFFSET,
     TEXT_PADDING_ID,
     TEXT_ROW,
@@ -235,7 +235,7 @@ print("[ok] both loss weights demonstrably reach the computation")
 import importlib  # noqa: E402
 
 expected_exports = {
-    "moshi_family.moshi_train_data": [
+    "moshi_family.training.moshi_train_data": [
         "AUDIO_OFFSET",
         "TEXT_PADDING_ID",
         "TEXT_ROW",
@@ -249,7 +249,7 @@ expected_exports = {
         "PersonaPlexTokenizer",
         "build_data_loader",
     ],
-    "moshi_family.moshirag_train_data": [
+    "moshi_family.training.moshirag_train_data": [
         "MoshiRagDataConfig",
         "MoshiRagTokenizer",
         "build_data_loader",
@@ -263,8 +263,8 @@ for module_name, names in expected_exports.items():
     print(f"[ok] {module_name} exports all {len(names)} names its launcher imports")
 
 # the constants must be the same objects everywhere, not re-declared per module
-import moshi_family.moshi_train_data as m  # noqa: E402
-import moshi_family.moshirag_train_data as g  # noqa: E402
+import moshi_family.training.moshi_train_data as m  # noqa: E402
+import moshi_family.training.moshirag_train_data as g  # noqa: E402
 import moshi_family.personaplex.train_data as p  # noqa: E402
 
 assert m.TEXT_PADDING_ID == p.TEXT_PADDING_ID == g.TEXT_PADDING_ID == TEXT_PADDING_ID == 3

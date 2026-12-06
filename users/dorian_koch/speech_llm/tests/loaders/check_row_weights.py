@@ -52,9 +52,9 @@ import numpy as np
 import torch
 
 import moshi_family.personaplex.train_data as td
-import moshi_family.train_data_common as tdc
+import moshi_family.training.train_data_common as tdc
 from moshi_family.personaplex import heldout_loss as HL
-from moshi_family.train_data_common import TEXT_EPAD_ID, read_arrow_table
+from moshi_family.training.train_data_common import TEXT_EPAD_ID, read_arrow_table
 
 LIB = os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex")
 LAUNCHER = os.path.join(LIB, "moshi_family", "personaplex", "finetune_launcher.py")

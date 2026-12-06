@@ -39,7 +39,7 @@ from moshi_family.build import LoraConfig, apply_lora_to
 from moshi_family.personaplex import engine
 from moshi_family.personaplex.models import loaders
 from moshi_family.personaplex.models.lm import LMGen, LMModel
-from moshi_family.train_loop import is_lora_param
+from moshi_family.training.train_loop import is_lora_param
 
 TINY = {
     "dim": 64,

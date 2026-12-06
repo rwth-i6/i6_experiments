@@ -35,7 +35,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family.train_loop import (  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_loop import (  # noqa: E402
     OTHER_BUCKET,
     _relative,
     _rms,

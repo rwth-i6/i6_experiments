@@ -23,7 +23,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 
-from moshi_family import knowledge_probe  # noqa: E402
+from moshi_family.training import knowledge_probe  # noqa: E402
 
 
 class _Streamable(torch.nn.Module):

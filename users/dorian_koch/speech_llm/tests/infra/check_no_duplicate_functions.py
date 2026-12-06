@@ -87,8 +87,9 @@ ALLOWLIST = {
     "interaction_bench.asr, which load it by path)",
     frozenset({f"{DK}speech_llm/worker_io.py:write_msg", f"{MF}rl/asr/asr_worker.py:write"}): _CROSS_REPO
     + " (as read_msg)",
-    frozenset({f"{DK}speech_llm/row_filters.py:merge_runs", f"{MF}openyap_common.py:turn_stats.merge"}): _CROSS_REPO
-    + " (openyap_common: loaded by path in the Open Yap workers, stdlib + numpy only)",
+    frozenset(
+        {f"{DK}speech_llm/row_filters.py:merge_runs", f"{MF}ingest/openyap_common.py:turn_stats.merge"}
+    ): _CROSS_REPO + " (openyap_common: loaded by path in the Open Yap workers, stdlib + numpy only)",
     frozenset(
         {
             f"{DK}speech_llm/personaplex_engine.py:PersonaPlexModel.set_voice",
@@ -96,7 +97,7 @@ ALLOWLIST = {
         }
     ): "the legacy fork-based PersonaPlex engine (personaplex_offline_inference.py backend) runs in PersonaPlex's fork "
     "venv and is loaded by path without moshi_family; its moshi_family port is the other copy",
-    frozenset({f"{MF}openyap_ingest_main.py:zero_lag_xcorr", f"{MF}podcast_episode_main.py:xcorr"}): (
+    frozenset({f"{MF}ingest/openyap_ingest_main.py:zero_lag_xcorr", f"{MF}ingest/podcast_episode_main.py:xcorr"}): (
         "openyap_ingest_main.py waits for its pending conversion (not touched until then); "
         "pinned numerically by check_worker_copies.py"
     ),

@@ -39,7 +39,7 @@ from moshi_family.rl.rollouts.moshi_policy import MoshiRolloutGenerator
 from moshi_family.rl.rollouts.ppx_policy import TARGET_ROW
 from moshi_family.rl.rollout import AXIS_KNOWLEDGE, Segment
 from moshi_family.run_inference import InferenceState
-from moshi_family.train_data_common import TEXT_PADDING_ID
+from moshi_family.training.train_data_common import TEXT_PADDING_ID
 
 torch.set_default_dtype(torch.float64)
 SR, FR = 24000, 12.5

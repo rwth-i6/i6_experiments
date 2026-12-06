@@ -69,7 +69,7 @@ OLD_BEHAVIOUR = {
 #: Keys whose ABSENT behaviour was changed on purpose for every arm, old ones included: a resumed run continues its data
 #: stream (decided 2026-12-01; the default lives in the launchers, so no job re-hashes).
 DEFAULT_CHANGED = {"resume_data_position"}
-CORE_SRC = (LIB / "finetune_core.py").read_text()
+CORE_SRC = (LIB / "training" / "finetune_core.py").read_text()
 LAUNCHER_OF = {
     "moshi_lib": "moshi_finetune_launcher.py",
     "moshi_lib_full": "moshi_finetune_launcher.py",

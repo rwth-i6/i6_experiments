@@ -12,7 +12,7 @@ nothing to do here. Everything AFTER the episode rows is the JRE pipeline unchan
     OpenYapEpisodeIngest  GPU per shard: decode 48 -> 24 kHz (our ffmpeg), loudness norm, OFFLINE mimi encode,
                           user-stream variants -> episode rows in ``PodcastEpisodeIngest``'s schema
 
-The pure helpers live in ``moshi_family/openyap_common.py`` (loaded by path here and in the workers).
+The pure helpers live in ``moshi_family/ingest/openyap_common.py`` (loaded by path here and in the workers).
 """
 
 from __future__ import annotations
@@ -33,10 +33,10 @@ from i6_experiments.users.dorian_koch.speech_llm.tts import InstallFFmpeg
 
 
 def openyap_common():
-    """``moshi_family/openyap_common.py`` loaded by path (the package ``__init__`` needs the moshi stack)."""
+    """``moshi_family/ingest/openyap_common.py`` loaded by path (the package ``__init__`` needs the moshi stack)."""
     import importlib.util
 
-    path = os.path.join(moshi_family_lib_parent(), "moshi_family", "openyap_common.py")
+    path = os.path.join(moshi_family_lib_parent(), "moshi_family", "ingest", "openyap_common.py")
     spec = importlib.util.spec_from_file_location("openyap_common", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -47,7 +47,7 @@ class OpenYapIndex(Job):
     """One streaming pass over the archive: ``conversations.jsonl`` (vendor metadata + word-table checks + turn
     statistics at several segment gaps), ``audio_sample.jsonl`` (audio measurements on a seeded hash sample:
     loudness, bandwidth, cross-channel bleed, word-onset alignment) and ``summary.json``. Worker:
-    ``moshi_family/openyap_index_main.py``. Nothing is extracted to disk."""
+    ``moshi_family/ingest/openyap_index_main.py``. Nothing is extracted to disk."""
 
     def __init__(
         self,
@@ -75,12 +75,12 @@ class OpenYapIndex(Job):
         lib = moshi_family_lib_parent()
         run_worker_script(
             self.venv_python.get(),
-            os.path.join(lib, "moshi_family", "openyap_index_main.py"),
+            os.path.join(lib, "moshi_family", "ingest", "openyap_index_main.py"),
             [
                 "--archive",
                 self.archive.get_path(),
                 "--common",
-                os.path.join(lib, "moshi_family", "openyap_common.py"),
+                os.path.join(lib, "moshi_family", "ingest", "openyap_common.py"),
                 "--out_dir",
                 self.out_dir.get_path(),
                 "--sample_frac",
@@ -192,7 +192,7 @@ class OpenYapShards(Job):
 class OpenYapEpisodeIngest(Job):
     """One shard of Open Yap conversations -> whole-conversation code rows in ``PodcastEpisodeIngest``'s EPISODE
     schema (``podcast_mimi_encode.part_features("episode")``), so ``PodcastCodesIndex``, ``PodcastDialogueSlice``,
-    ``VoicePromptCodes`` and ``EpisodeEdgeRows`` read them unchanged. Worker ``moshi_family/openyap_ingest_main.py``
+    ``VoicePromptCodes`` and ``EpisodeEdgeRows`` read them unchanged. Worker ``moshi_family/ingest/openyap_ingest_main.py``
     (module docstring: decode, word-derived segments, reference clips, loudness, offline encode, variants).
 
     Hashed: the archive, the shard file, ``gap`` (segment rule), ``loudness_norm``, ``user_augment`` (+
@@ -274,7 +274,7 @@ class OpenYapEpisodeIngest(Job):
             "--archive",
             self.archive.get_path(),
             "--common",
-            os.path.join(lib, "moshi_family", "openyap_common.py"),
+            os.path.join(lib, "moshi_family", "ingest", "openyap_common.py"),
             "--shard_jsonl",
             os.path.join(self.shards_dir.get_path(), f"shard_{self.shard_idx:05d}.jsonl"),
             "--out_dir",
@@ -306,7 +306,7 @@ class OpenYapEpisodeIngest(Job):
 
         run_worker_script(
             self.mimi_venv_python.get(),
-            os.path.join(lib, "moshi_family", "openyap_ingest_main.py"),
+            os.path.join(lib, "moshi_family", "ingest", "openyap_ingest_main.py"),
             args,
             log_label=f"Open Yap ingest shard {self.shard_idx}",
             with_hf_home=True,

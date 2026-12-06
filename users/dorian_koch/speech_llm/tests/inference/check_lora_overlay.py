@@ -337,7 +337,7 @@ class FakeHF:
 
 def old_codes_loop(lm, sp, args, rows, out) -> None:
     """The old ``main()`` loop (PersonaPlex / Moshi), verbatim but for the device: the reference for P2."""
-    from moshi_family.text_mode_probe import SHOTS, first_sentence
+    from moshi_family.training.text_mode_probe import SHOTS, first_sentence
 
     initial, zero = lm._get_initial_token(), lm.zero_token_id
     fwd = lm.forward_text
@@ -387,7 +387,7 @@ def old_codes_loop(lm, sp, args, rows, out) -> None:
 
 def old_text_loop(lm, args, rows, out) -> None:
     """The old ``text_lm_main`` loop (Haru / HF causal): the reference for P2."""
-    from moshi_family.text_mode_probe import SHOTS, postprocess
+    from moshi_family.training.text_mode_probe import SHOTS, postprocess
 
     prefix = " ".join(f"Question: {q} Answer: {a}." for q, a in SHOTS)
     with open(out, "w") as f:
@@ -416,7 +416,7 @@ def fake_text_lm(tmp):
 
 
 def check_probe() -> None:
-    from moshi_family import text_mode_probe as tmp
+    from moshi_family.training import text_mode_probe as tmp
 
     tree = ast.parse(inspect.getsource(tmp))
     loops = [
@@ -476,7 +476,7 @@ def main() -> int:
     ap.add_argument("--mutant", choices=MUTANTS)
     mutant = ap.parse_args().mutant
     torch.set_grad_enabled(True)
-    from moshi_family import text_mode_probe as tmp
+    from moshi_family.training import text_mode_probe as tmp
     from moshi_family.duplex.lora_overlay import LoraOverlay
 
     fams = families()

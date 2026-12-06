@@ -32,7 +32,7 @@ from pathlib import Path
 import numpy as np
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
-MF = SETUP / "recipe" / "speech_llm" / "full_duplex" / "moshi_family"
+MF = SETUP / "recipe" / "speech_llm" / "full_duplex" / "moshi_family" / "ingest"
 B = "podcast_episode_main.py"
 OY, OC = "openyap_ingest_main.py", "openyap_common.py"
 PI = "podcast_ingest_main.py"

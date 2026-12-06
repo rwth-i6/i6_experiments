@@ -39,7 +39,7 @@ import types
 import numpy as np
 import torch
 
-from moshi_family import persona_voice_codes as pvc
+from moshi_family.corpora import persona_voice_codes as pvc
 from moshi_family.live import server as ls
 from moshi_family.personaplex import engine
 from moshi_family.personaplex import live as pl

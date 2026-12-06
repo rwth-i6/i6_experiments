@@ -37,8 +37,8 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duple
 import numpy as np
 from datasets import Dataset, Sequence, load_from_disk
 
-from moshi_family.podcast_mimi_encode import part_features
-from moshi_family.podcast_slice_main import channel_collision
+from moshi_family.ingest.podcast_mimi_encode import part_features
+from moshi_family.ingest.podcast_slice_main import channel_collision
 
 
 # ---- the reviewer's detector, verbatim (tsp_check.py, 2026-09-22) ---------------------------------
@@ -172,7 +172,7 @@ def run_slicer(tag, *extra):
     subprocess.run(
         [
             sys.executable,
-            os.path.abspath("recipe/speech_llm/full_duplex/moshi_family/podcast_slice_main.py"),
+            os.path.abspath("recipe/speech_llm/full_duplex/moshi_family/ingest/podcast_slice_main.py"),
             "--in_dir",
             ep_dir,
             "--out_dir",

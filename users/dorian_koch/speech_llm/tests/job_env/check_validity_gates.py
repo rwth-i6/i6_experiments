@@ -223,7 +223,7 @@ def check_rl_finite_grad():
 
 def check_resume_world_size():
     import torch
-    from moshi_family import train_loop
+    from moshi_family.training import train_loop
 
     model = torch.nn.Linear(2, 2)
     opt = torch.optim.AdamW(model.parameters())

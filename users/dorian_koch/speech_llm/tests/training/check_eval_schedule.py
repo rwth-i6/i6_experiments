@@ -23,7 +23,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family.train_loop import TrainConfig, run_training  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_loop import TrainConfig, run_training  # noqa: E402
 
 FAILS = []
 
@@ -90,7 +90,7 @@ def hands_eval_fn_over(tree) -> bool:
     return on_core and method and core_hands_adapter_eval_fn
 
 
-core_tree = ast.parse((SETUP / "recipe/speech_llm/full_duplex/moshi_family/finetune_core.py").read_text())
+core_tree = ast.parse((SETUP / "recipe/speech_llm/full_duplex/moshi_family/training/finetune_core.py").read_text())
 core_hands_adapter_eval_fn = any(
     kw.arg == "eval_fn" and ast.unparse(kw.value) == "adapter.eval_fn()"
     for n in ast.walk(core_tree)

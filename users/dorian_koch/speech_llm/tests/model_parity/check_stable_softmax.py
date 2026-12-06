@@ -38,7 +38,7 @@ import torch  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
 
 import moshi_family.stable_softmax as ss  # noqa: E402
-import moshi_family.train_data_common as tdc  # noqa: E402
+import moshi_family.training.train_data_common as tdc  # noqa: E402
 
 FAILURES = []
 
@@ -213,7 +213,7 @@ MF = Path(SETUP) / "recipe" / "speech_llm" / "full_duplex" / "moshi_family"
 RAW = re.compile(r"\bF\.(cross_entropy|log_softmax)\(|torch\.log_softmax\(")
 
 
-CORE_IMPORT = re.compile(r"from moshi_family\.finetune_core import [^\n]*\bload_config\b")
+CORE_IMPORT = re.compile(r"from moshi_family\.training\.finetune_core import [^\n]*\bload_config\b")
 
 
 def loads_via_core(launcher_src: str) -> bool:
@@ -230,7 +230,7 @@ def core_configures(core_src: str) -> bool:
 
 
 def wiring(src: dict) -> list[str]:
-    core_ok = core_configures(src["finetune_core.py"])
+    core_ok = core_configures(src["training/finetune_core.py"])
     bad = [
         f"{n}: no stable_softmax.configure(cfg)"
         for n, s in src.items()
@@ -240,7 +240,7 @@ def wiring(src: dict) -> list[str]:
     ]
     if "stable_softmax.ENABLED = bool(model_spec.stable_softmax)" not in src["rl/v2/launcher_v2.py"]:
         bad.append("rl/v2/launcher_v2.py: Model.stable_softmax not applied")  # the native V2 runtime reads config.json
-    for n in ("train_data_common.py", "audex/train_data.py"):
+    for n in ("training/train_data_common.py", "audex/train_data.py"):
         bad += [f"{n}: raw {m.group(0)}" for m in RAW.finditer(src[n])]
     for n in (
         "rl/rollouts/generator.py",
@@ -254,13 +254,13 @@ def wiring(src: dict) -> list[str]:
 
 SRC = {str(p.relative_to(MF)): p.read_text() for p in MF.rglob("*launcher.py") if "tests" not in p.parts}
 for n in (
-    "train_data_common.py",
+    "training/train_data_common.py",
     "audex/train_data.py",
     "rl/rollouts/generator.py",
     "moshi_duplex.py",
     "rl/rollouts/ppx_rollout.py",
     "rl/v2/launcher_v2.py",
-    "finetune_core.py",
+    "training/finetune_core.py",
 ):
     SRC[n] = (MF / n).read_text()
 launchers = sorted(n for n in SRC if n.endswith("launcher.py"))
@@ -270,7 +270,7 @@ check(
     not bad, "every launcher configures it; the loss modules and RL log-prob paths use it" + (f": {bad}" if bad else "")
 )
 mut = dict(SRC)
-mut["train_data_common.py"] = SRC["train_data_common.py"].replace(
+mut["training/train_data_common.py"] = SRC["training/train_data_common.py"].replace(
     "stable_softmax.cross_entropy(", "F.cross_entropy(", 1
 )
 mut["rl/launcher.py"] = SRC["rl/launcher.py"].replace("stable_softmax.configure(cfg)", "pass")
@@ -278,7 +278,7 @@ mut["rl/v2/launcher_v2.py"] = SRC["rl/v2/launcher_v2.py"].replace("stable_softma
 check(len(wiring(mut)) == 3, "CAN FAIL: a raw CE, a launcher without configure and the native runtime are flagged")
 core_launchers = [n for n in launchers if "stable_softmax.configure(cfg)" not in SRC[n]]
 mut = dict(SRC)
-mut["finetune_core.py"] = SRC["finetune_core.py"].replace("stable_softmax.configure(cfg)", "pass")
+mut["training/finetune_core.py"] = SRC["training/finetune_core.py"].replace("stable_softmax.configure(cfg)", "pass")
 check(
     len(core_launchers) >= 5 and len(wiring(mut)) == len(core_launchers),
     f"CAN FAIL: finetune_core.load_config without configure flags its {len(core_launchers)} launchers",

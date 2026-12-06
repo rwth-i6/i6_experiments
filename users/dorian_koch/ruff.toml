@@ -119,16 +119,16 @@ max-statements = 80
 "**/full_duplex/moshi_family/audex/finetune_launcher.py" = ["C901", "PLR0915", "E501"]
 "**/full_duplex/moshi_family/duplex/reply.py" = ["C901", "E501"]
 "**/full_duplex/moshi_family/haru/finetune_launcher.py" = ["C901", "PLR0915", "E501"]
-"**/full_duplex/moshi_family/io_prefetch.py" = ["PLW1508"]
-"**/full_duplex/moshi_family/knowledge_codes.py" = ["C901", "PLR0915", "E501"]
-"**/full_duplex/moshi_family/knowledge_concat.py" = ["C901", "E501"]
-"**/full_duplex/moshi_family/knowledge_voices.py" = ["PLR0915"]
-"**/full_duplex/moshi_family/moshi_train_data.py" = ["C901", "PLR0912", "PLR0915"]
+"**/full_duplex/moshi_family/training/io_prefetch.py" = ["PLW1508"]
+"**/full_duplex/moshi_family/corpora/knowledge_codes.py" = ["C901", "PLR0915", "E501"]
+"**/full_duplex/moshi_family/corpora/knowledge_concat.py" = ["C901", "E501"]
+"**/full_duplex/moshi_family/corpora/knowledge_voices.py" = ["PLR0915"]
+"**/full_duplex/moshi_family/training/moshi_train_data.py" = ["C901", "PLR0912", "PLR0915"]
 "**/full_duplex/moshi_family/moshirag_finetune_launcher.py" = ["C901", "PLR0915", "E501"]
 "**/full_duplex/moshi_family/personaplex/train_data.py" = ["PLW0108", "E501"]
 "**/full_duplex/moshi_family/personaplex/voice_reembed.py" = ["C901", "E501"]
-"**/full_duplex/moshi_family/podcast_episode_main.py" = ["B904"]
-"**/full_duplex/moshi_family/podcast_slice_main.py" = ["C901", "PLR0912", "PLR0915", "E501"]
+"**/full_duplex/moshi_family/ingest/podcast_episode_main.py" = ["B904"]
+"**/full_duplex/moshi_family/ingest/podcast_slice_main.py" = ["C901", "PLR0912", "PLR0915", "E501"]
 "**/full_duplex/moshi_family/rl/rewards/judge_stats.py" = ["C901"]
 "**/full_duplex/moshi_family/rl/rewards/knowledge_reward.py" = ["C901", "PLR0912", "E501"]
 "**/full_duplex/moshi_family/rl/launcher.py" = ["C901", "PLR0912", "PLR0915", "E501"]
@@ -141,8 +141,8 @@ max-statements = 80
 "**/full_duplex/moshi_family/rl/trainer.py" = ["C901", "PLR0912", "PLR0915", "E501"]
 "**/full_duplex/moshi_family/rl/v2/launcher_v2.py" = ["C901", "PLR0915", "E501"]
 "**/full_duplex/moshi_family/rl/v2/model.py" = ["C901", "E501"]
-"**/full_duplex/moshi_family/train_data_common.py" = ["C901", "PLR0912", "PLR0915", "SIM105", "E501"]
-"**/full_duplex/moshi_family/train_loop.py" = ["C901", "PLR0912", "PLR0915", "E501"]
+"**/full_duplex/moshi_family/training/train_data_common.py" = ["C901", "PLR0912", "PLR0915", "SIM105", "E501"]
+"**/full_duplex/moshi_family/training/train_loop.py" = ["C901", "PLR0912", "PLR0915", "E501"]
 "**/full_duplex/mtr/driver.py" = ["B008"]
 "**/full_duplex/rl_spec/native.py" = ["C901", "E501"]
 "**/full_duplex/rl_spec/presets.py" = ["B008"]
@@ -203,7 +203,7 @@ max-statements = 80
 "**/dorian_koch/speech_llm/tests/loss_targets/check_salad_distill.py" = ["E501"]  # 10
 "**/dorian_koch/speech_llm/tests/tts_sft_data/check_sft_seed_draw.py" = ["E501"]  # 10
 # 10  **/dorian_koch/speech_llm/tests/data_rows/check_word_spans.py (E501 added to its line above)
-# 10  **/full_duplex/moshi_family/train_data_common.py (E501 added to its line above)
+# 10  **/full_duplex/moshi_family/training/train_data_common.py (E501 added to its line above)
 "**/full_duplex/sis_recipe/doriank/tracks/benchmarks/track_asr_compare.py" = ["E501"]  # 10
 # 10  **/full_duplex/sis_recipe/doriank/tracks/rl/track_persona_rl_selfplay.py (E501 added to its line above)
 "**/dorian_koch/speech_llm/tests/ingest/check_mimi_silence_tail.py" = ["E501"]  # 9
@@ -263,8 +263,8 @@ max-statements = 80
 "**/full_duplex/moshi_family/rl/tests/knowledge/test_text_teacher.py" = ["E501"]  # 5
 "**/full_duplex/moshi_family/rl/tests/selfplay/test_timed_turns.py" = ["E501"]  # 5
 "**/full_duplex/moshi_family/rl/rollouts/web_channel.py" = ["E501"]  # 5
-"**/full_duplex/moshi_family/rl_voice_pool.py" = ["E501"]  # 5
-"**/full_duplex/moshi_family/salad_teacher.py" = ["E501"]  # 5
+"**/full_duplex/moshi_family/corpora/rl_voice_pool.py" = ["E501"]  # 5
+"**/full_duplex/moshi_family/training/salad_teacher.py" = ["E501"]  # 5
 # 5  **/full_duplex/rl_spec/rules.py (E501 added to its line above)
 "**/full_duplex/rl_spec/tests/refs.py" = ["E501"]  # 5
 "**/full_duplex/sis_recipe/doriank/tracks/persona/track_persona_ab2h.py" = ["E501"]  # 5
@@ -286,8 +286,8 @@ max-statements = 80
 "**/dorian_koch/speech_llm/tests/run_guards.py" = ["E501"]  # 4
 "**/full_duplex/interaction_bench/tests/test_local_judge.py" = ["E501"]  # 4
 "**/full_duplex/moshi_family/bayling/tests/check_bayling_real.py" = ["E501"]  # 4
-"**/full_duplex/moshi_family/finetune_core.py" = ["E501"]  # 4
-# 4  **/full_duplex/moshi_family/knowledge_codes.py (E501 added to its line above)
+"**/full_duplex/moshi_family/training/finetune_core.py" = ["E501"]  # 4
+# 4  **/full_duplex/moshi_family/corpora/knowledge_codes.py (E501 added to its line above)
 "**/full_duplex/moshi_family/live/server.py" = ["E501"]  # 4
 "**/full_duplex/moshi_family/lychee/tests/check_lychee_duplex.py" = ["E501"]  # 4
 "**/full_duplex/moshi_family/moshirag/conditioners/arc_encoder.py" = ["E501"]  # 4
@@ -330,14 +330,14 @@ max-statements = 80
 "**/dorian_koch/speech_llm/tests/job_env/check_worker_lazy_imports.py" = ["E501"]  # 3
 "**/full_duplex/iwslt/sft.py" = ["E501"]  # 3
 "**/full_duplex/moshi_family/duplex/tests/check_haru_benchmarks.py" = ["E501"]  # 3
-"**/full_duplex/moshi_family/fisher_twosided_main.py" = ["E501"]  # 3
+"**/full_duplex/moshi_family/ingest/fisher_twosided_main.py" = ["E501"]  # 3
 "**/full_duplex/moshi_family/haru/duplex.py" = ["E501"]  # 3
 "**/full_duplex/moshi_family/haru/tests/check_haru_duplex.py" = ["E501"]  # 3
 "**/full_duplex/moshi_family/haru/tests/check_haru_lean_memory.py" = ["E501"]  # 3
 "**/full_duplex/moshi_family/haru/tests/rl/check_haru_rl_generators.py" = ["E501"]  # 3
 "**/full_duplex/moshi_family/haru/tests/rl/check_haru_rl_sft_init.py" = ["E501"]  # 3
 "**/full_duplex/moshi_family/haru/tests/sft/check_haru_sft_resume_save.py" = ["E501"]  # 3
-# 3  **/full_duplex/moshi_family/knowledge_concat.py (E501 added to its line above)
+# 3  **/full_duplex/moshi_family/corpora/knowledge_concat.py (E501 added to its line above)
 # 3  **/full_duplex/moshi_family/moshirag_finetune_launcher.py (E501 added to its line above)
 "**/full_duplex/moshi_family/personaplex/offline.py" = ["E501"]  # 3
 "**/full_duplex/moshi_family/rl/grpo.py" = ["E501"]  # 3
@@ -404,8 +404,8 @@ max-statements = 80
 "**/full_duplex/interaction_bench/grade.py" = ["E501"]  # 2
 # 2  **/full_duplex/moshi_family/audex/finetune_launcher.py (E501 added to its line above)
 "**/full_duplex/moshi_family/bayling/tests/check_bayling_duplex.py" = ["E501"]  # 2
-"**/full_duplex/moshi_family/ctc_user_words.py" = ["E501"]  # 2
-"**/full_duplex/moshi_family/dns_noise_main.py" = ["E501"]  # 2
+"**/full_duplex/moshi_family/corpora/ctc_user_words.py" = ["E501"]  # 2
+"**/full_duplex/moshi_family/ingest/dns_noise_main.py" = ["E501"]  # 2
 "**/full_duplex/moshi_family/duplex/tests/check_duplex_edge_cases.py" = ["E501"]  # 2
 "**/full_duplex/moshi_family/haru/tests/rl/check_haru_episodes.py" = ["E501"]  # 2
 "**/full_duplex/moshi_family/haru/tests/rl/check_haru_rl_knobs.py" = ["E501"]  # 2
@@ -415,7 +415,7 @@ max-statements = 80
 # 2  **/full_duplex/moshi_family/moshirag/conditioners/text.py (E501 added to its line above)
 "**/full_duplex/moshi_family/moshirag/reference/llm_reference_generator.py" = ["E501"]  # 2
 "**/full_duplex/moshi_family/personaplex/live.py" = ["E501"]  # 2
-"**/full_duplex/moshi_family/podcast_ingest_main.py" = ["E501"]  # 2
+"**/full_duplex/moshi_family/ingest/podcast_ingest_main.py" = ["E501"]  # 2
 "**/full_duplex/moshi_family/rl/asr/audio_quality.py" = ["E501"]  # 2
 "**/full_duplex/moshi_family/rl/data/iwslt_source.py" = ["E501"]  # 2
 "**/full_duplex/moshi_family/rl/rewards/quality.py" = ["E501"]  # 2
@@ -566,7 +566,7 @@ max-statements = 80
 # 1  **/full_duplex/moshi_family/duplex/reply.py (E501 added to its line above)
 "**/full_duplex/moshi_family/duplex/selfplay.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/duplex/tests/check_duplex_resample.py" = ["E501"]  # 1
-"**/full_duplex/moshi_family/eval_voice_codes.py" = ["E501"]  # 1
+"**/full_duplex/moshi_family/corpora/eval_voice_codes.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/haru/offline_inference.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/haru/prefix.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/haru/rl.py" = ["E501"]  # 1
@@ -579,8 +579,8 @@ max-statements = 80
 "**/full_duplex/moshi_family/haru/tests/rl/check_resume_failed_rows.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/haru/tests/rl/check_voice_resolve.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/haru/tests/smoke_live_core.py" = ["E501"]  # 1
-"**/full_duplex/moshi_family/knowledge_probe.py" = ["E501"]  # 1
-"**/full_duplex/moshi_family/knowledge_user_words.py" = ["E501"]  # 1
+"**/full_duplex/moshi_family/training/knowledge_probe.py" = ["E501"]  # 1
+"**/full_duplex/moshi_family/corpora/knowledge_user_words.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/live/__init__.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/live/cores.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/lychee/duplex.py" = ["E501"]  # 1
@@ -593,7 +593,7 @@ max-statements = 80
 "**/full_duplex/moshi_family/moshirag/offline_inference.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/moshirag/tests/check_moshirag_tmpdirs.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/offline_cli.py" = ["E501"]  # 1
-"**/full_duplex/moshi_family/openyap_ingest_main.py" = ["E501"]  # 1
+"**/full_duplex/moshi_family/ingest/openyap_ingest_main.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/personaplex/censor_words.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/personaplex/duplex.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/personaplex/engine.py" = ["E501"]  # 1
@@ -601,8 +601,8 @@ max-statements = 80
 "**/full_duplex/moshi_family/personaplex/heldout_turnpos.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/personaplex/text_sampling.py" = ["E501"]  # 1
 # 1  **/full_duplex/moshi_family/personaplex/voice_reembed.py (E501 added to its line above)
-"**/full_duplex/moshi_family/podcast_mimi_encode.py" = ["E501"]  # 1
-# 1  **/full_duplex/moshi_family/podcast_slice_main.py (E501 added to its line above)
+"**/full_duplex/moshi_family/ingest/podcast_mimi_encode.py" = ["E501"]  # 1
+# 1  **/full_duplex/moshi_family/ingest/podcast_slice_main.py (E501 added to its line above)
 "**/full_duplex/moshi_family/rl/append_retry.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/rl/rewards/instruct_reward.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/rl/rewards/iwslt_reward.py" = ["E501"]  # 1
@@ -655,12 +655,12 @@ max-statements = 80
 "**/full_duplex/moshi_family/rl/v2/rollouts.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/rl/v2/sources.py" = ["E501"]  # 1
 "**/full_duplex/moshi_family/rl/rollouts/voice_draw.py" = ["E501"]  # 1
-"**/full_duplex/moshi_family/sft_dialogue_codes.py" = ["E501"]  # 1
-"**/full_duplex/moshi_family/text_mode_probe.py" = ["E501"]  # 1
-# 1  **/full_duplex/moshi_family/train_loop.py (E501 added to its line above)
-"**/full_duplex/moshi_family/train_perf.py" = ["E501"]  # 1
-"**/full_duplex/moshi_family/user_text_channel.py" = ["E501"]  # 1
-"**/full_duplex/moshi_family/user_text_stream.py" = ["E501"]  # 1
+"**/full_duplex/moshi_family/corpora/sft_dialogue_codes.py" = ["E501"]  # 1
+"**/full_duplex/moshi_family/training/text_mode_probe.py" = ["E501"]  # 1
+# 1  **/full_duplex/moshi_family/training/train_loop.py (E501 added to its line above)
+"**/full_duplex/moshi_family/training/train_perf.py" = ["E501"]  # 1
+"**/full_duplex/moshi_family/training/user_text_channel.py" = ["E501"]  # 1
+"**/full_duplex/moshi_family/training/user_text_stream.py" = ["E501"]  # 1
 # 1  **/full_duplex/moshi_family/utils/compile.py (E501 added to its line above)
 "**/full_duplex/mtr/dq_asr_runner.py" = ["E501"]  # 1
 "**/full_duplex/rl_spec/__init__.py" = ["E501"]  # 1

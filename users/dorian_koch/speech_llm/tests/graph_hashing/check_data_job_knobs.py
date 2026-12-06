@@ -48,7 +48,7 @@ print("[3] SeamlessSegmentEncodeJob refuses a sample_rate it never forwards")
 import json  # noqa: E402
 
 sys.path.insert(0, "recipe/speech_llm/full_duplex")
-from moshi_family.podcast_slice_main import slice_words  # noqa: E402
+from moshi_family.ingest.podcast_slice_main import slice_words  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm import podcast_ingest as pi  # noqa: E402
 

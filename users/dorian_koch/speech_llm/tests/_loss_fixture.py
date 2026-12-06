@@ -7,7 +7,7 @@ the NaN plant).
 from types import SimpleNamespace
 
 import torch
-from moshi_family.train_data_common import AUDIO_OFFSET, TEXT_EPAD_ID, TEXT_PADDING_ID, TEXT_ROW
+from moshi_family.training.train_data_common import AUDIO_OFFSET, TEXT_EPAD_ID, TEXT_PADDING_ID, TEXT_ROW
 
 B, T, DEP_Q, CARD, TEXT_CARD = 2, 37, 8, 2048, 32000
 AUDIO_OTHER, TEXT_PAD = 0.02, 0.3  # the PersonaPlex weights every A-series arm trains with

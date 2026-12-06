@@ -38,7 +38,7 @@ sys.path.insert(0, FD)
 import numpy as np  # noqa: E402
 import pyarrow as pa  # noqa: E402
 
-from moshi_family import train_data_common as tdc  # noqa: E402
+from moshi_family.training import train_data_common as tdc  # noqa: E402
 
 SR = 24000
 REAL_POOL = os.path.join(ROOT, "output", "noise", "dns5_24000")

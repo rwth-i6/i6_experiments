@@ -289,7 +289,7 @@ print("check_inference_progress: a retried per-GPU run starts without the dead a
 # 5. the RL voice pool worker's marker (candidates embedded of candidates + 1; the last unit is the whole job)
 sys.path.insert(0, "recipe/speech_llm/full_duplex")
 import numpy as np  # noqa: E402
-from moshi_family import rl_voice_pool as rvp  # noqa: E402
+from moshi_family.corpora import rl_voice_pool as rvp  # noqa: E402
 
 with tempfile.TemporaryDirectory() as job_dir:
     work = os.path.join(job_dir, gs.JOB_WORK_DIR)

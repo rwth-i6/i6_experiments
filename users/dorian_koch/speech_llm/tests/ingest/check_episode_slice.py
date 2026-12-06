@@ -40,7 +40,7 @@ def check(name, cond, detail=""):
         fails.append(name)
 
 
-spec = importlib.util.spec_from_file_location("psm", LIB / "podcast_slice_main.py")
+spec = importlib.util.spec_from_file_location("psm", LIB / "ingest" / "podcast_slice_main.py")
 psm = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(psm)
 
@@ -101,7 +101,7 @@ check(
 check("...and rounding would have clipped the dialogue", round(3.5 * fr) / fr > 3.5 and round(9.79 * fr) / fr < 9.79)
 
 print("[3] the slice must be DuplexChat's own filter, not ours")
-src = (LIB / "podcast_slice_main.py").read_text()
+src = (LIB / "ingest" / "podcast_slice_main.py").read_text()
 tree = ast.parse(src)
 imported = {
     a.name

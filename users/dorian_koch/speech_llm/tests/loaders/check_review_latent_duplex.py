@@ -136,7 +136,7 @@ def stubbed_loaders(built: list):
     import huggingface_hub
     import sentencepiece
 
-    from moshi_family import io_prefetch
+    from moshi_family.training import io_prefetch
     from moshi_family.personaplex.models import loaders
 
     def get_mimi(_path, _device):
@@ -210,7 +210,7 @@ def check_d9(mutant):
     import pyarrow as pa
 
     from moshi_family import moshi_finetune_launcher as L
-    from moshi_family import train_data_common as tdc
+    from moshi_family.training import train_data_common as tdc
 
     if mutant == "d9_no_checks":
         mutate(L, "_read_data_knobs", "    if aug_noise_prob > 0.0:\n", "    if False:\n",

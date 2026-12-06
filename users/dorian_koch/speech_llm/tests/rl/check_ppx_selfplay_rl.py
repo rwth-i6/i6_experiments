@@ -71,7 +71,7 @@ from moshi_family.rl.rewards.selfplay_reward import (
     render_message,
     two_sided_transcript,
 )
-from moshi_family.train_data_common import TEXT_PADDING_ID
+from moshi_family.training.train_data_common import TEXT_PADDING_ID
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import source_mutant
 

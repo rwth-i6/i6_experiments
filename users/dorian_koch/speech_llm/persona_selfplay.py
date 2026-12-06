@@ -137,7 +137,7 @@ class SelfPlayTranscribe(Job):
     """Per-channel word-level ASR of self-play conversations, with the podcast corpus's OWN ASR.
 
     Decodes each conversation's two code streams to audio (``moshi_family.personaplex.selfplay_decode``)
-    and transcribes each channel separately with ``moshi_family/podcast_asr.py --serve`` -- the same
+    and transcribes each channel separately with ``moshi_family/ingest/podcast_asr.py --serve`` -- the same
     backend and model (faster_whisper/medium) and the same word cleaning that produced the JRE
     corpus's ``words_a``/``words_b``. So turn-taking statistics computed on this output and on the
     real windows come from the same ASR, not two. Output: the self-play dataset plus ``words_a`` /
@@ -169,6 +169,8 @@ class SelfPlayTranscribe(Job):
         yield Task("run", rqmt={"gpu": 1, "cpu": 4, "mem": 32, "time": 1})
 
     def run(self):
+        """Decode the self-play codes to wavs, transcribe each channel with one long-lived
+        ``ingest/podcast_asr.py --serve`` process, and write the dataset with the word timings."""
         import json
         import shutil
 
@@ -190,7 +192,7 @@ class SelfPlayTranscribe(Job):
             env=env,
             check=True,
         )
-        worker = os.path.join(pypath.split(os.pathsep)[0], "moshi_family", "podcast_asr.py")
+        worker = os.path.join(pypath.split(os.pathsep)[0], "moshi_family", "ingest", "podcast_asr.py")
         cmd = [
             self.asr_venv_python.get(),
             worker,

@@ -58,7 +58,7 @@ def check(ok: bool, what: str) -> None:
 
 def build_meta(rows: list):
     """``rows``: dicts ``n`` (frames), ``u`` user start, ``a`` last assistant start, ``e`` answer end (s)."""
-    from moshi_family.knowledge_concat import ConcatMeta
+    from moshi_family.corpora.knowledge_concat import ConcatMeta
 
     n = len(rows)
     return ConcatMeta(
@@ -85,7 +85,7 @@ def codes_of(rows: list):
 
 
 def plan_and_assemble(rows: list, words: dict, stream, cfg, *, voice=None, window=2000, seed=0):
-    from moshi_family import knowledge_concat as kc
+    from moshi_family.corpora import knowledge_concat as kc
 
     meta = build_meta(rows)
     rng = np.random.default_rng(seed)
@@ -101,7 +101,7 @@ def plan_and_assemble(rows: list, words: dict, stream, cfg, *, voice=None, windo
 
 
 def cfg_of(safe: bool, **kw):
-    from moshi_family.knowledge_concat import ConcatCfg
+    from moshi_family.corpora.knowledge_concat import ConcatCfg
 
     base = {"dialogues": [3, 3], "gap_sec": [0.3, 0.3], "barge_prob": 1.0, "barge_lead_sec": [0.8, 0.8],
                 "min_next_sec": 1.0, "tail_frames": 1, "safe_junctions": safe}  # fmt: skip
@@ -270,7 +270,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mutant", choices=sorted(MUTANTS))
     mutant = ap.parse_args().mutant
-    from moshi_family import knowledge_concat as kc
+    from moshi_family.corpora import knowledge_concat as kc
 
     if mutant:
         fn, old, new = MUTANTS[mutant]

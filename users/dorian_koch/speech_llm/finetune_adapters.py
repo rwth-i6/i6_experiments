@@ -189,7 +189,7 @@ MOSHI_ADAPTER = FinetuneAdapter(
 
 
 # PersonaPlex on the OWNED moshi_family lib (Phase 5): same paper recipe + config schema, but the
-# launcher builds on moshi_family.personaplex (no fork) via the SHARED moshi_family.train_loop, and
+# launcher builds on moshi_family.personaplex (no fork) via the SHARED moshi_family.training.train_loop, and
 # runs in moshi_family_venv. New ``name`` -> fresh hash (intended; this is the fork->lib migration).
 # pythonpath_package="moshi_family" is located via the lib path launch_training now adds to PYTHONPATH.
 PERSONAPLEX_LIB_ADAPTER = FinetuneAdapter(
@@ -204,7 +204,7 @@ PERSONAPLEX_LIB_ADAPTER = FinetuneAdapter(
 )
 
 
-#: Every training-speed launcher key (``moshi_family.train_perf``)
+#: Every training-speed launcher key (``moshi_family.training.train_perf``)
 #: and its YAML type, in render order. A launcher reads only the keys that apply to its model; each
 #: renderer names the subset it supports and refuses the rest (see :func:`render_train_perf_keys`).
 TRAIN_PERF_KEYS = {
@@ -412,7 +412,7 @@ def _ppx_user_text_head_yaml(hp: dict, who: str) -> str:
 
 
 def _ppx_user_text_input_yaml(hp: dict, who: str) -> str:
-    # The user text fed back as an INPUT stream (2026-10-18; moshi_family.user_text_stream).
+    # The user text fed back as an INPUT stream (2026-10-18; moshi_family.training.user_text_stream).
     # The stream feeds the CE head's argmax: CE, last layer only.
     if not hp.get("user_text_input_stream"):
         if hp.get("user_text_input_lr") is not None:
@@ -442,10 +442,10 @@ def _ppx_optimizer_yaml(hp: dict, who: str) -> str:
 
 
 def _ppx_distill_yaml(hp: dict, who: str, *, full: bool) -> str:
-    """``distill_alpha`` (SALAD-style distillation, ``moshi_family.salad_teacher``) as YAML, "" when unset or 0; refused
+    """``distill_alpha`` (SALAD-style distillation, ``moshi_family.training.salad_teacher``) as YAML, "" when unset or 0; refused
     (ValueError) for a full finetune, the knowledge mix, length bucketing, the user-text head or any per-frame loss
     weight, none of which the teacher pass or the KL implements."""
-    # SALAD-style distillation from a privileged-context speech teacher (2026-12-05; moshi_family.salad_teacher): the
+    # SALAD-style distillation from a privileged-context speech teacher (2026-12-05; moshi_family.training.salad_teacher): the
     # distilled content frames' text CE x (1 - alpha) + alpha x forward KL to the LoRA-off init with the heard user
     # words
     # in its system prompt. Rendered only when set and nonzero (absent = off, every config before).
@@ -519,7 +519,7 @@ def _ppx_knowledge_yaml(hp: dict, who: str) -> str:
     concat = ""
     # ... each knowledge item = 2-4 dialogues back to back (2026-09-25, ablation ab_epad1_know30_concat):
     # ``knowledge_meta`` = ``KnowledgeConcatMeta.out_meta``,
-    # ``knowledge_concat`` = the scheme's knobs (``moshi_family.knowledge_concat.ConcatCfg``), as one JSON line.
+    # ``knowledge_concat`` = the scheme's knobs (``moshi_family.corpora.knowledge_concat.ConcatCfg``), as one JSON line.
     if (hp.get("knowledge_meta") is None) != (hp.get("knowledge_concat") is None):
         raise ValueError(f"{who}: knowledge_meta and knowledge_concat go together")
     if hp.get("knowledge_meta") is not None:
@@ -663,7 +663,7 @@ PERSONAPLEX_FAST_HPARAMS = {
 PERSONAPLEX_FULL_FAST_HPARAMS = {k: v for k, v in PERSONAPLEX_FAST_HPARAMS.items() if k != "fused_lora_add"}
 
 #: The same for every other family (2026-09-23), each restricted to what its launcher can act on
-#: (``moshi_family.train_perf`` has the table). New arms get these from policy epoch POLICY_2026_09_23
+#: (``moshi_family.training.train_perf`` has the table). New arms get these from policy epoch POLICY_2026_09_23
 #: (``runs.RULE_FAST_TRAIN`` / ``runs.fast_train_hparams``); never merge them into an existing arm.
 #: base Moshi: prefetch is already on (``prefetch_batches`` renders 2 for every arm).
 MOSHI_FAST_HPARAMS = {
@@ -785,7 +785,7 @@ PERSONAPLEX_LIB_LORA_ADAPTER = FinetuneAdapter(
 
 
 # PersonaPlex FULL finetune on the owned lib (2026-09-23, p5; the paper's own recipe): every parameter
-# trained, FSDP2 with fp32 master weights on more than one GPU (moshi_family.fsdp_full_ft). Checkpoints in
+# trained, FSDP2 with fp32 master weights on more than one GPU (moshi_family.training.fsdp_full_ft). Checkpoints in
 # the base-Moshi full-FT layout ``checkpoints/checkpoint_<step>/consolidated/model.safetensors`` (bf16), so
 # ResolveOverlayCheckpoint(overlay_kind="full") resolves them and the PersonaPlex engine overlays the whole
 # state dict with no LoRA. A new ``name`` -> no existing arm is touched.
@@ -982,7 +982,7 @@ MOSHI_LIB_ADAPTER = FinetuneAdapter(
 # plain state dict over the base module names rather than a LoRA adapter, which is why the overlay
 # kind and weights name differ; `overlay_state_dict` already applies a full state dict (its docstring
 # names the case) and `moshi_family_backend_spec(lora_rank=None)` wraps no LoRA at inference, so the
-# eval path needs no new branch either. Sharding is FSDP2 -- see moshi_family/fsdp_full_ft.py.
+# eval path needs no new branch either. Sharding is FSDP2 -- see moshi_family/training/fsdp_full_ft.py.
 MOSHI_LIB_FULL_ADAPTER = FinetuneAdapter(
     name="moshi_lib_full",
     batch_size=16,
@@ -1069,7 +1069,7 @@ def _render_haru_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: i
     ``item_rng``), ``stop_at_step`` (stop there, the LR schedule still over ``max_steps``; absent = run to
     ``max_steps``), the user-text channel (``user_text_channel`` +
     ``user_text_{delay_frames,loss_weight,pad_weight,eop,in_init_scale,out_init_scale,detach_steps,lr}``:
-    ``moshi_family.user_text_channel``; absent = off) and the run-side
+    ``moshi_family.training.user_text_channel``; absent = off) and the run-side
     ``gradient_checkpointing`` / ``log_every``. Every optional knob is written only when set, so arms without it keep
     their hash."""
     hp = getattr(job, "hparams", None) or {}  # not a copy: unread_hparams tracks the reads on the job's dict

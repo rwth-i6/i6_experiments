@@ -1,5 +1,5 @@
 """Guard: every family reads a dialogue-corpus row the same way (``train_data_common.check_read_columns`` /
-``draw_read_swap`` / ``read_prompt_and_voice`` / ``read_stored_dialogue``; ``moshi_family.sft_dialogue_corpus``).
+``draw_read_swap`` / ``read_prompt_and_voice`` / ``read_stored_dialogue``; ``moshi_family.corpora.sft_dialogue_corpus``).
 
 Haru's SFT anchor once carried its own copy of PersonaPlex's row read. This drives both real callers on one toy codes
 corpus (``check_haru_sft_anchor.corpus`` + per-read prompt LISTS and rows without the other side) with the same
@@ -82,7 +82,7 @@ class RecordingTok:
 def toy_table(td):
     import pyarrow as pa
 
-    from moshi_family.train_data_common import read_arrow_table
+    from moshi_family.training.train_data_common import read_arrow_table
 
     data = anc.corpus(td, n_rows=N_ROWS, frames12=FRAMES12)
     t = read_arrow_table(data)
@@ -96,7 +96,7 @@ def toy_table(td):
 
 
 def apply_mutant(name):
-    from moshi_family import train_data_common as tdc
+    from moshi_family.training import train_data_common as tdc
 
     if name == "voice_early":
         orig_rpv = tdc.read_prompt_and_voice
@@ -152,7 +152,7 @@ def row_read_checks(td):
     from moshi_family.haru import sft
     from moshi_family.haru.session import DuplexConfig
     from moshi_family.personaplex.train_data import persona_item_builder
-    from moshi_family.train_data_common import normalize_alignments
+    from moshi_family.training.train_data_common import normalize_alignments
 
     table, data = toy_table(td)
     kw = {
@@ -243,9 +243,9 @@ def row_read_checks(td):
 def corpus_checks(td):
     import pyarrow as pa
 
-    from moshi_family import sft_dialogue_corpus as sdc
+    from moshi_family.corpora import sft_dialogue_corpus as sdc
     from moshi_family.haru import sft_data
-    from moshi_family.sft_dialogue_codes import select_rows
+    from moshi_family.corpora.sft_dialogue_codes import select_rows
 
     shared = ("COLUMNS", "ROLES", "CJK_LANGS", "heldout", "split_rows", "assistant_words", "decode_tracks",
               "streams", "mixed_items")  # fmt: skip

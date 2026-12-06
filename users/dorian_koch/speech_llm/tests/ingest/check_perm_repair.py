@@ -24,7 +24,7 @@ SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_d
 sys.path.insert(0, str(SETUP / "recipe" / "speech_llm" / "full_duplex"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-from moshi_family.perm_repair import (  # noqa: E402
+from moshi_family.ingest.perm_repair import (  # noqa: E402
     FRAME_RATE,
     HOP_FRAMES,
     WINDOW_FRAMES,
@@ -414,7 +414,7 @@ check(
 # so the only defence is recording HOW each episode was decided -- and that record is worthless
 # if a path can skip it.
 
-_EPISODE = os.path.join(SETUP, "recipe/speech_llm/full_duplex/moshi_family/podcast_episode_main.py")
+_EPISODE = os.path.join(SETUP, "recipe/speech_llm/full_duplex/moshi_family/ingest/podcast_episode_main.py")
 _tree = _ast.parse(Path(_EPISODE).read_text())
 _fn = next(
     (n for n in _ast.walk(_tree) if isinstance(n, _ast.FunctionDef) and n.name == "embedding_scores"),

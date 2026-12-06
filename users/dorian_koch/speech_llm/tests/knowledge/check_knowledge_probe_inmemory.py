@@ -41,7 +41,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family.knowledge_probe import (  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.knowledge_probe import (  # noqa: E402
     CHANNEL_CHECK_TAIL_S,
     STEREO_CHANNELS,
     ProbeResult,
