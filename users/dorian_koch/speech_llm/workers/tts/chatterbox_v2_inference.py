@@ -31,6 +31,7 @@ attempts, ASR text), ``words`` (turn, segment, speaker, lang, text, start, end o
 language segments, audio, error rate, regeneration shares; wall times.
 """
 
+from collections.abc import Callable, Iterator
 from typing import ClassVar
 import argparse
 import json
@@ -493,6 +494,38 @@ def iter_chunks(ds, id_base: int, keep_columns: list[str], size: int, seed_key_c
         yield chunk
 
 
+def build_and_save(
+    gen: Callable[[], Iterator[dict]], feats: Features, scratch_dir: str, out_hf: str, total: int
+) -> float:
+    """Stream ``gen`` into a dataset built in a fresh cache dir under ``scratch_dir`` and save it to ``out_hf``; the
+    cache goes whether or not the build and the save succeed (a retry makes a new one).
+
+    :param gen: generator function yielding the rows
+    :param feats: the dataset's features
+    :param scratch_dir: node-local scratch for the builder's cache
+    :param out_hf: where the dataset is saved
+    :param total: the row count the build must reach
+    :return: the save's seconds
+    """
+    import shutil
+    import tempfile
+    import uuid
+
+    os.makedirs(scratch_dir, exist_ok=True)
+    cache = tempfile.mkdtemp(prefix="hf_gen_cache_", dir=scratch_dir)
+    try:
+        # an explicit fingerprint: the default hashes the generator, i.e. pickles the models and worker processes
+        out = Dataset.from_generator(gen, features=feats, cache_dir=cache, fingerprint=uuid.uuid4().hex,
+                                     writer_batch_size=WRITER_ROWS)  # fmt: skip
+        assert len(out) == total, (len(out), total)
+        t0 = time.time()
+        out.save_to_disk(out_hf)
+        del out
+        return time.time() - t0
+    finally:
+        shutil.rmtree(cache, ignore_errors=True)
+
+
 @torch.inference_mode()
 def main():
     import torchcodec  # noqa: F401  (fail early: FFmpeg / NPP on LD_LIBRARY_PATH, see ChatterboxInference)
@@ -584,27 +617,14 @@ def main():
             print(f"[v2] {done}/{total} dialogues, {time.time() - t_start:.0f} s: "
                   f"{json.dumps(core.stats_summary(stats))}", flush=True)  # fmt: skip
 
-    import shutil
-    import tempfile
-    import uuid
-
     feats = Features({**FEATURES, **{c: Value("string") for c in args.keep_columns}})
-    os.makedirs(args.scratch_dir, exist_ok=True)
-    cache = tempfile.mkdtemp(prefix="hf_gen_cache_", dir=args.scratch_dir)
-    # an explicit fingerprint: the default hashes the generator, i.e. pickles the models and worker processes
-    out = Dataset.from_generator(gen, features=feats, cache_dir=cache, fingerprint=uuid.uuid4().hex,
-                                 writer_batch_size=WRITER_ROWS)  # fmt: skip
-    assert len(out) == total, (len(out), total)
-    t0 = time.time()
-    out.save_to_disk(args.out_hf)
-    del out
-    shutil.rmtree(cache, ignore_errors=True)
+    save_s = build_and_save(gen, feats, args.scratch_dir, args.out_hf, total)
     stats["time"]["total_s"] = time.time() - t_start
     stats["peak_tts_gpu_gb"] = round(torch.cuda.max_memory_allocated() / 1e9, 2)  # this process (not the annotators)
     s = core.stats_summary(stats)
     with open(args.stats_json, "w") as f:
         json.dump({"raw": stats, "summary": s, "peak_tts_gpu_gb": stats["peak_tts_gpu_gb"]}, f, indent=1)
-    print(f"[v2] {total} dialogues saved in {time.time() - t0:.0f} s; {json.dumps(s)}", flush=True)
+    print(f"[v2] {total} dialogues saved in {save_s:.0f} s; {json.dumps(s)}", flush=True)
 
 
 if __name__ == "__main__":

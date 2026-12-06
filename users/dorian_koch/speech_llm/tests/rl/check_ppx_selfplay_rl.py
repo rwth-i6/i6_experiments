@@ -248,7 +248,13 @@ def check_parity():
 
 
 # ---- 2. log-prob parity --------------------------------------------------------------------------------------------
+def worse(acc: float, d: float) -> float:
+    """The running maximum discrepancy, NaN once any is NaN (``max(acc, nan)`` keeps ``acc``: a NaN log-prob passed)."""
+    return float("nan") if acc != acc or d != d else max(acc, d)
+
+
 def check_logprob():
+    check("a NaN discrepancy fails the parity bound", not worse(worse(0.0, float("nan")), 1e-6) < 1e-4)
     segs = scenario_pairs()
     torch.manual_seed(11)
     with quiet():
@@ -286,19 +292,19 @@ def check_logprob():
         side = b.segment.meta["side"]
         with torch.no_grad():
             lp, _ = gen.text_logprobs(b.codes, side=side)
-            worst = max(worst, float(((lp - b.stats["_slp"]).abs() * mask).max()))
+            worst = worse(worst, float(((lp - b.stats["_slp"]).abs() * mask).max()))
             sh = b.codes.clone()
             sh[:, TARGET_ROW] = torch.roll(sh[:, TARGET_ROW], 1, dims=1)
             lp2, _ = gen.text_logprobs(sh, side=side)
-            worst_mut["shift"] = max(worst_mut["shift"], float(((lp2 - b.stats["_slp"]).abs() * mask).max()))
+            worst_mut["shift"] = worse(worst_mut["shift"], float(((lp2 - b.stats["_slp"]).abs() * mask).max()))
             cut = b.codes[:, :, L:]
             lp3, _ = gen.text_logprobs(cut, side=side)
             d = (lp3 - b.stats["_slp"][:, L:]).abs() * mask[:, L:]
-            worst_mut["no_prompt"] = max(worst_mut["no_prompt"], float(d.max()))
+            worst_mut["no_prompt"] = worse(worst_mut["no_prompt"], float(d.max()))
         # the batch's own fns are the ones the trainer uses
         with torch.no_grad():
             lpb, _ = b.logprob_fn(b.codes)
-        worst = max(worst, float(((lpb - b.stats["_slp"]).abs() * mask).max()))
+        worst = worse(worst, float(((lpb - b.stats["_slp"]).abs() * mask).max()))
     check("log-prob parity (teacher-forced == sampler)", worst < 1e-4, f"max |diff| = {worst:.2e}")
     check("text row: input t+1 == sampled t over the trained span", textrow)
     check("trained span starts at L (the prompt's length), PAD targets before", span)
@@ -639,7 +645,7 @@ def check_early_stop():
     for b in batches:
         with torch.no_grad():
             lp, _ = gen.text_logprobs(b.codes, side=b.segment.meta["side"])
-        worst = max(worst, float(((lp - b.stats["_slp"]).abs() * b.token_mask).max()))
+        worst = worse(worst, float(((lp - b.stats["_slp"]).abs() * b.token_mask).max()))
     n_tok = sum(int(b.token_mask.sum()) for b in batches)
     check(
         "early stop: cut rows keep log-prob parity",
@@ -704,7 +710,7 @@ def check_early_stop():
             n_tail += int(b.token_mask[1, -k:].sum()) if k > 0 else 0
             with torch.no_grad():
                 lp, _ = gen_m.text_logprobs(b.codes, side=b.segment.meta["side"])
-            worst = max(worst, float(((lp - b.stats["_slp"]).abs() * b.token_mask).max()))
+            worst = worse(worst, float(((lp - b.stats["_slp"]).abs() * b.token_mask).max()))
         return padded, untrained, n_tail, worst, gen_m, b_mix
 
     padded, untrained, n_tail, worst, _gen, b_mix = mixed()

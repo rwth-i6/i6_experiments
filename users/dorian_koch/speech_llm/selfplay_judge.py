@@ -164,6 +164,8 @@ class SelfPlayCoherenceJudge(Job):
         return job_progress_fraction(self)
 
     def _items(self) -> list[dict]:
+        """One item per run row, then one per real JRE window the runs use (``real_data``: each window exactly once,
+        else RuntimeError); each with its transcript and word counts."""
         from datasets import load_from_disk
 
         items, jre_ids = [], set()
@@ -177,7 +179,14 @@ class SelfPlayCoherenceJudge(Job):
                     jre_ids.add(r["id"])
         if self.real_data is not None:
             ds = load_from_disk(self.real_data.get_path())
-            keep = [i for i, x in enumerate(ds["id"]) if x in jre_ids]
+            ids = ds["id"]
+            keep = [i for i, x in enumerate(ids) if x in jre_ids]
+            # each window exactly once: a duplicate would stand in for a missing one at the same row count
+            if len(keep) != len(jre_ids) or {ids[i] for i in keep} != jre_ids:
+                raise RuntimeError(
+                    f"real_data holds {len({ids[i] for i in keep})} of the runs' {len(jre_ids)} JRE windows "
+                    f"in {len(keep)} rows (each must appear once)"
+                )
             sub = ds.select(keep).select_columns(["id", "duration", "alignments", "alignments_other"])
             for i, r in enumerate(sub):
                 items.append(
@@ -190,8 +199,6 @@ class SelfPlayCoherenceJudge(Job):
                         "wb": r["alignments_other"] or [],
                     }
                 )
-            if len(keep) != len(jre_ids):
-                raise RuntimeError(f"real_data holds {len(keep)} of the runs' {len(jre_ids)} JRE windows")
         for it in items:
             it["n_a"] = sum(0 <= float(w["start"]) < it["dur"] for w in it["wa"])
             it["n_b"] = sum(0 <= float(w["start"]) < it["dur"] for w in it["wb"])
@@ -234,9 +241,11 @@ class SelfPlayCoherenceJudge(Job):
                     )
                     raw = (resp.choices[0].message.content or "").strip()
                     parsed = json.loads(raw[raw.find("{") : raw.rfind("}") + 1])
-                    score = int(parsed["score"])
-                    if score not in (1, 2, 3, 4, 5):
-                        raise ValueError(f"score {score}")
+                    v = parsed["score"]
+                    score = int(v)
+                    # 3.9 or true is an invalid reply, not a 3 or a 1
+                    if isinstance(v, bool) or score not in (1, 2, 3, 4, 5) or (isinstance(v, float) and v != score):
+                        raise ValueError(f"score {v!r}")
                     return {"score": score, "reason": " ".join(str(parsed["reason"]).split()), "error": ""}
                 except Exception as e:  # API error, empty or unparsable reply: retry
                     err = f"{type(e).__name__}: {e}"[:200]

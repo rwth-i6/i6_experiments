@@ -1535,5 +1535,9 @@
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_recipe_assert_side_effects.py": {
   "env": "setup"
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_posthoc_review_fixes.py": {
+  "env": "setup",
+  "timeout": 300
  }
 }
