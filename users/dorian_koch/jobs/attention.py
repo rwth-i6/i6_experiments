@@ -363,8 +363,11 @@ class PlotAttentionWeightsJobV2(Job):
             ref_vocab = target_vocab
         return target_vocab, ref_vocab
 
-    def _upsample(self, att_weights_list, ref_alignment, seg_lens, seg_starts, center_positions, upsampling_factor):
-        """Upsample each entry of ``att_weights_list`` in place to the reference alignment's length.
+    def _upsample(
+        self, att_weights_list, ref_alignment, seg_lens, seg_starts, center_positions, upsampling_factor, blank_idx
+    ):
+        """Upsample each entry of ``att_weights_list`` in place to the reference alignment's length (``blank_idx``:
+        the reference alignment's blank, filled into the upsampled frames).
 
         Returns the (possibly re-shaped) ``ref_alignment, seg_lens, seg_starts, center_positions``; like the
         loop this came from, each is rescaled once per attention-weight entry.
@@ -384,7 +387,7 @@ class PlotAttentionWeightsJobV2(Job):
                     blanks = np.full(
                         [*list(ref_alignment.shape), upsampling_factor - 1],
                         dtype=np.int32,
-                        fill_value=self.ref_alignment_blank_idx,
+                        fill_value=blank_idx,
                     )
                     ref_alignment = np.dstack((ref_alignment, blanks)).reshape(-1)
 
@@ -457,7 +460,6 @@ class PlotAttentionWeightsJobV2(Job):
         self.set_ticks(
             ax=ax,
             **ticks_kwargs,
-            ref_alignment_blank_idx=self.ref_alignment_blank_idx,
             target_blank_idx=self.target_blank_idx,
             # a bit ugly but this is currently the only situation where we have a segmental ref alignment
             use_segment_center_as_label_position=use_segment_center_as_label_position,
@@ -490,8 +492,9 @@ class PlotAttentionWeightsJobV2(Job):
                 return os.path.join(dirname, f"plot.{seq_tag.split(';')[0].replace('/', '_')}.+{concat_num - 1}")
         return os.path.join(dirname, "plot.%s" % seq_tag.replace("/", "_"))
 
-    def _save_overlays(self, axes, seq_tag, ctc_alignment, att_weights_list):
-        """Save the CTC-alignment and centre-of-gravity variants of the current figure, when configured."""
+    def _save_overlays(self, axes, seq_tag, ctc_alignment, att_weights_list, blank_idx):
+        """Save the CTC-alignment and centre-of-gravity variants of the current figure, when configured (``blank_idx``:
+        this sequence's reference-alignment blank, also taken as the CTC blank)."""
         # plot ctc alignment if available
         if ctc_alignment is not None:
             for ax in axes:
@@ -500,7 +503,7 @@ class PlotAttentionWeightsJobV2(Job):
                     ctc_alignment,
                     num_labels=att_weights_list[-1].shape[0],
                     # works for us but better to add separate attribute for ctc
-                    ctc_blank_idx=self.ref_alignment_blank_idx,
+                    ctc_blank_idx=blank_idx,
                 )
             filename = os.path.join(self.out_plot_w_ctc_dir.get_path(), "plot.%s" % seq_tag.replace("/", "_"))
             plt.savefig(filename + ".png")
@@ -520,7 +523,7 @@ class PlotAttentionWeightsJobV2(Job):
 
         Also with the CTC alignment and the centre of gravity overlaid, when set;
         ``plot_w_cog`` removes the last drawn line, so it assumes the CTC alignment was plotted.
-        A missing reference alignment becomes all zeros and sets ``self.ref_alignment_blank_idx`` to 0.
+        A sequence without a reference alignment gets all zeros with blank 0 (that sequence only).
         """
         # load data from hdfs
         (
@@ -554,8 +557,9 @@ class PlotAttentionWeightsJobV2(Job):
             att_weights = att_weights_dict[seq_tag]  # [S,T]
             upsampling_factor = 1  # hard code for now
 
+            blank_idx = self.ref_alignment_blank_idx
             if ref_alignment is None:
-                self.ref_alignment_blank_idx = 0
+                blank_idx = 0
                 ref_alignment = np.zeros((att_weights.shape[1] * upsampling_factor,), dtype=np.int32)
 
             att_weights_list = [att_weights]
@@ -564,7 +568,7 @@ class PlotAttentionWeightsJobV2(Job):
                 att_weights_list.append(other_att_weights)
 
             ref_alignment, seg_lens, seg_starts, center_positions = self._upsample(
-                att_weights_list, ref_alignment, seg_lens, seg_starts, center_positions, upsampling_factor
+                att_weights_list, ref_alignment, seg_lens, seg_starts, center_positions, upsampling_factor, blank_idx
             )
 
             fig, axes = self._get_fig_ax(
@@ -585,6 +589,7 @@ class PlotAttentionWeightsJobV2(Job):
 
             ticks_kwargs = {
                 "ref_alignment": ref_alignment,
+                "ref_alignment_blank_idx": blank_idx,
                 "targets": targets,
                 "target_vocab": target_vocab,
                 "ref_vocab": ref_vocab,
@@ -626,7 +631,7 @@ class PlotAttentionWeightsJobV2(Job):
             plt.savefig(filename + ".png", bbox_inches="tight")
             plt.savefig(filename + ".pdf", bbox_inches="tight")
 
-            self._save_overlays(axes, seq_tag, ctc_alignment, att_weights_list)
+            self._save_overlays(axes, seq_tag, ctc_alignment, att_weights_list, blank_idx)
 
             plt.close()
 

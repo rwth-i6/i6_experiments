@@ -286,6 +286,8 @@ def plan_dialogue(raw, diag_id, cfg: dict, speaker_dir: str, seed_key=None) -> d
     segs = []
     for t in turns:
         s = core.turn_segments(t, lang)
+        # render cuts only after a word: a cut before the first one would keep the whole audio under an empty text
+        assert core.turn_cut_units(t, lang) != 0, f"dialogue {diag_id}: a cut before the first word: {t!r}"
         if cfg["code_switch"] == "single_pass" and len(s) > 1:
             s = [{"lang": core.main_lang(s), "text": core.join_segments([x["text"] for x in s]), "mixed": True}]
         if cfg["code_switch"] in ("mixed", "mixed_lead") and len(s) > 1:

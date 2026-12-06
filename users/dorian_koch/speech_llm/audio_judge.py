@@ -364,7 +364,7 @@ class AudioJudgeAgreement(Job):
                 f.write(json.dumps({k: v for k, v in {**it, **r}.items() if k != "msg"}) + "\n")
         summary = {"judge_model": model, "prompt_digest": prompt_digest(), "failed": failed, **summarize(items, res)}
         with open(self.out_summary.get_path(), "w") as f:
-            json.dump(summary, f, indent=1)
+            json.dump(summary, f, indent=1, allow_nan=False)  # strict JSON: summarize gives None, never NaN
         print(json.dumps(summary, indent=1), flush=True)
         shutil.rmtree("wav", ignore_errors=True)  # scratch: ~5 GB of decoded audio; prep re-creates it on a rerun
 
@@ -400,7 +400,8 @@ def summarize(items: list[dict], res: list[dict]) -> dict:
     """Agreement of the judge on Whisper text and on audio with the reference grades: ``{"knowledge", "selfplay"}``.
 
     ``items`` and ``res`` are parallel; only items graded under both conditions count
-    (``K_text`` + ``K_audio``, ``S_text`` + ``S_audio``), and a missing reply drops that condition.
+    (``K_text`` + ``K_audio``, ``S_text`` + ``S_audio``), and a missing reply drops that condition. An undefined
+    statistic (kappa or a correlation over constant grades, a mean over no items) is None.
     """
     import numpy as np
     from scipy.stats import spearmanr
@@ -457,4 +458,15 @@ def summarize(items: list[dict], res: list[dict]) -> dict:
                 "judge_on_audio": float(np.mean([ov(v["S_audio"]) for v in vs])),
                 "speech_on_audio": float(np.mean([v["S_audio"][m] for v in vs for m in SPEECH_METRICS])),
             }
-    return {"knowledge": know, "selfplay": sp}
+    return _nan_to_none({"knowledge": know, "selfplay": sp})
+
+
+def _nan_to_none(x):
+    """``x`` with every non-finite float (in nested dicts / lists) replaced by None."""
+    import math
+
+    if isinstance(x, dict):
+        return {k: _nan_to_none(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_nan_to_none(v) for v in x]
+    return None if isinstance(x, float) and not math.isfinite(x) else x

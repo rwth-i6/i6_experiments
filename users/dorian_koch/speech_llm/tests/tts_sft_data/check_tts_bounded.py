@@ -8,7 +8,9 @@ depend on its group (``chatterbox_v2_inference``, ``tts``), against the real mod
     clips at the 100 ms edge after Parakeet's resampling included;
   * ``seed_by_part``: a shard's dialogues get the same seeds alone and inside a group (``concat_group_inputs`` ->
     ``iter_chunks`` -> ``plan_dialogue``); without it the old seeds (the row index) stay; the job hashes as before
-    when it is off.
+    when it is off;
+  * ``plan_dialogue`` refuses a ``<cut/>`` before a turn's first word (``render`` would keep the whole audio under an
+    empty ``turns.text``) and plans a cut after words (E501 review, 2026-12-06).
 
 Each block is also run against a mutation that must make it fail (``MUTANTS``).
 
@@ -133,19 +135,44 @@ def _seeds(plan):
     return [it["seed"] for it in plan["items"]] + [round(g, 6) for g in plan["gaps"]] + sorted(plan["voices"].values())
 
 
+PLAN_CFG = {"default_lang": "de", "english_model": "turbo", "code_switch": "segments", "tts_model": "qwen3"}
+
+
+def _voice_dir(tmp) -> Path:
+    """Six empty voice files per role under ``tmp/voices/de/<role>/`` (``plan_dialogue`` only draws their paths)."""
+    vd = Path(tmp) / "voices"
+    for role in ("user", "assistant"):
+        (vd / "de" / role).mkdir(parents=True)
+        for v in range(6):
+            (vd / "de" / role / f"v{v}.wav").write_bytes(b"")
+    return vd
+
+
+def check_cut_before_first_word() -> list[str]:
+    bad = []
+    with tempfile.TemporaryDirectory() as tmp:
+        vd = str(_voice_dir(tmp))
+        for text, refused in (("Gern, das <cut/> erkläre ich.", False), ("<cut/> Gern, das erkläre ich.", True)):
+            d = _dlg(1)
+            d["turns"][1]["text"] = text
+            try:
+                inf.plan_dialogue(d, 0, PLAN_CFG, vd)
+                got = False
+            except AssertionError as e:
+                got = "a cut before the first word" in str(e)
+            if got != refused:
+                bad.append(f"cut: {text!r} {'planned' if refused else 'refused'}")
+    return bad
+
+
 def check_seed_by_part() -> list[str]:
     from datasets import Dataset, load_from_disk
     from sisyphus import job as sis_job
     from sisyphus import tk
 
-    bad = []
-    cfg = {"default_lang": "de", "english_model": "turbo", "code_switch": "segments", "tts_model": "qwen3"}
+    bad, cfg = [], PLAN_CFG
     with tempfile.TemporaryDirectory() as tmp:
-        vd = Path(tmp) / "voices"
-        for role in ("user", "assistant"):
-            (vd / "de" / role).mkdir(parents=True)
-            for v in range(6):
-                (vd / "de" / role / f"v{v}.wav").write_bytes(b"")
+        vd = _voice_dir(tmp)
         A = Dataset.from_list([{"dialogue": json.dumps(_dlg(k))} for k in range(5)])
         B = Dataset.from_list([{"dialogue": json.dumps(_dlg(100 + k))} for k in range(7)])
         A.save_to_disk(f"{tmp}/A")
@@ -234,10 +261,11 @@ MUTANTS = {
     "parakeet edge from the input rate": (check_sliced_calls, inf, {
         "parakeet_valid": lambda pcms, sr: [len(p) >= int(0.1 * sr) for p in pcms]}),
     "seed key = index in the whole group": (check_seed_by_part, tts, {"concat_group_inputs": _concat_global}),
+    "no cut check at planning": (check_cut_before_first_word, inf.core, {"turn_cut_units": lambda turn, lang: None}),
 }  # fmt: skip
 
 if __name__ == "__main__":
-    fails = check_sliced_calls() + check_seed_by_part()
+    fails = check_sliced_calls() + check_seed_by_part() + check_cut_before_first_word()
     for f in fails:
         print("FAIL", f)
     for name, (fn, obj, over) in MUTANTS.items():

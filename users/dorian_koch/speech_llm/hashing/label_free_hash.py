@@ -16,7 +16,8 @@ renaming an arm re-hashes (= re-runs) all of its read-outs. Each class's ``hash(
 
 So no existing job moves, and every new job of these classes -- whichever track, family or call site declares it --
 is invariant under renaming its runs. Output ROWS still carry the labels the first declaration passed (two
-declarations that differ only in labels are now ONE job; :func:`label_collisions` lists them).
+declarations that differ only in labels, a swap of two runs' labels included, are now ONE job; :func:`label_collisions`
+lists them).
 
 Guard: ``tests/graph_hashing/check_label_free_hash.py`` (renames real arms in the real graph: no hash may move).
 """
@@ -100,7 +101,7 @@ def label_free_hash(
         if renamed != legacy and is_legacy(cls, renamed):
             return renamed
     h = base_hash({**canon(dict(parsed_args)), LABEL_FREE_KEY: LABEL_FREE_VERSION})
-    sig = repr(labels(parsed_args))
+    sig = f"{labels(parsed_args)!r} (label-keyed {legacy})"  # with the keyed hash: two runs' labels swapped collide
     prev = _SEEN.setdefault((cls.__name__, h), sig)
     if prev != sig:
         _COLLISIONS.append((cls.__name__, h, prev, sig))
@@ -115,7 +116,8 @@ def label_free_hash(
 
 
 def label_collisions() -> list:
-    """``[(class, hash, first labels, later labels)]``: declarations that differ only in labels (one job)."""
+    """``[(class, hash, first labels, later labels)]``: declarations that differ only in labels (one job); each
+    labels entry ends with that declaration's label-keyed hash."""
     return list(_COLLISIONS)
 
 

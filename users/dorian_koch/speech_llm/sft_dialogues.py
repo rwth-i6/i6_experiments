@@ -231,11 +231,12 @@ class SftDesignVoices(Job):
         from huggingface_hub import snapshot_download
 
         w = self.out_work.get()
-        if not os.path.exists(f"{w}/jobs.json"):
-            jobs = voice_design_jobs(voice_prompt_texts(self.texts.get(), self.langs), self.langs, self.n_assistant,
+
+        def build():
+            return voice_design_jobs(voice_prompt_texts(self.texts.get(), self.langs), self.langs, self.n_assistant,
                                      self.n_user, self.seed, self.region)  # fmt: skip
-            with open(f"{w}/jobs.json", "w", encoding="utf-8") as f:
-                json.dump(jobs, f, ensure_ascii=False, indent=1)
+
+        resume_json(f"{w}/jobs.json", build)  # a retry resumes from a complete manifest; a cut one is rebuilt
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "workers", "tts", "sft_voice_design.py")
         subprocess.run([self.tts_python.get(), script, "gen", w, snapshot_download(self.model)], check=True)
         subprocess.run([self.annotate_python.get(), script, "check", w, self.asr_model], check=True)

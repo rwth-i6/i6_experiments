@@ -771,6 +771,8 @@ class MixingDataset2(CachedDataset2):
         """
         assert seq_idx >= 0
         assert seq_idx >= self.chooser_index, "you may only access data iterator-like (no random access)"
+        if seq_idx > self.chooser_index:  # the steps between would be lost, and the children loaded past them
+            raise NotImplementedError(f"MixingDataset2: no peek-ahead (seq {seq_idx}, next step {self.chooser_index})")
 
         ran_ids = self._run_seq_idx(seq_idx)
         if seq_idx >= self.chooser_index or ran_ids is None:
@@ -808,9 +810,7 @@ class MixingDataset2(CachedDataset2):
             return True
         if self.is_chooser_done:
             return False
-        # TODO this could potentially lead to a bug because the following function can only go forward
-        # then we fail when this function steps too far forward
-        # and we can't get the indices when we want to access the data
+        # one step at a time: asking past the next step raises (no peek-ahead)
         ids, _decision = self._get_raw_childindices_and_decision_at_seq_idx(seq_idx)
         return ids is not None
 

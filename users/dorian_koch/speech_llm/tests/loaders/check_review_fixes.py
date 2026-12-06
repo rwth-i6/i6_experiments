@@ -297,12 +297,12 @@ def check_attention(mutant):
     drawn = []
     with tempfile.TemporaryDirectory() as td:
         d = types.SimpleNamespace(get_path=lambda: td)
-        job.__dict__.update(plot_w_cog=True, ref_alignment_blank_idx=0, out_plot_w_ctc_dir=d, out_plot_w_cog_dir=d,
+        job.__dict__.update(plot_w_cog=True, out_plot_w_ctc_dir=d, out_plot_w_cog_dir=d,
                             plot_ctc_alignment=lambda ax, al, num_labels, ctc_blank_idx: ax.plot([0], [0]),
                             plot_center_of_gravity=lambda ax, w: drawn.append((ax, w)))  # fmt: skip
         mats = [np.full((3, 5), 0.1), np.full((3, 5), 0.2)]
         _fig, axes = plt.subplots(2)
-        job._save_overlays(list(axes), "seq/1", np.zeros(5, dtype=np.int32), mats)
+        job._save_overlays(list(axes), "seq/1", np.zeros(5, dtype=np.int32), mats, 0)
         plt.close("all")
     check([w is m for (_ax, w), m in zip(drawn, mats)] == [True, True] and [ax for ax, _ in drawn] == list(axes),
           "1 attention: each subplot's centre-of-gravity overlay uses its own matrix")  # fmt: skip
