@@ -521,7 +521,7 @@ from moshi_family.personaplex.models import loaders  # noqa: E402
 mimi = loaders.get_mimi(hf_hub_download("nvidia/personaplex-7b-v1", loaders.MIMI_NAME), "cpu")
 sr = int(mimi.sample_rate)
 n_ok, n_tone, n_lvl, n_chk = 0, 0, 0, 0
-for (row, side), i in list(store.index.items())[:12]:
+for (row, side), _i in list(store.index.items())[:12]:
     cen, al_c = store.get(row, side)
     ca, cu, _fr, _al = tdc.decode_codes_row(table, row)
     orig = ca if side == "assistant" else cu

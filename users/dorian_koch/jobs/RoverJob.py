@@ -61,7 +61,7 @@ class RoverJob(Job):
     def run(self):
         """Combine the hypothesis CTMs with SCTK ``rover`` (< 50 hyps: rover's fixed-size array); with ``sort_files``
         each CTM is sorted by recording and start time first."""
-        if not os.environ.get("I_RECOMPILED_SCTK_I_KNOW_WHAT_I_AM_DOING", False):
+        if not os.environ.get("I_RECOMPILED_SCTK_I_KNOW_WHAT_I_AM_DOING"):
             # rover in SCTK has a hard limit of max 50 hyps, hardcoded in its source code
             # it preallocates a fixed size array, and doesn't ever check if more than 50 hyps are given
             # leading to memory corruption

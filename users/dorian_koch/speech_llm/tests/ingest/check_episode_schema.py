@@ -62,6 +62,8 @@ class _Value:
     def __eq__(self, o):
         return isinstance(o, _Value) and o.dtype == self.dtype
 
+    __hash__ = None  # eq without hash, as before
+
     def __repr__(self):
         return f"Value({self.dtype!r})"
 
@@ -72,6 +74,8 @@ class _Sequence:
 
     def __eq__(self, o):
         return isinstance(o, _Sequence) and o.feature == self.feature
+
+    __hash__ = None  # eq without hash, as before
 
     def __repr__(self):
         return f"Sequence({self.feature!r})"

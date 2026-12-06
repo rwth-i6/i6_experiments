@@ -1,11 +1,9 @@
 from __future__ import annotations
-from typing import Any, Callable, Dict, Tuple, Union, Optional, Sequence
-import logging
+from typing import Any, Callable, Dict, Tuple, Union, Optional
 from returnn.frontend.attention import _att_dropout_broadcast_default
 from returnn.frontend.decoder.transformer import FeedForward, make_norm
-from returnn.tensor import Tensor, Dim, single_step_dim
+from returnn.tensor import Tensor, Dim
 import returnn.frontend as rf
-from returnn.frontend._cache import Cache
 from returnn.util.basic import NotSpecified
 import copy as _copy
 
@@ -173,13 +171,16 @@ class DenseCombinerAttention(rf.Module):
         return output
 
 
+_DEFAULT_OUT_DIM = Dim(512, name="dense-default-out-dim")  # one shared default, as the old inline default was
+
+
 class DenseCombinerBlock(rf.Module):
     """ """
 
     def __init__(
         self,
         embed_dim: Dim,
-        out_dim: Dim = Dim(512, name="dense-default-out-dim"),
+        out_dim: Dim = _DEFAULT_OUT_DIM,
         *,
         ff: Union[type, Dict[str, Any], rf.Module] = NotSpecified,
         ff_dim: Union[Dim, int] = NotSpecified,
@@ -201,7 +202,7 @@ class DenseCombinerBlock(rf.Module):
         if isinstance(ff, rf.Module):
             ff = _copy.deepcopy(ff)
         else:
-            ff_kwargs = dict(out_dim=out_dim, ff_dim=ff_dim, dropout=dropout, activation=ff_activation)
+            ff_kwargs = {"out_dim": out_dim, "ff_dim": ff_dim, "dropout": dropout, "activation": ff_activation}
             ff_kwargs = {k: v for (k, v) in ff_kwargs.items() if v is not NotSpecified}
             if isinstance(ff, type):
                 ff = ff(**ff_kwargs)
@@ -219,15 +220,15 @@ class DenseCombinerBlock(rf.Module):
         )
         self.dense_att_layer_norm = None
         assert embed_dim is not None
-        cross_att_opts = dict(
-            k_embed_dim=self.embed_dim,
-            query_in_dim=out_dim,
-            proj_dim=out_dim,
-            key_dim_total=out_dim,
-            value_dim_total=out_dim,
-            num_heads=num_heads,
-            att_dropout=att_dropout,
-        )
+        cross_att_opts = {
+            "k_embed_dim": self.embed_dim,
+            "query_in_dim": out_dim,
+            "proj_dim": out_dim,
+            "key_dim_total": out_dim,
+            "value_dim_total": out_dim,
+            "num_heads": num_heads,
+            "att_dropout": att_dropout,
+        }
 
         self.dense_att = DenseCombinerAttention(**cross_att_opts)
         self.dense_att_layer_norm = make_norm(norm, out_dim)

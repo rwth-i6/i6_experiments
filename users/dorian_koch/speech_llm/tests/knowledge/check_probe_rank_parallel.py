@@ -177,7 +177,7 @@ def check_loop_calls_every_rank_when_flagged():
             out_dir=Path(tempfile.mkdtemp()),
             log=lambda m: None,
             is_main=is_main,
-            knowledge_fn=lambda step: calls.append(step),
+            knowledge_fn=calls.append,
         )
         return calls
 
@@ -198,7 +198,10 @@ def check_launcher_wiring():
     body = src.split("    def knowledge_probe_fn(step):")[1].split("    def assert_knowledge_probe_coverage")[0]
     after_gather = body.split("all_gather_object")[1]
     lines = after_gather.splitlines()
-    indent = lambda line: len(line) - len(line.lstrip())
+
+    def indent(line):
+        return len(line) - len(line.lstrip())
+
     i_inc = next(i for i, line in enumerate(lines) if '_kp["consecutive_failures"] += 1' in line)
     i_main = next(i for i, line in enumerate(lines) if i > i_inc and line.strip() == "if is_main:")
     i_fatal = next(

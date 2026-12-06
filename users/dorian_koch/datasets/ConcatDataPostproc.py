@@ -1,21 +1,11 @@
 from __future__ import annotations
 
 import returnn.frontend as rf
-from returnn.datasets.basic import Dataset, DatasetSeq, TensorDict, init_dataset, convert_data_dims
-from returnn.datasets.cached2 import CachedDataset2
-import returnn.util.basic as util
-from returnn.util.basic import NumbersDict, load_json, OptionalNotImplementedError
+from returnn.datasets.basic import TensorDict
 import random
 import numpy
-import sys
-import math
-from returnn.log import log
-from decimal import Decimal
-from itertools import islice
 from typing import Any, Callable
 from collections.abc import Iterator, Sequence
-import torch
-from returnn.torch.frontend._backend import TorchBackend
 
 
 class ConcatDataPostproc(Callable[[Iterator[TensorDict]], Iterator[TensorDict]]):

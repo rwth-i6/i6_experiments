@@ -342,7 +342,7 @@ MUTANTS = {
     "no inner trim": (check_render, {"edge_trim": lambda wav, sr, **kw: (0, len(wav))}),
     "quotes cut off their sentence": (check_split, {"_SENT_END": __import__("re").compile(r"[.!?。！？；;…]+\\s*")}),
     "no length cap": (check_split, {"_split_long": lambda text, lang, max_chars: [text]}),
-    "turn lead kept": (check_render, {"edge_trim": lambda wav, sr, lead, trail, **kw: (0 if lead else 0, len(wav))}),
+    "turn lead kept": (check_render, {"edge_trim": lambda wav, sr, *, lead, trail, **kw: (0, core.edge_trim(wav, sr, lead=False, trail=trail, **kw)[1])}),
     "no levelling": (check_render, {"level_to": lambda wav, target, **kw: wav}),
     "pace ignored": (check_pace, {"_rank": lambda r: (False, r["err"])}),
     "one pause distribution": (check_gaps, {"DEFAULT_GAPS": {"*": [0.2, 0.4, -0.3, 0.6]}}),

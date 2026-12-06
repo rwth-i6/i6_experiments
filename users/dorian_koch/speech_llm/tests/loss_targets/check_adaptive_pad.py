@@ -6,6 +6,7 @@ sys.path.insert(0, "recipe/sisyphus")
 sys.path.insert(0, "recipe/speech_llm/full_duplex")
 os.environ.setdefault("CUDA_HOME", "/usr")
 import torch
+import torch.nn.functional as F
 from moshi_family.training.train_data_common import CeWeights, duplex_ce_loss, TEXT_PADDING_ID, TEXT_ROW
 
 fails = []
@@ -47,7 +48,6 @@ b_ = duplex_ce_loss(o, c, MASK, dep_q=DEP_Q, weights=W(text_pad_target_share=Non
 ck(torch.equal(a, b_), "text_pad_target_share=None is bit-identical to the fixed weight")
 
 # 2. with it set, EACH ROW's pad share hits the target regardless of its padding fraction
-import torch.nn.functional as F
 def row_pad_share(o, c, share, b):
     tl = o.text_logits[:, 0].reshape(-1, TCARD)
     ce = F.cross_entropy(tl, c[:, TEXT_ROW].reshape(-1), reduction="none").view(B, T)

@@ -75,7 +75,7 @@ def build(words):
     """State chain: [sil?] w1 [sil?] w2 ... [sil?]; returns labels, selfloop, skip-source per state, start/end sets."""
     lab, selfloop, is_sil, tok_first, tok_last = [], [], [], [], []
     toks = [("sil", SIL)]
-    for i, w in enumerate(words):
+    for w in words:
         toks += [("ph", p) for p in w]
         toks.append(("sil", SIL))
     for kind, lbl in toks:

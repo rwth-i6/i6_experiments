@@ -19,7 +19,7 @@ from speech_llm.full_duplex.sis_recipe.doriank.runs import (
     _apply_textstream_defaults,
     _policy_applies,
 )
-from speech_llm.full_duplex.sis_recipe.doriank.train_config import Loss, TextStream
+from speech_llm.full_duplex.sis_recipe.doriank.train_config import Loss, TextStream, merge_hparams
 
 fails = []
 
@@ -60,8 +60,6 @@ _, l2 = _apply_textstream_defaults(None, Loss(audio_other=0.02, text_pad=0.3, no
 ck(l2.norm == "count", "an explicit loss_norm is not overwritten")
 
 print("\nlowering: a POLICY_LATEST run must RENDER all four keys")
-from speech_llm.full_duplex.sis_recipe.doriank.train_config import merge_hparams
-
 t3, l3 = _apply_textstream_defaults(None, None, M)
 hp = merge_hparams(None, l3, None, None, t3, extra=None)
 for k, v in (("emit_epad", True), ("clamp_text_to_speech", True), ("onset_floor", True), ("loss_norm", "weight")):

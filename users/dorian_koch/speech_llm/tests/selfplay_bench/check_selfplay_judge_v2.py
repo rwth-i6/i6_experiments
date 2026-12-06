@@ -193,7 +193,7 @@ for mut in ("missing", 4.5, True, "5", 6, "empty"):
         d["coherence"]["score"] = mut
     bad.append((mut, json.dumps(d)))
 rej = 0
-for mut, raw in bad:
+for _mut, raw in bad:
     try:
         b.parse_judge_reply(raw)
     except ValueError:
@@ -207,7 +207,7 @@ def naive(raw):
 
 
 acc = 0
-for mut, raw in bad:
+for _mut, raw in bad:
     try:
         naive(raw)
         acc += 1

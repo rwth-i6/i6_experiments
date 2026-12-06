@@ -8,6 +8,7 @@ style diversity and avoid the "That would be …" monoculture.
 """
 
 from sisyphus import Job, Task, tk
+import contextlib
 import os
 import hashlib
 from .common import json_schema_format, vllm_gpu_mem_gb, vllm_server, write_progress
@@ -617,6 +618,9 @@ def make_dialogue_gen(
     _local_done = [0]
 
     def make_dialogue(example, seed_offset: int = 0):
+        """One example -> one output row. The template draw is seeded by the example uid; ``seed_offset`` only shifts
+        the LLM sampling seed (seed + attempt, up to 5 attempts). After 5 failed attempts the row has
+        ``"dialogue": None`` (``HfToDialogue.run`` filters and counts those)."""
         client = OpenAI(
             api_key=os.getenv("OPENAI_API_KEY", "nothing"),
             base_url=llm_url,
@@ -707,10 +711,8 @@ def make_dialogue_gen(
             }
         _local_done[0] += 1
         if work_dir and total and _local_done[0] % 10 == 0:
-            try:
+            with contextlib.suppress(Exception):
                 write_progress(_local_done[0], total, os.path.join(work_dir, f"progress_{os.getpid()}.json"))
-            except Exception:
-                pass
         return result
 
     return make_dialogue

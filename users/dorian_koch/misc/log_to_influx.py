@@ -39,8 +39,8 @@ def get_epoch_data(filename, epoch):
     else:
         try:
             epoch = int(epoch)
-        except ValueError:
-            raise ValueError('epoch must be "last" or int')
+        except ValueError as err:
+            raise ValueError('epoch must be "last" or int') from err
         epoch = min(epoch, last_epoch)
     progr = data[epoch]
     progr["epoch"] = epoch

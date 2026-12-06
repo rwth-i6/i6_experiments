@@ -27,7 +27,7 @@ from sisyphus import tk
 
 import returnn.frontend as rf
 
-__all__ = ["py", "import_albert_jobs", "report", "report_outputs"]
+__all__ = ["import_albert_jobs", "py", "report", "report_outputs"]
 __setup_root_prefix__ = "exp2026_09_16_fzj_dlm"
 
 # Albert's readable work trees. Many job dirs in the first are symlinks into

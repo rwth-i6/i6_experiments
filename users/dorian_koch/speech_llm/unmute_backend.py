@@ -135,7 +135,7 @@ def _moshi_worker(config: str, port: int, env: dict) -> subprocess.Popen:
         stderr=subprocess.STDOUT,
         text=True,
         bufsize=1,
-        preexec_fn=os.setsid if hasattr(os, "setsid") else None,
+        start_new_session=hasattr(os, "setsid"),
         env=env,
     )
 

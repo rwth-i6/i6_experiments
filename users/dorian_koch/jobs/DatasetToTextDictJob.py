@@ -57,7 +57,7 @@ class DatasetToTextDictJob(Job):
 
         dataset_dict = self.returnn_dataset
         dataset_dict = tree.map_structure(lambda x: x.get_path() if isinstance(x, tk.Path) else x, dataset_dict)
-        logging.debug("RETURNN dataset dict:", dataset_dict)
+        logging.debug("RETURNN dataset dict: %s", dataset_dict)
         assert isinstance(dataset_dict, dict)
         dataset = init_dataset(dataset_dict)
         dataset.init_seq_order(epoch=1)

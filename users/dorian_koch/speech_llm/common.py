@@ -109,7 +109,7 @@ def managed_subprocess_server(
         text=True,
         bufsize=1,
         universal_newlines=True,
-        preexec_fn=os.setsid if hasattr(os, "setsid") else None,
+        start_new_session=hasattr(os, "setsid"),
         cwd=cwd,
         env=full_env,
     )
@@ -843,7 +843,7 @@ def _launch_worker(k: int, n: int, cmd, env, worker_cwd: bool):
         f"[fan-out] worker {k}/{n} (CUDA_VISIBLE_DEVICES={env.get('CUDA_VISIBLE_DEVICES')}): {' '.join(cmd)}",
         flush=True,
     )
-    log = open(os.path.join(log_dir, "worker.log"), "w")
+    log = open(os.path.join(log_dir, "worker.log"), "w")  # noqa: SIM115 -- outlives this function (kept on the Popen)
     try:
         proc = subprocess.Popen(
             cmd, env=env, cwd=log_dir if worker_cwd else None, stdout=log, stderr=subprocess.STDOUT,

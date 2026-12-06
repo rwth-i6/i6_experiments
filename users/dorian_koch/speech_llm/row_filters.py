@@ -839,7 +839,7 @@ def flagged_word_spans(data_path: str, lexicon: str, categories, n_examples: int
             s["hits"] += len(hits)
             s["words_flagged"] += sum(len(idx) for _c, idx in hits)
             s["sec_flagged"] += sum(max(e for _s, e in h) - min(b for b, _e in h) for h in per[side])
-            for c, idx in hits:
+            for c, _idx in hits:
                 for cat in c:
                     s["per_category"][cat] = s["per_category"].get(cat, 0) + 1
             examples.append((i, r["id"], side, ws, hits))
