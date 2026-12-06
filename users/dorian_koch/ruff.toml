@@ -19,7 +19,8 @@ target-version = "py312"
 # Excluded: upstream snapshots we have not changed since importing them (the generated MRQA copy,
 # check_mrqa_faithful.py guards it; Haru's model and codec, BayLing's and
 # Lychee's runtimes, FLM-Audio) and other users' directories. Forked upstream code we change (the Moshi,
-# PersonaPlex and MoshiRAG stacks) is ours: linted, its old findings in the legacy list below.
+# PersonaPlex and MoshiRAG stacks) is ours and linted. No per-file legacy exemptions remain (2026-12-06):
+# a new file or a fixed one never gets a line below; the only per-file lines are policy (guards, teammate code).
 extend-exclude = [
     "**/haru/models/**",
     "**/haru/codec_triton/**",
@@ -57,67 +58,5 @@ max-statements = 80
 [lint.per-file-ignores]
 # Guards are linear scripts of numbered checks: no complexity limits there.
 "**/tests/**" = ["C901", "PLR0912", "PLR0915"]
-# Teammate code (Schmitt): not ours to restyle, so these rules are off there. dense_combiner.py is a RETURNN copy (below).
+# Teammate code (Schmitt): not ours to restyle, so these rules are off there.
 "**/full_duplex/model/schmitt/**" = ["C408", "C901", "RUF005", "RUF007", "RUF012", "RUF022", "RUF046", "RUF059"]
-# LEGACY: rules a file broke when the standard was adopted. Fix a file, then delete its line; phases
-# take the worst first. New files never get a line here.
-# E402 after a sys.path/env bootstrap that must run first (scripts, guards) is a per-line `# noqa: E402`, not a line here.
-"**/dorian_koch/e2026_09_16__fzj_dlm/fzj_dlm.py" = ["C901", "PLR0912", "PLR0915"]
-"**/dorian_koch/e2026_09_16__fzj_dlm/pseudo0h.py" = ["C901", "PLR0915"]
-"**/dorian_koch/jobs/ScliteToWerDistributionGraph.py" = ["PLR0915"]
-"**/dorian_koch/misc/automl.py" = ["C901", "PLR0912"]
-"**/dorian_koch/speech_llm/audex_speech_s2s.py" = ["C901"]
-"**/dorian_koch/speech_llm/broad_questions.py" = ["C901"]
-"**/dorian_koch/speech_llm/workers/tts/chatterbox_fast_mtl.py" = ["C901"]
-"**/dorian_koch/speech_llm/workers/tts/chatterbox_v2_inference.py" = ["C901", "PLR0915"]
-"**/dorian_koch/speech_llm/lib/clip_store.py" = ["C901", "PLR0912"]
-"**/dorian_koch/speech_llm/fisher_prep.py" = ["C901"]
-"**/dorian_koch/speech_llm/lib/inference_harness.py" = ["C901"]
-"**/dorian_koch/speech_llm/knowledge_benchmark.py" = ["PLR0915"]
-"**/dorian_koch/speech_llm/workers/tts/knowledge_voice_convert.py" = ["PLR0915"]
-"**/dorian_koch/speech_llm/workers/eval/mimi_aug_probe_worker.py" = ["C901", "PLR0915"]
-"**/dorian_koch/speech_llm/moshirag_qa_bench.py" = ["C901"]
-"**/dorian_koch/speech_llm/probe_listening.py" = ["C901"]
-"**/dorian_koch/speech_llm/workers/tts/qwen3_tts_fast.py" = ["C901"]
-"**/dorian_koch/speech_llm/rl_finetune.py" = ["C901", "PLR0915"]
-"**/dorian_koch/speech_llm/selfplay_bench.py" = ["C901"]
-"**/dorian_koch/speech_llm/train_metrics_plot.py" = ["C901"]
-"**/full_duplex/moshi_family/audex/finetune_launcher.py" = ["C901", "PLR0915"]
-"**/full_duplex/moshi_family/duplex/reply.py" = ["C901"]
-"**/full_duplex/moshi_family/haru/finetune_launcher.py" = ["C901", "PLR0915"]
-"**/full_duplex/moshi_family/corpora/knowledge_codes.py" = ["C901", "PLR0915"]
-"**/full_duplex/moshi_family/corpora/knowledge_concat.py" = ["C901"]
-"**/full_duplex/moshi_family/corpora/knowledge_voices.py" = ["PLR0915"]
-"**/full_duplex/moshi_family/training/moshi_train_data.py" = ["C901", "PLR0912", "PLR0915"]
-"**/full_duplex/moshi_family/moshirag_finetune_launcher.py" = ["C901", "PLR0915"]
-"**/full_duplex/moshi_family/personaplex/voice_reembed.py" = ["C901"]
-"**/full_duplex/moshi_family/ingest/podcast_slice_main.py" = ["C901", "PLR0912", "PLR0915"]
-"**/full_duplex/moshi_family/rl/rewards/judge_stats.py" = ["C901"]
-"**/full_duplex/moshi_family/rl/rewards/knowledge_reward.py" = ["C901", "PLR0912"]
-"**/full_duplex/moshi_family/rl/launcher.py" = ["C901", "PLR0912", "PLR0915"]
-"**/full_duplex/moshi_family/rl/rollouts/ppx_policy.py" = ["C901"]
-"**/full_duplex/moshi_family/rl/rollouts/ppx_selfplay.py" = ["C901", "PLR0915"]
-"**/full_duplex/moshi_family/rl/data/seamless_download_main.py" = ["C901"]
-"**/full_duplex/moshi_family/rl/data/seamless_encode_main.py" = ["C901"]
-"**/full_duplex/moshi_family/rl/rewards/selfplay_reward.py" = ["C901"]
-"**/full_duplex/moshi_family/rl/trainer.py" = ["C901", "PLR0912", "PLR0915"]
-"**/full_duplex/moshi_family/rl/v2/launcher_v2.py" = ["C901", "PLR0915"]
-"**/full_duplex/moshi_family/rl/v2/model.py" = ["C901"]
-"**/full_duplex/moshi_family/training/train_data_common.py" = ["C901", "PLR0912", "PLR0915"]
-"**/full_duplex/moshi_family/training/train_loop.py" = ["C901", "PLR0912", "PLR0915"]
-"**/full_duplex/rl_spec/native.py" = ["C901"]
-"**/full_duplex/rl_spec/rules.py" = ["C901"]
-"**/full_duplex/separation/benchmark_main.py" = ["PLR0915"]
-"**/full_duplex/sis_recipe/doriank/benchmarks.py" = ["PLR0915"]
-"**/full_duplex/sis_recipe/doriank/synthetic_train_data.py" = ["PLR0915"]
-"**/full_duplex/sis_recipe/doriank/tracks/persona/track_persona.py" = ["C901", "PLR0912"]
-"**/full_duplex/sis_recipe/doriank/tracks/rl/track_persona_rl_selfplay.py" = ["C901", "PLR0912"]
-"**/full_duplex/sis_recipe/doriank/training.py" = ["PLR0915"]
-"**/full_duplex/moshi_family/models/lm.py" = ["C901", "PLR0912", "PLR0915"]
-"**/full_duplex/moshi_family/moshirag/models/lm.py" = ["C901"]
-"**/full_duplex/moshi_family/moshirag/stt/stt.py" = ["C901", "PLR0912"]
-"**/full_duplex/moshi_family/run_inference.py" = ["C901", "PLR0912"]
-"**/full_duplex/moshi_family/utils/compile.py" = ["C901"]
-
-# E501 LEGACY (shrinks only): files still over 120 columns (all others wrapped 2026-12-06). Fix a file's long lines,
-# then delete its line; new files never get one.
