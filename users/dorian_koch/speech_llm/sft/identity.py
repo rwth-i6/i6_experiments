@@ -55,6 +55,47 @@ OPERATOR_STYLES = [
 ]
 
 
+#: the writer version (``sft_dialogues.WRITER_VERSION``) from which a ``custom`` seed is given its assistant's name and
+#: operator (:func:`with_seed_identity`) and the dialogue must use them; before, the writer invented both within a
+#: drawn shape and ``checks.identity.IdentityCap`` limited repeats (a review rewrite could rename past the cap)
+SEED_IDENTITY_FROM = 17
+
+
+def with_seed_identity(seed: dict) -> dict:
+    """A ``custom`` seed with ``assistant_name`` (the cast's assistant's given name; a loaded or product name, or a
+    one-character Chinese name (no word boundary to check its use by), is redrawn from the same pool and becomes the
+    cast's assistant too, so the cast-name check accepts it) and ``assistant_operator`` (a family name of the system
+    prompt's language + a trade word), deterministic in the seed id; other seeds unchanged (a copy, never mutated)."""
+    from ..lib.sft_names import draw_person
+    from .checks.identity import _LOADED_NAME, _PRODUCT_NAME
+
+    if seed.get("identity") != "custom" or "cast" not in seed:
+        return seed
+    rng = random.Random(f"{seed['id']}/assistant_identity")
+    a, taken = seed["cast"]["assistant"], {p["given"] for p in seed["cast"].values()}
+    person = a
+    for _ in range(50):
+        name = person["given"]
+        if not (_LOADED_NAME.search(name) or _PRODUCT_NAME.search(name) or FOREIGN_AI.search(name)
+                or (seed["lang"] == "zh" and len(name) < 2)):  # fmt: skip
+            break
+        person = draw_person(seed["lang"], a["gender"], rng, taken)
+    else:
+        raise RuntimeError(f"{seed['id']}: no usable assistant name in 50 draws")
+    pl = seed["prompt_lang"]
+    family = draw_person(pl, "male", rng)["family"]
+    trades = {  # the operator's trade word, in the system prompt's language
+        "en": ["Services", "Solutions", "Partners", "Group", "Consulting"],
+        "de": ["Service", "Beratung", "Gruppe", "Partner", "Dienste"],
+        "ru": ["Сервис", "Консалтинг", "Групп", "Партнёры", "Решения"],
+        "zh": ["服务", "咨询", "集团", "科技", "顾问"],
+    }
+    trade = rng.choice(trades[pl])
+    op = f"{family}氏{trade}" if pl == "zh" else f"{family} {trade}"
+    cast = {**seed["cast"], "assistant": {**a, **{k: person[k] for k in ("given", "family", "full")}}}
+    return {**seed, "cast": cast, "assistant_name": name, "assistant_operator": op}
+
+
 def draw_name_shape(prompt_lang: str, rng: random.Random) -> dict:
     """A seed's name shape (``NAME_INITIALS`` by the system prompt's script, ``NAME_STYLES``, ``OPERATOR_STYLES``)."""
     script = "zh" if prompt_lang == "zh" else "cyrillic" if prompt_lang == "ru" else "latin"

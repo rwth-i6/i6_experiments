@@ -126,7 +126,14 @@ def _identity_lines(seed: dict) -> str:
         'as neutral and made up, not a stock tech name. "assistant_name" is that name and '
         '"assistant_operator" that operator, as the prompt writes them.',
     }[form]
-    if form == "custom" and seed.get("name_shape"):
+    if form == "custom" and seed.get(
+        "assistant_name"
+    ):  # writer v17 on: the seed names it (identity.SEED_IDENTITY_FROM)
+        n, op = seed["assistant_name"], seed["assistant_operator"]
+        out = (f'- It gives the assistant the name "{n}" and says it is run by "{op}" (the business\'s or '
+               f"organisation's own assistant, or that company's product), both written exactly so. "
+               f'"assistant_name" is "{n}" and "assistant_operator" is "{op}".')  # fmt: skip
+    elif form == "custom" and seed.get("name_shape"):
         out += _shape_text(seed["name_shape"])
     if seed["lang"] != "en":  # a non-English user: the prompt says the language (English needs no line)
         out += (f"\n- It says, in one sentence of your own wording, that the assistant speaks "

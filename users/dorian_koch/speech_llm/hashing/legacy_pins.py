@@ -364,6 +364,21 @@ LEGACY_PINS = {
             """.split()
         ),
     ),
+    ("VerifyBroadQuestions", "max_llm_fail_share", None): (
+        "a failed LLM call counts as an ordinary drop and no failure rate is checked; a new set counts them apart and "
+        "raises above common.LLM_FAIL_GATE (the default)",
+        frozenset({"FBzh3yME3FV9", "LWnk74m3TAaU", "ZGsBCWiY15hO", "mLgmG9oVb0QS"}),
+    ),
+    ("InstructPromptPrep", "max_llm_fail_share", None): (
+        "a failed LLM call counts as an ordinary drop and no failure rate is checked; a new set counts them apart and "
+        "raises above common.LLM_FAIL_GATE (the default)",
+        frozenset({"r35k7453podW"}),
+    ),
+    ("InstructThreadPrep", "max_llm_fail_share", None): (
+        "a failed LLM call counts as an ordinary drop and no failure rate is checked; a new set counts them apart and "
+        "raises above common.LLM_FAIL_GATE (the default)",
+        frozenset({"qT7Hmtu2LP6v"}),
+    ),
 }
 
 

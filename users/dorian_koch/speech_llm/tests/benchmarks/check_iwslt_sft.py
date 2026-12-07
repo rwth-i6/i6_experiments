@@ -235,13 +235,16 @@ def check_rl_probe(dirs):
     from speech_llm.full_duplex.iwslt import sft as S
     from speech_llm.full_duplex.iwslt import sft_jobs as J
     from speech_llm.full_duplex.rl_spec.iwslt import iwslt_if_tasks
+    from speech_llm.full_duplex.rl_spec.policy import RL2_POLICY_LATEST
 
     rp = J.RL_PROBE
     cols = _cols(dirs)
-    for task, names in rp["tables"].items():
+    # both probe splits (row: the finished Haru arm; recording: RL2_POLICY_2026_12_07) hold out the same probe rows
+    for task, names, by_rec in [(t, n, b) for t, n in rp["tables"].items() for b in (False, True)]:
         spec = SimpleNamespace(task=task, datasets=[dirs[n] for n in names], split="train",
                                tgt_langs=tuple(rp["langs"][task]), n_probe=rp["n_probe"], seed=rp["seed"],
-                               min_audio_s=rp["min_s"], max_audio_s=rp["max_s"], instructions={})  # fmt: skip
+                               min_audio_s=rp["min_s"], max_audio_s=rp["max_s"], instructions={},
+                               probe_by_recording=by_rec)  # fmt: skip
         src = IwsltItemSource(spec, sr=16000, log=lambda *a: None)
         want = {r for lang in spec.tgt_langs for r in src.probe[lang]}
         got = S.rl_probe_rows([cols[n] for n in names], task, spec.tgt_langs, n_probe=rp["n_probe"], seed=rp["seed"],
@@ -252,7 +255,7 @@ def check_rl_probe(dirs):
     data = {"asr": ("c", "e"), "s2tt": ("c", "e"), "sqa": ("l",), "qe": ("c", "e")}
     words = {"asr": {"en": ("x",)}, "s2tt": {f"{lg}:en": ("x",) for lg in LANGS}, "sqa": {"en": ("x",)},
              "qe": {f"{lg}:en": ("{a}{b}",) for lg in LANGS}}  # fmt: skip
-    for t in iwslt_if_tasks(data, words):
+    for t in iwslt_if_tasks(data, words, policy=RL2_POLICY_LATEST):
         s = t.source
         task = s.task
         assert (s.n_probe, s.seed, s.min_audio_s, s.max_audio_s) == (
@@ -269,7 +272,7 @@ def build(dirs, shards, cols=None):
     from speech_llm.full_duplex.iwslt import sft_jobs as J
     from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl.track_rl_iwslt import iwslt_instructions
 
-    cfg = {"seed": 0, "wordings": iwslt_instructions(), "rl_probe": J.RL_PROBE, "shards": shards,
+    cfg = {"seed": 0, "wordings": iwslt_instructions(qe_spoken=False), "rl_probe": J.RL_PROBE, "shards": shards,
            "qe_bracket_share": 0.3}  # fmt: skip
     return J.build_items(cfg, cols or _cols(dirs), J.librisqa_transcripts(dirs["join"]), fake_llm)
 

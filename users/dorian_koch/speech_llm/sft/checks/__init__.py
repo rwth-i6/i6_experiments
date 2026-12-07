@@ -12,9 +12,10 @@ from .text import _SP_FRAMING, _SP_MARKUP, _garbled, _pinyin_name, _script_ok, _
 from .tutor import _LEVEL_SAID, _tutor_problem
 
 
-def validate(obj: dict, seed: dict) -> str | None:
+def validate(obj: dict, seed: dict, version: int | None = None) -> str | None:
     """Why the writer's ``obj`` is unusable for ``seed`` (None = fine). The checks run in a fixed order: the first that
-    fails names the reason."""
+    fails names the reason. ``version``: the writer's (``sft_dialogues.WRITER_VERSION``), for rules that changed with
+    it; None = the newest rules."""
     if _unencodable(obj):
         return "unencodable text (lone surrogate)"
     turns, sp = obj.get("turns") or [], (obj.get("system_prompt") or "").strip()
@@ -24,7 +25,7 @@ def validate(obj: dict, seed: dict) -> str | None:
         or _policy_problem(turns, seed)
         or _text_problem(obj, sp, turns, seed)
         or _cuts_problem(sp, turns, seed)
-        or _user_facts_problem(obj, seed)
+        or _user_facts_problem(obj, seed, version)
         or _cast_name_problem(sp, turns, seed)
     )
 

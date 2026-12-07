@@ -10,6 +10,7 @@ import time
 from ..workers.tts.chatterbox_v2_core import CUT
 from .checks import validate
 from .checks.identity import IdentityCap
+from .identity import SEED_IDENTITY_FROM, with_seed_identity
 from .checks.text import _utf8_safe
 from .prompt import REVIEW_SCHEMA, WRITER_SCHEMA, review_text, writer_messages
 from .repair import repair
@@ -17,7 +18,8 @@ from .repair import repair
 
 def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float, max_tries: int,
                     workers: int = 64, max_tokens: int = 12288, review: int = 0, identities: IdentityCap | None = None,
-                    ticks: str | None = None) -> tuple[list[dict], dict]:  # fmt: skip
+                    ticks: str | None = None,
+                    writer_version: int | None = None) -> tuple[list[dict], dict]:  # fmt: skip
     """Write one dialogue per seed with the model served at ``url``: each attempt is repaired and checked, a rejected
     one is retried with the reason as feedback, a kept one optionally reviewed.
 
@@ -27,8 +29,11 @@ def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float,
     :param review: review passes over a kept dialogue (``prompt.REVIEW_TEXT``): a reviewed version that passes the
         checks replaces it, else the previous one stays; a pass that lists no problem and no unsourced claim ends the
         loop (round 7: one pass took the judge from 13 to 19 of 48).
-    :param identities: the invented-name counter (default: one over these seeds; a job's shards share one).
+    :param identities: the invented-name counter (default: one over these seeds; a job's shards share one); used
+        only before ``identity.SEED_IDENTITY_FROM``, from which the seed names a custom assistant.
     :param ticks: the progress file ticked once per seed.
+    :param writer_version: the job's ``sft_dialogues.WRITER_VERSION``, for the repair and check rules that changed with
+        it (``repair``, ``validate``); None = the newest rules.
     :return: the rows (``SftWriteDialogues``' columns) and the stats (kept, dropped, rejection reasons with examples,
         review counts).
     """
@@ -40,6 +45,9 @@ def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float,
 
     client = OpenAI(api_key=os.getenv("OPENAI_API_KEY", "nothing"), base_url=url, timeout=1800)
     identities = identities if identities is not None else IdentityCap(seeds=len(seeds))
+    seed_named = writer_version is None or writer_version >= SEED_IDENTITY_FROM
+    if seed_named:  # the seed names a custom assistant: no invented names to cap
+        seeds = [with_seed_identity(s) for s in seeds]
     # the thinking / until-clean keys: constants now, kept so a re-run writes the stats it wrote before
     stats = {"seeds": len(seeds), "kept": 0, "dropped_after_tries": 0, "reasons": {}, "examples": {},
              "thinking": False, "reasoning_effort": None, "traces": [], "reasons_by_scenario": {},
@@ -50,7 +58,7 @@ def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float,
         """Review rounds until one finds nothing; the last version that passed the checks is kept either way."""
         rv = stats["review"]
         for k in range(review):
-            obj, clean = _review_once(client, model, max_tokens, rv, seed, obj)
+            obj, clean = _review_once(client, model, max_tokens, rv, seed, obj, writer_version)
             if clean:
                 rv["clean_after"][k + 1] = rv["clean_after"].get(k + 1, 0) + 1
                 return obj
@@ -65,8 +73,8 @@ def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float,
                 r = client.chat.completions.create(model=model, messages=msgs, temperature=temperature,
                                                    max_tokens=max_tokens, seed=k, extra_body=_writer_body(),
                                                    **json_schema_format(WRITER_SCHEMA, "dialogue"))  # fmt: skip
-                obj = repair(json.loads(r.choices[0].message.content), seed)
-                why = validate(obj, seed) or identities.take(obj, seed)
+                obj = repair(json.loads(r.choices[0].message.content), seed, writer_version)
+                why = validate(obj, seed, writer_version) or (None if seed_named else identities.take(obj, seed))
             except Exception as e:  # malformed output or a request error: retried like a failed check
                 obj, why = None, f"error: {type(e).__name__}"
             if why is None:
@@ -78,9 +86,9 @@ def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float,
                 msgs = [
                     *writer_messages(seed),
                     {"role": "assistant", "content": json.dumps(safe, ensure_ascii=False)},
-                    {"role": "user", "content": f"This was rejected by the checks: {why}{_retry_hint(why, safe)}. "
-                                                f"Write the whole conversation again, fixing that and keeping every "
-                                                f"other rule."},
+                    {"role": "user", "content": f"This was rejected by the checks: {why}"
+                                                f"{_retry_hint(why, safe, seed)}. Write the whole conversation again, "
+                                                f"fixing that and keeping every other rule."},
                 ]  # fmt: skip
             _note_rejection(stats, seed, why, obj)
             last = why
@@ -130,9 +138,15 @@ def _writer_body() -> dict:
     return {"chat_template_kwargs": {"enable_thinking": False}}
 
 
-def _retry_hint(why: str, obj: dict) -> str:
+def _retry_hint(why: str, obj: dict, seed: dict | None = None) -> str:
     """The rejected name or operator, named in the feedback (trial 2, v13: told only that the name was loaded, the
-    writer picked the same Chinese name again in most retries; 44% kept in Chinese)."""
+    writer picked the same Chinese name again in most retries; 44% kept in Chinese). A seed that names the assistant
+    (writer v17 on): the names to use, whatever the identity check said."""
+    if (seed or {}).get("assistant_name") and ("assistant name" in why or "operator" in why):
+        return (
+            f' (write the name exactly as "{seed["assistant_name"]}" and the operator exactly as '
+            f'"{seed["assistant_operator"]}", in the system prompt and in the two fields)'
+        )
     if "invented assistant name" in why or "invented operator" in why or "frequent invented" in why:
         return (
             f" (it used the name {obj.get('assistant_name')!r} and the operator {obj.get('assistant_operator')!r}: "
@@ -141,7 +155,8 @@ def _retry_hint(why: str, obj: dict) -> str:
     return ""
 
 
-def _review_once(client, model: str, max_tokens: int, rv: dict, seed: dict, obj: dict) -> tuple[dict, bool]:
+def _review_once(client, model: str, max_tokens: int, rv: dict, seed: dict, obj: dict,
+                 writer_version: int | None = None) -> tuple[dict, bool]:  # fmt: skip
     """One review pass (``prompt.REVIEW_TEXT``) over a kept dialogue: ``(the reviewed version if it passes the checks,
     else obj; clean = no problem and no unsourced claim)``; counts into ``rv`` (``stats["review"]``)."""
     from ..common import json_schema_format
@@ -155,8 +170,8 @@ def _review_once(client, model: str, max_tokens: int, rv: dict, seed: dict, obj:
         new = json.loads(r.choices[0].message.content)
         problems = new.pop("problems", [])
         claims = new.pop("claims", [])
-        new = repair(new, seed)
-        why = validate(new, seed)
+        new = repair(new, seed, writer_version)
+        why = validate(new, seed, writer_version)
     except Exception as e:
         new, problems, why = None, [], f"error: {type(e).__name__}"
     if why is not None:

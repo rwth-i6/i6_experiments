@@ -133,6 +133,11 @@ def _identity_problem(obj: dict, seed: dict) -> str | None:
         if len(sp) - len(g) > (120 if _CJK.search(g) else 320):
             return "more than a sentence added to the general system prompt"
     if form == "custom":
+        if seed.get("assistant_name") and (
+            name != seed["assistant_name"]
+            or (obj.get("assistant_operator") or "").strip() != seed["assistant_operator"]
+        ):  # writer v17 on: the seed's name and operator (identity.with_seed_identity), a review rewrite too
+            return "the assistant name or operator differs from the seed's"
         if not name or name not in sp:
             return "the invented assistant name is not in the system prompt"
         op = (obj.get("assistant_operator") or "").strip()
@@ -142,6 +147,8 @@ def _identity_problem(obj: dict, seed: dict) -> str | None:
             return "the invented operator is not in the system prompt"
         if any(t["speaker"] == "assistant" and _PRODUCT_NAME.search(t["text"]) for t in turns):
             return "the assistant uses a name its prompt did not give"
+        if seed.get("assistant_name") and not _CJK.search(name):  # a seed-named person's name: a whole word only
+            return _name_problem(sp, turns, re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.I))
         return _name_problem(sp, turns, re.compile(re.escape(name), re.I))
     if form == "haru" and not _PRODUCT_NAME.search(sp):
         return "the system prompt does not name the assistant"

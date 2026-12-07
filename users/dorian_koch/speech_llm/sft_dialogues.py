@@ -182,7 +182,7 @@ class SftWriteDialogues(Job):
             def one(seeds, workers):
                 return write_dialogues(seeds, url, self.model, self.temperature, self.max_tries, workers=workers,
                                        max_tokens=self.max_tokens, review=self.review, identities=identities,
-                                       ticks=ticks)  # fmt: skip
+                                       ticks=ticks, writer_version=self.writer_version)  # fmt: skip
 
             res = write_groups(lists, one, self.workers)
         for (rows, stats), hf, st in zip(res, self.out_hfs, self.out_stats_parts):

@@ -62,6 +62,11 @@ __all__ = [
 
 #: bump when the voice-text prompt or its checks change
 VOICE_TEXTS_VERSION = 1
+#: bump when ``SftShardStats``' numbers change (hashed from 2 on: the jobs before keep their hash)
+SHARD_STATS_VERSION = 1
+#: the shard-stats version from which a dialogue also counts all its segments (``segments_all``): the report's
+#: ``script_bad`` / ``redone`` shares count over every segment, ``segments`` holds only the ASR-scored ones
+ALL_SEGMENTS_FROM = 2
 #: columns the TTS carries through from the cast dialogues (``id`` is the TTS's own)
 #: host memory of a TTS job (GB; not hashed): the trial's grouped jobs peaked at 31.7 GB (de) and OOM-killed at 32 GB
 #: (en) while the annotators took a whole chunk's clips in one call; with the calls sliced
@@ -680,9 +685,9 @@ def _digest(x: str) -> str:
     return hashlib.sha1(x.encode("utf-8")).hexdigest()[:16]
 
 
-def dialogue_stats(row: dict, max_err: dict) -> tuple[dict, list[str]]:
+def dialogue_stats(row: dict, max_err: dict, version: int = SHARD_STATS_VERSION) -> tuple[dict, list[str]]:
     """One spoken dialogue's numbers and its hard problems. ``row``: a TTS output row with ``tracks`` ``{speaker:
-    float array}`` and ``sr`` (decoded) and the kept columns."""
+    float array}`` and ``sr`` (decoded) and the kept columns; ``version``: :data:`SHARD_STATS_VERSION`."""
     import numpy as np
 
     sid, problems = row.get("sft_id"), []
@@ -731,7 +736,8 @@ def dialogue_stats(row: dict, max_err: dict) -> tuple[dict, list[str]]:
         redone += (segs["attempts"][k] or 1) > 1
     texts = [_norm_text(t) for t in turns.get("text", [])]
     first_user = next((t for t, sp in zip(texts, turns.get("speaker", [])) if sp == "user"), "")
-    return {
+    extra = {"segments_all": len(segs.get("lang", []))} if version >= ALL_SEGMENTS_FROM else {}
+    return {**extra,
         "sft_id": sid, "dur": round(dur, 2), "turns": n, "interrupted": int(sum(turns.get("interrupted") or [])),
         "silent_turns": int(silent), "empty_turns": empty, "segments": len(errs), "over": int(over),
         "redone": int(redone), "err_mean": round(float(np.mean(errs)), 4) if errs else None,
@@ -759,7 +765,7 @@ def _tts_rows(path: str):
 
 
 def shard_stats(cell: dict, seed_ids: list[str], write_stats: dict, cast_rows: list[dict], tts_rows,
-                max_err: dict) -> tuple[dict, list[str]]:  # fmt: skip
+                max_err: dict, version: int = SHARD_STATS_VERSION) -> tuple[dict, list[str]]:  # fmt: skip
     """One shard's numbers (``dialogues``: per dialogue, :func:`dialogue_stats`) and its hard problems: a dialogue
     of another cell, ids that do not match from seeds to cast to speech, broken audio."""
     problems = []
@@ -773,7 +779,7 @@ def shard_stats(cell: dict, seed_ids: list[str], write_stats: dict, cast_rows: l
         problems.append(f"dialogues of another cell: {wrong[:5]}")
     dialogues = []
     for r in tts_rows:
-        st, pr = dialogue_stats(r, max_err)
+        st, pr = dialogue_stats(r, max_err, version)
         dialogues.append(st)
         problems += pr
     tts_ids = [d["sft_id"] for d in dialogues]
@@ -793,8 +799,16 @@ class SftShardStats(Job):
                  max_err: dict):  # fmt: skip
         self.cell, self.seeds, self.write_stats, self.cast, self.tts = cell, seeds, write_stats, cast, tts
         self.max_err = max_err
+        self.stats_version = SHARD_STATS_VERSION  # the version this job hashed with (``hash``)
         self.out_stats = self.output_path("stats.json")
         self.rqmt = {"cpu": 2, "mem": 8, "time": 1}
+
+    @classmethod
+    def hash(cls, parsed_args):
+        d = dict(parsed_args)
+        if SHARD_STATS_VERSION != 1:  # absent at 1: the jobs before the first bump keep their hash
+            d["stats_version"] = SHARD_STATS_VERSION
+        return super().hash(d)
 
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
@@ -807,7 +821,8 @@ class SftShardStats(Job):
         cast = list(load_from_disk(self.cast.get()).select_columns(["id", "scenario", "lang"]))
         with open(self.write_stats.get()) as f:
             write_stats = json.load(f)
-        st, problems = shard_stats(self.cell, seed_ids, write_stats, cast, _tts_rows(self.tts.get()), self.max_err)
+        st, problems = shard_stats(self.cell, seed_ids, write_stats, cast, _tts_rows(self.tts.get()), self.max_err,
+                                   getattr(self, "stats_version", 1))  # fmt: skip
         st["problems"] = problems
         with open(self.out_stats.get(), "w", encoding="utf-8") as f:
             json.dump(st, f, ensure_ascii=False, indent=1)
@@ -829,6 +844,8 @@ def _cell_row(lg: str, c: dict) -> dict:
     """One cell's report numbers from its summed shard stats ``c`` (``d``: its dialogues)."""
     d = c["d"]
     segs = sum(x["segments"] for x in d) or 1
+    # script_bad / redone count every segment: over all of them where the shard stats have the count (version 2)
+    all_segs = (sum(x["segments_all"] for x in d) or 1) if all("segments_all" in x for x in d) else segs
     tot_s = sum(sum(x["lang_s"].values()) for x in d) or 1e-9
     single = [x for x in d if x["policy"] in ("same", "cross")]
     own = sum(x["lang_s"].get(lg, 0.0) for x in single) / (sum(sum(x["lang_s"].values()) for x in single) or 1e-9)
@@ -842,8 +859,9 @@ def _cell_row(lg: str, c: dict) -> dict:
         "interrupted_per_dialogue": round(sum(x["interrupted"] for x in d) / max(1, len(d)), 2),
         "cer_mean": round(sum(errs) / len(errs), 4) if errs else None,
         "cer_p90_dialogue_max": _q([x["err_max"] for x in d if x["err_max"] is not None], 0.9),
-        "over": round(sum(x["over"] for x in d) / segs, 4), "redone": round(sum(x["redone"] for x in d) / segs, 4),
-        "script_bad": round(sum(x["script_bad"] for x in d) / segs, 4),
+        "over": round(sum(x["over"] for x in d) / segs, 4),
+        "redone": round(sum(x["redone"] for x in d) / all_segs, 4),
+        "script_bad": round(sum(x["script_bad"] for x in d) / all_segs, 4),
         "silent_turns": sum(x["silent_turns"] for x in d), "empty_turns": sum(x["empty_turns"] for x in d),
         "own_lang_share": round(own, 3) if single else None,
         "timbre_share": round(sum(x["timbre_s"] for x in d) / tot_s, 3),

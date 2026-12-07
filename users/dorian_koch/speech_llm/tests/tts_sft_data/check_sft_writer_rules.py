@@ -966,7 +966,9 @@ def check_retry_feedback() -> list[str]:
     real = openai.OpenAI
     openai.OpenAI = _Client
     try:
-        _, stats = wr.write_dialogues([seed], "http://stand-in", "m", 0.8, max_tries=2, workers=1)
+        # invented names exist only before identity.SEED_IDENTITY_FROM (from it the seed names the assistant)
+        _, stats = wr.write_dialogues([seed], "http://stand-in", "m", 0.8, max_tries=2, workers=1,
+                                      writer_version=ident.SEED_IDENTITY_FROM - 1)  # fmt: skip
     finally:
         openai.OpenAI = real
     bad = []
@@ -1077,7 +1079,7 @@ MUTANTS = {
         {"OPERATOR_STEM_CAP": 99, "operator_stem": lambda op: op},
     ),
     "names uncapped": (check_language_and_identity, c_identity, {"OPERATOR_STEM_CAP": 99, "OPERATOR_STEM_SHARE": 0.0}),
-    "vague retry feedback": (check_retry_feedback, wr, {"_retry_hint": lambda why, obj: ""}),
+    "vague retry feedback": (check_retry_feedback, wr, {"_retry_hint": lambda why, obj, seed=None: ""}),
     "romanized loaded names allowed": (
         check_language_and_identity,
         c_identity,

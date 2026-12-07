@@ -18,7 +18,9 @@ hash, renaming an arm re-hashes (= re-runs) all of its read-outs. Each class's `
 So no existing job moves, and every new job of these classes -- whichever track, family or call site declares it --
 is invariant under renaming its runs. Output ROWS still carry the labels the first declaration passed (two
 declarations that differ only in labels, a swap of two runs' labels included, are now ONE job; :func:`label_collisions`
-lists them).
+lists them). :func:`check_graph`, the recipe config's last step, refuses such a collision and a declaration whose
+``{label: path}`` disagrees with the mapping its existing job dir was written with (its ``info`` file): a label that
+now names another run would read that run's rows.
 
 Guard: ``tests/graph_hashing/check_label_free_hash.py`` (renames real arms in the real graph: no hash may move).
 """
@@ -26,6 +28,7 @@ Guard: ``tests/graph_hashing/check_label_free_hash.py`` (renames real arms in th
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any, Callable
 
 from .label_hash_legacy import LEGACY_LABEL_HASHED
@@ -120,6 +123,54 @@ def label_collisions() -> list:
     """``[(class, hash, first labels, later labels)]``: declarations that differ only in labels (one job); each
     labels entry ends with that declaration's label-keyed hash."""
     return list(_COLLISIONS)
+
+
+_WORK_REL = re.compile(r"(?:^|/)work/(.*)$")
+_INFO_PATH = re.compile(r"'([^']*)': <Path ([^>]*)>")
+
+
+def _path_key(p: str) -> str:
+    """A path relative to the work dir (a worktree view and the main setup name one job the same way)."""
+    m = _WORK_REL.search(p)
+    return m.group(1) if m else p
+
+
+def on_disk_mismatches(job, info_text: str) -> list:
+    """``[(parameter, label, declared path, on-disk path)]``: labels of ``job``'s ``{label: path}`` parameters that its
+    job dir's ``info`` (``info_text``) maps to another path. A label the dir does not know (a renamed run) is fine."""
+    from sisyphus import tk
+
+    disk = {}
+    for line in info_text.splitlines():
+        if line.startswith("PARAMETER: "):
+            key, _, value = line[len("PARAMETER: ") :].partition(": ")
+            disk[key] = {lab: _path_key(p) for lab, p in _INFO_PATH.findall(value)}
+    out = []
+    for key, value in sorted(job._sis_kwargs.items()):
+        if not isinstance(value, dict) or key not in disk:
+            continue
+        for lab, p in sorted(value.items()):
+            if isinstance(p, tk.AbstractPath) and lab in disk[key] and disk[key][lab] != _path_key(p.get_path()):
+                out.append((key, lab, _path_key(p.get_path()), disk[key][lab]))
+    return out
+
+
+def check_graph(jobs=None) -> None:
+    """Raise on a label collision in this config or a label-free job whose existing dir maps a declared label to
+    another path (module docstring). ``jobs``: default the Sisyphus graph's."""
+    import os
+
+    from sisyphus import graph
+
+    bad = [f"{c}.{h}: declared with {a} and {b}" for c, h, a, b in label_collisions()]
+    for job in graph.graph.jobs() if jobs is None else jobs:
+        info = job._sis_path("info")
+        if job_is_label_free(job) and os.path.isfile(info):
+            with open(info, encoding="utf-8", errors="replace") as f:
+                bad += [f"{job._sis_id()}: {k}[{lab!r}] is {d}, its job dir has {o}"
+                        for k, lab, d, o in on_disk_mismatches(job, f.read())]  # fmt: skip
+    if bad:
+        raise RuntimeError(f"{len(bad)} label-free job(s) would read another run's rows under a label: {bad[:5]}")
 
 
 def job_is_label_free(job) -> bool:

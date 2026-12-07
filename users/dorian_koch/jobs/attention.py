@@ -45,7 +45,10 @@ class PlotAttentionWeightsJobV2(Job):
         vmax: Optional[Union[Dict, int, float]] = 1.0,
         scale: float = 1.0,
         ref_alignment_is_positional_alignment: Optional[bool] = None,
+        cog_removes_ctc_line_only: bool = True,
     ):
+        """``cog_removes_ctc_line_only``: the centre-of-gravity plot removes the CTC alignment's line only when one was
+        drawn; False: it always removes the last line (another one without CTC; the plots made before 2026-12-07)."""
         assert target_blank_idx is None or (seg_lens_hdf is not None and seg_starts_hdf is not None)
         self.seg_lens_hdf = seg_lens_hdf
         self.seg_starts_hdf = seg_starts_hdf
@@ -81,6 +84,7 @@ class PlotAttentionWeightsJobV2(Job):
         self.out_plot_w_ctc_dir = self.output_path("plots_w_ctc", True)
 
         self.plot_w_cog = plot_w_cog
+        self.cog_removes_ctc_line_only = cog_removes_ctc_line_only
         if plot_w_cog:
             self.out_plot_w_cog_dir = self.output_path("plots_w_cog", True)
         self.out_plot_path = MultiOutputPath(self, "plots/plots.$(TASK)", self.out_plot_dir)
@@ -513,9 +517,8 @@ class PlotAttentionWeightsJobV2(Job):
         # plot center of gravity
         if self.plot_w_cog:
             for ax, att_weights in zip(axes, att_weights_list):
-                # removes the ctc alignment line; without one it removes another line (kept: finished plots depend
-                # on it, e.g. the denoising-LM setup's cog plots without ctc)
-                ax.lines[-1].remove()
+                if ctc_alignment is not None or not getattr(self, "cog_removes_ctc_line_only", False):
+                    ax.lines[-1].remove()  # the CTC alignment's line (legacy: the last line, whichever it is)
                 self.plot_center_of_gravity(ax, att_weights)
             filename = os.path.join(self.out_plot_w_cog_dir.get_path(), "plot.%s" % seq_tag.replace("/", "_"))
             plt.savefig(filename + ".png")
@@ -525,7 +528,7 @@ class PlotAttentionWeightsJobV2(Job):
         """Plot each sequence's attention weights (stacked with ``other_att_weights``) as png + pdf.
 
         Also with the CTC alignment and the centre of gravity overlaid, when set;
-        ``plot_w_cog`` removes the last drawn line, so it assumes the CTC alignment was plotted.
+        ``plot_w_cog`` replaces the CTC alignment's line (``cog_removes_ctc_line_only``).
         A sequence without a reference alignment gets all zeros with blank 0 (that sequence only).
         """
         # load data from hdfs
@@ -640,6 +643,7 @@ class PlotAttentionWeightsJobV2(Job):
 
     @classmethod
     def hash(cls, kwargs: Dict[str, Any]):
+        """Arguments at their old defaults are left out, so jobs from before each argument keep their hash."""
         d = copy.deepcopy(kwargs)
 
         if d["center_positions_hdf"] is None:
@@ -648,6 +652,11 @@ class PlotAttentionWeightsJobV2(Job):
             d.pop("ctc_alignment_hdf")
         if d["ref_alignment_json_vocab_path"] is None:
             d.pop("ref_alignment_json_vocab_path")
+        # hashed only where it changes a plot (cog without ctc): every other job keeps its hash; an old cog plot
+        # without ctc keeps it only with cog_removes_ctc_line_only=False (redeclared at the default: a new job)
+        fix = d.pop("cog_removes_ctc_line_only", True)
+        if fix and d["plot_w_cog"] and d.get("ctc_alignment_hdf") is None:
+            d["cog_removes_ctc_line_only"] = True
         if d["plot_w_cog"] is True:
             d.pop("plot_w_cog")
         if d["titles"] is None:

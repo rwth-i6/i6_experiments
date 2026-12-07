@@ -10,6 +10,7 @@ import socket
 import random
 import getpass
 from contextlib import ExitStack, contextmanager
+from typing import ClassVar
 
 from .workers.worker_io import write_progress  # the workers' marker writer (no sisyphus import)
 
@@ -181,16 +182,27 @@ def vllm_gpu_mem_gb(hf_model: str, default: int = 0) -> int:
     return max(int(default), VLLM_MIN_GPU_MEM_GB.get(hf_model, 0))
 
 
+#: the share of rows whose LLM call failed (3 tries each) above which a ``VllmRowJob`` raises (the finished sets: at
+#: most 4 of 6,000 rows, 0.07%)
+LLM_FAIL_GATE = 0.01
+
+
 class VllmRowJob(Job):
     """Base of the jobs that make one vLLM call per row of ``in_hf``: ``out_hf``, ``stats.json``, ``examples.jsonl``.
-    A subclass sets ``time_h`` (its SLURM hours) and writes ``run``."""
+    A subclass sets ``time_h`` (its SLURM hours) and writes ``run``. ``max_llm_fail_share``: failed calls are counted
+    apart from the LLM's own drops (``stats.json`` ``llm_fail``) and more than this share of the rows raises after
+    the outputs are written (:meth:`llm_fail_gate`); None: failed calls are counted as drop reasons and never raise
+    (the jobs built before 2026-12-07, ``legacy_pins``)."""
 
     time_h = 6
+    __sis_hash_exclude__: ClassVar[dict] = {"max_llm_fail_share": None}
 
-    def __init__(self, *, in_hf: tk.Path, llm_name: str = "google/gemma-4-31B-it", prompt_version: int = 1):
+    def __init__(self, *, in_hf: tk.Path, llm_name: str = "google/gemma-4-31B-it", prompt_version: int = 1,
+                 max_llm_fail_share: float | None = LLM_FAIL_GATE):  # fmt: skip
         self.in_hf = in_hf
         self.llm_name = llm_name
         self.prompt_version = prompt_version
+        self.max_llm_fail_share = max_llm_fail_share
         self.out_hf = self.output_path("out_hf", directory=True)
         self.out_stats = self.output_path("stats.json")
         self.out_examples = self.output_path("examples.jsonl")
@@ -198,6 +210,16 @@ class VllmRowJob(Job):
 
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
+
+    def counts_llm_fail(self, reason: str) -> bool:
+        """True when ``reason`` is a failed call this job counts apart from the drop reasons."""
+        return getattr(self, "max_llm_fail_share", None) is not None and reason.startswith("llm_fail:")
+
+    def llm_fail_gate(self, failed: int, total: int) -> None:
+        """RuntimeError when ``failed`` of ``total`` calls exceed ``max_llm_fail_share`` (call after the outputs)."""
+        share = getattr(self, "max_llm_fail_share", None)
+        if share is not None and failed > share * total:
+            raise RuntimeError(f"{type(self).__name__}: {failed} of {total} LLM calls failed (> {share:.1%})")
 
 
 def run_task(rqmt: dict | None) -> Task:

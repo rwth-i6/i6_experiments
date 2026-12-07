@@ -110,10 +110,14 @@ def _spoken_punct(x: str, lg: str) -> str:
     return re.sub(r"([,，])\s*([,，.。!?！？])", r"\2", re.sub(r" {2,}", " ", x)).strip()
 
 
+#: the writer version (``sft_dialogues.WRITER_VERSION``) from which the user_facts language tie goes to the language
+#: the user speaks first; before, to ``set`` order (PYTHONHASHSEED-dependent: 1 of 1,526 dialogues)
+LANG_TIE_FIRST_FROM = 17
+
 _SPOKEN_NAME = re.compile(r"(?i)haru[ -]i[ -]?(?:six|sechs|6)[ -]instruct|хару и-шесть инстракт")
 
 
-def repair(obj: dict, seed: dict | None = None) -> dict:
+def repair(obj: dict, seed: dict | None = None, version: int | None = None) -> dict:
     """Fix what the writer often gets wrong mechanically, before the checks (2026-11-17: 64 of 160 dialogues kept
     before it).
 
@@ -126,6 +130,7 @@ def repair(obj: dict, seed: dict | None = None) -> dict:
     language merged.
 
     :param seed: its tutor target language and CEFR level steer the tagging; None: no seed.
+    :param version: the writer's (:data:`LANG_TIE_FIRST_FROM`); None = the newest rules.
     :return: ``obj``, fixed in place.
     """
     from opencc import OpenCC
@@ -141,7 +146,8 @@ def repair(obj: dict, seed: dict | None = None) -> dict:
         t["text"] = _repair_text(t.get("text") or "", t.get("lang"), seed, t2s)
     _repair_structure(obj)
     langs = [t.get("lang") for t in obj.get("turns") or [] if t.get("speaker") == "user"]
-    lg = max(set(langs), key=langs.count) if langs else None
+    order = dict.fromkeys(langs) if version is None or version >= LANG_TIE_FIRST_FROM else set(langs)
+    lg = max(order, key=langs.count) if langs else None  # the user's main language (a tie: the first spoken)
     if lg in ("en", "de") and isinstance(obj.get("user_facts"), list):  # quoted from the turns: same numbers as words
         obj["user_facts"] = [_NUM.sub(lambda m: _spoken_number(m, lg), f) if isinstance(f, str) else f
                              for f in obj["user_facts"]]  # fmt: skip

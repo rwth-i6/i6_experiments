@@ -206,7 +206,7 @@ class InstructPromptPrep(VllmRowJob):
             outs = map_concurrent(call, rows, concurrency=96, progress_every=500)
         print(f"[instruct-prep] LLM pass {time.time() - t0:.0f} s", flush=True)
 
-        kept, stats, reasons = [], defaultdict(Counter), defaultdict(Counter)
+        kept, stats, reasons, failed = [], defaultdict(Counter), defaultdict(Counter), 0
         examples = defaultdict(lambda: {"kept": [], "dropped": []})
         for r, o in zip(rows, outs):
             key = f"{r['source']}/{r['category']}"
@@ -216,7 +216,10 @@ class InstructPromptPrep(VllmRowJob):
                 ex.append({"id": r["id"], "category": r["category"], "orig_question": r["question"],
                            "orig_answer": r["answer"][:600], **o})  # fmt: skip
             if not o["keep"]:
-                reasons[r["source"]][o["reason"].lower()[:60]] += 1
+                if self.counts_llm_fail(o["reason"]):
+                    failed += 1
+                else:
+                    reasons[r["source"]][o["reason"].lower()[:60]] += 1
                 continue
             kept.append({
                 "question": o["question"],
@@ -235,6 +238,8 @@ class InstructPromptPrep(VllmRowJob):
             "by_category": {k: dict(v) for k, v in sorted(stats.items())},
             "top_drop_reasons": {s: dict(c.most_common(25)) for s, c in reasons.items()},
         }
+        if getattr(self, "max_llm_fail_share", None) is not None:  # a job pickled before the knob: None
+            summary["llm_fail"] = failed
         with open(self.out_stats.get_path(), "w") as f:
             json.dump(summary, f, indent=1)
         with open(self.out_examples.get_path(), "w") as f:
@@ -243,6 +248,7 @@ class InstructPromptPrep(VllmRowJob):
                     for e in d[kind]:
                         f.write(json.dumps({"source": src, "kind": kind, **e}) + "\n")
         print(f"[instruct-prep] kept {len(kept)} / {len(rows)}", flush=True)
+        self.llm_fail_gate(failed, len(rows))
 
 
 # --- multi-turn threads (2026-10-11, multi-turn instruct GRPO) ------------------------------------
@@ -440,7 +446,7 @@ class InstructThreadPrep(VllmRowJob):
             outs = map_concurrent(call, items, concurrency=96, progress_every=500)
         print(f"[instruct-mt-prep] LLM pass {time.time() - t0:.0f} s", flush=True)
 
-        kept_rows, by_n, reasons = [], defaultdict(Counter), Counter()
+        kept_rows, by_n, reasons, failed = [], defaultdict(Counter), Counter(), 0
         examples = {"kept": [], "dropped": []}
         for turns, o in zip(items, outs):
             by_n[str(len(turns))]["kept" if o["keep"] else "dropped"] += 1
@@ -454,7 +460,10 @@ class InstructThreadPrep(VllmRowJob):
                     "turns": [{"question": q, "reference": ref} for q, ref in o["turns"]],
                 })  # fmt: skip
             if not o["keep"]:
-                reasons[o["reason"].lower()[:60]] += 1
+                if self.counts_llm_fail(o["reason"]):
+                    failed += 1
+                else:
+                    reasons[o["reason"].lower()[:60]] += 1
                 continue
             for t, (q, ref) in zip(turns, o["turns"]):
                 kept_rows.append({
@@ -472,6 +481,8 @@ class InstructThreadPrep(VllmRowJob):
             "by_turns": {k: dict(v) for k, v in sorted(by_n.items())},
             "top_drop_reasons": dict(reasons.most_common(30)),
         }
+        if getattr(self, "max_llm_fail_share", None) is not None:  # a job pickled before the knob: None
+            summary["llm_fail"] = failed
         with open(self.out_stats.get_path(), "w") as f:
             json.dump(summary, f, indent=1)
         with open(self.out_examples.get_path(), "w") as f:
@@ -479,3 +490,4 @@ class InstructThreadPrep(VllmRowJob):
                 for e in examples[kind]:
                     f.write(json.dumps({"kind": kind, **e}) + "\n")
         print(f"[instruct-mt-prep] {summary}", flush=True)
+        self.llm_fail_gate(failed, len(items))

@@ -220,17 +220,21 @@ class VerifyBroadQuestions(VllmRowJob):
 
             outs = map_concurrent(call, rows, concurrency=96, progress_every=1000)
         print(f"[broad-verify] LLM pass {time.time() - t0:.0f} s", flush=True)
-        kept, reasons, ex = [], Counter(), {"kept": [], "dropped": []}
+        kept, reasons, ex, failed = [], Counter(), {"kept": [], "dropped": []}, 0
         for r, o in zip(rows, outs):
             kind = "kept" if o["keep"] else "dropped"
             if len(ex[kind]) < 30:
                 ex[kind].append({"id": r["id"], "question": r["question"], "answer": r["answer"], **o})
             if o["keep"]:
                 kept.append(r)
+            elif self.counts_llm_fail(o["reason"]):
+                failed += 1
             else:
                 reasons[o["reason"].lower()[:60]] += 1
         Dataset.from_list(kept).save_to_disk(self.out_hf.get_path())
         stats = {"rows_in": len(rows), "kept": len(kept), "top_drop_reasons": dict(reasons.most_common(30))}
+        if getattr(self, "max_llm_fail_share", None) is not None:  # a job pickled before the knob: None
+            stats["llm_fail"] = failed
         with open(self.out_stats.get_path(), "w") as f:
             json.dump(stats, f, indent=1)
         with open(self.out_examples.get_path(), "w") as f:
@@ -238,6 +242,7 @@ class VerifyBroadQuestions(VllmRowJob):
                 for e in es:
                     f.write(json.dumps({"kind": kind, **e}) + "\n")
         print(f"[broad-verify] kept {len(kept)} / {len(rows)}", flush=True)
+        self.llm_fail_gate(failed, len(rows))
 
 
 def is_near_duplicate(words: frozenset, index: dict, sets: list, *, jaccard: float = 0.8) -> int | None:
