@@ -105,6 +105,8 @@ out = os.path.join(tmp, "dataset")
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 cmd = job.worker_cmd(out=out, device=DEVICE, per_cell=1)
 cmd[0] = sys.executable
+# 2 rows per Arrow part: the rows cross part boundaries, as the 61k-row production run's do (an OOM fix, 2026-12-07)
+cmd[3:3] = ["--flush_rows", "2"]
 env = dict(os.environ, PYTHONPATH=LIB)
 print(f"[2] worker: {' '.join(cmd[:4])} ... ({len(job.cells)} cells, 1 row each)", flush=True)
 subprocess.run(cmd, env=env, check=True, cwd=tmp)
