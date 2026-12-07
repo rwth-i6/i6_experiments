@@ -11,10 +11,10 @@ already import at unpickle time is gone. Subpackages of an already imported pack
 
 For every module under ``speech_llm/``, ``jobs/`` and ``full_duplex/`` (teammate code under ``schmitt/`` skipped)
 that defines a Job, this imports it the way the worker does (only ``recipe/sisyphus`` on sys.path, RecipeFinder for
-the rest), chdirs to an empty temp dir, then runs each first-party import inside
-the worker-side methods (the ``Task`` methods and the ``self.<m>()`` they call; manager-side code such as
-``__init__`` or module helpers is not checked). One fresh interpreter per module, so nothing is preloaded by another
-module.
+the rest), chdirs to an empty temp dir, then runs each first-party import inside the worker-side methods (the
+``Task`` methods, the ``self.<m>()`` they call and the same-module module-level functions they call by bare name;
+manager-side code such as ``__init__`` is not checked). One fresh interpreter per module, so nothing is preloaded by
+another module.
 
 Run from the setup root, no GPU needed (~2 min):
     CUDA_HOME=/usr .venv/bin/python
@@ -23,6 +23,7 @@ Run from the setup root, no GPU needed (~2 min):
 
 import ast
 import concurrent.futures
+import importlib.util
 import json
 import os
 import subprocess
@@ -56,9 +57,9 @@ def recipe_tops():
     return {n for n in os.listdir(RECIPE) if os.path.isdir(os.path.join(RECIPE, n)) and not n.startswith((".", "_"))}
 
 
-def task_methods(cls):
-    """Methods the worker runs for a Job class: every ``Task("name")`` / ``Task(..., resume="name")`` in it, plus the
-    ``self.<m>()`` methods those call, transitively."""
+def task_methods(cls, funcs):
+    """Functions the worker runs for a Job class: every ``Task("name")`` / ``Task(..., resume="name")`` in it, plus the
+    ``self.<m>()`` methods and the module-level ``funcs`` (name -> def) those call by bare name, transitively."""
     meths = {n.name: n for n in cls.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
     todo = []
     for n in ast.walk(cls):
@@ -66,17 +67,32 @@ def task_methods(cls):
             consts = [a for a in n.args[:1] if isinstance(a, ast.Constant)]
             consts += [k.value for k in n.keywords if k.arg == "resume" and isinstance(k.value, ast.Constant)]
             todo += [c.value for c in consts if isinstance(c.value, str)]
-    seen = set()
+    seen, seen_funcs = set(), set()
     while todo:
         m = todo.pop()
-        if m in seen or m not in meths:
-            continue
-        seen.add(m)
-        for n in ast.walk(meths[m]):
+        if isinstance(m, tuple):  # a module-level helper, reached by bare name
+            if m[1] in seen_funcs:
+                continue
+            seen_funcs.add(m[1])
+            fn = funcs[m[1]]
+        else:
+            if m in seen or m not in meths:
+                continue
+            seen.add(m)
+            fn = meths[m]
+        for n in ast.walk(fn):
             f = getattr(n, "func", None)
             if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "self":
                 todo.append(f.attr)
-    return [meths[m] for m in sorted(seen)]
+            elif isinstance(f, ast.Name) and f.id in funcs:
+                todo.append(("func", f.id))
+    return [meths[m] for m in sorted(seen)] + [funcs[m] for m in sorted(seen_funcs)]
+
+
+def is_module_file(name):
+    """Whether the absolute dotted ``name`` is a module (``.py``) or package (dir) under ``recipe/``."""
+    p = os.path.join(RECIPE, *name.split("."))
+    return os.path.isfile(p + ".py") or os.path.isdir(p)
 
 
 def lazy_imports(path, mod, tops):
@@ -85,8 +101,9 @@ def lazy_imports(path, mod, tops):
         tree = ast.parse(f.read())
     package = mod if path.endswith("__init__.py") else mod.rsplit(".", 1)[0]
     jobs = [n for n in tree.body if isinstance(n, ast.ClassDef) and any("Job" in ast.unparse(b) for b in n.bases)]
+    funcs = {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
     out = set()
-    for fn in [m for c in jobs for m in task_methods(c)]:
+    for fn in [m for c in jobs for m in task_methods(c, funcs)]:
         if "sys.path.insert" in ast.unparse(fn) or "sys.path.append" in ast.unparse(fn):
             continue  # pins recipe/ itself before importing (moshi.py, speech_inference.py)
         for n in ast.walk(fn):
@@ -94,9 +111,14 @@ def lazy_imports(path, mod, tops):
                 if n.level:
                     base = "." * n.level + (n.module or "")
                     names = [base] if n.module else [base + a.name for a in n.names]
+                    if n.module:  # ``from .x import sub``: sub may be a submodule with its own imports
+                        absolute = importlib.util.resolve_name(base, package)
+                        names += [f"{base}.{a.name}" for a in n.names if is_module_file(f"{absolute}.{a.name}")]
                     out.update((x, package) for x in names)
                 elif n.module.split(".")[0] in tops:
                     out.add((n.module, None))
+                    subs = [f"{n.module}.{a.name}" for a in n.names]
+                    out.update((s, None) for s in subs if is_module_file(s))
             elif isinstance(n, ast.Import):
                 out.update((a.name, None) for a in n.names if a.name.split(".")[0] in tops)
     return sorted(out, key=str)
@@ -129,12 +151,16 @@ def check(mod, lazy):
 
 
 def main():
+    """Check every Job module (or those matching the CLI filters), then the jobs.* import probe."""
     tops = recipe_tops()
     todo = []
     for p, mod in modules(sys.argv[1:]):
         lazy = lazy_imports(p, mod, tops)
         if lazy:
             todo.append((mod, lazy))
+    if sys.argv[1:] and not todo:
+        print(f"check_worker_lazy_imports: OK (no worker-side first-party imports in modules matching {sys.argv[1:]})")
+        return
     assert todo, "no Job with worker-side first-party imports found -- wrong cwd?"
     with concurrent.futures.ThreadPoolExecutor(8) as ex:
         res = dict(zip([m for m, _ in todo], ex.map(lambda t: check(*t), todo)))
