@@ -217,9 +217,9 @@ class LLMPreprocess(Job):
                     if not isinstance(data, dict):  # a JSON list / string / number: the source row, as for bad JSON
                         raise ValueError(f"reply is not a JSON object: {type(data).__name__}")
                     if getattr(self, "gold_from_source", False):
-                        data = {"question": data.get("question", example["question"])}
+                        data = {"question": data.get("question") or example["question"]}
                     return {
-                        "question": data.get("question", example["question"]),
+                        "question": data.get("question") or example["question"],
                         "answer": data.get("answer", example["answer"]),
                         "aliases": json.dumps(data.get("aliases", aliases)),
                         "category": example.get("category", "unknown"),
@@ -794,6 +794,8 @@ def parse_judge_reply(content: str, *, numeric_quality: bool = False) -> dict:
 #: transient busy/timeout responses ordinary.
 JUDGE_MAX_ATTEMPTS = 4
 JUDGE_RETRY_BACKOFF_S = 2.0
+#: What a failed judge row's ``reasoning`` starts with; ``judge_errors`` counts only rows that start with it.
+JUDGE_ERROR_PREFIX = "LLM request/parse error after"
 
 #: LLMGrading fails instead of publishing when more rows than this share end in a judge error. 2026-11-04, 264
 #: finished summaries: at most 1 per 1000. 10x that only fires on an outage, which would otherwise read as collapse.
@@ -1031,7 +1033,7 @@ class LLMGrading(Job):
                     grade = {
                         "binary": 0,
                         "quality": 1,
-                        "reasoning": f"LLM request/parse error after {JUDGE_MAX_ATTEMPTS} attempts -- {last_err}",
+                        "reasoning": f"{JUDGE_ERROR_PREFIX} {JUDGE_MAX_ATTEMPTS} attempts -- {last_err}",
                     }
                 tick_progress(ticks)
                 return {
@@ -1085,7 +1087,7 @@ class LLMGrading(Job):
         # belongs in the summary so a future run that errors on 30% of rows is visible instead of
         # looking like a collapse.
         summary["judge_errors"] = sum(
-            1 for er in eval_results if "LLM request/parse error" in str(er.get("reasoning", ""))
+            1 for er in eval_results if str(er.get("reasoning", "")).startswith(JUDGE_ERROR_PREFIX)
         )
         check_judge_error_rate(summary["judge_errors"], n)
         with open(str(self.out_summary.get()), "w") as f:

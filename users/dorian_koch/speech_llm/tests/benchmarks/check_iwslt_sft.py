@@ -635,7 +635,7 @@ def main():
             print("check_iwslt_sft: PASS")
             return
         mut = {
-            "qe_template": lambda: patched(S, "QE_REPLIES", (*S.QE_REPLIES, "Translation {x} is better.")),
+            "qe_template": lambda: patched(S, "QE_REPLIES", (*S.QE_REPLIES, "Translation {x} wins.")),
             "probe_seed": lambda: source_mutant(S, "rl_probe_rows", "[int(seed), 11, li]", "[int(seed) + 1, 11, li]"),
             "no_exclude": lambda: source_mutant(
                 J, "probe_segments", 'out.add(S.segment_key(tabs[k]["id"][j]))', "pass"

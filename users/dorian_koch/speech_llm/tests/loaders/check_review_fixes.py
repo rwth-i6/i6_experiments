@@ -13,7 +13,8 @@
      once the new weights are complete (unreleased until the caller commits); a failed write keeps the previous
      release. Mutants ``lora_keep_config``, ``lora_remove_first``.
   1. ATTENTION PLOT. ``PlotAttentionWeightsJobV2._save_overlays``: every subplot's centre-of-gravity overlay is drawn
-     from that subplot's own matrix. Mutant ``cog_last`` (the last matrix for all).
+     from that subplot's own matrix. Mutant ``cog_last`` (the last matrix for all). The CTC alignment line of each
+     subplot is drawn with that subplot's own label count (mutant ``ctc_last_labels``).
   3. SELFPLAY COPY. ``_CopyIndex.lookup`` on a corpus without one n-gram finds nothing (before: IndexError).
      Mutant ``copy_empty_crash``.
   4. CHATTERBOX LIMIT 0. ``chatterbox_inference.main --limit 0 --out_hf`` exports an empty range, never a stale
@@ -24,6 +25,11 @@
   m. MIXING EMPTY CHILD. ``MixingDataset2`` with an empty child of known length is at that child's end at once
      (before: ZeroDivisionError): ``wait`` and ``wrap_around`` drop it and mix the rest, ``early_exit`` ends the
      epoch, all children empty is an empty epoch. Mutants ``mixing_empty_not_at_end``, ``mixing_empty_wraps``.
+     A child whose ``num_seqs`` is unknown (``NotImplementedError``) is read by its own index until it ends (before:
+     ``TypeError`` on ``% None``). Mutant ``mixing_unknown_len``.
+  t. SCLITE PRA. ``_pra_word_counts`` and ``FigureOutHowManyCorrectWordsAreBungedUp.read_report_dir`` count the last
+     utterance of a ``sclite.pra`` that has no trailing blank line (before: dropped). Mutants ``pra_tail_counts``,
+     ``pra_tail_report``.
 
 Setup venv, CPU, ~1 min (setup root or a worktree view)::
 
@@ -334,6 +340,27 @@ def check_attention(mutant):
     check([w is m for (_ax, w), m in zip(drawn, mats)] == [True, True] and [ax for ax, _ in drawn] == list(axes),
           "1 attention: each subplot's centre-of-gravity overlay uses its own matrix")  # fmt: skip
 
+    # CTC overlay: each subplot's label count
+    if mutant == "ctc_last_labels":
+        mutate(cls, "_save_overlays", "for ax, att_weights in zip(axes, att_weights_list):\n            self.plot_ctc",
+               "for ax in axes:\n            att_weights = att_weights_list[-1]\n            self.plot_ctc",
+               )  # fmt: skip
+    labels, lines = [], []
+    job.__dict__.update(
+        plot_ctc_alignment=lambda ax, al, num_labels, ctc_blank_idx: (labels.append(num_labels), ax.plot([0], [0])),
+        plot_center_of_gravity=lambda ax, w: lines.append(len(ax.lines)),
+    )
+    mats = [np.full((3, 5), 0.1), np.full((7, 5), 0.2)]
+    with tempfile.TemporaryDirectory() as td:
+        d = types.SimpleNamespace(get_path=lambda: td)
+        job.__dict__.update(out_plot_w_ctc_dir=d, out_plot_w_cog_dir=d)
+        _fig, axes = plt.subplots(2)
+        job._save_overlays(list(axes), "seq/2", np.zeros(5, dtype=np.int32), mats, 0)
+        plt.close("all")
+        check(
+            labels == [3, 7] and lines == [0, 0], f"1 attention: ctc overlay per subplot ({labels}), then cog ({lines})"
+        )
+
 
 # ---------------------------------------------------------------------------------------------------- 3. selfplay copy
 def check_selfplay_copy(mutant):
@@ -530,6 +557,37 @@ def mixing_epoch(md, empty_end: str, a_end: str = "early_exit", n_a: int = 3):
     return tags
 
 
+def mixing_unknown_len(md) -> list | str:
+    """The seq tags of one early_exit epoch over a known-length child ``b`` and a child ``a`` without ``num_seqs``, or
+    the error it raised."""
+    from returnn.datasets.generating import StaticDataset
+
+    class Unknown(StaticDataset):
+        @property
+        def num_seqs(self):
+            raise NotImplementedError
+
+    def child(cls, n):
+        d = cls(data=[{"data": np.zeros((2, 4), "float32")} for _ in range(n)], output_dim={"data": (4, 2)})
+        d.initialize()
+        return d
+
+    ds = md.MixingDataset2(datasets={"a": child(Unknown, 3), "b": child(StaticDataset, 3)},
+                           mixing_ratios={"a": 1.0, "b": 1.0},
+                           how_to_handle_end_of_data={"a": "early_exit", "b": "early_exit"})  # fmt: skip
+    ds.init_seq_order(epoch=1)
+    tags = []
+    try:
+        i = 0
+        while ds.is_less_than_num_seqs(i) and i < 20:
+            ds.load_seqs(i, i + 1)
+            tags.append(ds.get_tag(i))
+            i += 1
+    except Exception as e:
+        return repr(e)
+    return tags
+
+
 def check_mixing(mutant):
     import importlib.util
 
@@ -555,15 +613,48 @@ def check_mixing(mutant):
     check(got == [], f"m mixing: an empty early_exit child ends the epoch at once ({got})")
     got = mixing_epoch(md, "wrap_around", a_end="wrap_around", n_a=0)
     check(got == [], f"m mixing: all children empty is an empty epoch ({got})")
+    if mutant == "mixing_unknown_len":
+        mutate(cls, "_run_seq_idx", "j = cur_idx if n is None else cur_idx % n", "j = cur_idx % n")
+    got = mixing_unknown_len(md)
+    check(isinstance(got, list) and len(got) >= 3, f"m mixing: a child of unknown length is read by index ({got})")
+
+
+# ---------------------------------------------------------------------------------------------------- t. sclite pra
+PRA = (
+    "id: (a/1)\nScores: (#C #S #D #I) 2 1 0 0\n\nREF:  the CAT sat\nHYP:  the DOG sat\nEval:   S\n\n"
+    "id: (a/2)\nScores: (#C #S #D #I) 3 0 0 0\n\nREF:  one two three\nHYP:  one two three\nEval:\n"  # no final blank
+)
+
+
+def check_pra(mutant):
+    from i6_experiments.users.dorian_koch.jobs import Text
+
+    plain = "for line in _closed_blocks(fix_sclite_pra(f)):"
+    if mutant == "pra_tail_counts":
+        mutate(Text, "_pra_word_counts", plain, "for line in fix_sclite_pra(f):")
+    if mutant == "pra_tail_report":
+        mutate(Text.FigureOutHowManyCorrectWordsAreBungedUp, "read_report_dir", plain, "for line in fix_sclite_pra(f):")
+    with tempfile.TemporaryDirectory() as td:
+        with open(td + "/sclite.pra", "w") as fh:
+            fh.write(PRA)
+        words, errors = Text._pra_word_counts(td + "/sclite.pra")
+        job = object.__new__(Text.FigureOutHowManyCorrectWordsAreBungedUp)
+        report = job.read_report_dir(td)
+    check(sum(words.values()) == 6 and words["three"] == 1 and errors == {"cat": 1},
+          f"t pra: the last utterance without a trailing blank line is counted ({dict(words)})")  # fmt: skip
+    check(sorted(report) == ["a/1", "a/2"] and report["a/2"][0] == [True] * 3,
+          f"t pra: read_report_dir keeps the last utterance ({sorted(report)})")  # fmt: skip
 
 
 MUTANTS = {
     "persona_equal": check_persona, "moshirag_shared": check_moshirag, "concat_by_row": check_concat,
-    "lora_keep_config": check_lora, "cog_last": check_attention, "copy_empty_crash": check_selfplay_copy,
+    "lora_keep_config": check_lora, "cog_last": check_attention,
+    "ctc_last_labels": check_attention, "copy_empty_crash": check_selfplay_copy,
     "chatterbox_stale": check_chatterbox,
     "chatterbox_empty_crash": check_chatterbox,
     "lora_remove_first": check_lora, "chatterbox_leak": check_chatterbox, "extract_empty": check_extract_vals,
-    "mixing_empty_not_at_end": check_mixing, "mixing_empty_wraps": check_mixing,
+    "mixing_empty_not_at_end": check_mixing, "mixing_empty_wraps": check_mixing, "mixing_unknown_len": check_mixing,
+    "pra_tail_counts": check_pra, "pra_tail_report": check_pra,
 }  # fmt: skip
 
 
@@ -572,7 +663,7 @@ def main() -> int:
     ap.add_argument("--mutant", choices=sorted(MUTANTS))
     mutant = ap.parse_args().mutant
     for fn in (check_persona, check_moshirag, check_concat, check_lora, check_attention, check_selfplay_copy,
-               check_chatterbox, check_extract_vals, check_mixing):  # fmt: skip
+               check_chatterbox, check_extract_vals, check_mixing, check_pra):  # fmt: skip
         try:
             fn(mutant)
         except Exception as e:  # a crash in one case is that case's failure

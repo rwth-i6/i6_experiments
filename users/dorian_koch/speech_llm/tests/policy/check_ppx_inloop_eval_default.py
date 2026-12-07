@@ -11,6 +11,9 @@ existed before (``AB2H_PRE_INLOOP_EVAL``) at 09-23. Each way this could rot is a
       opted out) -- then ``eval_data`` IS the shared held-out set and the hparams carry the cadence; else no eval
       unless the arm is registered in ``tp.PPX_INLOOP_EVAL_OWN_SET`` (its own ``eval_data``, the same cadence). p6 and
       ab2_accum4 have it; the LR sweep and the five earlier ab2_* do not (their hashes: hash_snapshot, 0 moved).
+      An own-set arm's ``eval_data`` is exactly its expected held-out set (``OWN_SET_OF``: the English SFT arms ->
+      ``en_sft_heldout``), never its training data or train sample. CAN FAIL: an English SFT arm pointed at
+      ``en_sft_train_sample`` (the check before only required "not the JRE set").
   [2] ``ablation_2h``: every arm not in ``AB2H_PRE_INLOOP_EVAL`` is at ``AB2H_EVAL_POLICY`` and has the eval; the
       pinned set is exactly the arms that existed on 2026-09-25 (a new arm silently added there would lose it).
   [3] rendered configs (the adapter's real ``render_config``): ``ab2_accum4`` vs the baseline ``lrsweep_x1`` differ
@@ -18,6 +21,10 @@ existed before (``AB2H_PRE_INLOOP_EVAL``) at 09-23. Each way this could rot is a
       (steps x accum x batch equal), keep the warmup FRACTION; every eval-default config renders
       ``eval_every: 100`` / ``eval_subset: 128`` / ``eval_full_every: 500``.
   [4] CAN FAIL: the same arm declared at 09-24, or on 2 GPUs, gets NO eval (the gate is real, not always-on).
+  [5] ``ablation_2h(policy=)``: the baseline follows the declared policy, not the name's default epoch. Every 2-hour
+      arm's recorded policy gives the baseline it was declared with (the English SFT arms at POLICY_LATEST: unchanged,
+      ab2_base_0929); an arm declared at ``AB2H_USERSEM_POLICY`` is rated against ab2_usersem. CAN FAIL: the call
+      ignoring ``policy`` rates it against ab2_base_0929.
 
 Run from the setup root (~2 min, one config load, no GPU):
     CUDA_HOME=/usr .venv/bin/python
@@ -48,11 +55,12 @@ def mod(suffix):
     return m
 
 
-tp, runs, ab2h, held = (
+tp, runs, ab2h, held, en = (
     mod(".track_persona"),
     mod(".doriank.runs"),
     mod(".track_persona_ab2h"),
     mod(".track_persona_heldout"),
+    mod(".track_persona_en_sft"),
 )
 FAILURES = []
 
@@ -65,6 +73,11 @@ def check(ok, what):
 
 HELD = str(held.heldout_sets()["heldout"])
 CAD = runs.PPX_INLOOP_EVAL_HPARAMS
+EN = {k: str(v) for k, v in en.en_sft_sets().items()}
+#: ``{arm: its own in-loop eval set}`` for ``tp.PPX_INLOOP_EVAL_OWN_SET`` (an arm missing here fails [1])
+OWN_SET_OF = {a: EN["en_sft_heldout"] for a in (en.PPX_EN_SFT_ARM, en.PPX_EN_SFT_SALAD_ARM)}
+#: what an in-loop eval must never read: the arms' training data and train samples
+NOT_EVAL = {EN["train"], EN["en_sft_train_sample"]}
 
 
 def has_eval(run):
@@ -86,7 +99,9 @@ for tag, run in sorted(tp.PPX_ARMS.items()):
     if expected(tag, run):
         ok = str(run.eval_data) == HELD and all(run.hparams.get(k) == v for k, v in CAD.items())
     elif tag in tp.PPX_INLOOP_EVAL_OWN_SET:
-        ok = has_eval(run) and str(run.eval_data) != HELD and all(run.hparams.get(k) == v for k, v in CAD.items())
+        own = str(run.eval_data)
+        ok = own == OWN_SET_OF.get(tag) and own not in NOT_EVAL | {str(run.train_data)}
+        ok = ok and all(run.hparams.get(k) == v for k, v in CAD.items())
     else:
         ok = not has_eval(run)
     if not ok:
@@ -155,6 +170,36 @@ new = tp._ppx_arm("guard_tmp_0925", p6.train_data, policy=runs.POLICY_2026_09_25
 check(not has_eval(old) and "eval_every" not in old.hparams, "declared at 09-24: no eval")
 check(not has_eval(two) and "eval_every" not in two.hparams, "on 2 GPUs: no eval (the in-loop eval is single-process)")
 check(str(new.eval_data) == HELD and new.hparams.get("eval_subset") == 128, "declared at 09-25: eval (non-vacuous)")
+
+print("[5] ablation_2h(policy=): the baseline of the declared policy")
+moved = sorted(n for n in ab2h.AB2H_RUNS if ab2h.ab2h_baseline(n, tp.PPX_POLICY[n]) != ab2h.ab2h_baseline(n))
+own_arms = [a for a in (en.PPX_EN_SFT_ARM, en.PPX_EN_SFT_SALAD_ARM) if a in ab2h.AB2H_RUNS]
+check(not moved and own_arms and all(ab2h._GROUP_BASE.get(a) == ab2h.AB2H_BASELINE_0929 for a in own_arms),
+      f"every 2-hour arm: its recorded policy gives its old baseline ({len(ab2h.AB2H_RUNS)} arms, the {len(own_arms)} "
+      f"English SFT arms at POLICY_LATEST -> {ab2h.AB2H_BASELINE_0929}); moved: {moved}")  # fmt: skip
+check(ab2h.ab2h_baseline("guard_tmp_usersem", ab2h.AB2H_USERSEM_POLICY) == ab2h.AB2H_BASELINE_USERSEM
+      and ab2h.ab2h_baseline("guard_tmp_usersem") == ab2h.AB2H_BASELINE_0929,
+      "ab2h_baseline(name, AB2H_USERSEM_POLICY) -> ab2_usersem; the name's default epoch -> ab2_base_0929")  # fmt: skip
+
+
+def declared_baseline(name: str) -> str:
+    """Declare ``name`` through the REAL ``ablation_2h`` at ``AB2H_USERSEM_POLICY``: its judge group's baseline."""
+    ab2h._STATE["finalized"] = False  # after the config load: declare one more arm
+    try:
+        ab2h.ablation_2h(name, judge_group=name, policy=ab2h.AB2H_USERSEM_POLICY, text_pad_weight=0.4)
+    finally:
+        ab2h._STATE["finalized"] = True
+    return ab2h._GROUP_BASE[name]
+
+
+got = declared_baseline("guard_tmp_usersem_policy")
+check(got == ab2h.AB2H_BASELINE_USERSEM, f"an arm declared at AB2H_USERSEM_POLICY is rated against {got}")
+sys.path.insert(0, str(Path(__file__).absolute().parent.parent))  # the tests/ root: _guardlib
+from _guardlib import source_mutant  # noqa: E402
+
+with source_mutant(ab2h, "ablation_2h", "baseline = ab2h_baseline(name, policy)", "baseline = ab2h_baseline(name)"):
+    old = declared_baseline("guard_tmp_usersem_policy_old")
+check(old == ab2h.AB2H_BASELINE_0929, f"CAN FAIL: ablation_2h ignoring policy= rates it against {old}")
 
 print()
 if FAILURES:

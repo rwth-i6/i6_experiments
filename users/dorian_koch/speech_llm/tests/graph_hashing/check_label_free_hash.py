@@ -252,6 +252,54 @@ def unit() -> None:
             lfh.is_legacy = real_is_legacy
         check(keyed_old != keyed_new, f"{n}: CAN FAIL -- the label-keyed hash sees the rename")
 
+    # the graph comparison is two-sided: a job that exists only under the rename counts as moved
+    check(moved_rows(["a", "b"], ["a", "b", "c"]) == ["c"], "moved_rows: an extra job only under the rename is found")
+    check(moved_rows(["a", "b", "c"], ["a", "b"]) == ["c"], "moved_rows: a job lost under the rename is found")
+    check(not moved_rows(["a", "b", "b"], ["b", "a", "b"]), "moved_rows: the same multiset in another order is no move")
+    check(
+        not sorted((collections.Counter(["a", "b"]) - collections.Counter(["a", "b", "c"])).elements()),
+        "moved_rows: CAN FAIL -- the one-sided difference misses an extra job under the rename",
+    )
+
+
+def moved_rows(base_rows: list, renamed_rows: list) -> list:
+    """The (class, hash) rows only one of the two graphs has (an extra job under the rename counts too)."""
+    cb, cr = collections.Counter(base_rows), collections.Counter(renamed_rows)
+    return sorted(((cb - cr) + (cr - cb)).elements())
+
+
+def real_graph(a: argparse.Namespace, tmp: str) -> bool:
+    """[2]: load the base and the renamed graph in two children; False when a child produced nothing."""
+    procs, outs = [], {}
+    for mode in ("base", "rename"):
+        outs[mode] = os.path.join(tmp, f"{mode}.json")
+        cmd = [sys.executable, os.path.abspath(__file__), "--child", mode, "--out", outs[mode]]
+        if a.mutant:
+            cmd += ["--mutant", a.mutant]
+        procs.append((mode, subprocess.Popen(cmd)))
+    for mode, p in procs:
+        check(p.wait() == 0, f"child {mode} loaded the graph")
+    if FAILURES and not all(os.path.exists(o) for o in outs.values()):
+        return False
+    with open(outs["base"]) as fb, open(outs["rename"]) as fr:
+        base, ren = json.load(fb), json.load(fr)
+    check(
+        len(ren["renamed_targets"]) > 0,
+        f"the rename took effect ({len(ren['renamed_targets'])} outputs carry {PREFIX})",
+    )
+    check(not base["renamed_targets"], "the base graph has no guard names")
+    moved = moved_rows(base["rows"], ren["rows"])
+    check(not moved, f"no hash moved under the rename ({len(base['rows'])} jobs; moved {len(moved)}: {moved[:6]})")
+    free = base["label_free"]
+    check(
+        all(
+            free.get(c, 0) > 0 for c in ("PersonaSelfPlay", "SelfPlayCoherenceJudge", "SelfPlayJudgeV2", "ResultNotify")
+        ),
+        f"label-free jobs in the graph: {dict(free)}",
+    )
+    check(not base["collisions"] and not ren["collisions"], f"no label-only collisions ({base['collisions'][:3]})")
+    return True
+
 
 def main() -> int:
     ap = argparse.ArgumentParser()
@@ -269,37 +317,10 @@ def main() -> int:
     print(
         "[2] real graph: the arms declared from 2026-10-13 on renamed" + (f" (MUTANT {a.mutant})" if a.mutant else "")
     )
-    tmp = tempfile.mkdtemp(prefix="check_label_free_hash_", dir="/tmp")
-    procs, outs = [], {}
-    for mode in ("base", "rename"):
-        outs[mode] = os.path.join(tmp, f"{mode}.json")
-        cmd = [sys.executable, os.path.abspath(__file__), "--child", mode, "--out", outs[mode]]
-        if a.mutant:
-            cmd += ["--mutant", a.mutant]
-        procs.append((mode, subprocess.Popen(cmd)))
-    for mode, p in procs:
-        check(p.wait() == 0, f"child {mode} loaded the graph")
-    if FAILURES and not all(os.path.exists(o) for o in outs.values()):
-        print(f"\nFAILED: {len(FAILURES)}")
-        return 1
-    with open(outs["base"]) as fb, open(outs["rename"]) as fr:
-        base, ren = json.load(fb), json.load(fr)
-    check(
-        len(ren["renamed_targets"]) > 0,
-        f"the rename took effect ({len(ren['renamed_targets'])} outputs carry {PREFIX})",
-    )
-    check(not base["renamed_targets"], "the base graph has no guard names")
-    cb, cr = collections.Counter(base["rows"]), collections.Counter(ren["rows"])
-    moved = sorted((cb - cr).elements())
-    check(not moved, f"no hash moved under the rename ({len(base['rows'])} jobs; moved {len(moved)}: {moved[:6]})")
-    free = base["label_free"]
-    check(
-        all(
-            free.get(c, 0) > 0 for c in ("PersonaSelfPlay", "SelfPlayCoherenceJudge", "SelfPlayJudgeV2", "ResultNotify")
-        ),
-        f"label-free jobs in the graph: {dict(free)}",
-    )
-    check(not base["collisions"] and not ren["collisions"], f"no label-only collisions ({base['collisions'][:3]})")
+    with tempfile.TemporaryDirectory(prefix="check_label_free_hash_", dir="/tmp") as tmp:
+        if not real_graph(a, tmp):
+            print(f"\nFAILED: {len(FAILURES)}")
+            return 1
 
     print(f"\n{'FAILED: ' + str(len(FAILURES)) if FAILURES else 'all checks passed'}")
     return 1 if FAILURES else 0

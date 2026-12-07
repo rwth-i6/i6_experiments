@@ -762,10 +762,10 @@ class MixingDataset2(CachedDataset2):
                 else:
                     raise AssertionError(f"{self.how_to_handle_end_of_data[dataset_index]} not implemented")
 
-            self._make_sure_idx_is_loaded_in_child_ds(dataset_index, cur_idx % self.child_ds_lens[dataset_index])
-            datalen = self._data_metric(
-                chosen_dataset.get_data(cur_idx % self.child_ds_lens[dataset_index], self.data_key)
-            )
+            n = self.child_ds_lens[dataset_index]
+            j = cur_idx if n is None else cur_idx % n  # a child of unknown length has not wrapped yet
+            self._make_sure_idx_is_loaded_in_child_ds(dataset_index, j)
+            datalen = self._data_metric(chosen_dataset.get_data(j, self.data_key))
             # print(f"({dataset_index}) datalen={datalen} shape={data.shape}")
             self.bias[dataset_index] -= max(datalen, 1) / self.mixing_ratios[dataset_index]
             assert not math.isnan(self.bias[dataset_index])  # this should never ever happen

@@ -166,6 +166,16 @@ def fix_sclite_pra(f):
         yield line
 
 
+def _closed_blocks(lines):
+    """``lines``, plus a blank line when the last one is not blank: a final ``.pra`` block without a trailing blank
+    line (the flush point of the parsers) is not dropped."""
+    last = "\n"
+    for last in lines:
+        yield last
+    if last.strip():
+        yield "\n"
+
+
 class CategorizeWordsByPOS(Job):
     def __init__(self, word_freq: tk.Path, model_name: str = "en_core_web_sm"):
         self.word_freq = word_freq
@@ -267,7 +277,7 @@ def _pra_word_counts(pra_path: str) -> Tuple[collections.Counter, collections.Co
     numbers = []
     total_ref = []
     with open(pra_path, errors="ignore") as f:
-        for line in fix_sclite_pra(f):
+        for line in _closed_blocks(fix_sclite_pra(f)):
             if line.startswith("id:"):
                 # id: (dev-clean/422-122949-0034/422-122949-0034-000)
                 cur_seq_id = line.split()[1][1:-1]
@@ -511,7 +521,7 @@ class FigureOutHowManyCorrectWordsAreBungedUp(Job):
         total_hyp = []
         numbers = []
         with open(f"{report}/sclite.pra", errors="ignore") as f:
-            for line in fix_sclite_pra(f):
+            for line in _closed_blocks(fix_sclite_pra(f)):
                 if line.startswith("id:"):
                     # id: (dev-clean/422-122949-0034/422-122949-0034-000)
                     cur_seq_id = line.split()[1][1:-1]

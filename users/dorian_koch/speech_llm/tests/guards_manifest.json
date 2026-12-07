@@ -313,7 +313,9 @@
   "env": "setup"
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_model_provenance.py": {
-  "env": "setup"
+  "env": "setup",
+  "graph": true,
+  "timeout": 900
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_monologue_decode.py": {
   "env": "venv:moshi_family_venv_v1"
@@ -1542,5 +1544,12 @@
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_posthoc_review_fixes.py": {
   "env": "setup",
   "timeout": 300
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_bench_audio_export.py": {
+  "env": "setup"
+ },
+ "recipe/speech_llm/full_duplex/interaction_bench/tests/test_asr_timeout.py": {
+  "env": "module",
+  "timeout": 120
  }
 }

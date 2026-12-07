@@ -1,4 +1,4 @@
-"""Guard: four training/data robustness fixes, each through the real function.
+"""Guard: five training/data robustness fixes, each through the real function.
 
 1. ``train_loop.prune_optimizer_state`` ranks only checkpoints that hold a sidecar: a newer weights-only checkpoint
    must not cost the only resumable sidecar.
@@ -7,6 +7,9 @@
 3. ``train_data_common.NoisePool`` stages two different pools whose dirs share a basename (every ``DnsNoisePool``
    output dir is ``pool``) into different node-local dirs.
 4. ``personaplex.censor_words._save_rows`` refuses a shard whose code count overflows the int32 list offsets.
+5. ``personaplex.censor_words.main`` (stub Mimi) skips and counts a hit with no frame (zero length on a frame
+   boundary, or past the clip end) instead of a NaN batch-vs-single mean and a negative ``frames_replaced``.
+   ``--mutant splice`` / ``--mutant check`` restore the old splice / comparison and must fail.
 
 Run from the setup root, no GPU needed:
     CUDA_HOME=/usr .venv/bin/python \\
@@ -14,22 +17,30 @@ Run from the setup root, no GPU needed:
 """
 
 import atexit
+import contextlib
 import json
 import os
 import shutil
 import sys
 import tempfile
+import warnings
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, str(Path(__file__).absolute().parent.parent))
 
 import numpy as np
 import torch
 
+from _guardlib import source_mutant
 from moshi_family.training import train_data_common as tdc
 from moshi_family.personaplex import censor_words
 from moshi_family.personaplex.finetune_launcher import _HeadsCheckpoints
 from moshi_family.training.train_loop import TRAINER_STATE_NAME, prune_optimizer_state
+
+MUTANT = sys.argv[sys.argv.index("--mutant") + 1] if "--mutant" in sys.argv else ""  # "splice" | "check": must fail
 
 TMP = Path(tempfile.mkdtemp(prefix="check-training-robustness-"))
 atexit.register(shutil.rmtree, TMP, ignore_errors=True)  # also after a failed assertion
@@ -130,4 +141,69 @@ except ValueError as e:
 else:
     raise AssertionError("_save_rows accepted int32-overflowing offsets")
 print("[ok] censor_words._save_rows refuses an int32 offset overflow")
-print("[ok] all four")
+
+
+# 5. censor_words: a hit with no frame (zero length on a frame boundary, or past the clip end) is counted and skipped,
+# not compared (NaN mean) or spliced (negative frames_replaced): main() with a stub Mimi, then the batch check.
+class StubMimi:
+    sample_rate = 24000
+
+    def eval(self):
+        return self
+
+    def decode(self, codes):  # [B, K, F] -> [B, 1, F * 1920], constant per frame
+        return ((codes[:, :1].float() + 1) / 100).repeat_interleave(1920, dim=2)
+
+    def encode(self, pcm):  # [B, 1, T] -> [B, 2, T // 1920], per-frame level
+        b, _, t = pcm.shape
+        lvl = (pcm.reshape(b, t // 1920, 1920).abs().mean(-1) * 100).round().long()
+        return lvl[:, None].expand(b, 2, t // 1920)
+
+
+def run_censor(hits: list) -> dict:
+    from datasets import Dataset
+    from moshi_family.personaplex.models import loaders
+
+    words = [{"text": "w", "start": a, "end": b} for hit in hits for a, b in hit]
+    data = Dataset.from_dict({
+        "n_codebooks": [2], "n_frames": [4], "codes_assistant": [list(range(8))], "codes_user": [list(range(8))],
+        "alignments": [words], "alignments_other": [words],
+    })  # fmt: skip
+    data.save_to_disk(str(TMP / "censor_data"))
+    (TMP / "spans.json").write_text(json.dumps({"num_rows": 1, "rows": {"0": {"assistant": hits}}}))
+    out = TMP / "censor_out"
+    stub = lambda *a, **k: StubMimi()  # noqa: E731
+    with patch.object(loaders, "get_mimi", stub), patch("huggingface_hub.hf_hub_download", lambda *a, **k: "x"):
+        censor_words.main(["--data", str(TMP / "censor_data"), "--spans", str(TMP / "spans.json"), "--out", str(out)])
+    return json.loads((out / "summary.json").read_text())
+
+
+def mutant(kind: str, name: str, old: str, new: str):
+    return source_mutant(censor_words, name, old, new) if MUTANT == kind else contextlib.nullcontext()
+
+
+# a valid hit (frames 0-2), a zero-length one at the clip end (0.32 s = frame 4) and one past it
+hits = [[(0.0, 0.16)], [(0.32, 0.32)], [(0.5, 0.6)]]
+with mutant("splice", "main", "if f1 <= f0:  # no frame to replace: counted, not spliced", "if False:"):
+    summ = run_censor(hits)
+assert summ["frames_replaced"] == 2 and summ["hits"] == 3 and summ.get("hits_skipped_no_frames") == 2, summ
+print("[ok] censor_words.main counts frameless hits as skipped, frames_replaced stays the valid hit's 2")
+
+args = SimpleNamespace(beep_hz=1000.0, fade_ms=5.0)
+codes = np.arange(8, dtype=np.int64).reshape(2, 4)
+empty_hits = [[(0.32, 0.32)], [(0.5, 0.6)]]
+with warnings.catch_warnings():
+    warnings.simplefilter("error", RuntimeWarning)  # the empty-slice mean is NaN + this warning
+    with mutant("check", "_check_batch_vs_single", "if f1 <= f0:  # an empty span", "if False:  # an empty span"):
+        censor_words._check_batch_vs_single(
+            StubMimi(), "cpu", 24000, [(0, "assistant", codes, empty_hits, codes)], args
+        )
+bad = np.full((2, 4), 9, dtype=np.int64)  # the batched codes disagree on the real hit: still refused
+try:
+    censor_words._check_batch_vs_single(StubMimi(), "cpu", 24000, [(0, "assistant", codes, [[(0.0, 0.16)]], bad)], args)
+except RuntimeError as e:
+    assert "agree" in str(e), e
+else:
+    raise AssertionError("the batch-vs-single check accepted codes that disagree on a valid hit")
+print("[ok] _check_batch_vs_single skips frameless hits (no NaN) and still refuses a real disagreement")
+print("[ok] all five")

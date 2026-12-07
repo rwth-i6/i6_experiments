@@ -115,6 +115,7 @@ def selfplay_audio_prompt(rendered: str, n_a, n_b) -> str:
     out = rendered.replace(SPJ2_ASR_SENTENCE, SPJ2_AUDIO_SENTENCE)
     out = out.replace(f" Words recognised: A {n_a}, B {n_b}.", "")
     out = out.replace("TRANSCRIPT:\n{AUDIO}", "AUDIO: the two attached recordings (A first, B second).")
+    assert "Rate four things" in out, "the spj2 rubric's rating line changed"
     assert SPJ2_IGNORE in out and out.count("Answer with JSON only.") == 1, (
         "the spj2 rubric's ignore/answer lines changed"
     )
@@ -318,7 +319,7 @@ class AudioJudgeAgreement(Job):
 
     def run(self):
         """Serve the judge model with vLLM, send every item (3 tries each, seeded by message and condition), write rows
-        and a summary; fail if more than 5% of calls fail."""
+        and a summary; fail if more than 5% of any condition's calls fail."""
         from openai import OpenAI
 
         from .common import json_schema_format, map_concurrent, vllm_server
@@ -363,8 +364,10 @@ class AudioJudgeAgreement(Job):
         print(f"[audio-judge] failed calls: {failed}", flush=True)
         for it, r in [(it, r) for it, r in zip(items, res) if r["reply"] is None][:5]:
             print(f"  FAILED {it['cond']} {it['tag']} {it['i']}: {r['error']}", flush=True)
-        if sum(failed.values()) > 0.05 * len(items):
-            raise RuntimeError(f"audio judge failed on {sum(failed.values())}/{len(items)} calls (> 5%)")
+        n_cond = {c: sum(it["cond"] == c for it in items) for c in CONDITIONS}
+        bad = {c: f"{failed[c]}/{n_cond[c]}" for c in CONDITIONS if failed[c] > 0.05 * n_cond[c]}
+        if bad:  # per condition: a pooled share lets one condition fail wholesale behind the others
+            raise RuntimeError(f"audio judge failed on more than 5% of a condition's calls: {bad}")
         with open(self.out_rows.get_path(), "w") as f:
             for it, r in zip(items, res):
                 f.write(json.dumps({k: v for k, v in {**it, **r}.items() if k != "msg"}) + "\n")

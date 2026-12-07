@@ -498,11 +498,11 @@ class PlotAttentionWeightsJobV2(Job):
         this sequence's reference-alignment blank, also taken as the CTC blank)."""
         # plot ctc alignment if available
         if ctc_alignment is not None:
-            for ax in axes:
+            for ax, att_weights in zip(axes, att_weights_list):
                 self.plot_ctc_alignment(
                     ax,
                     ctc_alignment,
-                    num_labels=att_weights_list[-1].shape[0],
+                    num_labels=att_weights.shape[0],  # this subplot's own matrix (the others may have other S)
                     # works for us but better to add separate attribute for ctc
                     ctc_blank_idx=blank_idx,
                 )
@@ -513,7 +513,9 @@ class PlotAttentionWeightsJobV2(Job):
         # plot center of gravity
         if self.plot_w_cog:
             for ax, att_weights in zip(axes, att_weights_list):
-                ax.lines[-1].remove()  # remove ctc alignment plot
+                # removes the ctc alignment line; without one it removes another line (kept: finished plots depend
+                # on it, e.g. the denoising-LM setup's cog plots without ctc)
+                ax.lines[-1].remove()
                 self.plot_center_of_gravity(ax, att_weights)
             filename = os.path.join(self.out_plot_w_cog_dir.get_path(), "plot.%s" % seq_tag.replace("/", "_"))
             plt.savefig(filename + ".png")

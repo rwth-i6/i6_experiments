@@ -28,7 +28,8 @@ class GaussianProcessOptimizer:
             self.optimizer.tell(x, y)
 
     def _prepare_data(self):
-        self.X = [list(d.values())[:-1] for d in self.previous_results]  # Extract hyperparameter values
+        # hyperparameter values in the search space's order, by name (not by position in the result dict)
+        self.X = [[d[dim.name] for dim in self.search_space] for d in self.previous_results]
         self.y = [d['score'] for d in self.previous_results]  # Extract corresponding scores
 
     def suggest_next_points(self, n_points=16):

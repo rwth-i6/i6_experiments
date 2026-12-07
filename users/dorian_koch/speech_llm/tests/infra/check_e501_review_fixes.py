@@ -5,7 +5,9 @@ code. Each case also runs against a mutant that restores the old behaviour and m
      now reported by ``label_collisions`` (the graph guard ``check_label_free_hash`` fails on any). Mutant
      ``swap_unseen`` (the collision signature is the sorted labels alone).
   3. AUDIO JUDGE JSON. ``audio_judge.summarize`` over grades that all agree (kappa undefined) is strict JSON, the
-     undefined statistics None. Mutant ``judge_nan``.
+     undefined statistics None. Mutant ``judge_nan``. ``AudioJudgeAgreement.run`` (stub server) raises when one
+     condition fails on more than 5% of its calls although the pooled share is under 5% (mutant ``pooled_gate``);
+     ``selfplay_audio_prompt`` refuses a rubric without the "Rate four things" line (mutant ``rate_assert``).
   4. MIXING PEEK. ``MixingDataset2`` (40-seq ``CachedDataset2`` children) reads an epoch in order, and
      ``is_less_than_num_seqs`` two seqs ahead of the next unread one raises "no peek-ahead" at once (before: a bare
      assert at a later read; a peek also loads the children past the unread seqs, so it stays unsupported). Mutant
@@ -37,7 +39,9 @@ import types
 sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe/speech_llm/full_duplex", __file__.rsplit("/", 2)[0]]
 
 import numpy as np  # noqa: E402
+import openai  # noqa: E402
 from _guardlib import patched, source_mutant  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm import common  # noqa: E402
 
 FAILS: list[str] = []
 
@@ -79,6 +83,7 @@ def check_label_swap(mutant: str | None) -> None:
 # ---------------------------------------------------------------------------------------------------- 3. audio judge
 def check_audio_judge(mutant: str | None) -> None:
     from i6_experiments.users.dorian_koch.speech_llm import audio_judge as aj
+    from i6_experiments.users.dorian_koch.speech_llm import selfplay_bench as sb
 
     items = [{"pop": "know", "tag": "t", "i": i, "ref": 1, "cond": c} for i in range(4) for c in ("K_text", "K_audio")]
     res = [{"reply": {"binary": 1}} for _ in items]
@@ -92,6 +97,67 @@ def check_audio_judge(mutant: str | None) -> None:
     k = s["knowledge"]["t"]
     check(strict and k["kappa_vs_gemma"]["text"] is None and k["agree_vs_gemma"]["text"] == 1.0,
           f"3 audio judge: undefined kappa is null, the summary strict JSON ({k['kappa_vs_gemma']})")  # fmt: skip
+
+    def gate(n_failing: int) -> str:
+        """``run`` over 100 K_text + 20 K_audio items, ``n_failing`` of the K_audio ones failing: the error or ''."""
+        items = [{"pop": "know", "tag": "t", "i": i, "ref": 1, "cond": "K_text", "msg": "ok", "audio": []}
+                 for i in range(100)]  # fmt: skip
+        items += [{"pop": "know", "tag": "t", "i": i, "ref": 1, "cond": "K_audio",
+                   "msg": "FAILME" if i < n_failing else "ok", "audio": []} for i in range(20)]  # fmt: skip
+        verdict = types.SimpleNamespace(content='{"binary": 1, "quality": 4, "reasoning": "ok"}')
+
+        def create(*, messages, **_kw):
+            if "FAILME" in messages[0]["content"][0]["text"]:
+                raise ValueError("stub judge failure")
+            return types.SimpleNamespace(choices=[types.SimpleNamespace(message=verdict)])
+
+        class FakeOpenAI:
+            def __init__(self, *a, **k):
+                self.chat = types.SimpleNamespace(completions=types.SimpleNamespace(create=create))
+
+        @contextlib.contextmanager
+        def server(*_a, **_k):
+            yield "http://127.0.0.1:9/v1"
+
+        with tempfile.TemporaryDirectory() as td:
+            job = object.__new__(aj.AudioJudgeAgreement)
+            job.__dict__.update(items=lambda: items, judge_model="stub",
+                                out_rows=types.SimpleNamespace(get_path=lambda: f"{td}/rows.jsonl"),
+                                out_summary=types.SimpleNamespace(get_path=lambda: f"{td}/summary.json"))  # fmt: skip
+            cwd = os.getcwd()
+            os.chdir(td)
+            try:
+                with contextlib.ExitStack() as st:
+                    st.enter_context(patched(aj, "judge_audio_sr", lambda m: 16000))
+                    st.enter_context(patched(aj, "at_rate", lambda paths, sr: paths))
+                    st.enter_context(patched(common, "vllm_server", server))
+                    st.enter_context(patched(openai, "OpenAI", FakeOpenAI))
+                    st.enter_context(mutant_if(mutant == "pooled_gate", aj.AudioJudgeAgreement, "run", "if bad:",
+                                               "if sum(failed.values()) > 0.05 * len(items):"))  # fmt: skip
+                    job.run()
+                return ""
+            except RuntimeError as e:
+                return str(e)
+            finally:
+                os.chdir(cwd)
+
+    ok_run, bad_run = gate(1), gate(2)  # 1/20 = 5% passes; 2/20 = 10% of K_audio (2/120 pooled) must raise
+    check(
+        ok_run == "" and "K_audio" in bad_run,
+        f"3 audio judge: one condition failing 10% raises, 5% does not ({bad_run[:90]})",
+    )
+
+    rendered = sb.render_judge_message(aj.SPJ2_RUBRIC, prompt_a="a", prompt_b="b", duration=60.0, n_a=3, n_b=4,
+                                       transcript="{AUDIO}")  # fmt: skip
+    assert "Rate six things" in aj.selfplay_audio_prompt(rendered, 3, 4)
+    with mutant_if(mutant == "rate_assert", aj, "selfplay_audio_prompt",
+                   'assert "Rate four things" in out, "the spj2 rubric\'s rating line changed"', "pass"):  # fmt: skip
+        err = ""
+        try:
+            aj.selfplay_audio_prompt(rendered.replace("Rate four things", "Rate 4 things"), 3, 4)
+        except AssertionError as e:
+            err = str(e)
+    check("rating line" in err, f"3 audio judge: a rubric without 'Rate four things' is refused ({err[:60]})")
 
 
 # ---------------------------------------------------------------------------------------------------- 4. mixing peek
@@ -228,8 +294,9 @@ def check_voice_manifest(mutant: str | None) -> None:
 
 
 CASES = {
-    check_label_swap: ["swap_unseen"], check_audio_judge: ["judge_nan"], check_mixing: ["peek_unchecked"],
-    check_attention: ["blank_sticky"], check_known_ties: ["ties_all"], check_voice_manifest: ["manifest_reused"],
+    check_label_swap: ["swap_unseen"], check_audio_judge: ["judge_nan", "pooled_gate", "rate_assert"],
+    check_mixing: ["peek_unchecked"], check_attention: ["blank_sticky"], check_known_ties: ["ties_all"],
+    check_voice_manifest: ["manifest_reused"],
 }  # fmt: skip
 
 

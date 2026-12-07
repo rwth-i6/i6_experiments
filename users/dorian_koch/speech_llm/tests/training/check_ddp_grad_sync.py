@@ -286,27 +286,40 @@ def worker_ok(returncode, out):
     return returncode == 0 and "WORKER OK" in out
 
 
+def is_ddp_ref(v, names) -> bool:
+    """``v`` names a DDP wrapper: ``X`` / ``a.b.X`` with ``X`` in ``names``, or ``partial(<such>, ...)``."""
+    if isinstance(v, ast.Call) and getattr(v.func, "attr", getattr(v.func, "id", None)) == "partial" and v.args:
+        return is_ddp_ref(v.args[0], names)
+    return getattr(v, "attr", getattr(v, "id", None)) in names
+
+
 def ddp_names(tree):
     """The names a DDP wrapper is called by in this module: the defaults plus every import alias of
-    ``DistributedDataParallel`` (``from torch.nn.parallel import DistributedDataParallel as Wrap``) and any plain
-    rebinding of a DDP name (``Wrap = DDP``)."""
+    ``DistributedDataParallel`` (``from torch.nn.parallel import DistributedDataParallel as Wrap``), any plain
+    rebinding of a DDP name (``Wrap = DDP``, ``Wrap = partial(DDP, ...)``) and any parameter whose default is one
+    (``def launch(m, wrap=DDP)``)."""
     names = {"DistributedDataParallel", "DDP", "ddp_wrap"}  # ddp_wrap: finetune_core's helper (forwards **kw)
     for n in ast.walk(tree):
         if isinstance(n, ast.ImportFrom):
             names.update(a.asname for a in n.names if a.asname and a.name in names)
     changed = True
-    while changed:  # Wrap = DDP; W2 = Wrap; W3 = torch.nn.parallel.DistributedDataParallel
+    while changed:  # Wrap = DDP; W2 = Wrap; W3 = torch.nn.parallel.DistributedDataParallel; def f(w=DDP)
         changed = False
         for n in ast.walk(tree):
-            if (
-                isinstance(n, (ast.Assign, ast.AnnAssign))
-                and getattr(n.value, "attr", getattr(n.value, "id", None)) in names
-            ):
+            new = set()
+            if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None and is_ddp_ref(n.value, names):
                 targets = n.targets if isinstance(n, ast.Assign) else [n.target]
                 new = {t.id for t in targets if isinstance(t, ast.Name)} - names
-                if new:
-                    names |= new
-                    changed = True
+            elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                a = n.args
+                pos = a.posonlyargs + a.args
+                pairs = list(zip(pos[len(pos) - len(a.defaults) :], a.defaults)) + list(
+                    zip(a.kwonlyargs, a.kw_defaults)
+                )
+                new = {arg.arg for arg, d in pairs if d is not None and is_ddp_ref(d, names)} - names
+            if new:
+                names |= new
+                changed = True
     return names
 
 
@@ -384,7 +397,8 @@ def main():
             return not (isinstance(v, ast.Constant) and v.value is False)
 
         for c in ast.walk(tree):
-            if not (isinstance(c, ast.Call) and getattr(c.func, "attr", getattr(c.func, "id", "")) in ddp_called):
+            # a DDP call, or partial(<DDP>, ...): its keywords are the later call's
+            if not (isinstance(c, ast.Call) and (is_ddp_ref(c.func, ddp_called) or is_ddp_ref(c, ddp_called))):
                 continue
             where = f"{name}:{c.lineno}: {ast.unparse(c.func)}"
             for k in c.keywords:
@@ -556,6 +570,13 @@ def main():
         "def other(m):\n    return W(m, static_graph=True)"
     ), "a function-local alias exempted a wrapper whose caller passes static_graph=True"
     print("[ok] alias scope          a function-local alias does not exempt a wrapper's static_graph=True caller")
+    # A wrapper passed as an argument default, and partial(DDP, static_graph=True): one offender each (the scan before
+    # found none), and their static_graph=False forms none.
+    by_default = f"def launch(m, wrap={d}):\n    return wrap(m, static_graph=True)"
+    by_partial = f"import functools\nWrap = functools.partial({d}, static_graph=True)\nWrap(m)"
+    assert len(flagged(by_default)) == 1 and len(flagged(by_partial)) == 1, (flagged(by_default), flagged(by_partial))
+    assert not flagged(by_default.replace("=True", "=False")) and not flagged(by_partial.replace("=True", "=False"))
+    print("[ok] source can fail      a DDP argument default / partial(DDP, static_graph=True) is flagged")
 
     print("\nmulti-GPU runs synchronise gradients -- an N-GPU arm is one model, not N replicas")
 

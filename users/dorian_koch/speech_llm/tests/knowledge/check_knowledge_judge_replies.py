@@ -13,18 +13,24 @@ each prompt from a table. Before the fixes both jobs crashed only AFTER every ro
   [3] ``LLMPreprocess``: a reply that is valid JSON but not an object (a list) raised ``AttributeError`` on
       ``data.get`` and crashed the job. Now that row keeps its source question / answer / aliases, as a reply that is
       not JSON at all always did; so does a reply with no content (``None``: a refusal), which raised ``TypeError``;
-      the other rows take the LLM's question as before.
+      the other rows take the LLM's question as before. A reply ``{"question": null}`` keeps the source question (it
+      used to write ``None``).
+  [1b] ``judge_errors`` counts only rows whose reasoning STARTS with the failure prefix: a graded row whose own
+      reasoning mentions "LLM request/parse error" is not an error.
 
-CAN FAIL: the pre-fix code crashes in [1] and [3] (the check reports the exception). CPU, setup venv, ~1 min:
+CAN FAIL: the pre-fix code crashes in [1] and [3] (the check reports the exception); ``--mutant null`` (the old
+``data.get("question", ...)``) fails [3], ``--mutant mention`` (the old substring count) [1]. CPU, setup venv, ~1 min:
     CUDA_HOME=/usr .venv/bin/python
     recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_judge_replies.py
 """
 
 import contextlib
+import inspect
 import json
 import os
 import sys
 import tempfile
+import textwrap
 import types
 from pathlib import Path
 from typing import ClassVar
@@ -42,9 +48,17 @@ from sisyphus import tk  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm import common  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm import knowledge_benchmark as kb  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).absolute().parent.parent))
+from _guardlib import source_mutant  # noqa: E402
+
+MUTANT = sys.argv[sys.argv.index("--mutant") + 1] if "--mutant" in sys.argv else ""
+
 FAILS = []
 N_ROWS = 250  # two bad rows of 250 stay under LLMGrading's 1% judge-error limit
 BAD = {7: "BADQ", 9: "FLOATQ"}
+MENTION = {11: "MENTIONQ"}  # graded fine; its reasoning merely contains the error phrase
+MENTION_VERDICT = '{"binary": 1, "quality": 4, "reasoning": "the answer discusses LLM request/parse error handling"}'
+NULL_QUESTION = '{"question": null, "answer": "llm answer", "aliases": ["llm alias"]}'
 GOOD_VERDICT = '{"binary": 1, "quality": 4, "reasoning": "ok"}'
 FLOAT_QUALITY = '{"binary": 1, "quality": 4.5, "reasoning": "a float score"}'
 BAD_QUALITY = '{"binary": 1, "quality": "4", "reasoning": "a string score"}'
@@ -104,7 +118,7 @@ def run_in(tmp, job):
 def grading(tmp):
     rows = [
         {"index": i, "question": f"question {i}", "answer": f"answer {i}", "aliases": [f"alias {i}"],
-         "transcription": f"{BAD[i]} reply" if i in BAD else f"reply {i}", "category": "unknown"}
+         "transcription": f"{(BAD | MENTION)[i]} reply" if i in BAD | MENTION else f"reply {i}", "category": "unknown"}
         for i in range(N_ROWS)
     ]  # fmt: skip
     src = Path(tmp, "transcriptions.jsonl")
@@ -112,7 +126,12 @@ def grading(tmp):
     job = kb.LLMGrading(in_json=tk.Path(str(src)))
     job.out_eval = tk.Path(str(Path(tmp, "eval_results.jsonl")))
     job.out_summary = tk.Path(str(Path(tmp, "summary.json")))
-    FakeOpenAI.REPLIES = [("BADQ", BAD_QUALITY), ("FLOATQ", FLOAT_QUALITY), ("", GOOD_VERDICT)]
+    FakeOpenAI.REPLIES = [
+        ("BADQ", BAD_QUALITY),
+        ("FLOATQ", FLOAT_QUALITY),
+        ("MENTIONQ", MENTION_VERDICT),
+        ("", GOOD_VERDICT),
+    ]
     err = run_in(tmp, job)
     check("[1] LLMGrading finishes on verdicts with a string / float quality (no crash)", err is None, repr(err)[:300])
     if err is not None:
@@ -128,6 +147,11 @@ def grading(tmp):
         and all(e["binary_correct"] == 1 and e["quality_score"] == 4 for e in ev if e["index"] not in BAD)
         and len(ev) == N_ROWS,
         f"judge_errors {summary['judge_errors']}, bad row {bad}",
+    )
+    check(
+        "[1b] a row whose reasoning only mentions the error phrase is graded, not a judge error",
+        summary["judge_errors"] == len(BAD) and any(e["index"] in MENTION and e["binary_correct"] == 1 for e in ev),
+        f"judge_errors {summary['judge_errors']}",
     )
     check(
         "[1] ...avg_quality is a number over every row",
@@ -157,17 +181,18 @@ def shared_parse():
 
 def preprocess(tmp):
     rows = [
-        {"question": {1: "LISTREPLY q", 2: "NONEREPLY q"}.get(i, f"raw question {i}"), "answer": f"answer {i}",
+        {"question": {1: "LISTREPLY q", 2: "NONEREPLY q", 4: "NULLQ q"}.get(i, f"raw question {i}"),
+         "answer": f"answer {i}",
          "aliases": json.dumps([f"alias {i}", f"other {i}"]), "category": "c"}
-        for i in range(4)
+        for i in range(5)
     ]  # fmt: skip
     Dataset.from_list(rows).save_to_disk(str(Path(tmp, "in_hf")))
     job = kb.LLMPreprocess(in_hf=tk.Path(str(Path(tmp, "in_hf"))))
     job.out_hf = tk.Path(str(Path(tmp, "out_hf")))
-    FakeOpenAI.REPLIES = [("LISTREPLY", NOT_AN_OBJECT), ("NONEREPLY", None), ("", GOOD_CLEAN)]
+    FakeOpenAI.REPLIES = [("LISTREPLY", NOT_AN_OBJECT), ("NONEREPLY", None), ("NULLQ", NULL_QUESTION), ("", GOOD_CLEAN)]
     err = run_in(tmp, job)
     check(
-        "[3] LLMPreprocess finishes on a reply that is JSON but not an object, and on one with no content",
+        "[3] LLMPreprocess finishes on a reply that is JSON but not an object, one with no content, a null question",
         err is None,
         repr(err)[:300],
     )
@@ -176,7 +201,7 @@ def preprocess(tmp):
     out = list(load_from_disk(str(Path(tmp, "out_hf"))))
     want = [
         dict(r, question="cleaned question")
-        if i not in (1, 2)
+        if i not in (1, 2, 4)
         else dict(r, aliases=json.dumps(json.loads(r["aliases"])))
         for i, r in enumerate(rows)
     ]
@@ -184,7 +209,37 @@ def preprocess(tmp):
           [{k: o[k] for k in want[0]} for o in out] == want, out)  # fmt: skip
 
 
+@contextlib.contextmanager
+def _mutant_all(owner, name, old, new):
+    """``source_mutant`` for an ``old`` that occurs twice in the method: both replaced."""
+    fn = owner.__dict__[name]
+    src = textwrap.dedent(inspect.getsource(fn))
+    assert src.count(old) == 2, (name, old)
+    ns: dict = {}
+    exec(compile(src.replace(old, new), f"<mutant {name}>", "exec"), sys.modules[fn.__module__].__dict__, ns)
+    setattr(owner, name, ns[name])
+    try:
+        yield
+    finally:
+        setattr(owner, name, fn)
+
+
 def main():
+    old_null = ('data.get("question") or example["question"]', 'data.get("question", example["question"])')
+    old_count = (
+        'str(er.get("reasoning", "")).startswith(JUDGE_ERROR_PREFIX)',
+        '"LLM request/parse error" in str(er.get("reasoning", ""))',
+    )
+    with contextlib.ExitStack() as stack:
+        if MUTANT == "null":
+            stack.enter_context(_mutant_all(kb.LLMPreprocess, "run", *old_null))
+        if MUTANT == "mention":
+            stack.enter_context(source_mutant(kb.LLMGrading, "run", *old_count))
+        _main()
+    return 1 if FAILS else 0
+
+
+def _main():
     with fake_server():
         with tempfile.TemporaryDirectory(prefix="judge_replies_") as tmp:
             grading(tmp)
@@ -192,7 +247,6 @@ def main():
         with tempfile.TemporaryDirectory(prefix="preprocess_replies_") as tmp:
             preprocess(tmp)
     print(f"\n{'ALL PASS' if not FAILS else f'{len(FAILS)} FAILED: {FAILS}'}")
-    return 1 if FAILS else 0
 
 
 if __name__ == "__main__":

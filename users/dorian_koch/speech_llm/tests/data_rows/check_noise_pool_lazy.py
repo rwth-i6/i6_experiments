@@ -12,10 +12,11 @@ draw and every augmented sample is unchanged, and it never waits for the copy.
     stale copy; a copy vanishing before its size check or open keeps the shared reads; a path replaced before the copy
     starts still stages the file the reader indexed; a reader closed during its copy opens nothing after; a failed copy
     leaves no partial file; a process exiting mid-copy leaves no partial file; discarded readers close their
-    descriptors; a file that fails to index leaves no closed descriptor numbers behind; no scratch = no staging;
+    descriptors; a file that fails to index leaves no closed descriptor numbers behind; no scratch = no staging; two
+    files with one basename (other dirs, same size and mtime) are refused: their staged copies would share a name;
     [4] mutants, each must fail: synchronous staging, a size-only copy name, the open unguarded, copy from the path,
     the switch ignoring close, no tmp cleanup, no exit cleanup, ``close`` a no-op, the index shifted one sample, clip
-    order swapped.
+    order swapped, no basename check (both files staged to one copy).
 
 Run from the setup root (or a worktree view), no GPU:
     CUDA_HOME=/usr .venv/bin/python
@@ -581,6 +582,36 @@ def check_staging(old, src: str) -> None:
         ok(f"[4] mutant caught: {name}", caught, f"({how})")
 
 
+def check_duplicate_basenames(src: str) -> None:
+    """[3] two files with one basename, size and mtime in two dirs are refused; [4] without the check both are staged
+    to ONE node-local copy (``NoisePool`` globs one flat dir, so this never happened in a run)."""
+    base = os.path.join(TMP, f"dupname_{time.time_ns()}")
+    one = sorted(glob.glob(os.path.join(src, "*.arrow")))[0]
+    files = []
+    for sub in ("a", "b"):
+        os.makedirs(os.path.join(base, sub))
+        files.append(shutil.copy2(one, os.path.join(base, sub)))  # copy2 keeps the mtime
+    os.makedirs(os.path.join(base, "scratch"))
+    os.environ["TMPDIR"] = os.path.join(base, "scratch")
+    try:
+        try:
+            tdc.LazyNoiseReader(files, "dupname")
+            err = ""
+        except ValueError as e:
+            err = str(e)
+        ok("[3] two noise files with one basename are refused", "same basename" in err, f"({err[:80]})")
+        mutant = _mutant_class('raise ValueError(f"{label}: noise files with the same basename', 'print(f"{label}: '
+                               'noise files with the same basename')  # fmt: skip
+        r = mutant(files, "dupname")
+        if r._stager is not None and r._stager.ident is not None:
+            r._stager.join(60)
+        r.close()
+        ok("[4] mutant caught: no basename check (both files staged to one copy)",
+           r._staged[0] is not None and r._staged[0] == r._staged[1], f"({r._staged[0]})")  # fmt: skip
+    finally:
+        os.environ.pop("TMPDIR")
+
+
 def check_real_pool() -> None:
     """[1] the real pool: lengths of every clip, 300 seeded clips' values, lazy vs memory map."""
     os.environ.pop("TMPDIR", None)  # no scratch: the lazy reader reads the shared files, nothing is copied
@@ -610,6 +641,7 @@ def main():
     ok("[2] same draws: build_noise_track for 12 seeds", same_draws(old, new))
     ok("[2] same draws: apply_augment with noise for 6 draws", same_augment(old, new))
     check_staging(old, src)
+    check_duplicate_basenames(src)
 
     shifted = tdc.NoisePool(src, SR)
     shifted._lazy._offset = shifted._lazy._offset + 2

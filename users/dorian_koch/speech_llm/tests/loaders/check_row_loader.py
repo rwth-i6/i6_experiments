@@ -12,6 +12,9 @@ three behaviours all fail *quietly* rather than loudly:
   stay loud in the log and must not swallow the whole epoch silently -- and (2026-09-22) it RAISES
   after ``MAX_CONSECUTIVE_ROW_FAILURES`` consecutive failures or a failure rate above
   ``MAX_ROW_FAILURE_RATE``; the old unlimited skip is re-introduced and shown to spin.
+* **An epoch too small for one batch** (rows per rank minus failed rows < batch_size): an infinite loader raises
+  after the first such epoch instead of spinning forever (a DDP rank would hang the others); 3 rows, batch 4. The
+  loader without the check is shown to spin.
 
 Run from the setup root, no GPU needed:
     CUDA_HOME=/usr .venv/bin/python \\
@@ -182,7 +185,7 @@ class _Capture(logging.Handler):
         self.msgs.append(record.getMessage())
 
 
-def drive(build, *, max_calls=5000, table=id_table):
+def drive(build, *, max_calls=5000, table=id_table, batch_size=2):
     """Run an infinite loader; returns ('raised', exc) / ('spun', calls) / ('yielded', n_batches)."""
     calls = [0]
 
@@ -192,7 +195,7 @@ def drive(build, *, max_calls=5000, table=id_table):
             raise _Escape()
         return build(i, rng)
 
-    it = batched_row_loader(table, counted, batch_size=2, seed=0, infinite=True)
+    it = tdc.batched_row_loader(table, counted, batch_size=batch_size, seed=0, infinite=True)
     n = 0
     try:
         for _ in it:
@@ -256,13 +259,27 @@ class _OldUnlimitedSkip:
         pass
 
 
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import source_mutant  # noqa: E402
+
+NO_EPOCH_CHECK = ("_require_epoch_batch(n_yielded", "(lambda *_a: None)(n_yielded")  # the loader before that check
 tdc.RowSkipBudget = _OldUnlimitedSkip
 try:
-    kind, got = drive(always_fails)
+    with source_mutant(tdc, "batched_row_loader", *NO_EPOCH_CHECK):  # (the empty-epoch check would stop it too)
+        kind, got = drive(always_fails)
 finally:
     tdc.RowSkipBudget = _real_budget
 assert kind == "spun", f"guard is vacuous: the old unlimited skip did not spin ({kind})"
 print(f"[ok] guard can fail                the old unlimited skip spins ({got} rows, never raises)")
+
+# An epoch that cannot fill one batch: 3 rows, batch 4. Every epoch is the same, so the loop never yields.
+tiny = SimpleNamespace(num_rows=3)
+kind, got = drive(item_for, table=tiny, batch_size=4)
+assert kind == "raised" and "gave no batch of 4" in str(got), (kind, got)
+with source_mutant(tdc, "batched_row_loader", *NO_EPOCH_CHECK):
+    kind_old, calls = drive(item_for, table=tiny, batch_size=4)
+assert kind_old == "spun", f"guard is vacuous: the loader without the check did not spin ({kind_old})"
+print(f"[ok] too few rows for a batch raises  {str(got)[:60]}...; without the check: spins ({calls} rows)")
 
 # The base-Moshi / Audex mixed loader has its own epoch loop; it must skip through the same budget (it used to count
 # only consecutive failures, so a partly broken corpus in a mix trained on silently with a log line per bad row).

@@ -2,7 +2,13 @@
 
   1. NON-FINITE LOGITS. ``duplex_ce_loss`` raises when a text or audio logit at a VALID position is NaN or inf, and
      still accepts the NaN that ``forward`` puts at invalid positions (finite loss). CAN FAIL: without the check the
-     same NaN gives a finite loss (``nan_to_num``), the numerical failure hidden.
+     same NaN raises nothing (a NaN loss; before 1e's fix ``nan_to_num`` made it a finite one).
+     1e: +inf / -inf at INVALID text and audio positions give the loss of the same batch with finite logits there,
+     bit for bit (``nan_to_num`` made them +-3.4e38: CE inf, x 0 weight = NaN); CAN FAIL (1f): the ``nan_to_num``
+     line restored gives NaN.
+     1g: ``user_semantic_weight`` on an assistant-only audio target (dep_q 8 of a two-stream 8 + 8 target) raises (it
+     weighted the assistant's codebook 4); dep_q 16 keeps it on the user's codebook 8. CAN FAIL (1h): the old even-dep_q
+     test accepts dep_q 8.
   2. PREFETCH SHUTDOWN. Closing the ``prefetch_batches`` iterator stops and joins its producer thread and closes the
      source; the stream is the serial one, item for item, and a producer exception reaches the consumer. CAN FAIL: the
      version before 2026-11-27 leaves the producer running after the close.
@@ -33,6 +39,9 @@ sys.path.insert(0, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"))
 import torch  # noqa: E402
 
 import moshi_family.training.train_data_common as tdc  # noqa: E402
+
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import source_mutant  # noqa: E402
 
 FAILS: list = []
 #: the speech_llm commit before the prefetch shutdown fix (the CAN-FAIL reference)
@@ -100,6 +109,61 @@ def raises(fn) -> str:
     except RuntimeError as e:
         return str(e)
     return ""
+
+
+def check_invalid_inf() -> None:
+    """1e/1f: +-inf at invalid positions through the real ``duplex_ce_loss`` == finite logits there."""
+    g = torch.Generator().manual_seed(1)
+
+    def loss_with(fill):
+        out, codes, lm, k = fixture()
+        out.text_logits[:, :, 0] = fill(out.text_logits[:, :, 0])
+        out.logits[:, :, 0] = fill(out.logits[:, :, 0])
+        return loss(out, codes, lm, k)
+
+    ref = loss_with(lambda x: torch.randn(x.shape, generator=g) * 50)  # finite, large, at the invalid frame 0
+
+    def inf_at_invalid(x):
+        x = x.clone()
+        x[..., 0], x[..., 1] = float("inf"), float("-inf")
+        return x
+
+    got = loss_with(inf_at_invalid)
+    what = f"1e +-inf at invalid positions: the all-finite loss bit for bit ({float(got):.6f} vs {float(ref):.6f})"
+    check(bool(torch.isfinite(got)) and torch.equal(got, ref), what)
+    new = "logits = torch.where(valid.to(logits.device)[..., None], logits, 0).float()"
+    with source_mutant(tdc, "_token_ce", new, "logits = torch.nan_to_num(logits).float()"):
+        old = loss_with(inf_at_invalid)
+    check(bool(torch.isnan(old)), f"1f CAN FAIL: nan_to_num at the invalid +-inf gives {float(old)}")
+
+
+def check_user_semantic_dep_q() -> None:
+    """1g/1h: ``user_semantic_weight`` needs dep_q = both streams' codebooks."""
+    g = torch.Generator().manual_seed(2)
+    b, t, per_stream, card = 2, 5, 8, 7
+    codes = torch.randint(0, card, (b, tdc.AUDIO_OFFSET + 2 * per_stream, t), generator=g)
+    weights = tdc.CeWeights(other_audio_weight=0.02, text_pad_weight=0.3, user_semantic_weight=1.0)
+
+    def run(dep_q):
+        out = SimpleNamespace(text_logits=torch.randn(b, 1, t, 11, generator=g),
+                              text_mask=torch.ones(b, 1, t, dtype=torch.bool),
+                              logits=torch.randn(b, dep_q, t, card, generator=g),
+                              mask=torch.ones(b, dep_q, t, dtype=torch.bool))  # fmt: skip
+        return tdc.duplex_ce_loss(out, codes, torch.ones(b, t, dtype=torch.bool), dep_q=dep_q, weights=weights)
+
+    def refused():
+        try:
+            run(per_stream)
+        except ValueError as e:
+            return str(e)
+        return ""
+
+    msg = refused()
+    what = f"1g user_semantic_weight on an assistant-only target (dep_q 8) raises ({msg!r}); dep_q 16 trains"
+    check("dep_q=8" in msg and bool(torch.isfinite(run(2 * per_stream))), what)
+    with source_mutant(tdc, "_audio_weight", "if dep_q != 2 * n_asst:", "if dep_q % 2 or dep_q < 2:"):
+        old = refused()
+    check(old == "", "1h CAN FAIL: the even-dep_q test accepts dep_q 8 (user weight on assistant codebook 4)")
 
 
 def prefetch_threads():
@@ -202,7 +266,9 @@ def main() -> int:
         hidden = loss(out, codes, lm, k)
     finally:
         tdc.raise_nonfinite_at_valid = real
-    check(bool(torch.isfinite(hidden)), "1d CAN FAIL: without the check the valid-position NaN gives a finite loss")
+    check(bool(torch.isnan(hidden)), "1d CAN FAIL: without the check the valid-position NaN raises nothing (NaN loss)")
+    check_invalid_inf()
+    check_user_semantic_dep_q()
 
     # 2. prefetch shutdown
     serial = list(range(50))

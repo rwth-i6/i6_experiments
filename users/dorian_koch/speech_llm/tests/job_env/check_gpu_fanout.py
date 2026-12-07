@@ -16,7 +16,8 @@ asserted here against the REAL helpers and the REAL source:
   * **The wiring** -- every converted job calls the helper, every converted worker takes the flag,
     vLLM asks for tensor-parallel, settings raises to the minimum, and training caps its ranks at
     the DECLARED count (an inference job given more GPUs is free speed; a training run given more
-    would silently quadruple its effective batch).
+    would silently quadruple its effective batch); co-located trainings get distinct free rendezvous ports
+    (``check_master_port``).
 
 Run from the setup root:
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_gpu_fanout.py
@@ -555,8 +556,8 @@ def check_wiring():
     print("PASS  every converted job/worker is wired, vLLM is TP, settings raises, training caps at declared")
 
 
-def _torchrun_nproc(job, visible: str, finetune=None) -> int:
-    """Drive the REAL ``finetune.launch_training`` with ``subprocess.run`` captured -> its ``--nproc-per-node``."""
+def _torchrun_cmd(job, visible: str, finetune=None, slurm_job_id: str | None = None) -> list:
+    """Drive the REAL ``finetune.launch_training`` with ``subprocess.run`` captured -> its torchrun command."""
     import subprocess
     import types
 
@@ -569,19 +570,87 @@ def _torchrun_nproc(job, visible: str, finetune=None) -> int:
         seen.append(cmd)
         return types.SimpleNamespace(stdout="", returncode=0)
 
-    real, old_env = subprocess.run, os.environ.get("CUDA_VISIBLE_DEVICES")
-    subprocess.run, os.environ["CUDA_VISIBLE_DEVICES"] = fake_run, visible
+    env = {"CUDA_VISIBLE_DEVICES": visible, "SLURM_JOB_ID": slurm_job_id}
+    real, old_env = subprocess.run, {k: os.environ.get(k) for k in env}
+    subprocess.run = fake_run
+    for k, v in env.items():
+        os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
     try:
         adapter = types.SimpleNamespace(name="probe", pythonpath_package="_no_such_package_", launcher_module="m")
         finetune.launch_training(job, adapter)
     finally:
         subprocess.run = real
-        if old_env is None:
-            os.environ.pop("CUDA_VISIBLE_DEVICES", None)
-        else:
-            os.environ["CUDA_VISIBLE_DEVICES"] = old_env
-    cmd = next(c for c in seen if "torch.distributed.run" in c)
+        for k, v in old_env.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    return next(c for c in seen if "torch.distributed.run" in c)
+
+
+def _torchrun_nproc(job, visible: str, finetune=None) -> int:
+    """``--nproc-per-node`` of :func:`_torchrun_cmd`."""
+    cmd = _torchrun_cmd(job, visible, finetune)
     return int(cmd[cmd.index("--nproc-per-node") + 1])
+
+
+def _probe_job(hparams: dict, compute: dict):
+    """The attributes ``launch_training`` reads from a training job."""
+    import types
+
+    return types.SimpleNamespace(
+        hparams=hparams,
+        compute=compute,
+        rqmt={"gpu": 4},
+        knowledge_probe_data=None,
+        venv_python_path=types.SimpleNamespace(get=lambda: "python"),
+        out_config=types.SimpleNamespace(get=lambda: "c.yaml"),
+    )
+
+
+def check_master_port():
+    """Co-located trainings get distinct, bindable rendezvous ports: two jobs whose ids gave the same
+    ``20000 + md5(SLURM_JOB_ID) % 4000`` (100042 and 100113: 22960, EADDRINUSE), driven through the REAL
+    ``launch_training``, the first's port held as its torchrun would hold it; a third job whose start port is the
+    first's (id 101042) steps past it. Can fail: the md5 port gives the second job the held port."""
+    import hashlib
+    import socket
+    import types
+
+    def port_of(job_id: str, finetune=None) -> int:
+        cmd = _torchrun_cmd(_probe_job({}, {}), "0", finetune, slurm_job_id=job_id)
+        return int(next(a for a in cmd if a.startswith("--rdzv_endpoint=")).rsplit(":", 1)[1])
+
+    def bindable(port: int) -> bool:
+        with socket.socket() as s:
+            try:
+                s.bind(("localhost", port))
+            except OSError:
+                return False
+        return True
+
+    def md5_port(job_id: str) -> int:
+        return 20000 + int(hashlib.md5(job_id.encode()).hexdigest()[:4], 16) % 4000
+
+    assert md5_port("100042") == md5_port("100113") == 22960, "the colliding ids of the old port"
+    with socket.socket() as first:
+        p1 = port_of("100042")
+        first.bind(("localhost", p1))  # the first job's torchrun holds its port
+        p2, p3 = port_of("100113"), port_of("101042")
+        assert len({p1, p2, p3}) == 3 and bindable(p2) and bindable(p3), (p1, p2, p3)
+    fixed = (p1, p2, p3)
+    # CAN FAIL: the old port (md5 of SLURM_JOB_ID), via a launch_training re-defined over it
+    from i6_experiments.users.dorian_koch.speech_llm import finetune
+
+    import inspect
+
+    ns = dict(vars(finetune))
+    ns["pick_free_port"] = lambda _base: md5_port(os.environ["SLURM_JOB_ID"])
+    exec(compile(inspect.getsource(finetune.launch_training), finetune.__file__, "exec"), ns)
+    mut = types.SimpleNamespace(launch_training=ns["launch_training"])
+    with socket.socket() as first:
+        p1 = port_of("100042", mut)
+        first.bind(("localhost", p1))
+        p2 = port_of("100113", mut)
+        assert p2 == p1 and not bindable(p2), f"the md5 port gave {p1} / {p2}: this check cannot see the collision"
+    print(f"PASS  rendezvous ports of co-located jobs distinct and free {fixed}; the md5 port collided ({p1} twice)")
 
 
 def check_training_ranks():
@@ -591,15 +660,7 @@ def check_training_ranks():
     would have trained ONE rank on a 4-GPU allocation, a quarter of its batch. Can fail: the old expression."""
     import types
 
-    def job(hparams, compute):
-        return types.SimpleNamespace(
-            hparams=hparams,
-            compute=compute,
-            rqmt={"gpu": 4},
-            knowledge_probe_data=None,
-            venv_python_path=types.SimpleNamespace(get=lambda: "python"),
-            out_config=types.SimpleNamespace(get=lambda: "c.yaml"),
-        )
+    job = _probe_job
 
     cases = [
         ({}, {"gpu": 4}, "0,1,2,3", 4),  # a new run: the count travels in compute
@@ -651,4 +712,5 @@ if __name__ == "__main__":
         check_progress_sums_every_worker(tmp)
     check_wiring()
     check_training_ranks()
+    check_master_port()
     print("ALL PASS")

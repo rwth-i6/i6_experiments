@@ -25,7 +25,15 @@ from pathlib import Path
 from sisyphus import Job, Task
 
 from . import common as _common
-from .common import HF_CACHE_DIR, HF_HOME_DIR, last_jsonl_value, moshi_family_lib_parent, recipe_root, worker_env
+from .common import (
+    HF_CACHE_DIR,
+    HF_HOME_DIR,
+    last_jsonl_value,
+    moshi_family_lib_parent,
+    pick_free_port,
+    recipe_root,
+    worker_env,
+)
 from .legacy_fork.moshi_arrow_config import ArrowDataConfig
 from .speech_inference import CheckpointOutputs
 from .lib.finetune_adapters import (  # re-exported: callers and job pickles resolve finetune.<name>
@@ -106,7 +114,8 @@ def resolve_max_steps(*, train_data, duration_sec: int, num_epochs, max_steps: i
 
     Raises if >1% of dialogues are longer than ``duration_sec`` (the read cut, :func:`read_cut_sec`; otherwise the
     loader would silently truncate content and the window count below would be
-    wrong). Row lengths from :func:`corpus_durations`. Assumes single-GPU training (world_size == 1).
+    wrong). Row lengths from :func:`corpus_durations`. ``batch_size`` is the effective batch over all ranks
+    (:func:`check_epoch_batch` refuses ``num_epochs`` for a config that trains another).
     """
     import numpy as np
 
@@ -159,6 +168,29 @@ def prepare_run_dir(run_dir: str) -> None:
             cand = os.path.join(new_dir, f"{int(os.path.basename(cand)) + 1:04d}")
         print(f"Moving existing contents to {cand}")
         os.rename(run_dir, cand)
+
+
+def check_epoch_batch(job: "SpeechFinetune") -> None:
+    """Refuse ``num_epochs`` when the rendered config trains another effective batch than ``adapter.batch_size``,
+    which :func:`resolve_max_steps` divides the epoch by (PersonaPlex adapters: nominal 32, but the config trains
+    ``per_gpu_batch x grad_accum x GPUs``, e.g. 1 x 4 x 1). Effective batch: those three keys, else the config's
+    ``batch_size``; a config with neither is refused too.
+
+    :param job: a ``SpeechFinetune`` with ``num_epochs`` set.
+    """
+    import yaml
+
+    adapter = job.adapter
+    cfg = yaml.safe_load(adapter.render_config(job, adapter.batch_size, 1))
+    if "per_gpu_batch" in cfg and "grad_accum" in cfg:
+        batch = int(cfg["per_gpu_batch"]) * int(cfg["grad_accum"]) * declared_train_gpus(job)
+    else:
+        batch = cfg.get("batch_size")
+    if batch != adapter.batch_size:
+        raise ValueError(
+            f"{adapter.name}: num_epochs={job.num_epochs} sizes the run by batch_size={adapter.batch_size}, but the "
+            f"config trains an effective batch of {batch}: pass max_steps instead"
+        )
 
 
 def write_finetune_config(job: "SpeechFinetune", adapter: FinetuneAdapter) -> None:
@@ -269,16 +301,9 @@ def training_hf_env(job: "SpeechFinetune") -> dict:
 def launch_training(job: "SpeechFinetune", adapter: FinetuneAdapter) -> None:
     """Shared ``run`` body: single-node ``torch.distributed.run`` of the adapter's
     launcher module, with the fork on ``PYTHONPATH`` and the HF cache wired."""
-    import hashlib
     import subprocess
 
-    # Deterministic MASTER_PORT (PYTHONHASHSEED-independent) so concurrent single-node trainings on one
-    # machine don't collide. Key off SLURM_JOB_ID (unique per job, identical across a job's ranks): under
-    # SLURM each single-GPU job's cgroup renumbers its visible GPU to "0", so hashing CUDA_VISIBLE_DEVICES
-    # gave two co-located jobs the SAME port -> EADDRINUSE. Fall back to CUDA_VISIBLE_DEVICES off-SLURM.
-    cuda_devices = os.environ.get("CUDA_VISIBLE_DEVICES", "-1")  # also used below for nproc
-    port_key = os.environ.get("SLURM_JOB_ID") or cuda_devices
-    port_offset = int(hashlib.md5(port_key.encode()).hexdigest()[:4], 16) % 4000
+    cuda_devices = os.environ.get("CUDA_VISIBLE_DEVICES", "-1")  # used below for nproc
 
     # The base model + tokenizer are pre-staged into the HF cache by the eval graph, so training runs HF-offline: no
     # HF download / Xet re-verification, which (a) avoids re-fetching a 16 GB checkpoint every run and (b) does not
@@ -298,8 +323,10 @@ def launch_training(job: "SpeechFinetune", adapter: FinetuneAdapter) -> None:
         env["NO_TORCH_COMPILE"] = "1"
         env["NO_CUDA_GRAPH"] = "1"
     env["MASTER_ADDR"] = "localhost"
-    env["MASTER_PORT"] = str(20000 + port_offset)  # unique per SLURM job -> no EADDRINUSE across co-located jobs
-    print(f"Set MASTER_PORT to {env['MASTER_PORT']} based on hash of SLURM_JOB_ID/CUDA_VISIBLE_DEVICES")
+    # free when picked (bumped past ports in use), started from SLURM_JOB_ID: co-located jobs never share it. The
+    # md5(SLURM_JOB_ID) % 4000 port before gave job ids 100042 and 100113 both 22960 (EADDRINUSE).
+    env["MASTER_PORT"] = str(pick_free_port(20000))
+    print(f"Set MASTER_PORT to {env['MASTER_PORT']} (a free port from 20000 + SLURM_JOB_ID % 1000)")
 
     # nproc-per-node = the GPUs actually handed to *training*, NOT job.rqmt["gpu"] (which counts the
     # whole allocation). When a vLLM judge is co-launched, the retrieval seam pins the trainer to a
@@ -504,6 +531,8 @@ class SpeechFinetune(CheckpointOutputs, Job):
             "mem": int(self.compute.get("mem_per_gpu", 24)) * _gpu,
             "time": _time_h,
         }
+        if num_epochs is not None:
+            check_epoch_batch(self)
 
     @classmethod
     def hash(cls, parsed_args):

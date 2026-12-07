@@ -13,6 +13,8 @@ held-out gap it shows would be an artifact. Each check drives the real code:
       ``finetune_launcher.py`` and executed with the variables ``main()`` binds from p5's / p4's real config.yaml),
       model in TRAIN mode. Job side = ``heldout_loss.evaluate_set``. Loss and every component equal (rel 1e-6), with
       and without ``depformer_skip_masked``; the rows carry EPAD targets (else the EPAD weight could not matter).
+      ``compare`` matches every training row and fails on a component missing or None on one side or not finite;
+      CAN FAIL: a job row with loss NaN, and one without a component (both passed: ``max(0.0, nan)`` is 0.0).
   [3] eval mode: a forward-pre-hook spy sees ``training=False`` on every module during ``evaluate_set``.
       CAN FAIL: the module with ``core.eval()`` -> ``core.train()`` is flagged by the spy.
   [4] CAN FAIL: a ``loss_settings`` that drops ``text_epad_weight`` (EPAD back at the PAD weight), and one that
@@ -38,7 +40,9 @@ moshi_family venv, CPU, ~3 min (the real window tables, the HF-cached mimi + tok
 """
 
 import ast
+import copy
 import json
+import math
 import os
 import sys
 import tempfile
@@ -248,16 +252,20 @@ def training_rows(cfg: dict, set_dir: str, tok) -> list[tuple]:
 
 
 def compare(job_rows, train_rows, items) -> tuple[int, float]:
-    """(matched rows, max relative difference over the loss and every component)."""
+    """(matched rows, max relative difference over the loss and every component). A component the job row lacks, None
+    on one side only, or not finite on either counts as an infinite difference (``max(0.0, nan)`` is 0.0)."""
     worst, matched = 0.0, 0
     for codes, total, comps in train_rows:
         j = next(i for i, (c, _m) in enumerate(items) if c.shape == codes.shape and torch.equal(c, codes))
         r = job_rows[j]
         matched += 1
         for k, v in {"loss": total, **comps}.items():
-            if v is None or r.get(k) is None:
-                continue
-            worst = max(worst, abs(r[k] - v) / max(1e-6, abs(v)))
+            if k not in r or (v is None) != (r[k] is None):
+                worst = math.inf
+            elif v is not None:
+                a, b = float(r[k]), float(v)
+                finite = math.isfinite(a) and math.isfinite(b)
+                worst = max(worst, abs(a - b) / max(1e-6, abs(b)) if finite else math.inf)
     return matched, worst
 
 
@@ -281,12 +289,25 @@ for cfg_name, cfg_path in CONFIGS.items():
             tr = training_rows(cfg2, set_dir, tok)
             matched, worst = compare(job, tr, items)
             ck(
-                matched == len(job) == len(ids_) and worst < 1e-6,
+                matched == len(tr) == len(job) == len(ids_) and worst < 1e-6,
                 f"{cfg_name} skip_masked={skip} {set_name}: job == training loss_step on {matched} windows",
                 f"max rel diff {worst:.2e}, {n_epad} EPAD targets",
             )
             ck(n_epad > 0, f"{cfg_name} {set_name}: EPAD targets present (non-vacuous)")
             results[(cfg_name, skip, set_name)] = (job, tr, items)
+
+
+job_, tr_, items_ = results[("p5", False, "heldout")]
+_, base_worst = compare(job_, tr_, items_)
+nan_rows, cut_rows = copy.deepcopy(job_), copy.deepcopy(job_)
+nan_rows[0]["loss"] = float("nan")
+dropped = next(k for k, v in tr_[0][2].items() if v is not None)
+del cut_rows[0][dropped]
+_, nan_worst = compare(nan_rows, tr_, items_)
+_, cut_worst = compare(cut_rows, tr_, items_)
+ck(base_worst < 1e-6 and not nan_worst < 1e-6 and not cut_worst < 1e-6,
+   "CAN FAIL: a job row with loss NaN, and one without a component, break the parity",
+   f"{base_worst:.1e} / NaN loss {nan_worst} / without {dropped!r} {cut_worst}")  # fmt: skip
 
 
 # ---------------------------------------------------------------------------------------------------------------

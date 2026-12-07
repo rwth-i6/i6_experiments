@@ -20,8 +20,9 @@ the real row reader and the real join; only the 7B forward is replaced (CPU):
      ``-c_row`` whatever its answer length (length-normalised), the control's answer-swapped copies must score ~-5
      (the scorer reads the swapped frames: every donor token that differs from the original costs 5.0) and lower than
      the true answer in every pair, and ``known`` = the top 25% of the scored questions.
+     A NaN text CE in one row must raise (not leave ``known`` empty).
      CAN FAIL: ``KKS_MUTANT=sum`` (sum instead of mean) breaks the length check; ``KKS_MUTANT=shift`` (read the frame
-     after each answer token) breaks the swap check.
+     after each answer token) breaks the swap check; ``KKS_MUTANT=nonfinite`` (no finite check) the NaN check.
   4. LOADER. ``build_knowledge_mix_loader(knowledge_rows=)`` with the concatenation (ab2_know30_concat's scheme) on the
      real v6 corpus + p3's rows: every piece of every knowledge item in 5 batches is a kept row; without the knob some
      are not (non-vacuous).
@@ -31,10 +32,12 @@ Runs in moshi_family_venv, CPU (~3-5 min; mimi + spm from the HF cache):
         recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_known_score.py'
 """
 
+import atexit
 import glob
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 
@@ -99,6 +102,13 @@ if MUTANT == "sum":
         return d
 
     KKS.score_positions = _sum_score
+elif MUTANT == "nonfinite":
+
+    def _no_finite_check(logp, frames):
+        v = logp[np.asarray(frames, dtype=np.int64)]
+        return {"score": float(v.mean()), "first_logp": float(v[0]), "sum_logp": float(v.sum()), "n_tokens": len(v)}
+
+    KKS.score_positions = _no_finite_check
 elif MUTANT == "shift":
     _orig = KKS.score_positions
     KKS.score_positions = lambda logp, frames: _orig(logp, [min(f + 1, len(logp) - 1) for f in frames])
@@ -198,6 +208,7 @@ ck(
 # ---------------------------------------------------------------------------------------------------------------
 print("[3] the real main() with a stub loss step (per-row CE on original tokens, 5.0 elsewhere)")
 ORIG: dict[bytes, tuple[np.ndarray, float]] = {}
+NAN_FIRST_ROW = [False]  # the NaN check below: the first row of every batch gets a NaN CE
 
 
 def _level(k: int) -> float:
@@ -229,6 +240,8 @@ def _stub_make_loss_step(model, *, device, dep_q, settings, per_frame_out=None):
             orig, c = ORIG[k]
             same = torch.from_numpy(codes[b, TEXT_ROW, :n].numpy() == orig)
             ce[b, :n][same] = c
+        if NAN_FIRST_ROW[0]:
+            ce[0] = float("nan")
         per_frame_out.update(text_ce=ce, text_valid=mask.bool(), text_is_pad=torch.zeros_like(mask, dtype=torch.bool))
         return torch.tensor(0.0), {}
 
@@ -238,6 +251,7 @@ def _stub_make_loss_step(model, *, device, dep_q, settings, per_frame_out=None):
 HL.load_model = lambda *a, **k: _Core()
 HL.make_loss_step = _stub_make_loss_step
 out = tempfile.mkdtemp(prefix="kks_guard_")
+atexit.register(shutil.rmtree, out, ignore_errors=True)  # also after a failed check
 argv = [
     "--codes",
     CODES,
@@ -286,6 +300,22 @@ ck(
 )
 kr = np.load(os.path.join(out, "known_rows.npy"))
 ck(len(kr) > 0 and np.all(np.diff(kr) > 0), "known_rows: ascending, unique, non-empty", str(len(kr)))
+
+# a NaN score must stop the job: np.quantile of a NaN is NaN, every ``score >= thr`` is False, known = 0
+NAN_FIRST_ROW[0] = True
+nan_out = tempfile.mkdtemp(prefix="kks_guard_nan_")
+atexit.register(shutil.rmtree, nan_out, ignore_errors=True)  # also after a failed check
+nan_argv = [*argv[: argv.index("--out") + 1], nan_out, *argv[argv.index("--out") + 2 :]]
+nan_argv[nan_argv.index("--max_rows") + 1] = "60"
+nan_argv[nan_argv.index("--control_n") + 1] = "8"
+try:
+    KKS.main(nan_argv)
+except RuntimeError as e:
+    ck("non-finite" in str(e), "a NaN row score raises", str(e)[:90])
+else:
+    with open(os.path.join(nan_out, "summary.json")) as fh:
+        ck(False, "a NaN row score raises", f"finished with known={json.load(fh)['questions']['known']}")
+NAN_FIRST_ROW[0] = False
 
 # ---------------------------------------------------------------------------------------------------------------
 print("[4] the mix loader draws every concatenated knowledge piece from knowledge_rows (the arm's knob)")
