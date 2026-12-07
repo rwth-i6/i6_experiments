@@ -15,11 +15,16 @@ each prompt from a table. Before the fixes both jobs crashed only AFTER every ro
       not JSON at all always did; so does a reply with no content (``None``: a refusal), which raised ``TypeError``;
       the other rows take the LLM's question as before. A reply ``{"question": null}`` keeps the source question (it
       used to write ``None``).
+  [3b] ``LLMPreprocess(gold_from_source=False)`` (the legacy question sets): a reply with ``"answer": null`` or
+      ``"aliases": null`` kept the null (``json.loads("null")`` is None, so the graders crashed on ``join``). Now that
+      field keeps the source row's value; a non-null LLM answer / aliases is kept as before.
   [1b] ``judge_errors`` counts only rows whose reasoning STARTS with the failure prefix: a graded row whose own
       reasoning mentions "LLM request/parse error" is not an error.
 
 CAN FAIL: the pre-fix code crashes in [1] and [3] (the check reports the exception); ``--mutant null`` (the old
-``data.get("question", ...)``) fails [3], ``--mutant mention`` (the old substring count) [1]. CPU, setup venv, ~1 min:
+``data.get("question", ...)``) fails [3], ``--mutant mention`` (the old substring count) [1], ``--mutant nullanswer`` /
+``--mutant nullaliases`` (the old ``data.get("answer", ...)`` / ``data.get("aliases", ...)``) fail [3b].
+CPU, setup venv, ~1 min:
     CUDA_HOME=/usr .venv/bin/python
     recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_judge_replies.py
 """
@@ -179,6 +184,32 @@ def shared_parse():
           kb.parse_judge_reply('{"binary": 1}', numeric_quality=True) == {"binary": 1})  # fmt: skip
 
 
+def preprocess_llm_gold(tmp):
+    """[3b] ``gold_from_source=False``: a null answer / aliases in the reply keeps the source value."""
+    rows = [
+        {"question": f"{tag} q", "answer": f"answer {i}", "aliases": json.dumps([f"alias {i}"]), "category": "c"}
+        for i, tag in enumerate(("NULLANS", "NULLALI", "GOODGOLD"))
+    ]
+    Dataset.from_list(rows).save_to_disk(str(Path(tmp, "in_hf")))
+    job = kb.LLMPreprocess(in_hf=tk.Path(str(Path(tmp, "in_hf"))), gold_from_source=False)
+    job.out_hf = tk.Path(str(Path(tmp, "out_hf")))
+    FakeOpenAI.REPLIES = [
+        ("NULLANS", '{"question": "cleaned question", "answer": null, "aliases": ["llm alias"]}'),
+        ("NULLALI", '{"question": "cleaned question", "answer": "llm answer", "aliases": null}'),
+        ("", GOOD_CLEAN),
+    ]
+    err = run_in(tmp, job)
+    check(
+        "[3b] LLMPreprocess(gold_from_source=False) finishes on a null answer / aliases", err is None, repr(err)[:300]
+    )
+    if err is not None:
+        return
+    out = list(load_from_disk(str(Path(tmp, "out_hf"))))
+    got = [(o["answer"], json.loads(o["aliases"])) for o in out]
+    want = [("answer 0", ["llm alias"]), ("llm answer", ["alias 1"]), ("llm answer", ["llm alias"])]
+    check("[3b] ...a null field keeps the source value, a non-null one the LLM's", got == want, got)
+
+
 def preprocess(tmp):
     rows = [
         {"question": {1: "LISTREPLY q", 2: "NONEREPLY q", 4: "NULLQ q"}.get(i, f"raw question {i}"),
@@ -226,6 +257,14 @@ def _mutant_all(owner, name, old, new):
 
 def main():
     old_null = ('data.get("question") or example["question"]', 'data.get("question", example["question"])')
+    old_answer = (
+        'example["answer"] if data.get("answer") is None else data["answer"]',
+        'data.get("answer", example["answer"])',
+    )
+    old_aliases = (
+        'aliases if data.get("aliases") is None else data["aliases"]',
+        'data.get("aliases", aliases)',
+    )
     old_count = (
         'str(er.get("reasoning", "")).startswith(JUDGE_ERROR_PREFIX)',
         '"LLM request/parse error" in str(er.get("reasoning", ""))',
@@ -233,6 +272,10 @@ def main():
     with contextlib.ExitStack() as stack:
         if MUTANT == "null":
             stack.enter_context(_mutant_all(kb.LLMPreprocess, "run", *old_null))
+        if MUTANT == "nullanswer":
+            stack.enter_context(source_mutant(kb.LLMPreprocess, "run", *old_answer))
+        if MUTANT == "nullaliases":
+            stack.enter_context(source_mutant(kb.LLMPreprocess, "run", *old_aliases))
         if MUTANT == "mention":
             stack.enter_context(source_mutant(kb.LLMGrading, "run", *old_count))
         _main()
@@ -246,6 +289,8 @@ def _main():
         shared_parse()
         with tempfile.TemporaryDirectory(prefix="preprocess_replies_") as tmp:
             preprocess(tmp)
+        with tempfile.TemporaryDirectory(prefix="preprocess_gold_") as tmp:
+            preprocess_llm_gold(tmp)
     print(f"\n{'ALL PASS' if not FAILS else f'{len(FAILS)} FAILED: {FAILS}'}")
 
 

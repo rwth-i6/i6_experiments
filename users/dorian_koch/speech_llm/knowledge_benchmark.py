@@ -220,8 +220,9 @@ class LLMPreprocess(Job):
                         data = {"question": data.get("question") or example["question"]}
                     return {
                         "question": data.get("question") or example["question"],
-                        "answer": data.get("answer", example["answer"]),
-                        "aliases": json.dumps(data.get("aliases", aliases)),
+                        # a null answer / aliases keeps the source value (the graders would crash on None)
+                        "answer": example["answer"] if data.get("answer") is None else data["answer"],
+                        "aliases": json.dumps(aliases if data.get("aliases") is None else data["aliases"]),
                         "category": example.get("category", "unknown"),
                     }
                 except (ValueError, KeyError, TypeError):  # JSONDecodeError is a ValueError; TypeError: content None

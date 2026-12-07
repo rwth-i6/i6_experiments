@@ -338,6 +338,7 @@ def check_job() -> list[str]:
         "workers/tts/chatterbox_fast_mtl.py",
         "workers/tts/qwen3_tts_worker.py",
         "workers/tts/qwen3_tts_fast.py",
+        "workers/tts/cuda_side_worker.py",
     )
     bad.extend(f"worker file {f} missing beside tts.py" for f in worker_files if not (here / f).exists())
     return bad

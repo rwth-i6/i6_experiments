@@ -56,6 +56,11 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+try:
+    from .cuda_side_worker import side_stream_worker
+except ImportError:  # run as the worker's sibling module
+    from cuda_side_worker import side_stream_worker
+
 MODEL = (
     "/hpcwork/p0023999/common_hf_home/hub/models--Qwen--Qwen3-TTS-12Hz-1.7B-Base/snapshots/"
     "fd4b254389122332181a7c3db7f27e918eec64e3"
@@ -456,22 +461,6 @@ def _check_codec_range(i: int, fr: torch.Tensor, nbins: int) -> None:
         raise RuntimeError(f"qwen3_tts_fast: item {i} has codec ids outside [0, {nbins})")
 
 
-def _decode_worker(jq, run_dec, err: list) -> None:
-    """Decode side thread: ``run_dec(batch)`` for each ``(event, batch)`` from ``jq`` on its own CUDA stream until None.
-
-    Each batch waits for its event (recorded on the talker stream); exceptions land in ``err`` for the caller.
-    """
-    side = torch.cuda.Stream()
-    with torch.inference_mode(), torch.cuda.stream(side):
-        while (job := jq.get()) is not None:
-            ev, batch = job
-            side.wait_event(ev)
-            try:
-                run_dec(batch)
-            except Exception as e:  # re-raised by the caller
-                err.append(e)
-
-
 @torch.inference_mode()
 def synthesize(model, items: list[dict], *, slots: int = 64, dec_batch: int = 8, dec_pool: int = 64,
                overlap: bool = True, gen: dict | None = None, timing: dict | None = None,
@@ -540,7 +529,7 @@ def synthesize(model, items: list[dict], *, slots: int = 64, dec_batch: int = 8,
     overlap = overlap and torch.cuda.is_available() and dec.K.is_cuda
     if overlap:
         dec.precapture()
-        th = threading.Thread(target=_decode_worker, args=(jq, run_dec, err), daemon=True)
+        th = threading.Thread(target=side_stream_worker, args=(jq, run_dec, err), daemon=True)
         th.start()
     tm["capture_s"] = time.time() - t1
     try:

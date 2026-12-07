@@ -11,7 +11,8 @@ this file) says for each guard how it runs:
 * ``sisyphus``: (any non-login env) also put ``recipe/sisyphus`` on ``PYTHONPATH``, for a guard that imports recipe
   modules (``from sisyphus import tk``) without inserting the path itself.
 * ``args``: extra argv (e.g. ``["--graph"]``); ``graph``: loads the recipe config (at most ``MAX_GRAPH_PARALLEL`` at
-  once); ``gpu``: needs a GPU (skipped unless ``--gpu``); ``timeout`` (s).
+  once); ``gpu``: needs a GPU (skipped unless ``--gpu``); ``gpus``: how many (default 1; skipped unless ``--gpu N`` with
+  N at least that, the run's own cards are what the guard sees); ``timeout`` (s).
 
 A guard with several modes (unit tests in a job venv, ``--graph`` in the setup venv) has a list of such specs.
 
@@ -134,7 +135,7 @@ def run_one(path: str, spec: dict, root: str) -> dict:
     return {"guard": label, "status": status, "seconds": round(time.time() - t0, 1), "env": spec["env"], "tail": tail}
 
 
-def select(root: str, manifest: dict, only, gpu: bool):
+def select(root: str, manifest: dict, only, gpu: int):
     found = discover(root)
     unlisted = [p for p in found if p not in manifest]
     missing = [p for p in manifest if p not in found]
@@ -146,8 +147,13 @@ def select(root: str, manifest: dict, only, gpu: bool):
     ]
     if only:
         todo = [(p, s) for p, s in todo if any(o in p for o in only)]
-    skipped = [p for p, s in todo if s.get("gpu") and not gpu]
-    todo = [(p, s) for p, s in todo if gpu or not s.get("gpu")]
+    have = int(gpu or 0)  # --gpu [N]: N cards (a bare --gpu is one)
+
+    def runnable(s: dict) -> bool:
+        return not s.get("gpu") or have >= s.get("gpus", 1)
+
+    skipped = [p for p, s in todo if not runnable(s)]
+    todo = [(p, s) for p, s in todo if runnable(s)]
     return todo, skipped, unlisted, missing
 
 
@@ -240,7 +246,8 @@ def main(argv=None) -> int:
     ap.add_argument("--report", action="store_true", help="print the newest report")
     ap.add_argument("--sbatch", action="store_true", help="submit the run as a CPU SLURM job")
     ap.add_argument("--only", nargs="+", help="guards whose path contains any of these")
-    ap.add_argument("--gpu", action="store_true", help="also run the guards marked gpu (needs a GPU)")
+    ap.add_argument("--gpu", nargs="?", type=int, const=1, default=0, metavar="N",
+                    help="also run gpu guards needing <= N cards (default 1; the host must have them)")  # fmt: skip
     ap.add_argument("--jobs", type=int, default=16)
     ap.add_argument("--mem", type=int, default=96, help="GB, --sbatch")
     ap.add_argument("--time", default="3:00:00", help="--sbatch")
@@ -249,9 +256,10 @@ def main(argv=None) -> int:
     root = setup_root()
     if args.list:
         manifest = load_manifest()
-        todo, _skipped, unlisted, missing = select(root, manifest, args.only, True)
+        todo, _skipped, unlisted, missing = select(root, manifest, args.only, 99)
         for p, s in todo:
-            print(f"{s['env']:30s} {'gpu ' if s.get('gpu') else '    '}{' '.join(s.get('args', [])):10s} {p}")
+            cards = f"{s.get('gpus', 1)}gpu" if s.get("gpu") else ""
+            print(f"{s['env']:30s} {cards:5s} {' '.join(s.get('args', [])):10s} {p}")
         for p in unlisted:
             print(f"{'UNLISTED':30s}     {'':10s} {p}")
         for p in missing:
