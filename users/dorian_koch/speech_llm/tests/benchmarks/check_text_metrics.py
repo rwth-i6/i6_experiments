@@ -2,19 +2,22 @@
 the evals and the analysis, with each caller's own conventions kept (external-review refactor #5, 2026-12-01).
 
   [1] PARITY with the verbatim pre-refactor copies (``OLD_*`` below), on seeded random inputs, through the REAL callers:
-      ``aux_tasks.words`` / ``wer``, ``ppx_policy.is_garbled``, ``knowledge_reward.count_words``,
+      ``aux_tasks.words`` / ``wer``, ``ppx_policy.is_garbled``, Haru's ``garbled`` (``byte_marker`` U+FFFD, the
+      pre-2026-12-07 ``haru/rl.py`` copy), ``knowledge_reward.count_words``,
       ``eval_voice_codes.candidates`` (the inline regex), ``evalstats`` ``n_words`` / ``spoke`` / ``words`` / ``wer`` /
       ``is_garbled`` / ``wilson`` / ``wilson_hw``, ``forced_choice.wilson``, and the two sisyphus-bound ones
       (``moshirag_qa_bench._wilson``, ``instruct_prompts.n_words``) by AST. Wilson at n == 0: evalstats ``(nan, nan)``,
       forced_choice ``(0.0, 0.0)``, MRQA ``None``; evalstats clips to [0, 1], MRQA rounds to 4 decimals as a list.
       Floats compare by ``==`` (bit-identical), not by tolerance.
-  [2b] evalstats (a single file synced next to ``read_benchmarks.py``, no recipe import) carries its OWN copies, pinned
-      to ``text_scoring`` by AST (wrapper differences excepted); [3] a copy of it runs alone in an empty dir with an
-      empty PYTHONPATH and equals the old values; a ``text_scoring`` import in it fails ([2b] and [3]).
+  [2b] evalstats (a single file synced next to ``read_benchmarks.py``, no recipe import at module level) carries its OWN
+      copies of ``words`` / ``wer`` / ``n_words`` / ``wilson``, pinned to ``text_scoring`` by AST (wrapper differences
+      excepted); its ``is_garbled`` loads ``text_scoring`` when called (as ``normalize``); [3] a copy of it runs alone
+      in an empty dir with an empty PYTHONPATH and equals the old values; a module-level ``text_scoring`` import in it
+      fails ([2b] and [3]).
   [2] SINGLE: nobody but ``text_scoring`` defines ``count_words`` / ``words`` / ``wer`` / ``is_garbled`` /
       ``wilson_bounds`` or compiles the ``[A-Za-z0-9']+`` word pattern (AST over the callers and the recipe trees); the
-      ``evalstats.py`` is the one standalone exception ([2b]). CAN FAIL: mutants of the shared functions differ from the
-      old copies, and re-added copies are flagged.
+      ``evalstats.py`` is the one standalone exception ([2b]), without ``is_garbled``.
+      CAN FAIL: mutants of the shared functions differ from the old copies, and re-added copies are flagged.
 
     ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd <setup root> && python
     recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_text_metrics.py'
@@ -74,6 +77,11 @@ def OLD_wer(ref, hyp):
 def OLD_is_garbled(text):
     t = text or ""
     return "<0x" in t or any(len(w) > 22 for w in t.split()) or bool(OLD_GARBLE.search(t))
+
+
+def OLD_haru_is_garbled(text):
+    t = text or ""
+    return "\ufffd" in t or any(len(w) > 22 for w in t.split()) or bool(OLD_GARBLE.search(t))
 
 
 Z95 = 1.959963984540054
@@ -178,6 +186,22 @@ check(
     "aux_tasks.words / wer",
 )
 check(all(ppx_policy.is_garbled(t) == OLD_is_garbled(t) for t in TEXTS), "ppx_policy.is_garbled")
+check(
+    all(ppx_policy.PpxRolloutGenerator.garbled(t) == OLD_is_garbled(t) for t in TEXTS),
+    "PpxRolloutGenerator.garbled (the engine's flag)",
+)
+from moshi_family.haru.rl import HaruRolloutGenerator, HaruSelfPlayGenerator  # noqa: E402
+
+HARU_TEXTS = TEXTS + [t.replace("<0x9F>", "\ufffd") for t in TEXTS if t]
+check(
+    all(
+        HaruRolloutGenerator.garbled(t) == HaruSelfPlayGenerator.garbled(t) == OLD_haru_is_garbled(t)
+        for t in HARU_TEXTS
+    )
+    and 100 < sum(OLD_haru_is_garbled(t) for t in HARU_TEXTS) < 6000
+    and any(OLD_haru_is_garbled(t) != OLD_is_garbled(t) for t in HARU_TEXTS),
+    "Haru generators' garbled = the old Haru copy (U+FFFD marker; differs from the <0x marker on some texts)",
+)
 check(
     all(knowledge_reward.count_words(t) == OLD_count_words(t) for t in TEXTS)
     and knowledge_reward._WORD.pattern == OLD_WORD.pattern,
@@ -289,6 +313,8 @@ bad = []
 for rel in (
     "moshi_family/rl/data/aux_tasks.py",
     "moshi_family/rl/rollouts/ppx_policy.py",
+    "moshi_family/rl/rollouts/ppx_selfplay.py",
+    "moshi_family/haru/rl.py",
     "moshi_family/rl/rewards/knowledge_reward.py",
     "moshi_family/rl/forced_choice.py",
     "moshi_family/corpora/eval_voice_codes.py",
@@ -298,6 +324,22 @@ for rel in (
 for rel in ("instruct_prompts.py", "moshirag_qa_bench.py"):
     bad += [f"{rel}: def {x}" for x in sorted(defs(I6 / rel))]
 check(not bad, f"no second definition of the shared functions ({bad})")
+
+
+def evalstats_own_garble(src):
+    """evalstats' ``is_garbled`` does anything but return ``_text_scoring().is_garbled(text)``."""
+    fn = next(n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == "is_garbled")
+    body = fn.body[1:]  # docstring dropped
+    want = ast.parse("return _text_scoring().is_garbled(text)").body
+    return [ast.dump(x) for x in body] != [ast.dump(x) for x in want]
+
+
+_es_src = (FD / "analysis_tools" / "evalstats.py").read_text()
+check(not evalstats_own_garble(_es_src), "evalstats.is_garbled is text_scoring's (no garble rule of its own)")
+check(
+    evalstats_own_garble(_es_src.replace("return _text_scoring().is_garbled(text)", 'return "<0x" in (text or "")')),
+    "CAN FAIL: an own garble rule in evalstats is caught",
+)
 LIT = "[A-Za-z0-9']+"
 
 
@@ -386,15 +428,13 @@ def evalstats_pins(es_src):
     excepted: ``wer``'s string assert, ``wilson``'s n == 0 return and [0, 1] clip)."""
     es, ts = ast.parse(es_src), ast.parse((FD / "text_scoring.py").read_text())
     bad = []
-    pairs = [("words", "words", {}), ("wer", "wer", {}), ("is_garbled", "is_garbled", {}),
+    pairs = [("words", "words", {}), ("wer", "wer", {}),
              ("n_words", "count_words", {"reply": "text", "_WORD": "SPOKE_WORD"})]  # fmt: skip
     for e, t, rn in pairs:
         if _norm(_fn(es, e), rn) != _norm(_fn(ts, t), {}):
             bad.append(f"evalstats.{e} != text_scoring.{t}")
     if _assign(es, "_WORD") != _assign(ts, "SPOKE_WORD"):
         bad.append("evalstats._WORD != text_scoring.SPOKE_WORD")
-    if _assign(es, "_GARBLE_RUN") != _assign(ts, "_GARBLE_RUN"):
-        bad.append("evalstats._GARBLE_RUN != text_scoring._GARBLE_RUN")
     if _wilson_core(_fn(es, "wilson"), {"den": "d"}) != _wilson_core(_fn(ts, "wilson_bounds"), {}):
         bad.append("evalstats.wilson core != text_scoring.wilson_bounds")
     if any(
@@ -411,7 +451,6 @@ check(not evalstats_pins(es_text), f"evalstats' copies equal text_scoring's func
 for label, old, new in (
     ("word regex", '_WORD = re.compile(r"[A-Za-z0-9\']+")', '_WORD = re.compile(r"[A-Za-z0-9]+")'),
     ("wer cost", "prev + (r != h)", "prev + 2 * (r != h)"),
-    ("garbled cut", "len(w) > 22", "len(w) > 23"),
     ("wilson term", "z * z / (4 * n * n)", "z * z / (4 * n)"),
 ):
     check(
@@ -429,15 +468,13 @@ PROBE = (
     "    return [None if isinstance(v, float) and math.isnan(v) else v for v in x] if isinstance(x, tuple) else x\n"
     "print(json.dumps({'spoke': [es.spoke('hello'), es.spoke('...'), es.n_words(\"it's a 9-5\")],\n"
     "  'wilson': [j(es.wilson(1, 1)), j(es.wilson(3, 10)), j(es.wilson(0, 0))],\n"
-    "  'wer': es.wer(['a', 'b', 'c'], ['a', 'x', 'c', 'd']), 'words': es.words('Hi, there! it\\'s 9'),\n"
-    "  'garbled': [es.is_garbled('x' * 30), es.is_garbled('fine')]}))\n"
+    "  'wer': es.wer(['a', 'b', 'c'], ['a', 'x', 'c', 'd']), 'words': es.words('Hi, there! it\\'s 9')}))\n"
 )
 WANT = {
     "spoke": [True, False, OLD_count_words("it's a 9-5")],
     "wilson": [list(OLD_wilson_evalstats(1, 1)), list(OLD_wilson_evalstats(3, 10)), [None, None]],
     "wer": OLD_wer(["a", "b", "c"], ["a", "x", "c", "d"]),
     "words": OLD_words("Hi, there! it's 9"),
-    "garbled": [OLD_is_garbled("x" * 30), OLD_is_garbled("fine")],
 }
 
 
@@ -456,7 +493,7 @@ def run_alone(src_text):
 
 
 got, err = run_alone(es_text)
-check(got == WANT, f"spoke / wilson / wer / words / is_garbled equal the old values: {err or got}")
+check(got == WANT, f"spoke / wilson / wer / words equal the old values: {err or got}")
 mut, err_mut = run_alone("import text_scoring\n" + es_text)
 check(mut is None and "ModuleNotFoundError" in err_mut, "CAN FAIL: a text_scoring import in the copy breaks it")
 
