@@ -9,9 +9,10 @@ already import at unpickle time is gone. Subpackages of an already imported pack
 ``from . import knowledge_benchmark`` -> tts -> jobs/__init__ -> ``i6_core`` and died 10 s in with ``No module named
 'i6_core'`` after its 3-hour prep had finished.
 
-For every module under ``speech_llm/`` and ``jobs/`` that defines a Job, this imports it the way the worker does (only
-``recipe/sisyphus`` on sys.path, RecipeFinder for the rest), chdirs to an empty temp dir, then runs each first-party
-import inside the worker-side methods (the ``Task`` methods and the ``self.<m>()`` they call; manager-side code such as
+For every module under ``speech_llm/``, ``jobs/`` and ``full_duplex/`` (teammate code under ``schmitt/`` skipped)
+that defines a Job, this imports it the way the worker does (only ``recipe/sisyphus`` on sys.path, RecipeFinder for
+the rest), chdirs to an empty temp dir, then runs each first-party import inside
+the worker-side methods (the ``Task`` methods and the ``self.<m>()`` they call; manager-side code such as
 ``__init__`` or module helpers is not checked). One fresh interpreter per module, so nothing is preloaded by another
 module.
 
@@ -31,6 +32,8 @@ SETUP = os.getcwd()
 RECIPE = os.path.join(SETUP, "recipe")
 PKG = "i6_experiments.users.dorian_koch"
 DIRS = ["speech_llm", "jobs"]
+# Our full-duplex Jobs live in the speech_llm repo (2026-12-07: iwslt/sft_jobs.py escaped this guard and died).
+ROOTS = [(PKG, d) for d in DIRS] + [("speech_llm", "full_duplex")]
 
 CHILD = r"""
 import importlib, json, os, sys, tempfile
@@ -100,10 +103,10 @@ def lazy_imports(path, mod, tops):
 
 
 def modules(only):
-    for d in DIRS:
-        root = os.path.join(RECIPE, *PKG.split("."), d)
+    for pkg, d in ROOTS:
+        root = os.path.join(RECIPE, *pkg.split("."), d)
         for dp, dns, fns in os.walk(root):
-            dns[:] = [x for x in dns if x not in ("tests", "__pycache__")]
+            dns[:] = [x for x in dns if x not in ("tests", "__pycache__", "schmitt")]  # schmitt: teammate code
             for f in sorted(fns):
                 if f.endswith(".py"):
                     p = os.path.join(dp, f)
