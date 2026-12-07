@@ -6,7 +6,8 @@ judge-reply parser (``full_duplex/dialogue_text.py``; external-review refactor #
       the transcript (ties, out-of-window onsets, int/str/float fields, empty channels, several gaps) and 3,000
       random judge replies (valid, wrapped in prose, wrong score types, bool, float, string, missing metric, empty or
       long reason, no braces, broken JSON, non-dict top level): equal output or the same exception type and message.
-  [2] SINGLE: none of ``selfplay_judge.py``, ``selfplay_bench.py``, ``selfplay_reward.py`` defines
+  [2] SINGLE: none of ``selfplay_judge.py``, ``selfplay_bench.py``, the RL reward's
+      ``selfplay/{transcript,reward}.py`` defines
       ``two_sided_transcript`` / ``EMPTY_TRANSCRIPT`` / a reply-parser body; each imports ``dialogue_text`` (AST).
       CAN FAIL: a mutant parser (accepts a float score) and a mutant transcript (orders by ``who`` first) differ
       from the old copies on the random inputs, and re-added copies are flagged.
@@ -161,7 +162,8 @@ def parser_body(src):
 for rel, allowed in (
     ("selfplay_judge.py", set()),
     ("selfplay_bench.py", {"parse_judge_reply"}),
-    ("moshi_family/rl/rewards/selfplay_reward.py", set()),
+    ("moshi_family/rl/rewards/selfplay/transcript.py", set()),
+    ("moshi_family/rl/rewards/selfplay/reward.py", set()),
 ):
     p = (I6 if rel.startswith("selfplay_") and "/" not in rel else FD) / rel
     src = p.read_text()

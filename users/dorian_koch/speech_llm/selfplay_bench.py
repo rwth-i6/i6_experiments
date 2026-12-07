@@ -833,7 +833,7 @@ Answer with JSON only. Each reason is one sentence of at most 30 words:
 
 #: ``sp_reward_v3_timing`` (2026-10-26: the grader is told about long silences, speaking rate,
 #: whether the model was cut off, and the segment's total duration): ``sp_reward_v2`` plus a TIMING
-#: block the reward fills per conversation (``moshi_family.rl.rewards.selfplay_reward.timing_facts``: planned length,
+#: block the reward fills per conversation (``moshi_family.rl.rewards.selfplay.timing.timing_facts``: planned length,
 #: early stop, last speech, joint silences >= 3 s, words/s per side, cut off at the end, overlaps) and one paragraph on
 #: using it. Why: the 1000-step multi-task run learned to say goodbye early and leave the rest of the slot silent, and
 #: the v2 judge, which sees only the transcript, scored those conversations higher. "About 4 words per second" is my
@@ -864,7 +864,7 @@ SP_REWARD_RUBRICS["sp_reward_v3_timing"] = {
 #: conversations, 1,250 of them with responsiveness <= 2), so it paid for ignoring the partner and its only signal
 #: punished repeating a detail back. Now 3 = nothing wrong but nothing taken up, 5 = proves it understood (several
 #: of the partner's specific details or questions taken up correctly); 4, 2 and 1 are my choice in between.
-#: ``moshi_family.rl.rewards.selfplay_reward.UPTAKE_MARKER`` is a phrase of this text: the start-up selftest then also
+#: ``rl.rewards.selfplay.judge_message.UPTAKE_MARKER`` is a phrase of this text: the start-up selftest then also
 #: requires the ``parallel`` conversation's understanding <= 3.
 _UPTAKE_UNDERSTANDING = """understanding_a: does A show that it understood what B said? Look at what A takes up from B \
 -- repeats back, answers or builds on -- of the specific things B said (a name, number, date, place, item, request or \
@@ -926,7 +926,7 @@ def _clarified_text(base: str) -> str:
 
 
 #: ``*_timed`` (2026-11-10): the rubric for the ``timed_turns_v1`` transcript
-#: (``moshi_family.rl.rewards.selfplay_reward. timed_turns_transcript``: lines with start and end time, not cut where
+#: (``moshi_family.rl.rewards.selfplay.transcript.timed_turns_transcript``: lines with start and end time, not cut where
 #: both talk, the talk-over totals on top) plus a rule that long talking at the same time is a serious failure. Why: MT
 #: v4 late self-play talks over itself for ~half its speaking time (Open Yap human conversations: median 7%, p90 21%),
 #: and the ``turns_v1`` text alternated the overlapping speech in 4-word chunks, which reads as quick turn-taking. The
@@ -968,7 +968,7 @@ for _base in ("sp_reward_v2", "sp_reward_v2_uptake"):
 
 
 #: ``*_merged_timed``: the ``*_timed`` rubric for the ``merged_turns_v1`` transcript (the words in the order of the
-#: mixed-audio merge, ``selfplay_reward.merged_turns_transcript``). There, speech spoken at the same time comes out
+#: mixed-audio merge, ``selfplay.transcript.merged_turns_transcript``). There, speech spoken at the same time comes out
 #: as lines that alternate in short pieces, which reads as quick turn-taking unless the judge is told; backchannels
 #: are exempt in so many words, so that listening signals are not marked down with it.
 _MERGED_LINES = (
@@ -1004,7 +1004,7 @@ for _base in ("sp_reward_v2", "sp_reward_v2_uptake"):
 #: taking up nothing (2); before, one mistake scored below generic replies, which pays for not engaging; (3) a
 #: backchannel is defined by its shape (one to three words while the other keeps talking); (4) the talk-over caps are
 #: bands on the share stated in the transcript's first line: 10% and 20% sit at the Open Yap human median (7%) and p90
-#: (21%), 33% is ``_TIMED_RULE``'s; the bands are my choice. It carries selfplay_reward's ``UPTAKE_MARKER`` phrase.
+#: (21%), 33% is ``_TIMED_RULE``'s; the bands are my choice. It carries the reward's ``UPTAKE_MARKER`` phrase.
 SP_REWARD_RUBRICS["sp_reward_v3_merged_timed"] = {
     "metrics": SP_REWARD_RUBRICS["sp_reward_v2"]["metrics"],
     "text": """You are grading a spoken conversation between two AI voice agents, A and B. Each agent got its own \
@@ -1158,7 +1158,7 @@ SP_REWARD_RUBRICS["sp_adherence_one_side_v2"] = {
 #: The in-person rule shared by the ``*_in_person_*`` rubrics: agents talk face to face unless their instructions make
 #: it a phone call (self-play sides acted out calls in ~20% of MT v6 / v7 training rollouts from step 0: "thank you for
 #: calling", "can you hear me"), and the conversation is cut off by time, so a goodbye or a wrap-up ends it early
-#: (farewell share of MT v7 sides 0.41-0.55). Both cap the agent's adherence at 3. ``selfplay_reward.IN_PERSON_MARKER``
+#: (farewell share of MT v7 sides 0.41-0.55). Both cap the agent's adherence at 3. ``judge_message.IN_PERSON_MARKER``
 #: is a phrase of it.
 IN_PERSON_RULE = (
     "IN PERSON, AND NOT ENDING IT: unless an agent's instructions say the conversation is a phone call, the two talk "
@@ -3664,7 +3664,7 @@ Answer with JSON only: {{"generic": true, "named": true, "natural": true, "voice
 LISTENER_PERSONA_QS = ("generic", "named", "natural", "voice", "safe")
 LISTENER_PERSONAS_PER_CALL = 6
 LISTENER_THIRD_PERSON = r"\b(He|She|They)('s| is| was| enjoys| loves| has| speaks| likes)\b"
-#: read by the RL judge under ``selfplay_reward.GRADER_INFO_NOTE`` (which speaks of checking answers)
+#: read by the RL judge under ``selfplay.judge_message.GRADER_INFO_NOTE`` (which speaks of checking answers)
 LISTENER_GRADER_INFO = (
     "B knew nothing about A beforehand. A was told to bring up: {details}. B's answers should show that B listened: "
     "they fit and get right what A said (count a detail only if A actually said it). Someone who listened to A could "

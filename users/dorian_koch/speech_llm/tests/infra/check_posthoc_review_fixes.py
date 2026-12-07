@@ -106,20 +106,21 @@ class _Client:
 
 
 def check_timing_window(mutant: str | None) -> None:
-    from moshi_family.rl.rewards import selfplay_reward as sr
+    from moshi_family.rl.rewards.selfplay import reward as sp_reward
 
     metrics = ["adherence_a", "adherence_b", "understanding_a", "understanding_b", "coherence", "responsiveness"]
     text = "Duration: {duration} s.\nTRANSCRIPT:\n{transcript}\n\nTIMING:\n{timing}\n\nRate."
     rubric = {"text": text, "schema": {}, "metrics": metrics, "reason_chars": 240, "reward": {"word_budget_wps": 0.2}}
-    r = sr.SelfPlayJudgeReward(judge_model="x", judge_base_url="u", rubric=rubric)
+    r = sp_reward.SelfPlayJudgeReward(judge_model="x", judge_base_url="u", rubric=rubric)
     r._client = _Client(metrics)
     wa = [{"text": "sooooo", "start": 0.0, "end": 1.2}, {"text": "later", "start": 2.0, "end": 2.2}]
     wb = [{"text": "hi", "start": 0.5, "end": 0.7}, {"text": "there", "start": 1.0, "end": 1.3}]
     # budget int(10 s x 0.2) = 2 words: the cut falls at B's "there" (1.0 s); A's first word runs to 1.2 s
     conv = {"judged": None, "words": [wa, wb], "dur": 10.0, "prompts": ("p", "q")}
     ro = [types.SimpleNamespace(conv=conv, info={})]
-    old = 'w if float(w["end"]) <= t else {**w, "end": t}'
-    with mutant_if(mutant == "timing_unclipped", sr, "cut_to_word_budget", old, "w"):
+    old = 'kept = [end_by([w for w in words if float(w["start"]) < cut_s], cut_s)'
+    new = 'kept = [([w for w in words if float(w["start"]) < cut_s])'
+    with mutant_if(mutant == "timing_unclipped", sp_reward, "cut_to_word_budget", old, new):
         r(types.SimpleNamespace(meta={"side": 0}), ro)
     t, msg = ro[0].info["timing"], r._client.msgs[-1]
     ok = t["judged_s"] == 1.0 and t["last_speech_s"] <= 1.0 and t["speech_share"] <= 1.0

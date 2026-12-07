@@ -501,7 +501,7 @@ def _selfplay_rubric_payload(k: _SelfplayKnobs) -> dict | None:
 
     assert k.judge_rubric in SPJ2_RUBRICS, k.judge_rubric
     # selfplay_reward (the recipe's reward spec): "rubric" (spj2 or selfplay_bench.SP_REWARD_RUBRICS) + the
-    # keys of moshi_family.rl.rewards.selfplay_reward.DEFAULT_REWARD_SPEC (components, weights,
+    # keys of moshi_family.rl.rewards.selfplay.spec.DEFAULT_REWARD_SPEC (components, weights,
     # transcript format /
     # gap / source text, judge sampling), shipped to the launcher in the rubric JSON's "reward"
     spec = dict(k.selfplay_reward or {})

@@ -455,7 +455,7 @@ def json_schema_format(schema: dict, name: str = "reply") -> dict:
     and 0.30.0 (``vllm_venv_v030``) accept them with HTTP 200 and decode UNCONSTRAINED (0.30 logs a warning, 0.19
     only at debug). Every guided_json judge in this package (spj2, coherence, persona/profile/content prompts, safety
     labels, dialogue generation, self-play training scenarios) therefore ran unconstrained until 2026-10-12. The same
-    request form as the training self-play judge (``moshi_family/rl/rewards/selfplay_reward.py``). Guard:
+    request form as the training self-play judge (``moshi_family/rl/rewards/selfplay/reward.py``). Guard:
     ``tests/job_env/check_json_constraint.py``."""
     return {"response_format": {"type": "json_schema", "json_schema": {"name": name, "schema": schema}}}
 

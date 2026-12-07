@@ -1,4 +1,4 @@
-"""Guard: self-play GRPO on PersonaPlex (``rl.rollouts.ppx_selfplay`` + ``rl.rewards.selfplay_reward``) samples the
+"""Guard: self-play GRPO on PersonaPlex (``rl.rollouts.ppx_selfplay`` + ``rl.rewards.selfplay``) samples the
 conversations the self-play benchmark samples, scores them under the distribution it sampled from, and routes each
 side's update to that side's policy.
 
@@ -65,12 +65,9 @@ from moshi_family.rl.rollouts import ppx_selfplay as ps
 from moshi_family.rl.rollouts import selfplay_rollouts as spr
 from moshi_family.rl.rollouts.ppx_policy import TARGET_ROW
 from moshi_family.rl.rollout import AXIS_SELFPLAY, Segment
-from moshi_family.rl.rewards.selfplay_reward import (
-    SelfPlayJudgeReward,
-    parse_reply,
-    render_message,
-    two_sided_transcript,
-)
+from moshi_family.rl.rewards.selfplay.judge_message import render_message
+from moshi_family.rl.rewards.selfplay.reward import SelfPlayJudgeReward, parse_reply
+from moshi_family.rl.rewards.selfplay.transcript import two_sided_transcript
 from moshi_family.training.train_data_common import TEXT_PADDING_ID
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import source_mutant
@@ -457,26 +454,26 @@ def check_dialogue_imports():
     """The benchmark modules' and the reward's real imports provide the shared names (and a dropped name fails)."""
     judge_src = _read(os.path.join(I6, "selfplay_judge.py"))
     bench_src = _read(os.path.join(I6, "selfplay_bench.py"))
-    reward_src = _read(os.path.join(FD, "moshi_family", "rl", "rewards", "selfplay_reward.py"))
+    selfplay_dir = os.path.join(FD, "moshi_family", "rl", "rewards", "selfplay")
+    transcript_src = _read(os.path.join(selfplay_dir, "transcript.py"))
+    reward_src = _read(os.path.join(selfplay_dir, "reward.py"))
     need_j, need_b = {"EMPTY_TRANSCRIPT", "two_sided_transcript"}, {"parse_reply"}
-    need_r = need_j | need_b
     check("selfplay_judge binds EMPTY_TRANSCRIPT + two_sided_transcript from dialogue_text on every import path",
           _try_branches_cover(judge_src, need_j))  # fmt: skip
     check("selfplay_bench binds the reply parser (as parse_reply) from dialogue_text on every import path",
           _try_branches_cover(bench_src, need_b))  # fmt: skip
-    check("selfplay_reward binds all three in the try body AND in the ImportError handler",
-          _try_branches_cover(reward_src, need_r))  # fmt: skip
-    handler = [
-        ln for ln in reward_src.splitlines(keepends=True) if "from speech_llm.full_duplex.dialogue_text import" in ln
-    ]
-    assert len(handler) == 2, "mutation anchor moved in selfplay_reward.py (the handler's two imports)"
-    dropped = reward_src
-    for ln in handler:
-        dropped = dropped.replace(ln, "    pass\n", 1)
-    check("CAN FAIL: both handler imports replaced by pass is caught (a branch binding NOTHING)",
-          not _try_branches_cover(dropped, need_r))  # fmt: skip
-    one = reward_src.replace(handler[0], "    pass\n", 1)
-    check("CAN FAIL: a handler binding only some of the names is caught", not _try_branches_cover(one, need_r))
+    check("the reward's transcript module binds EMPTY_TRANSCRIPT + two_sided_transcript in the try body AND in the "
+          "ImportError handler", _try_branches_cover(transcript_src, need_j))  # fmt: skip
+    check("the reward binds parse_reply in the try body AND in the ImportError handler",
+          _try_branches_cover(reward_src, need_b))  # fmt: skip
+    handler_import = "from speech_llm.full_duplex.dialogue_text import"
+    handler = [ln for ln in transcript_src.splitlines(keepends=True) if handler_import in ln]
+    assert len(handler) == 1, "mutation anchor moved in selfplay/transcript.py (the handler's import)"
+    dropped = transcript_src.replace(handler[0], "    pass\n", 1)
+    check("CAN FAIL: the handler import replaced by pass is caught (a branch binding NOTHING)",
+          not _try_branches_cover(dropped, need_j))  # fmt: skip
+    one = transcript_src.replace(handler[0], f"    {handler_import} EMPTY_TRANSCRIPT\n", 1)
+    check("CAN FAIL: a handler binding only some of the names is caught", not _try_branches_cover(one, need_j))
     check(
         "CAN FAIL: selfplay_judge importing only EMPTY_TRANSCRIPT is caught",
         not _try_branches_cover(
@@ -510,10 +507,10 @@ def check_dialogue_imports():
         "CAN FAIL: selfplay_bench without the parse_reply import is caught",
         "parse_reply" not in _dialogue_bindings(dropped),
     )
-    dropped = reward_src.replace("    from dialogue_text import parse_judge_reply as parse_reply\n", "")
-    assert dropped != reward_src, "mutation anchor moved in selfplay_reward.py"
-    check("CAN FAIL: selfplay_reward missing parse_reply in one branch is caught",
-          not _try_branches_cover(dropped, {"EMPTY_TRANSCRIPT", "two_sided_transcript", "parse_reply"}))  # fmt: skip
+    dropped = reward_src.replace("    from dialogue_text import parse_judge_reply as parse_reply\n", "    pass\n")
+    assert dropped != reward_src, "mutation anchor moved in selfplay/reward.py"
+    check("CAN FAIL: the reward missing parse_reply in one branch is caught",
+          not _try_branches_cover(dropped, need_b))  # fmt: skip
 
 
 def check_reward(gen, batches):

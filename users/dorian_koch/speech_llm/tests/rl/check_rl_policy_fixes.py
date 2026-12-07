@@ -179,7 +179,7 @@ class _Client:
         return types.SimpleNamespace(choices=[types.SimpleNamespace(message=msg, finish_reason="stop")], usage=None)
 
 
-def _timing(policy: str, sr, mutant: str | None) -> tuple[dict, str, bool]:
+def _timing(policy: str, reward_module, mutant: str | None) -> tuple[dict, str, bool]:
     from moshi_family.rl.v2 import rewards as v2r
 
     from speech_llm.full_duplex.rl_spec import presets as PR
@@ -194,24 +194,24 @@ def _timing(policy: str, sr, mutant: str | None) -> tuple[dict, str, bool]:
     text = "Duration: {duration} s.\nTRANSCRIPT:\n{transcript}\n\nTIMING:\n{timing}\n\nRate."
     rubric = {"text": text, "schema": {}, "metrics": metrics, "reason_chars": 240}
     rubric = {**rubric, **({"reward": kw["reward_spec"]} if kw.get("reward_spec") else {})}  # as selfplay_backend
-    r = sr.SelfPlayJudgeReward(judge_model="x", judge_base_url="u", rubric=rubric)
+    r = reward_module.SelfPlayJudgeReward(judge_model="x", judge_base_url="u", rubric=rubric)
     r._client = _Client(metrics)
     wa = [{"text": "hello", "start": 1.0, "end": 1.4}, {"text": "sooooo", "start": 9.5, "end": 11.0}]
     wb = [{"text": "hi", "start": 2.0, "end": 2.3}]
     ro = [types.SimpleNamespace(conv={"judged": None, "words": [wa, wb], "dur": 10.0, "prompts": ("p", "q")}, info={})]
-    with mutant_if(mutant == "timing_unclipped", sr.SelfPlayJudgeReward, "_judge_one", "if self.timing_clip_words:",
-                   "if False:"):  # fmt: skip
+    with mutant_if(mutant == "timing_unclipped", reward_module.SelfPlayJudgeReward, "_judge_one",
+                   "if self.timing_clip_words:", "if False:"):  # fmt: skip
         r(types.SimpleNamespace(meta={"side": 0}), ro)
     return ro[0].info["timing"], r._client.msgs[-1], term.timing_clip_words
 
 
 def check_timing_clip(mutant: str | None) -> None:
-    from moshi_family.rl.rewards import selfplay_reward as sr
+    from moshi_family.rl.rewards.selfplay import reward as sp_reward
 
     from speech_llm.full_duplex.rl_spec.policy import RL2_POLICY_LATEST
 
-    t_old, msg_old, flag_old = _timing(OLD, sr, None)
-    t_new, msg_new, flag_new = _timing(RL2_POLICY_LATEST, sr, mutant)
+    t_old, msg_old, flag_old = _timing(OLD, sp_reward, None)
+    t_new, msg_new, flag_new = _timing(RL2_POLICY_LATEST, sp_reward, mutant)
     check(not flag_old and t_old["last_speech_s"] == 11.0 and "11.0" in msg_old,
           f"3 timing clip: an older policy keeps the recorded end ({t_old['last_speech_s']})")  # fmt: skip
     clipped = t_new["last_speech_s"] == 10.0 and "Last speech ends at 10.0 s." in msg_new and "11.0" not in msg_new
