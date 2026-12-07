@@ -23,6 +23,11 @@
   5. UNEVEN PROMPTS. One conversation whose two sides have prompts of different length (the seam's loop,
      ``duplex.selfplay.selfplay_native``): the side past its prompt first hears silence until its partner is past
      its own, then the partner's previous-step frame. Passing a side's prompt frames on must FAIL.
+  6. FRAME ALIGNMENT (2026-12-07). What each side's backbone reads as its USER rows, column by column, against the
+     partner's AGENT rows: the default exchange hears the partner exactly 2 frames late (column c holds the partner's
+     column c - 2: its output frame is complete one step after it is sampled and is heard at the next step);
+     ``aligned=True`` (``PersonaPlexExchangeSession``) hears it at lag 0 (the training layout), silence on the
+     partner's prompt frames. Writing the heard column one column late must FAIL.
 
 moshi_family venv, CPU, seconds (no checkpoint download):
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && python \
@@ -379,5 +384,81 @@ assert not quiet_m, "guard is vacuous: passing prompt frames on was not seen"
 print(
     f"[5] one conversation, prompts of {la5} and {lb5} frames: the early side hears silence for steps {la5}..{lb5}, "
     f"then its partner's previous frame; passing prompt frames on is caught"
+)
+# ---- 6 ----
+import moshi_family.personaplex.duplex as ppx_duplex  # noqa: E402
+
+DELAYS = list(base_lm.delays)
+
+
+def run_columns(aligned: bool):
+    """Both sides' backbone inputs per cache column ([17, C]: call j reads column j) and the prompt lengths."""
+    a, b = make_model(), make_model()
+    recs = []
+    for m in (a, b):
+        rec, lm = [], m.lm_gen.lm_model
+        lm.embed_codes = (lambda orig, r: lambda seq, *x: (r.append(seq.detach().clone()), orig(seq, *x))[1])(
+            lm.embed_codes, rec
+        )
+        recs.append(rec)
+    r6 = np.random.default_rng(11)
+    va, vb = r6.integers(0, 2048, size=(8, 30)), r6.integers(0, 2048, size=(8, 44))
+    _, (la6, lb6) = sp.converse_batched(
+        a, b, voices_a=[va], texts_a=[[7, 8]], voices_b=[vb], texts_b=[[9, 10, 11, 12]], n_frames=NF,
+        silence_frames=SIL, aligned=aligned,
+    )
+    return [torch.cat(r, dim=2)[0].numpy() for r in recs], (int(la6[0]), int(lb6[0]))
+
+
+def partner_lag(ins, lens) -> tuple:
+    """-> (the lags L in 0..3 at which every listener user slot of a conversation frame equals the speaker's agent slot
+    L columns earlier, in both directions; the slots compared at the first; whether at lag 0 every user slot of a
+    speaker prompt frame is silence)."""
+    sil6 = make_model().lm_gen._encode_zero_frame()[0, :, 0].numpy()
+    lags, counts, quiet = [], {}, True
+    for lag in range(4):
+        ok, n = True, 0
+        for me, other in ((0, 1), (1, 0)):
+            for c in range(ins[me].shape[1]):
+                for q in range(8):
+                    d = DELAYS[1 + 8 + q]
+                    f = c - d  # the frame this user slot holds
+                    if f < lens[me]:
+                        continue  # still the listener's own prompt
+                    if f - lag < lens[other]:  # the speaker's prompt frame (silence when aligned)
+                        quiet &= lag != 0 or ins[me][9 + q, c] == sil6[q]
+                        continue
+                    if c - lag < 0:
+                        continue
+                    n += 1
+                    ok &= ins[me][9 + q, c] == ins[other][1 + q, c - lag]
+        counts[lag] = n
+        if ok and n:
+            lags.append(lag)
+    return lags, (counts[lags[0]] if lags else 0), quiet
+
+
+ins_old, lens6 = run_columns(False)
+ins_new, _ = run_columns(True)
+lag_old, n_old, _ = partner_lag(ins_old, lens6)
+lag_new, n_new, quiet_new = partner_lag(ins_new, lens6)
+varied = len(set(ins_new[0][1, max(lens6) :].tolist())) > 3
+assert lag_old == [2], f"default exchange: expected the partner 2 frames late, found lags {lag_old}"
+assert lag_new == [0] and quiet_new, f"aligned exchange: lags {lag_new}, silence on prompt frames {quiet_new}"
+assert varied, "guard is vacuous: the agent codes barely vary"
+w_src = inspect.getsource(ppx_duplex.write_heard_column)
+w_old = "c = int(st.offset_cpu) - 1"
+assert w_src.count(w_old) == 1, "the mutant's line is gone: update this check"
+real_w, ns6 = ppx_duplex.write_heard_column, dict(vars(ppx_duplex))
+exec(w_src.replace(w_old, "c = int(st.offset_cpu) - 2"), ns6)  # mutant: the heard column written one column late
+ppx_duplex.write_heard_column = ns6["write_heard_column"]
+try:
+    lag_m, _, _ = partner_lag(run_columns(True)[0], lens6)
+finally:
+    ppx_duplex.write_heard_column = real_w
+assert lag_m != [0], f"guard is vacuous: a late heard column still measured lag {lag_m}"
+print(
+    f"[6] frame alignment (prompts {lens6}): default exchange hears the partner {lag_old} frames late ({n_old} slots), "
+    f"aligned at lag {lag_new} ({n_new} slots, prompt frames silent); a late heard column measures {lag_m}"
 )
 print("OK")

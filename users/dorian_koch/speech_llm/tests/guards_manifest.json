@@ -282,6 +282,11 @@
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_loader_resume.py": {
   "env": "setup"
  },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_sft_item_rng.py": {
+  "env": "setup",
+  "args": ["--mutants"],
+  "timeout": 900
+ },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_loss_parity.py": {
   "env": "setup"
  },

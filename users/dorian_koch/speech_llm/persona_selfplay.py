@@ -28,7 +28,12 @@ class PersonaSelfPlay(Job):
     ``lora_rank_*`` None -- the engine then overlays the whole state dict, no LoRA wrapping.
     ``label_*`` name the models in the output rows. ``family`` (2026-11-27): ``personaplex`` (the default; the
     codes exchanged) or a waveform family behind the duplex seam (``haru``: waveforms exchanged, its own sampler;
-    ``hf_repo`` is that family's repo). One worker for both: ``moshi_family.duplex.selfplay_bench``."""
+    ``hf_repo`` is that family's repo). One worker for both: ``moshi_family.duplex.selfplay_bench``.
+
+    ``partner_aligned`` (PersonaPlex; ON for every new declaration since 2026-12-07): each side hears the partner's
+    frame ``f`` as its own frame ``f``, the training data's alignment (``--partner_aligned``). Off, the partner is
+    heard 2 frames (0.16 s) late, which biases turn-taking timing; the jobs declared before keep it via the legacy
+    pin (``hashing.legacy_pins``). Hashed only when True; stored False for other families (no effect there)."""
 
     def __init__(
         self,
@@ -50,6 +55,7 @@ class PersonaSelfPlay(Job):
         temp_text: float | None = None,
         text_sampler: str | None = None,
         family: str = "personaplex",
+        partner_aligned: bool = True,
     ):
         """Arguments: the class docstring. ``text_sampler`` is PersonaPlex-only."""
         # A LoRA rank needs its adapter; an overlay without a rank is a full state dict (full finetune).
@@ -77,6 +83,7 @@ class PersonaSelfPlay(Job):
         self.temp_text = None if temp_text is None else float(temp_text)
         #: Opt-in text sampler of both sides (None = the released one; moshi_family.personaplex.text_sampling).
         self.text_sampler = text_sampler
+        self.partner_aligned = bool(partner_aligned) and family == "personaplex"
         self.out_dir = self.output_path("dataset", directory=True)
         # Two 7B models in bf16 (~16 GB each), four mimi, and a KV cache per conversation sized by the
         # worker's context (conversation frames + 256; see selfplay --context). Measured 2026-09-22 at
@@ -91,12 +98,19 @@ class PersonaSelfPlay(Job):
         self.rqmt = {"gpu": 1, "cpu": 4, "mem": 32, "time": 1, "gpu_mem_gb": 94 if big else 80}
 
     #: Added 2026-09-23 (text-temperature grid); every earlier self-play keeps its hash.
-    __sis_hash_exclude__: ClassVar[dict] = {"temp_text": None, "text_sampler": None, "family": "personaplex"}
+    __sis_hash_exclude__: ClassVar[dict] = {
+        "temp_text": None,
+        "text_sampler": None,
+        "family": "personaplex",
+        "partner_aligned": False,
+    }
 
     @classmethod
     def hash(cls, parsed_args):
         """``label_a`` / ``label_b`` only name the models in the output rows: not hashed for a new job
-        (``label_free_hash``)."""
+        (``label_free_hash``). ``partner_aligned`` False (and any non-PersonaPlex family's) hashes nothing."""
+        if parsed_args.get("family", "personaplex") != "personaplex":
+            parsed_args = {**parsed_args, "partner_aligned": False}
         return label_free_hash(
             cls,
             parsed_args,
@@ -130,8 +144,21 @@ class PersonaSelfPlay(Job):
             cmd += ["--temp_text", str(self.temp_text)]
         if getattr(self, "text_sampler", None) is not None:
             cmd += ["--text_sampler", self.text_sampler]
+        if getattr(self, "partner_aligned", False):  # a job pickled before 2026-12-07 lacks the attribute
+            cmd += ["--partner_aligned"]
         print(" ".join(cmd), flush=True)
         subprocess.run(cmd, env=env, check=True)
+
+
+def persona_selfplay(**kwargs) -> PersonaSelfPlay:
+    """``PersonaSelfPlay(**kwargs)``, ``partner_aligned`` False for the jobs declared before 2026-12-07 (legacy pin,
+    ``hashing.legacy_pins``), the default (True) for every other. An explicit ``partner_aligned`` is taken as given
+    (e.g. an aligned re-run of a pinned reference; an unpinned False still fails the graph's legacy-pin check)."""
+    from .hashing.legacy_pins import pinned_or_default
+
+    if "partner_aligned" in kwargs:
+        return PersonaSelfPlay(**kwargs)
+    return pinned_or_default(PersonaSelfPlay, "partner_aligned", False, **kwargs)
 
 
 class SelfPlayTranscribe(Job):
