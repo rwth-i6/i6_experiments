@@ -41,6 +41,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from typing import ClassVar
 
 from sisyphus import Job, Task, tk
 
@@ -55,6 +56,13 @@ from .hashing.label_free_hash import label_free_hash, values_canon
 NEMOTRON_OMNI = "nvidia/Nemotron-3-Nano-Omni-30B-A3B-Reasoning-BF16"
 LEAD, TAIL, MIN_AFTER_Q = 2.0, 1.5, 3.0
 CONDITIONS = ("K_text", "K_audio", "S_text", "S_audio")
+#: ``AudioJudgeAgreement(judge_version=...)``: tries per knowledge / self-play call, a new self-play seed per retry
+#: (as ``SelfPlayJudgeV2``; with one seed an unparsable reply repeats), ``summarize(counts=...)``. 1: the job built
+#: before 2026-12-07 (``legacy_pins``); 2: the reference graders' tries, reseeded, counted.
+JUDGE_VERSIONS = {
+    1: {"know_tries": 3, "sp_tries": 3, "reseed": False, "counts": False},
+    2: {"know_tries": kb.JUDGE_MAX_ATTEMPTS, "sp_tries": sb.SPJ2_ATTEMPTS, "reseed": True, "counts": True},
+}
 
 AUDIO_RESPONSE = (
     "The assistant's spoken response is the attached audio recording of the assistant's own channel (it may open "
@@ -169,7 +177,10 @@ class AudioJudgeAgreement(Job):
         judge_model: str = NEMOTRON_OMNI,
         n_knowledge: int = 300,
         seed: int = 20261019,
+        judge_version: int = 2,
     ):
+        """:param judge_version: retries and summary counts, ``JUDGE_VERSIONS`` (1: the finished job, pinned)."""
+        assert judge_version in JUDGE_VERSIONS, judge_version
         assert knowledge or selfplay, "nothing to judge"
         for tag, v in knowledge.items():
             assert set(v) == {"replies", "transcription", "grades"}, (tag, sorted(v))
@@ -182,11 +193,14 @@ class AudioJudgeAgreement(Job):
         self.judge_model = judge_model
         self.n_knowledge = int(n_knowledge)
         self.seed = int(seed)
+        self.judge_version = int(judge_version)
         self.out_rows = self.output_path("rows.jsonl")
         self.out_summary = self.output_path("summary.json")
         from .common import vllm_gpu_mem_gb
 
         self.rqmt = {"gpu": 1, "cpu": 8, "mem": 96, "time": 4, "gpu_mem_gb": vllm_gpu_mem_gb(judge_model, 80)}
+
+    __sis_hash_exclude__: ClassVar[dict] = {"judge_version": 1}
 
     @classmethod
     def hash(cls, parsed_args):
@@ -332,26 +346,32 @@ class AudioJudgeAgreement(Job):
         sp_schema = json_schema_format(sb.SPJ2_JSON_SCHEMA, "spj2")
         spa_schema = json_schema_format(sb.rubric_json_schema(sb.SPJ2_METRICS + SPEECH_METRICS), "spj2_audio")
         model = self.judge_model
+        v = JUDGE_VERSIONS[getattr(self, "judge_version", 1)]  # a job pickled before the knob is v1
 
         def call(client, it):
+            """One item graded: ``{"reply", "error"}``; sampling as the item's reference grader, tries per ``v``."""
             content = [{"type": "text", "text": it["msg"]}]
             content += [{"type": "audio_url", "audio_url": {"url": Path(a).as_uri()}} for a in it["audio"]]
-            if it["pop"] == "know":
+            seed = None
+            if it["pop"] == "know":  # temperature 0, fixed seed: as the benchmark's gemma grading
                 kw = dict(**kb.JUDGE_SAMPLING, response_format={"type": "json_object"})
-                parse = kb.parse_judge_reply
-            else:
+                parse, attempts = kb.parse_judge_reply, v["know_tries"]
+            else:  # as SelfPlayJudgeV2: its temperature, a seed per message
                 seed = int(hashlib.md5((it["msg"] + it["cond"]).encode()).hexdigest(), 16) % (2**31)
                 audio = it["cond"] == "S_audio"
-                kw = dict(temperature=0.3, seed=seed, **(spa_schema if audio else sp_schema))
+                kw = dict(temperature=sb.SPJ2_TEMPERATURE, **(spa_schema if audio else sp_schema))
                 parse = parse_audio_sp_reply if audio else sb.parse_judge_reply
+                attempts = v["sp_tries"]
             err = ""
-            for _ in range(3):
+            for attempt in range(attempts):
+                if seed is not None:
+                    kw["seed"] = (seed + attempt * v["reseed"]) % (2**31)
                 try:
                     resp = client.chat.completions.create(
                         model=model, messages=[{"role": "user", "content": content}], max_tokens=6144, **kw
                     )
                     return {"reply": parse(resp.choices[0].message.content), "error": ""}
-                except Exception as e:  # retried like the reference graders
+                except Exception as e:  # API error, empty or unparsable reply: retry
                     err = f"{type(e).__name__}: {e}"[:300]
             return {"reply": None, "error": err}
 
@@ -371,7 +391,12 @@ class AudioJudgeAgreement(Job):
         with open(self.out_rows.get_path(), "w") as f:
             for it, r in zip(items, res):
                 f.write(json.dumps({k: v for k, v in {**it, **r}.items() if k != "msg"}) + "\n")
-        summary = {"judge_model": model, "prompt_digest": prompt_digest(), "failed": failed, **summarize(items, res)}
+        summary = {
+            "judge_model": model,
+            "prompt_digest": prompt_digest(),
+            "failed": failed,
+            **summarize(items, res, counts=v["counts"]),
+        }
         with open(self.out_summary.get_path(), "w") as f:
             json.dump(summary, f, indent=1, allow_nan=False)  # strict JSON: summarize gives None, never NaN
         print(json.dumps(summary, indent=1), flush=True)
@@ -406,12 +431,14 @@ def at_rate(paths: list[str], sr: int) -> list[str]:
     return out
 
 
-def summarize(items: list[dict], res: list[dict]) -> dict:
+def summarize(items: list[dict], res: list[dict], *, counts: bool = True) -> dict:
     """Agreement of the judge on Whisper text and on audio with the reference grades: ``{"knowledge", "selfplay"}``.
 
     ``items`` and ``res`` are parallel; only items graded under both conditions count
     (``K_text`` + ``K_audio``, ``S_text`` + ``S_audio``), and a missing reply drops that condition. An undefined
-    statistic (kappa or a correlation over constant grades, a mean over no items) is None.
+    statistic (kappa or a correlation over constant grades, a mean over no items) is None. ``counts``: also
+    ``within_scenario_n`` (how many scenarios each within-scenario Spearman mean averages) and per label ``n_dropped``
+    (its conversations without both self-play conditions: a label the audio judge fails on is visible).
     """
     import numpy as np
     from scipy.stats import spearmanr
@@ -461,7 +488,10 @@ def summarize(items: list[dict], res: list[dict]) -> dict:
                 if np.std(x) and np.std(y):
                     per.append(float(spearmanr(x, y).correlation))
             sp["within_scenario_spearman_overall"][c] = float(np.mean(per)) if per else None
-        for label in sorted({k[0] for k in conv}):
+            if counts:
+                sp.setdefault("within_scenario_n", {})[c] = len(per)
+        sp_ids = {(r["tag"], r["id"]) for r in rows if r["pop"] == "sp"}
+        for label in sorted({k[0] for k in (sp_ids if counts else conv)}):
             vs = [v for (lb, _), v in conv.items() if lb == label and "S_text" in v and "S_audio" in v]
             sp["label_means_overall"][label] = {
                 "n": len(vs),
@@ -470,6 +500,8 @@ def summarize(items: list[dict], res: list[dict]) -> dict:
                 "judge_on_audio": float(np.mean([ov(v["S_audio"]) for v in vs])),
                 "speech_on_audio": float(np.mean([v["S_audio"][m] for v in vs for m in SPEECH_METRICS])),
             }
+            if counts:
+                sp["label_means_overall"][label]["n_dropped"] = sum(lb == label for lb, _ in sp_ids) - len(vs)
     return _nan_to_none({"knowledge": know, "selfplay": sp})
 
 

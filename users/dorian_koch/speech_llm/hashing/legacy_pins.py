@@ -379,6 +379,11 @@ LEGACY_PINS = {
         "raises above common.LLM_FAIL_GATE (the default)",
         frozenset({"qT7Hmtu2LP6v"}),
     ),
+    ("AudioJudgeAgreement", "judge_version", 1): (
+        "self-play retries reuse the failed call's seed, 3 tries per call, no scenario counts in the summary; a new "
+        "job reseeds each retry, retries as often as the reference graders and states the counts (v2, the default)",
+        frozenset({"1icrfp25PS3n"}),
+    ),
 }
 
 

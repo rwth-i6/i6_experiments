@@ -1380,6 +1380,8 @@ def score_stats(by_prompt: dict, stats_version: int = 1) -> dict:
 #:        when != 1, so a v1 job keeps its hash (and its finished rows) and every default job is v2 -- a NEW work dir;
 #:        the v1 dirs stay on disk and keep their rows (read them for any number reported under v1).
 SPJ2_JUDGE_VERSION = 2
+#: ``SelfPlayJudgeV2`` sampling temperature and tries per conversation (``audio_judge`` grades with the same)
+SPJ2_TEMPERATURE, SPJ2_ATTEMPTS = 0.3, 5
 
 
 class SelfPlayJudgeV2(Job):
@@ -1399,7 +1401,7 @@ class SelfPlayJudgeV2(Job):
         runs: dict,
         rubric: str = "spj2_judge_v1",
         llm_name: str = "openai/gpt-oss-120b",
-        temperature: float = 0.3,
+        temperature: float = SPJ2_TEMPERATURE,
         judge_version: int = SPJ2_JUDGE_VERSION,
         stats_version: int = 1,
     ):
@@ -1503,7 +1505,7 @@ class SelfPlayJudgeV2(Job):
             key = it["prompt_a"] + "\n" + it["prompt_b"] + "\n" + it["transcript"]
             seed = int(hashlib.md5(key.encode()).hexdigest(), 16) % (2**31)
             err = ""
-            for attempt in range(5):
+            for attempt in range(SPJ2_ATTEMPTS):
                 try:
                     resp = client.chat.completions.create(
                         model=llm_name,
