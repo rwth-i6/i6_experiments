@@ -27,6 +27,11 @@ Each check drives the real code (fake model core, aiohttp test client, Opus via 
   9. A ``.pt`` voice the core does not have is refused with a close reason before the prompts (cores that list their
      ``nat_voices``); a page without the ``.pt`` voices preselects its first offered voice, not ``NATF0.pt``.
      --mutant c8a_no_nat fails 9a; --mutant c8b_nat_default fails 9d.
+  10. ``--doerg_manifest`` given a bare filename (``doerg.jsonl``) gets its line in the cwd; before, ``makedirs("")``
+     raised, the append only warned and every conversation's line was lost. A nested path still creates its
+     directories. --mutant manifest_bare fails 10a. 10c: the line is on disk (the file's size on the fd) when the
+     lock is released, so two servers appending at once cannot interleave a line (it was flushed only by
+     ``close()``, after the unlock). --mutant manifest_no_flush fails 10c.
 
 moshi_family venv, CPU, ~10 s (``PYTHONPATH=recipe/speech_llm/full_duplex:recipe``; check 5 reads NVIDIA's ``dist.tgz``
 from the HF cache)::
@@ -48,6 +53,7 @@ import tempfile
 import textwrap
 import time
 import types
+from pathlib import Path
 
 import numpy as np
 
@@ -453,12 +459,60 @@ def check_pt_voice() -> None:
     check(pre == ['DEFAULT_VOICE_PROMPT = "jre:z"'], f"9f an explicit default voice wins ({pre})")
 
 
+def check_manifest_paths() -> None:
+    rec = {"start_iso": "2026-12-08T06:00:00", "seconds": 1.0, "voice": "v", "recording": "r.wav"}
+    with tempfile.TemporaryDirectory() as td:
+        cwd = os.getcwd()
+        os.chdir(td)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as log:
+                ls._append_manifest("doerg.jsonl", "bare", {"run": "x"}, rec)
+                ls._append_manifest(os.path.join("a", "b", "m.jsonl"), "nested", {}, rec)
+        finally:
+            os.chdir(cwd)
+        bare = os.path.join(td, "doerg.jsonl")
+        lines = Path(bare).read_text().splitlines() if os.path.exists(bare) else []
+        check(
+            len(lines) == 1 and '"label": "bare"' in lines[0],
+            f"10a CAN FAIL: a bare-filename manifest gets its line in the cwd ({len(lines)} lines; log "
+            f"{log.getvalue().strip()!r})",
+        )
+        nested = os.path.join(td, "a", "b", "m.jsonl")
+        ok = os.path.exists(nested) and len(Path(nested).read_text().splitlines()) == 1
+        check(ok, "10b a nested path creates its dirs")
+
+    import fcntl
+
+    real_flock, at_unlock = fcntl.flock, []
+
+    def spy_flock(f, op):  # the real lock; at the unlock, how many bytes the fd already holds
+        if op == fcntl.LOCK_UN:
+            at_unlock.append(os.fstat(f.fileno()).st_size)
+        real_flock(f, op)
+
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "m.jsonl")
+        fcntl.flock = spy_flock
+        try:
+            ls._append_manifest(path, "lock", {}, rec)
+        finally:
+            fcntl.flock = real_flock
+        size = os.path.getsize(path)
+        check(
+            at_unlock == [size] and size > 0,
+            f"10c CAN FAIL: the whole line is on disk when the lock is released ({at_unlock} bytes at unlock, {size} "
+            "after close)",
+        )
+
+
 MUTANTS = {  # name -> (owner, attribute, old text, new text): the real code with one fix undone
     "out_uncapped": (ls._Chat, "send_outs", "and self.out_n < self.fed_cap:", "and True:"),
     "c2_old": (ls._Chat, "paced_loop", "max(3 * frame_s, self.chunk_s + frame_s)", "3 * frame_s"),
     "c7_no_transport": (ls.LiveServer, "handle_chat", "or _client_gone(request)", ""),
     "c8a_no_nat": (ls.LiveServer, "_resolve_voice", "and voice not in nat", "and False"),
     "c8b_nat_default": (ls, "_ui_extras", "not default_voice and not pt_voices and offered", "False"),
+    "manifest_bare": (ls, "_append_manifest", "if os.path.dirname(path):", "if True:"),
+    "manifest_no_flush": (ls, "_append_manifest", "f.flush()", "pass"),
 }
 
 
@@ -481,6 +535,7 @@ def main() -> int:
     check_resync()
     check_queued_disconnect()
     check_pt_voice()
+    check_manifest_paths()
     print("\nALL PASS" if not FAILS else f"\n{len(FAILS)} FAILED: {FAILS}")
     return 1 if FAILS else 0
 
