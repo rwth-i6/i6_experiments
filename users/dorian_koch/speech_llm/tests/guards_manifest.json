@@ -1637,5 +1637,10 @@
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/rollouts/test_probe_trace.py": {
   "env": "module"
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_iwslt_sft_speak_fast.py": {
+  "env": "venv:moshi_family_venv_v1",
+  "gpu": true,
+  "timeout": 900
  }
 }
