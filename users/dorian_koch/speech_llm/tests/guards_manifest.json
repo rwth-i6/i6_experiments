@@ -38,6 +38,9 @@
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_checkpoint_resume.py": {
   "env": "setup"
  },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_cuda_rng_resume.py": {
+  "env": "setup"
+ },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_clarified_rubric.py": {
   "env": "setup"
  },
