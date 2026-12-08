@@ -1543,85 +1543,20 @@
  "recipe/speech_llm/full_duplex/moshi_family/duplex/tests/check_duplex_resample.py": {
   "env": "venv:moshi_family_venv_v1"
  },
- "recipe/speech_llm/full_duplex/moshi_family/duplex/tests/check_duplex_edge_cases.py": [
-  {
-   "env": "venv:moshi_family_venv_v1",
-   "mutants": [
-    "kame_overlay",
-    "lychee_array",
-    "lychee_wav",
-    "ppx_array_voice",
-    "ppx_stale_info",
-    "reply_anon_key",
-    "reply_no_file",
-    "reply_run_order",
-    "trace_neg"
-   ]
-  },
-  {
-   "args": [
-    "--mutant",
-    "reply_run_order"
-   ],
-   "env": "venv:moshi_family_venv_v1"
-  },
-  {
-   "args": [
-    "--mutant",
-    "reply_no_file"
-   ],
-   "env": "venv:moshi_family_venv_v1"
-  },
-  {
-   "args": [
-    "--mutant",
-    "reply_anon_key"
-   ],
-   "env": "venv:moshi_family_venv_v1"
-  },
-  {
-   "args": [
-    "--mutant",
-    "trace_neg"
-   ],
-   "env": "venv:moshi_family_venv_v1"
-  },
-  {
-   "args": [
-    "--mutant",
-    "ppx_array_voice"
-   ],
-   "env": "venv:moshi_family_venv_v1"
-  },
-  {
-   "args": [
-    "--mutant",
-    "ppx_stale_info"
-   ],
-   "env": "venv:moshi_family_venv_v1"
-  },
-  {
-   "args": [
-    "--mutant",
-    "lychee_wav"
-   ],
-   "env": "venv:moshi_family_venv_v1"
-  },
-  {
-   "args": [
-    "--mutant",
-    "lychee_array"
-   ],
-   "env": "venv:moshi_family_venv_v1"
-  },
-  {
-   "args": [
-    "--mutant",
-    "kame_overlay"
-   ],
-   "env": "venv:moshi_family_venv_v1"
-  }
- ],
+ "recipe/speech_llm/full_duplex/moshi_family/duplex/tests/check_duplex_edge_cases.py": {
+  "env": "venv:moshi_family_venv_v1",
+  "mutants": [
+   "kame_overlay",
+   "lychee_array",
+   "lychee_wav",
+   "ppx_array_voice",
+   "ppx_stale_info",
+   "reply_anon_key",
+   "reply_no_file",
+   "reply_run_order",
+   "trace_neg"
+  ]
+ },
  "recipe/speech_llm/full_duplex/moshi_family/duplex/tests/check_haru_benchmarks.py": {
   "env": "venv:moshi_family_venv_v1",
   "timeout": 1500,

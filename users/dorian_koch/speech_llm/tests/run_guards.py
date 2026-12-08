@@ -156,6 +156,10 @@ def run_one(path: str, spec: dict, root: str) -> dict:
 
 def select(root: str, manifest: dict, only, gpu: int):
     found = discover(root)
+    specs = [(p, s) for p, v in manifest.items() for s in (v if isinstance(v, list) else [v])]
+    bad = [p for p, s in specs if "--mutant" in s.get("args", [])]
+    if bad:  # a mutant exits nonzero when caught: as a plain run it always FAILs; declare it under "mutants"
+        raise SystemExit(f"run_guards: plain entries with --mutant in args (use the entry's \"mutants\" list): {bad}")
     unlisted = [p for p in found if p not in manifest]
     missing = [p for p in manifest if p not in found]
     todo = [
