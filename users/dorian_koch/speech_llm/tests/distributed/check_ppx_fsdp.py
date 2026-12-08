@@ -29,7 +29,8 @@ over two gloo processes with DIFFERENT data per rank, against a single-process r
       reference from full tensors. CAN FAIL: rank 0's shard on every rank gives a different number.
 
 CPU, gloo, no GPU, ~1-2 min (setup ``.venv``):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_ppx_fsdp.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/distributed/check_ppx_fsdp.py
 """
 
 import os

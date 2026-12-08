@@ -51,7 +51,7 @@ the LM in DDP and then called ``core.forward_train`` -- the same bypass, in a la
 Runs on CPU with gloo, no GPU:
 
     CUDA_HOME=/usr .venv/bin/python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_ddp_grad_sync.py
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/distributed/check_ddp_grad_sync.py
 """
 
 import ast

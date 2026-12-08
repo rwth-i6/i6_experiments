@@ -18,7 +18,8 @@ batch. With the launcher key ``rank_rng`` (base Moshi from ``POLICY_2026_12_05``
   the start step left out of the seed
 
 Run from the setup root (seconds, CPU):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_rank_rng.py
+    CUDA_HOME=/usr .venv/bin/python
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/distributed/check_rank_rng.py
 """
 
 import os

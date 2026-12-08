@@ -72,7 +72,7 @@
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_data_job_knobs.py": {
   "env": "setup"
  },
- "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_ddp_grad_sync.py": {
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/distributed/check_ddp_grad_sync.py": {
   "env": "setup"
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_declared_train_gpus.py": {
@@ -158,11 +158,11 @@
   "env": "setup",
   "timeout": 1800
  },
- "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_fp32_master_ddp.py": {
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/distributed/check_fp32_master_ddp.py": {
   "env": "setup",
   "timeout": 1800
  },
- "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_fsdp_full_ft.py": {
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/distributed/check_fsdp_full_ft.py": {
   "env": "setup"
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_moshi_full_ft_sharded.py": {
@@ -242,7 +242,7 @@
   "env": "setup",
   "graph": true
  },
- "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_rank_rng.py": {
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/distributed/check_rank_rng.py": {
   "env": "setup"
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_sft_dialogue_codes.py": {
@@ -291,7 +291,9 @@
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_sft_item_rng.py": {
   "env": "setup",
-  "args": ["--mutants"],
+  "args": [
+   "--mutants"
+  ],
   "timeout": 900
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_loss_parity.py": {
@@ -451,7 +453,7 @@
   "env": "venv:moshi_family_venv_v1",
   "timeout": 1800
  },
- "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_ppx_fsdp.py": {
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/distributed/check_ppx_fsdp.py": {
   "env": "setup"
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_ppx_heldout_eval.py": {
@@ -1603,5 +1605,8 @@
  "recipe/speech_llm/full_duplex/interaction_bench/tests/test_asr_timeout.py": {
   "env": "module",
   "timeout": 120
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_audex_curriculum_steps.py": {
+  "env": "setup"
  }
 }

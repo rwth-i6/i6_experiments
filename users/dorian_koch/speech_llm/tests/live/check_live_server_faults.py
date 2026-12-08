@@ -19,7 +19,9 @@ Each check drives the real code (fake model core, aiohttp test client, Opus via 
      (the cap removed from the real send_outs) fails 6a, 6b, 6c, 6d.
   7. The paced loop resyncs its clock only past ``max(3 * frame, chunk + frame)`` behind: a 0.4-s-chunk core (Lychee:
      40 ms frames, one heavy step per chunk) is not resynced after a chunk's compute (the old ``3 * frame`` = 120 ms
-     resynced on every chunk); an 80 ms core behaves as before. --mutant c2_old fails 7a.
+     resynced on every chunk); an 80 ms core behaves as before. Driven on a fake clock (``_Chat.clock`` / ``wait``),
+     so the lags are exact and machine load cannot flip a case (wall-clock sleeps once failed 7a on a loaded login
+     node). --mutant c2_old fails 7a and 7e.
   8. A queued client that disconnected while waiting is skipped: ``begin_sync`` (the prompts) does not run for it
      (``ws.closed`` does not flip without a read; the transport is checked). --mutant c7_no_transport fails 8a.
   9. A ``.pt`` voice the core does not have is refused with a close reason before the prompts (cores that list their
@@ -298,11 +300,27 @@ def check_out_cap() -> None:
         )
 
 
-class PacedCore:
-    """Records when each step starts; step ``slow_at`` takes ``slow_s`` (a chunk's compute); ends after ``n`` steps."""
+class FakeClock:
+    """The paced loop's clock and wait (``_Chat.clock`` / ``_Chat.wait``): time moves only when the loop waits or a
+    step computes, so every lag is an exact number, whatever the machine's load."""
 
-    def __init__(self, frame_size: int, slow_s: float, chunk_s: float | None = None, slow_at: int = 4, n: int = 14):
-        self.frame_size, self.slow_s, self.slow_at, self.n = frame_size, slow_s, slow_at, n
+    def __init__(self):
+        self.t = 1000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+    async def wait(self, delay: float) -> None:
+        self.t += delay
+        await asyncio.sleep(0)
+
+
+class PacedCore:
+    """Records the clock when each step starts; step ``slow_at`` computes for ``slow_s`` (a chunk's compute), the
+    others take no time; the conversation ends after ``n`` steps."""
+
+    def __init__(self, clock, frame_size: int, slow_s: float, chunk_s: float | None = None, slow_at=4, n=14):
+        self.clock, self.frame_size, self.slow_s, self.slow_at, self.n = clock, frame_size, slow_s, slow_at, n
         if chunk_s is not None:
             self.chunk_s = chunk_s
         self.t: list[float] = []
@@ -312,28 +330,32 @@ class PacedCore:
         pass
 
     def step_pcm(self, chunk):
-        self.t.append(time.perf_counter())
+        self.t.append(self.clock())
         if len(self.t) - 1 == self.slow_at:
-            time.sleep(self.slow_s)
+            self.clock.t += self.slow_s
         if len(self.t) >= self.n:
             self.chat.close = True
         return []
 
 
 def resynced(frame_size: int, slow_s: float, chunk_s: float | None = None) -> bool:
-    """Drive the real ``paced_loop``; True when the clock was reset after the slow step (the following steps are
-    one frame apart instead of back to back while the loop catches up)."""
-    core = PacedCore(frame_size, slow_s, chunk_s)
+    """Drive the real ``paced_loop`` on a fake clock; True when the clock was reset after the slow step (the steps
+    after it are one frame apart: exactly ``frame_s``), False when it catches up (back to back: exactly 0)."""
+    clock = FakeClock()
+    core = PacedCore(clock, frame_size, slow_s, chunk_s)
     server = ls.LiveServer(core, idle_min=5, max_hours=1, label="x")
     chat = core.chat = ls._Chat(server, ws=SendWS())
+    chat.clock, chat.wait = clock, clock.wait
     chat.writer = NullWriter()
     chat.pending = np.full(30 * frame_size, 0.1, np.float32)
     asyncio.run(asyncio.wait_for(chat.paced_loop(), 30))
     gap = core.t[core.slow_at + 2] - core.t[core.slow_at + 1]  # the step after the immediate one
+    assert abs(gap) < 1e-9 or abs(gap - chat.frame_s) < 1e-9, f"neither caught up nor resynced: gap {gap}"
     return gap > 0.5 * chat.frame_s
 
 
 def check_resync() -> None:
+    """Lag after the slow step = ``slow_s`` - one frame; the loop resyncs past ``max(3 * frame, chunk + frame)``."""
     check(
         not resynced(960, 0.3, chunk_s=0.4),
         "7a CAN FAIL: a 0.4-s-chunk core (40 ms frames) after a 0.3 s chunk step catches up, no resync (3*frame = "
@@ -342,6 +364,10 @@ def check_resync() -> None:
     check(resynced(960, 0.6, chunk_s=0.4), "7b a stall past chunk + frame (0.6 s) still resyncs a 0.4-s-chunk core")
     check(not resynced(1920, 0.25), "7c an 80 ms core 0.17 s behind (under 3 frames = 240 ms) catches up, as before")
     check(resynced(1920, 0.4), "7d an 80 ms core 0.32 s behind (over 3 frames) resyncs, as before")
+    check(
+        not resynced(960, 0.48 - 1e-6, chunk_s=0.4) and resynced(960, 0.48 + 1e-6, chunk_s=0.4),
+        "7e CAN FAIL: the 0.4-s-chunk threshold is chunk + frame exactly (a step of 0.48 s = 0.44 s behind)",
+    )
 
 
 class CountCore:

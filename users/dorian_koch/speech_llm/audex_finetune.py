@@ -65,6 +65,7 @@ text_pad_weight: {job.text_pad_weight}
                 "resume_data_position",
                 "text_pad_weight_in_full_stage1",
                 "replay_loss_fp32",
+                "curriculum_optimizer_steps",
                 "stable_softmax",
             ),
             who="Audex",

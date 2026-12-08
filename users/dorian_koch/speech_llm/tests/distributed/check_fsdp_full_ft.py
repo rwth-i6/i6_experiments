@@ -22,7 +22,7 @@ Runs on CPU with gloo (verified: FSDP2 shards fine without a GPU), so it is a lo
 every other guard here:
 
     CUDA_HOME=/usr .venv/bin/python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_fsdp_full_ft.py
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/distributed/check_fsdp_full_ft.py
 """
 
 import os

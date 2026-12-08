@@ -26,7 +26,7 @@ rank) on a LoRA-shaped toy: a frozen bf16 base, trainable bf16 A / B, optionally
      more steps == N + M uninterrupted, bitwise. CAN FAIL: without the saved masters it differs.
 
   CUDA_HOME=/usr .venv/bin/python
-  recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_fp32_master_ddp.py
+  recipe/i6_experiments/users/dorian_koch/speech_llm/tests/distributed/check_fp32_master_ddp.py
 """
 
 import itertools

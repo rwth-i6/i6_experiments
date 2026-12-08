@@ -112,7 +112,9 @@ class CodeAsr:
         out = []
         for p in pcms:
             v = float(np.median(p))
-            out.append(ROWS[round(v * 100) - 1][2] if v < 0.4 else (ROWS[i := round((v - 0.5) * 100)][3] or ROWS[i][1]))
+            out.append(
+                ROWS[round(v * 100) - 1][2] if v < 0.4 else (ROWS[(i := round((v - 0.5) * 100))][3] or ROWS[i][1])
+            )
         return out
 
 

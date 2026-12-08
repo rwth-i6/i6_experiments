@@ -66,6 +66,7 @@ OLD_BEHAVIOUR = {
     "loss_norm": "count",
     "text_pad_weight_in_full_stage1": False,
     "replay_loss_fp32": False,
+    "curriculum_optimizer_steps": False,
     "ddp_static_graph": True,
 }
 #: Keys whose ABSENT behaviour was changed on purpose for every arm, old ones included: a resumed run continues its data
