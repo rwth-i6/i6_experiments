@@ -200,7 +200,10 @@ def anchor_items(data_dir: str, n_batches: int):
     lm.dep_q = 16
     td.build_data_loader = recording
     try:
-        rt = SftAnchorRt(part, SimpleNamespace(device="cpu", log=print), lm=lm)
+        # the run dir (rl.v2.build.Ctx.out_dir): the loader's failed-row ledger goes there, a temp dir here
+        run_dir = tempfile.TemporaryDirectory()
+        rt = SftAnchorRt(part, SimpleNamespace(device="cpu", log=print, out_dir=run_dir.name), lm=lm)
+        rt.run_dir = run_dir  # kept alive (and removed) with the runtime
     finally:
         td.build_data_loader = real_loader
     items = []

@@ -12,7 +12,8 @@ resumed stream re-yielded ``f`` items and every later item had another item's ro
      S, S+1, ... (rows and draws), across an epoch boundary too. CAN FAIL: the same resume without the ledger (every
      run before) differs from the fresh stream.
   2. LEDGER. A position recorded failed that later builds is no longer counted; a stream without failures writes no
-     file; ``failed_rows_log`` with ``item_rng="stream"`` is refused.
+     file; with ``item_rng="stream"`` (allowed since 2026-12-07: its draws restart on a resume, its rows need not) a
+     resume with the ledger has the fresh stream's rows.
   3. GATE. ``item_rng_hparams``: POLICY_2026_11_27 unchanged, POLICY_LATEST adds ``resume_failed_rows``; the Haru
      renderer renders the POLICY_LATEST keys (it refused ``per_item_rank`` before); ``HaruIsftAnchor``'s default
      hashes nothing.
@@ -119,11 +120,15 @@ def main() -> int:
         )
         [next(it) for _ in range(30)]
         check(not os.path.exists(os.path.join(td, "g.rank0")), "2c a stream without failures writes no file")
-        try:
-            next(tdc.row_item_stream(good[0].table, good[0], seed=1, failed_rows_log=os.path.join(td, "s")))
-            check(False, "2d failed_rows_log with item_rng='stream' is refused")
-        except ValueError:
-            check(True, "2d failed_rows_log with item_rng='stream' is refused")
+        b0, s_log = BUILDS[0], os.path.join(td, "s")
+
+        def rows(skip, n, log):
+            it = tdc.row_item_stream(b0.table, b0, seed=1, skip_items=skip, failed_rows_log=log)
+            return [next(it).row for _ in range(n)]
+
+        rows(0, 150 + 5, s_log)  # killed after 150 items (> 1 epoch), 5 read ahead
+        check(rows(150, 40, s_log) == rows(0, 190, None)[150:],
+              "2d item_rng='stream' with the ledger: the resumed rows == the fresh stream's")  # fmt: skip
 
     # 3. the gate
     from speech_llm.full_duplex.sis_recipe.doriank.policies import POLICY_2026_11_27, POLICY_LATEST, item_rng_hparams

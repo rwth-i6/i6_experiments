@@ -1133,8 +1133,6 @@ def _render_haru_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: i
     assert hp.get("item_rng", "stream") in ("stream", "per_item", "per_item_rank"), (
         f"Haru lib: item_rng {hp.get('item_rng')!r}"
     )
-    assert not hp.get("resume_failed_rows") or hp.get("item_rng") in ("per_item", "per_item_rank"), (
-        "Haru lib: resume_failed_rows needs a per-item item_rng")
     assert hp.get("user_web") is None or not any((hp.get(f"aug_{a}_prob") or 0) > 0 for a in
                                                   ("gain", "noise", "echo_reverb", "telephone", "codec")), (
         "Haru lib: user_web replaces the aug_* user augmentation")  # fmt: skip

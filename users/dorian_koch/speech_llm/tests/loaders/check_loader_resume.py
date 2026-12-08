@@ -27,6 +27,15 @@ base Moshi) only under ``resume_data_position``. Since 2026-12-01 every launcher
 ``read_resume_data_position``, whose default is on (a resumed run continues its stream; only a config that says false,
 or a loader that cannot seek, restarts it): the core helper is driven below, with a mutant default.
 
+Widened for rows that fail to build (2026-12-07): a skipped row takes a stream position but no batch slot, so a resume
+counted in batches started early by one row per earlier failure (and ``batched_row_loader``'s epochs with failures
+yield fewer batches). ``failed_rows_log`` (``FailedRowLedger``, the run dir's ``loader_failed_rows``) fixes it; checked
+on the real ``batched_row_loader`` at every resume point of a toy table with failing rows (1 and 2 ranks, across epoch
+boundaries, a transient failure that recovers on the resume; per-item draws: rows AND draws), with "no ledger / no
+failures == the divmod seek, bit for bit", through the PersonaPlex / MoshiRAG / Moshi loader wrappers, and in their
+launchers' ``make_loader`` (Haru: its own knob) and the RL SFT anchor;
+each can fail (the ledger ignored, the recovery not recorded, a launcher without it).
+
 Run from the setup root:
     CUDA_HOME=/usr .venv/bin/python
     recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_loader_resume.py
@@ -44,6 +53,9 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 import torch  # noqa: E402
 
 from moshi_family.training.train_data_common import batched_row_loader  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).absolute().parents[1]))  # the tests/ root: _guardlib
+from _guardlib import source_mutant  # noqa: E402
 
 FAILURES: list[str] = []
 
@@ -406,10 +418,10 @@ def check_every_launcher_seeks_by_steps_times_grad_accum():
         check(old in core and seek_problems(core.replace(old, new, 1)), f"can fail: {what} is flagged")
     # Can fail: base Moshi / PersonaPlex dropping the core's seek, and base Moshi with the 2026-09-16 fix undone.
     for r, old, new, what in (
-        ("moshi_finetune_launcher.py", "self.loader_factory(skip_batches=skip_batches)", "self.loader_factory()",
+        ("moshi_finetune_launcher.py", "self.loader_factory(skip_batches=skip_batches, ", "self.loader_factory(",
          "base Moshi drops the seek"),
-        ("personaplex/finetune_launcher.py", "make_train_loader(self.la, self.tok, skip_batches=skip_batches)",
-         "make_train_loader(self.la, self.tok, skip_batches=0)", "PersonaPlex drops the seek"),
+        ("personaplex/finetune_launcher.py", "self.la, self.tok, skip_batches=skip_batches, failed_rows_log=",
+         "self.la, self.tok, skip_batches=0, failed_rows_log=", "PersonaPlex drops the seek"),
     ):  # fmt: skip
         check(old in srcs[r] and forwards_seek(srcs[r].replace(old, new, 1)), f"can fail: {what} is flagged")
     moshi = srcs["moshi_finetune_launcher.py"]
@@ -464,6 +476,352 @@ def check_resume_default():
     finally:
         fc.RESUME_DATA_POSITION_DEFAULT = real
 
+# ---- rows that fail to build (the failed-row ledger, 2026-12-07) -----------------------------------------------------
+# A row whose build raises is skipped: it takes a stream position but no batch slot. The resume counts BATCHES, so
+# without the ledger a resume after f skipped rows started f rows early (the rows re-trained, every later batch shifted;
+# in batched_row_loader an epoch with failures also yields fewer batches, so the seek could land in the wrong epoch).
+
+
+class _Flaky:
+    """``build_item`` over a toy table: rows in ``bad`` always raise; rows in ``once`` raise on their next build only
+    (a transient read error). Stamps the row id like ``_build_item`` and draws from the rng first, as a real build."""
+
+    def __init__(self, bad, once=()):
+        self.bad, self.once = set(bad), set(once)
+
+    def __call__(self, row_index, rng):
+        jitter = float(rng.uniform(0.0, 1.0))
+        if row_index in self.bad:
+            raise ValueError(f"row {row_index} is broken")
+        if row_index in self.once:
+            self.once.discard(row_index)
+            raise OSError(f"row {row_index}: transient read error")
+        return torch.full((2, 3), float(row_index)), torch.full((3,), jitter)
+
+
+def _ranked(rank, world):
+    """Context manager: ``RANK`` / ``WORLD_SIZE`` set (``shard_rng`` reads them), restored after."""
+    import contextlib
+
+    @contextlib.contextmanager
+    def cm():
+        old = {k: os.environ.get(k) for k in ("RANK", "WORLD_SIZE")}
+        os.environ.update(RANK=str(rank), WORLD_SIZE=str(world))
+        try:
+            yield
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k) if v is None else os.environ.__setitem__(k, v)
+
+    return cm()
+
+
+def _rows(it, n, whole=False):
+    """The next ``n`` batches' rows (``whole``: every tensor, the draws included)."""
+    return [tuple(t.tolist() for t in next(it)) if whole else rows_of(next(it)) for _ in range(n)]
+
+
+def _killed_and_resumed(make, s, *, tail, ahead=2, whole=False):
+    """``make(skip, log)`` -> a loader. A run killed after consuming ``s`` batches (its prefetch built ``ahead`` more),
+    resumed at ``skip_batches=s`` with the same ledger -> the resumed run's next ``tail`` batches' rows."""
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as td:
+        log = os.path.join(td, "loader_failed_rows")
+        _rows(make(0, log), s + ahead)
+        return _rows(make(s, log), tail, whole)
+
+
+N_FAIL, BS_FAIL, BAD = 30, 4, {3, 11, 17, 26}  # 30 rows/epoch, 4 fail: 6 batches per epoch, not the 7 of 30 // 4
+
+
+def check_failed_rows_resume():
+    """The real ``batched_row_loader``, a toy table with rows that fail (every epoch: before and inside the resume
+    epoch, the seek crossing epoch boundaries), every resume point of the first 4 epochs, 1 and 2 ranks: the resumed
+    stream's rows == the uninterrupted stream's from the resume point. CAN FAIL: the same with the ledger ignored
+    (the code before 2026-12-07)."""
+    import moshi_family.training.train_data_common as tdc
+
+    tdc.logger.disabled = True  # the skipped rows' warnings
+    tail, n_skips = 4, 26
+
+    def make(skip, log, bad=BAD, once=(), item_rng="stream"):
+        return tdc.batched_row_loader(_Table(N_FAIL), _Flaky(bad, once), batch_size=BS_FAIL, seed=5,
+                                      skip_batches=skip, failed_rows_log=log, item_rng=item_rng)  # fmt: skip
+
+    def bad_resumes(world, item_rng="stream"):
+        """(rank, resume point) where the resumed stream differs: its rows, or with per-item draws every tensor."""
+        out, whole = [], item_rng != "stream"
+
+        def mk(skip, log):
+            return make(skip, log, item_rng=item_rng)
+
+        for rank in range(world):
+            with _ranked(rank, world):
+                fresh = _rows(mk(0, None), n_skips + tail, whole)
+                resumed = {s: _killed_and_resumed(mk, s, tail=tail, whole=whole) for s in range(n_skips)}
+                out += [(rank, s) for s, got in resumed.items() if got != fresh[s : s + tail]]
+        return out
+
+    for world in (1, 2):
+        bad = bad_resumes(world)
+        check(not bad, f"failed rows, {world} rank(s): every resume 0..{n_skips - 1} == the uninterrupted stream "
+              f"(mismatches {bad[:4]})")  # fmt: skip
+    bad = bad_resumes(2, "per_item_rank")
+    check(not bad, f"failed rows, item_rng per_item_rank, 2 ranks: every resume == the uninterrupted stream, rows AND "
+          f"draws (mismatches {bad[:4]})")  # fmt: skip
+    ledger_line = "ledger = None if failed_rows_log is None else FailedRowLedger("
+    with source_mutant(tdc, "batched_row_loader", ledger_line, "ledger = None if True else FailedRowLedger("):
+        bad = bad_resumes(1)
+        bad_per_item = bad_resumes(1, "per_item_rank")
+    check(len(bad_per_item) > n_skips // 2, f"can fail: per-item, the ledger ignored -> {len(bad_per_item)} differ")
+    check(len(bad) > n_skips // 2, f"can fail: the ledger ignored (before) -> {len(bad)}/{n_skips} resumes differ")
+
+    # a transient failure in the killed run's read-ahead: the resumed run builds the row (the ledger notes the
+    # recovery), so the stream it trains on is the one in which that row never failed; a second resume must follow it
+    def recovery(record_recovery=True):
+        import tempfile
+
+        ref = _rows(make(0, None), 20)  # 6 batches per epoch: epoch 1 = batches 6..11
+        once_row = ref[8][1]  # epoch 1: built by the read-ahead of a run killed after 7, rebuilt by its resume
+        flaky = _Flaky(BAD)  # one instance: the error is gone when the resumed run reads the row again
+
+        def mk(skip, log):
+            return tdc.batched_row_loader(_Table(N_FAIL), flaky, batch_size=BS_FAIL, seed=5, skip_batches=skip,
+                                          failed_rows_log=log)  # fmt: skip
+
+        with tempfile.TemporaryDirectory() as td:
+            log = os.path.join(td, "l")
+            killed = mk(0, log)
+            _rows(killed, 7)
+            flaky.once = {once_row}  # the error hits the read-ahead (the row recurs every epoch: not earlier)
+            _rows(killed, 2)
+            assert not flaky.once, "the read-ahead did not reach the row"
+            failed_after_kill = len(tdc.FailedRowLedger(f"{log}.rank0").failed)
+            _rows(mk(7, log), 3 + 1)  # resumed at 7, killed at 10 (rebuilt the row, read 1 ahead)
+            second = _rows(mk(10, log), 4)  # epoch 1, after the recovered row's position
+        return failed_after_kill, second == ref[10:14]
+
+    n_failed, ok = recovery()
+    check(ok, f"a row that failed in the read-ahead and built on the resume: a second resume follows the stream the "
+          f"run trained on ({n_failed} failed positions logged at the kill)")  # fmt: skip
+    rec_line = "record(epoch * rows_per_rank + pos, False)"
+    with source_mutant(tdc, "batched_row_loader", rec_line, "pass"):
+        check(not recovery()[1], "can fail: the recovery not recorded -> the second resume is shifted")
+
+
+def check_no_failures_seek_unchanged():
+    """No ledger and no failures: ``_seek_resume`` is today's ``divmod`` (epochs, start row, ``perm_rng`` advanced by
+    the same draws), and a stream with an (empty) ledger is the stream without one bit for bit, draws included."""
+    import tempfile
+
+    import numpy as np
+
+    import moshi_family.training.train_data_common as tdc
+
+    bad = []
+    with tempfile.TemporaryDirectory() as td:
+        empty = tdc.FailedRowLedger(os.path.join(td, "none"))
+        for rows_per_rank, bs in ((30, 4), (40, 4), (7, 3), (500, 4)):
+            bpe = rows_per_rank // bs
+            for skip in range(0, 5 * bpe + 3):
+                ref_rng = np.random.default_rng(9)
+                for _ in range(skip // bpe):
+                    ref_rng.permutation(rows_per_rank)
+                want = (skip // bpe, (skip % bpe) * bs, ref_rng.random())
+                for ledger in (None, empty):
+                    rng = np.random.default_rng(9)
+                    got = tdc._seek_resume(skip, rows_per_rank, bs, rng, rows_per_rank, ledger)
+                    if (*got, rng.random()) != want:
+                        bad.append((rows_per_rank, bs, skip, ledger is not None))
+        check(not bad, f"no failures: _seek_resume == divmod, perm draws included, with and without a ledger {bad[:3]}")
+        log = os.path.join(td, "l")
+        for skip in (0, 3, 13, 27):
+            kw = {"batch_size": 4, "seed": 2, "skip_batches": skip}
+            a = batched_row_loader(_Table(40), _build_item, **kw)
+            b = batched_row_loader(_Table(40), _build_item, failed_rows_log=log, **kw)
+            a, b = ([tuple(t.clone() for t in next(it)) for _ in range(6)] for it in (a, b))
+            check(same(a, b), f"skip {skip}: a ledger without failures changes no tensor (draws included)")
+        check(not [f for f in os.listdir(td) if f.startswith("l.")], "a stream without failures writes no ledger file")
+
+
+def _resume_matches(label, make, skips, tail=4, whole=False):
+    """``make(skip, log)`` -> batches; the rows ``rows_of`` reads (``whole``: every tensor). Fresh vs killed + resumed
+    at every skip."""
+    fresh = _rows(make(0, None), max(skips) + tail, whole)
+    bad = [s for s in skips if _killed_and_resumed(make, s, tail=tail, whole=whole) != fresh[s : s + tail]]
+    check(not bad, f"{label}: resumes {list(skips)} after failed rows == the uninterrupted stream (mismatches {bad})")
+
+
+def check_failed_rows_through_the_loaders():
+    """Each architecture's REAL loader wrapper with the decode stubbed (rows in ``BAD`` raise), driven with the
+    ledger: PersonaPlex ``build_data_loader`` and ``build_knowledge_mix_loader`` (three row streams, item_rng
+    "stream"), MoshiRAG ``build_data_loader``, base Moshi ``build_data_loader`` (one corpus) and
+    ``build_mixed_data_loader`` (two, also with per-item draws: rows AND draws)."""
+    import types
+
+    import moshi_family.personaplex.train_data as ptd
+    import moshi_family.training.moshi_train_data as mtd
+    import moshi_family.training.moshirag_train_data as mrd
+    import moshi_family.training.train_data_common as tdc
+
+    tdc.logger.disabled = mtd.logger.disabled = True
+
+    def decode(t, i):
+        if i in BAD:
+            raise ValueError(f"row {i} is broken")
+        return i, None, 24000, []
+
+    class PTok:
+        n_q = 16
+
+        def build_codes(self, assistant, user, sample_rate, alignments, system_prompt=None, voice_codes=None):
+            return torch.full((2, 3), float(assistant)), torch.ones(3, dtype=torch.bool)
+
+    with _patched(ptd, read_arrow_table=lambda path: _RowTable(N_FAIL), is_codes_table=lambda table: False,
+                  decode_duplex_row=decode):  # fmt: skip
+        _resume_matches("PersonaPlex build_data_loader", lambda skip, log: ptd.build_data_loader(
+            "x", PTok(), batch_size=BS_FAIL, seed=3, skip_batches=skip, failed_rows_log=log), range(0, 20, 3))
+
+    sizes = {"p": 30, "k": 23, "a": 19}
+    bad_of = {"primary": {3, 11, 17, 26}, "knowledge": {2, 9}, "aux": {5}}
+
+    def builder(table, tok, *, source, **_):
+        def build(i, rng):
+            float(rng.random())  # a real build draws (swap, augmentation) before it can fail
+            if i in bad_of[source]:
+                raise ValueError(f"{source} row {i} is broken")
+            return torch.full((2, 3), float(i) + {"primary": 0, "knowledge": 1000, "aux": 2000}[source]), torch.ones(3)
+
+        return build
+
+    def mix(skip, log, aux=True):
+        return ptd.build_knowledge_mix_loader("p", "k", None, batch_size=BS_FAIL, share=0.3, seed=4, skip_batches=skip,
+                                              failed_rows_log=log, **({"aux_path": "a", "aux_share": 0.25} if aux
+                                                                      else {}))  # fmt: skip
+
+    with _patched(ptd, read_arrow_table=lambda path: _RowTable(sizes[path]), persona_item_builder=builder,
+                  _check_knowledge_corpus=lambda *a, **k: None, _check_aux_mix=lambda *a, **k: None):  # fmt: skip
+        _resume_matches("PersonaPlex build_knowledge_mix_loader (2 streams)", lambda s, log: mix(s, log, aux=False),
+                        range(0, 25, 4))  # fmt: skip
+        _resume_matches("PersonaPlex build_knowledge_mix_loader (3 streams)", mix, range(0, 25, 4))
+        with source_mutant(tdc, "_stream_state", "skip_items = ledger.position_of(int(skip_items))", "pass"):
+            fresh = _rows(mix(0, None), 24)
+            moved = [s for s in range(0, 20, 4) if _killed_and_resumed(mix, s, tail=4) != fresh[s : s + 4]]
+        check(moved, f"can fail: the mix's row streams with the ledger ignored (before) -> resumes {moved} differ")
+
+    class RTok:
+        def build_codes(self, assistant, user, sample_rate, alignments, reference, *, encode_reference, rng):
+            return torch.full((2, 3), float(assistant)), torch.ones(3, dtype=torch.bool), torch.zeros(3, 4)
+
+    with _patched(mrd, read_arrow_table=lambda path: _RowTable(N_FAIL), decode_duplex_row=decode):
+        _resume_matches("MoshiRAG build_data_loader", lambda skip, log: mrd.build_data_loader(
+            "x", RTok(), None, batch_size=BS_FAIL, seed=3, skip_batches=skip, failed_rows_log=log), range(0, 20, 3))
+
+    def codes_item(corpus, i, tok, rng):
+        draw = float(rng.random())  # stamped into the mask: a per-item resume must reproduce it
+        if i in BAD:
+            raise ValueError(f"row {i} is broken")
+        return torch.full((2, 3), float(i) + (1000 if corpus.path == "m2" else 0)), torch.full((3,), draw)
+
+    mtok = types.SimpleNamespace(cfg=types.SimpleNamespace())
+    with _patched(mtd, read_arrow_table=lambda path: _RowTable({"m1": N_FAIL, "m2": 17}[path]),
+                  is_codes_table=lambda t: True, _codes_item=codes_item):  # fmt: skip
+        _resume_matches("Moshi build_data_loader", lambda skip, log: mtd.build_data_loader(
+            "m1", mtok, batch_size=BS_FAIL, seed=3, skip_batches=skip, failed_rows_log=log), range(0, 20, 3))
+        _resume_matches("Moshi build_mixed_data_loader (2 corpora)", lambda skip, log: mtd.build_mixed_data_loader(
+            [("m1", 0.6), ("m2", 0.4)], mtok, batch_size=BS_FAIL, seed=3, skip_batches=skip, failed_rows_log=log),
+            range(0, 20, 3))  # fmt: skip
+        _resume_matches("Moshi build_mixed_data_loader, item_rng per_item_rank (rows AND draws)",
+                        lambda skip, log: mtd.build_mixed_data_loader(
+                            [("m1", 0.6), ("m2", 0.4)], mtok, batch_size=BS_FAIL, seed=3, skip_batches=skip,
+                            failed_rows_log=log, item_rng="per_item_rank"), range(0, 20, 3), whole=True)  # fmt: skip
+        with source_mutant(mtd, "build_mixed_data_loader", "ledger = None if failed_rows_log is None else",
+                           "ledger = None if True else"):
+            fresh = _rows(mtd.build_data_loader("m1", mtok, batch_size=BS_FAIL, seed=3), 14)
+            got = _killed_and_resumed(lambda skip, log: mtd.build_data_loader(
+                "m1", mtok, batch_size=BS_FAIL, seed=3, skip_batches=skip, failed_rows_log=log), 10, tail=4)
+            check(got != fresh[10:14], "can fail: Moshi with the ledger ignored (before) re-yields rows")
+
+
+def ledger_problems(src) -> list:
+    """[] if the adapter's ``make_loader`` passes ``failed_rows_log=`` to every real loader it calls (a callee named
+    ``*loader``, ``*loader_factory``, ``micro_batches``; not the synthetic one, whose rows never fail)."""
+    import ast
+
+    fns = [n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == "make_loader"]
+    if len(fns) != 1:
+        return ["no make_loader"]
+
+    def name(f):
+        return f.id if isinstance(f, ast.Name) else (f.attr if isinstance(f, ast.Attribute) else "")
+
+    loaders = [c for c in ast.walk(fns[0]) if isinstance(c, ast.Call) and name(c.func) != "synthetic_stage0_loader"
+               and (name(c.func).endswith(("loader", "loader_factory")) or name(c.func) == "micro_batches")]
+    if not loaders:
+        return ["make_loader builds no loader"]
+    return [f"line {c.lineno}: no failed_rows_log=" for c in loaders
+            if not any(k.arg == "failed_rows_log" for k in c.keywords)]  # fmt: skip
+
+
+def check_every_launcher_keeps_its_ledger():
+    """Every launcher's ``make_loader`` hands its loaders a ledger (Haru: under ``resume_failed_rows``), the RL SFT
+    anchor its ``build_data_loader``. CAN FAIL: a launcher's ledger dropped is flagged."""
+    import ast
+
+    srcs = _launcher_sources()
+    for r in ("personaplex/finetune_launcher.py", "moshirag_finetune_launcher.py", "moshi_finetune_launcher.py",
+              "haru/finetune_launcher.py", "audex/finetune_launcher.py"):  # fmt: skip
+        probs = ledger_problems(srcs[r])
+        check(not probs, f"{r}: make_loader passes failed_rows_log to every loader {probs or ''}")
+    old = ", failed_rows_log=self.k.out_dir / \"loader_failed_rows\""
+    src = srcs["moshi_finetune_launcher.py"]
+    check(old in src and ledger_problems(src.replace(old, "", 1)), "can fail: base Moshi without the ledger is flagged")
+    anchor = (SETUP / "recipe/speech_llm/full_duplex/moshi_family/rl/sft_anchor.py").read_text()
+    calls = [c for c in ast.walk(ast.parse(anchor)) if isinstance(c, ast.Call)
+             and getattr(c.func, "id", None) == "build_data_loader"]  # fmt: skip
+    check(len(calls) == 1 and any(k.arg == "failed_rows_log" and "anchor_failed_rows_log" in ast.unparse(k.value)
+                                  for k in calls[0].keywords),
+          "RL SFT anchor: build_data_loader(failed_rows_log=anchor_failed_rows_log(...))")  # fmt: skip
+    haru = ast.parse((SETUP / "recipe/speech_llm/full_duplex/moshi_family/haru/sft.py").read_text())
+    for cls in ("HaruSftAnchorRt", "HaruIsftAnchorRt"):
+        node = next(n for n in haru.body if isinstance(n, ast.ClassDef) and n.name == cls)
+        calls = [c for c in ast.walk(node) if isinstance(c, ast.Call)
+                 and getattr(c.func, "id", None) in ("row_item_stream", "mixed_items")]  # fmt: skip
+        check(len(calls) == 1 and any(k.arg == "failed_rows_log" for k in calls[0].keywords),
+              f"RL {cls}: its item stream gets failed_rows_log")  # fmt: skip
+
+
+def check_moshi_mix_collate_error_raises():
+    """Base Moshi's mixed loader guards only a row's build: a collate error raises. Before (2026-12-08 review), the
+    pre-encoded branch collated inside the row's try: the error counted as a failed row, the full batch was never
+    cleared and the loader never yielded again (an infinite stream spun to OOM). CAN FAIL: rows built past the
+    first batch."""
+    import types
+
+    import moshi_family.training.moshi_train_data as mtd
+
+    built = []
+
+    def codes_item(corpus, i, tok, rng):
+        built.append(i)
+        return torch.full((2, 3), float(i)), torch.ones(3)
+
+    def broken_collate(batch):
+        raise RuntimeError("collate broke")
+
+    mtok = types.SimpleNamespace(cfg=types.SimpleNamespace())
+    with _patched(mtd, read_arrow_table=lambda path: _RowTable(N_FAIL), is_codes_table=lambda t: True,
+                  _codes_item=codes_item, collate_codes=broken_collate):  # fmt: skip
+        err = None
+        try:
+            next(mtd.build_mixed_data_loader([("m1", 1.0)], mtok, batch_size=BS_FAIL, seed=3, infinite=False))
+        except RuntimeError as e:
+            err = str(e)
+    check(err == "collate broke" and len(built) == BS_FAIL,
+          f"Moshi mix: a collate error raises at the first batch ({err!r} after {len(built)} rows built)")  # fmt: skip
+
+
 def main():
     for fn in (
         check_seek_matches_uninterrupted,
@@ -474,6 +832,11 @@ def main():
         check_moshirag_loader_seeks,
         check_audex_loaders_seek,
         check_every_launcher_seeks_by_steps_times_grad_accum,
+        check_failed_rows_resume,
+        check_no_failures_seek_unchanged,
+        check_failed_rows_through_the_loaders,
+        check_every_launcher_keeps_its_ledger,
+        check_moshi_mix_collate_error_raises,
     ):
         print(f"\n== {fn.__name__}")
         fn()

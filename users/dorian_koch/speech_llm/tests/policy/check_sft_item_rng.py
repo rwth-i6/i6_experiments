@@ -42,7 +42,9 @@ import inspect
 import itertools
 import logging
 import os
+import pathlib
 import sys
+import tempfile
 import types
 from pathlib import Path
 
@@ -364,7 +366,14 @@ def check_moshirag() -> None:
     logging.disable(logging.NOTSET)
     got = {}
     ad = rl.MoshiRagAdapter(
-        types.SimpleNamespace(data_path="x", per_gpu_batch=2, seed=1, reference_key="r", item_rng="per_item_rank")
+        types.SimpleNamespace(
+            data_path="x",
+            per_gpu_batch=2,
+            seed=1,
+            reference_key="r",
+            item_rng="per_item_rank",
+            out_dir=pathlib.Path(tempfile.mkdtemp(dir=_RUN_DIRS.name)),  # the run dir: the failed-row ledger's
+        )
     )
     ad.tok = None
     with patched(mrd, build_data_loader=lambda *a, **kw: got.update(kw) or iter(())):
@@ -443,6 +452,10 @@ def check_rl() -> None:
     rt_resume("[7] HaruSftAnchorRt", make_haru_rt)
 
 
+# the runtimes' run dirs (their failed-row ledgers): subdirs of one temp dir, removed at exit
+_RUN_DIRS = tempfile.TemporaryDirectory(prefix="sft_item_rng_")
+
+
 def make_sft_rt(item_rng: str, start_step: int):
     import moshi_family.personaplex.finetune_launcher as fl
     import moshi_family.personaplex.heldout_loss as hl
@@ -464,8 +477,11 @@ def make_sft_rt(item_rng: str, start_step: int):
         weight=1.0,
         micro_batch=1,
         item_rng=item_rng,
+        name=None,
     )
-    ctx = types.SimpleNamespace(device="cpu", log=lambda *a: None)
+    # the run dir (rl.v2.build.Ctx.out_dir) holds the loader's failed-row ledger: a temp dir here
+    run_dir = tempfile.mkdtemp(dir=_RUN_DIRS.name)
+    ctx = types.SimpleNamespace(device="cpu", log=lambda *a: None, out_dir=run_dir)
     with (
         patched(hl, make_tokenizer=lambda *a: None, make_loss_step=lambda *a, **k: None),
         patched(fl, _ForwardTrain=lambda lm: None),
@@ -491,6 +507,7 @@ def make_haru_rt(item_rng: str, start_step: int):
         seed=SEED,
         batch=BS,
         item_rng=item_rng,
+        name=None,
         weight=1.0,
         audio_weight=1.0,
         micro_batch=1,
@@ -508,7 +525,7 @@ def make_haru_rt(item_rng: str, start_step: int):
     ):
         rt = hs.HaruSftAnchorRt(
             spec,
-            types.SimpleNamespace(log=lambda *a: None),
+            types.SimpleNamespace(log=lambda *a: None, out_dir=tempfile.mkdtemp(dir=_RUN_DIRS.name)),
             lm=lm,
             start_step=start_step,
             adapter=types.SimpleNamespace(model=lm),
@@ -589,15 +606,15 @@ MUTANTS = {
     ),
     "ppx_launcher_drops_knob": (
         "moshi_family.personaplex.finetune_launcher",
-        "            skip_batches=skip_batches,\n            item_rng=la.item_rng,\n",
-        "",
+        "            item_rng=la.item_rng,\n            floor_weight=la.floor_weight,\n",
+        "            floor_weight=la.floor_weight,\n",
     ),
     "moshi_one_generator": (
         "moshi_family.training.moshi_train_data",
         "r = item_rng_at(seed, q, item_rank) if per_item else rng",
         "r = rng",
     ),
-    "rag_adapter_drops_knob": ("moshi_family.moshirag_finetune_launcher", ", item_rng=k.item_rng)", ")"),
+    "rag_adapter_drops_knob": ("moshi_family.moshirag_finetune_launcher", ", item_rng=k.item_rng,\n", ",\n"),
     "sft_anchor_drops_knob": ("moshi_family.rl.sft_anchor", "            item_rng=spec.item_rng,\n", ""),
     "mix_knowledge_drops_knob": (
         "moshi_family.personaplex.train_data",
@@ -613,8 +630,8 @@ MUTANTS = {
     ),
     "haru_anchor_drops_knob": (
         "moshi_family.haru.sft",
-        ",\n                                     item_rng=spec.item_rng)",
-        ")",
+        "item_rng=spec.item_rng, failed_rows_log=failed_log)",
+        "failed_rows_log=failed_log)",
     ),
 }
 
