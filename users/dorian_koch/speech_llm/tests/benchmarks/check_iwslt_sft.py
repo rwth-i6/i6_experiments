@@ -244,7 +244,7 @@ def check_rl_probe(dirs):
         spec = SimpleNamespace(task=task, datasets=[dirs[n] for n in names], split="train",
                                tgt_langs=tuple(rp["langs"][task]), n_probe=rp["n_probe"], seed=rp["seed"],
                                min_audio_s=rp["min_s"], max_audio_s=rp["max_s"], instructions={},
-                               probe_by_recording=by_rec)  # fmt: skip
+                               probe_by_recording=by_rec, anchors=None)  # fmt: skip
         src = IwsltItemSource(spec, sr=16000, log=lambda *a: None)
         want = {r for lang in spec.tgt_langs for r in src.probe[lang]}
         got = S.rl_probe_rows([cols[n] for n in names], task, spec.tgt_langs, n_probe=rp["n_probe"], seed=rp["seed"],
