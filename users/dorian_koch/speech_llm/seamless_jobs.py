@@ -5,7 +5,7 @@ Four-stage pipeline, parameterized by
 
   SeamlessInteractionIndexJob  -- filelist.csv -> paired interactions -> shards/<k>.json
   SeamlessAudioDownloadJob     -- (sharded) hf download -> extract wav+json -> 24k mono FLAC (durable)
-  MergeSeamlessAudio           -- symlink-merge shard audio/transcripts + concat manifests
+  MergeSeamlessAudio           -- concat shard manifests (records point into the shards)
   SeamlessSegmentEncodeJob     -- (GPU) audio+transcripts -> per-axis mimi.encode -> codes + index.jsonl
 
 Downloads use only HuggingFace (``hf_hub_download``, reachable from compute nodes); tars stream into
@@ -180,45 +180,73 @@ class SeamlessAudioDownloadJob(Job):
 
 
 class MergeSeamlessAudio(Job):
-    """Symlink-merge sharded download outputs (audio/ + transcripts/) + concatenate manifests.
+    """Merge sharded download outputs into one corpus dir: ``manifest.jsonl``, the shards' manifests concatenated.
 
-    ⚠ One symlink inode per file on top of the shards' own files (8 inodes per interaction). Fine for improvised/dev;
-    before the naturalistic or train split is built, emit only ``manifest.jsonl`` pointing into the shard dirs (and
-    teach the readers) or pack each shard into one arrow store: inodes are the binding quota.
+    ``layout``: "manifest" (the default) writes only the manifest, each record naming the shard dir that holds its
+    files (``dir``); "symlinks" also symlinks every shard's audio/ + transcripts/ files into this dir (an inode per
+    file: 4 per interaction on top of the shards' own 4). The symlink merges are legacy pins.
+    Readers: ``transcript_util.seamless_interactions``.
     """
 
-    def __init__(self, *, in_dirs: list[tk.Path]):
+    __sis_hash_exclude__: ClassVar[dict] = {"layout": "symlinks"}
+
+    def __init__(self, *, in_dirs: list[tk.Path], layout: str = "manifest"):
+        assert layout in ("manifest", "symlinks"), f"layout must be 'manifest' or 'symlinks', got {layout!r}"
         self.in_dirs = in_dirs
+        self.layout = layout
         self.out_dir = self.output_path("data", directory=True)
 
     def tasks(self):
         yield Task("merge", mini_task=True)
 
     def merge(self):
-        """Symlink every input's audio and transcript files into one directory (first input wins on a name clash) and
-        concatenate the non-empty manifest lines."""
-        out = self.out_dir.get()
+        out, in_dirs = self.out_dir.get(), [d.get() for d in self.in_dirs]
+        layout = getattr(self, "layout", "symlinks")  # jobs unpickled from before the knob lack it
+        n = symlink_merge(in_dirs, out) if layout == "symlinks" else manifest_merge(in_dirs, out)
+        print(f"[merge] {n} interactions merged ({layout})")
+
+
+def _manifest_lines(shard_dir: str) -> list[str]:
+    """The non-empty lines of a download shard's ``manifest.jsonl`` (none if it has no manifest)."""
+    mf = os.path.join(shard_dir, "manifest.jsonl")
+    if not os.path.exists(mf):
+        return []
+    with open(mf) as f:
+        return [ln for ln in f.read().splitlines() if ln.strip()]
+
+
+def _write_lines(path: str, lines: list[str]) -> None:
+    with open(path, "w") as f:
+        for ln in lines:
+            f.write(ln + "\n")
+
+
+def symlink_merge(in_dirs: list[str], out: str) -> int:
+    """layout="symlinks": link every shard's audio and transcript files into ``out`` (first shard wins on a name
+    clash) and concatenate the manifests; returns the number of interactions."""
+    lines: list[str] = []
+    for sub in ("audio", "transcripts"):
+        os.makedirs(os.path.join(out, sub), exist_ok=True)
+    for d in in_dirs:
         for sub in ("audio", "transcripts"):
-            os.makedirs(os.path.join(out, sub), exist_ok=True)
-        manifest_lines: list[str] = []
-        for ind in self.in_dirs:
-            d = ind.get()
-            for sub in ("audio", "transcripts"):
-                sd = os.path.join(d, sub)
-                if not os.path.isdir(sd):
-                    continue
-                for name in os.listdir(sd):
-                    link = os.path.join(out, sub, name)
-                    if not os.path.exists(link):
-                        os.symlink(os.path.join(sd, name), link)
-            mf = os.path.join(d, "manifest.jsonl")
-            if os.path.exists(mf):
-                with open(mf) as mfh:
-                    manifest_lines.extend(ln for ln in mfh.read().splitlines() if ln.strip())
-        with open(os.path.join(out, "manifest.jsonl"), "w") as f:
-            for ln in manifest_lines:
-                f.write(ln + "\n")
-        print(f"[merge] {len(manifest_lines)} interactions merged")
+            sd = os.path.join(d, sub)
+            if not os.path.isdir(sd):
+                continue
+            for name in os.listdir(sd):
+                link = os.path.join(out, sub, name)
+                if not os.path.exists(link):
+                    os.symlink(os.path.join(sd, name), link)
+        lines += _manifest_lines(d)
+    _write_lines(os.path.join(out, "manifest.jsonl"), lines)
+    return len(lines)
+
+
+def manifest_merge(in_dirs: list[str], out: str) -> int:
+    """layout="manifest": only the concatenated manifests, each record naming its shard (``dir``) that holds its
+    files; returns the number of interactions."""
+    lines = [json.dumps({**json.loads(ln), "dir": os.path.abspath(d)}) for d in in_dirs for ln in _manifest_lines(d)]
+    _write_lines(os.path.join(out, "manifest.jsonl"), lines)
+    return len(lines)
 
 
 class SeamlessSegmentEncodeJob(Job):
@@ -314,7 +342,8 @@ def seamless_audio_dir(
     max_interactions: int | None = None,
 ) -> tk.Path:
     """Build index -> sharded download -> merge and return the durable per-speaker audio ``data_dir``
-    (``audio/<fid>.flac`` 24 kHz mono + ``transcripts/<fid>.json`` + ``manifest.jsonl``). Shared by the RL
+    (``audio/<fid>.flac`` 24 kHz mono + ``transcripts/<fid>.json`` + ``manifest.jsonl``; a manifest-only merge leaves
+    the files in the shards: read it through ``transcript_util.seamless_interactions``). Shared by the RL
     codes pipeline (``seamless_codes_data_dir``) and the separation benchmark -- same job hashes, so pointing
     a second consumer at it recomputes nothing."""
     index = SeamlessInteractionIndexJob(
@@ -325,7 +354,10 @@ def seamless_audio_dir(
         SeamlessAudioDownloadJob(venv_python_path=venv_python_path, shards_dir=index.out_dir, shard_index=k)
         for k in range(num_shards)
     ]
-    merged = MergeSeamlessAudio(in_dirs=[d.out_dir for d in dls])
+    from .hashing.legacy_pins import pinned_or_default
+
+    # legacy pin: the improvised/dev merge keeps its symlinks; a new split's merge is manifest-only (the default)
+    merged = pinned_or_default(MergeSeamlessAudio, "layout", "symlinks", in_dirs=[d.out_dir for d in dls])
     tk.register_output(f"seamless/{label}_{split}/audio", merged.out_dir)
     return merged.out_dir
 

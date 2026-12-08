@@ -459,6 +459,17 @@ LEGACY_PINS = {
             """.split()
         ),
     ),
+    ("ChatterboxSingleSpeakerInference", "storage", "wav"): (
+        "one <i>.wav per question costs an inode per question on the inode-bound /hpcwork volume; a new question "
+        "set writes the same samples as one arrow clip store (storage='hf_pcm16', the default; clip_store.open_clips)",
+        frozenset({"2DS1UdG3PQF6", "GEU7kvtQNfHR", "WAtkZCld6dEX", "elB799s4bd5Z", "nEEETFPmeu7Y", "zHKb1kYisIvC"}),
+    ),
+    ("MergeSeamlessAudio", "layout", "symlinks"): (
+        "one symlink per shard file costs an inode per file on the inode-bound /hpcwork volume; a new merge writes "
+        "only manifest.jsonl pointing into the shards (layout='manifest', the default; transcript_util."
+        "seamless_interactions reads both)",
+        frozenset({"IAaGYhG0yLjO"}),
+    ),
 }
 
 

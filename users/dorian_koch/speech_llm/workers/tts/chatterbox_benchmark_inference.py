@@ -9,8 +9,10 @@ import argparse
 import gc
 import os
 import random
+from typing import Protocol
 
 import numpy as np
+import soundfile as sf
 import torch
 import torchaudio
 from chatterbox.tts_turbo import ChatterboxTurboTTS
@@ -130,6 +132,72 @@ def write_clips(out_path, spool, sample_rate):
         shutil.rmtree(gen_cache, ignore_errors=True)
 
 
+class ClipWriter(Protocol):
+    """What ``main`` calls on the writer of its ``--storage`` mode: ``add`` per clip, ``finish`` once."""
+
+    def add(self, i: int, wav: torch.Tensor, sr: int) -> None: ...  # wav: [1, T] on the CPU
+
+    def finish(self, n_mine: int, sr: int) -> None: ...
+
+
+class WavDirWriter:
+    """storage="wav": one 16-bit ``<i>.wav`` per question in ``out_dir`` (the original layout, an inode per clip)."""
+
+    def __init__(self, out_dir: str):
+        self.out_dir = out_dir
+
+    def add(self, i: int, wav: torch.Tensor, sr: int) -> None:
+        torchaudio.save(os.path.join(self.out_dir, f"{i}.wav"), wav, sr)
+
+    def finish(self, n_mine: int, sr: int) -> None:
+        print(f"Done. Generated {n_mine} audio files in {self.out_dir}")
+
+
+class FloatStoreWriter:
+    """storage="hf": one arrow dataset (~3 inodes) of the TTS's float samples, spooled to disk clip by clip."""
+
+    def __init__(self, out_dir: str):
+        self.out_dir = out_dir
+        self.spool = ClipSpool(out_dir.rstrip("/") + ".spool")
+
+    def add(self, i: int, wav: torch.Tensor, sr: int) -> None:
+        self.spool.append(i, wav.numpy().reshape(-1))
+
+    def finish(self, n_mine: int, sr: int) -> None:
+        n_clips = len(self.spool.spans)
+        assert n_clips == n_mine, f"spooled {n_clips} clips but this worker's shard has {n_mine} rows"
+        write_clips(self.out_dir, self.spool, sr)
+        os.remove(self.spool.path)
+        print(f"Done. Wrote {n_clips} clips as an arrow dataset in {self.out_dir}")
+
+
+class Pcm16StoreWriter(FloatStoreWriter):
+    """storage="hf_pcm16": the "hf" store, but of exactly the samples the wav layout holds: each clip goes through
+    WavDirWriter's 16-bit save (one scratch file, overwritten per clip) and is read back as every wav reader does."""
+
+    def __init__(self, out_dir: str):
+        super().__init__(out_dir)
+        self.clip_wav = out_dir.rstrip("/") + ".clip.wav"
+
+    def add(self, i: int, wav: torch.Tensor, sr: int) -> None:
+        torchaudio.save(self.clip_wav, wav, sr)
+        self.spool.append(i, sf.read(self.clip_wav, dtype="float32")[0])
+
+    def finish(self, n_mine: int, sr: int) -> None:
+        super().finish(n_mine, sr)
+        if os.path.exists(self.clip_wav):
+            os.remove(self.clip_wav)
+
+
+def clip_writer(storage: str, out_dir: str) -> ClipWriter:
+    """The writer of one ``--storage`` mode."""
+    if storage == "wav":
+        return WavDirWriter(out_dir)
+    if storage == "hf":
+        return FloatStoreWriter(out_dir)
+    return Pcm16StoreWriter(out_dir)
+
+
 #: Base seed for both the speaker draw and the per-clip TTS sampling. Changing it regenerates every
 #: corpus this worker produces, so treat it as a version, not a knob.
 SEED = 42
@@ -184,8 +252,9 @@ def main():
     parser.add_argument(
         "--storage",
         default="wav",
-        choices=("wav", "hf"),
-        help="wav: one <i>.wav per question (original). hf: one arrow dataset (~3 inodes total).",
+        choices=("wav", "hf", "hf_pcm16"),
+        help="wav: one 16-bit <i>.wav per question (original). hf: one arrow dataset of the float samples (~3 inodes "
+        "total). hf_pcm16: one arrow dataset of the samples the wav layout holds (each clip read back from its wav).",
     )
     parser.add_argument(
         "--shard", type=int, default=None, help="per-GPU fan-out: clips i with i %% num_shards == shard"
@@ -216,11 +285,7 @@ def main():
     model.prepare_conditionals(speaker_path, exaggeration=0.5, norm_loudness=True)
 
     os.makedirs(args.out_dir, exist_ok=True)
-    # storage="hf" writes ONE arrow dataset instead of a wav per question. A 1000-question benchmark
-    # drops from ~1000 inodes to ~3, which is what the shared /hpcwork project volume actually runs
-    # out of. Clips are spooled to disk as they are produced (see ClipSpool) rather than held, so
-    # this scales to a corpus without scaling rqmt["mem"].
-    spool = ClipSpool(args.out_dir.rstrip("/") + ".spool") if args.storage == "hf" else None
+    writer = clip_writer(args.storage, args.out_dir)
     n_done = 0
     write_progress(0, n_mine)
     with torch.inference_mode():
@@ -239,10 +304,7 @@ def main():
             # for the same clip.
             torch.manual_seed(SEED + i)
             wav = model.generate(text=example["question"], audio_prompt_path=None)
-            if args.storage == "hf":
-                spool.append(i, wav.cpu().numpy().reshape(-1))
-            else:
-                torchaudio.save(os.path.join(args.out_dir, f"{i}.wav"), wav.cpu(), model.sr)
+            writer.add(i, wav.cpu(), model.sr)
             del wav
             n_done += 1
             if n_done % 5 == 0 or n_done == n_mine:
@@ -252,14 +314,7 @@ def main():
                 torch.cuda.empty_cache()
                 print(f"Processed {i + 1}/{len(ds)} examples", flush=True)
 
-    if args.storage == "hf":
-        n_clips = len(spool.spans)
-        assert n_clips == n_mine, f"spooled {n_clips} clips but this worker's shard has {n_mine} rows"
-        write_clips(args.out_dir, spool, model.sr)
-        os.remove(spool.path)
-        print(f"Done. Wrote {n_clips} clips as an arrow dataset in {args.out_dir}")
-    else:
-        print(f"Done. Generated {n_mine} audio files in {args.out_dir}")
+    writer.finish(n_mine, model.sr)
 
 
 if __name__ == "__main__":

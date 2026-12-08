@@ -15,7 +15,8 @@ by a flag:
 That matters because every already-finished benchmark output on disk is the old layout, and those
 results must keep reproducing. Since 2026-09-10 ``knowledge_benchmark_py`` **defaults to**
 ``storage="hf"`` so new tags get the arrow layout for free; the 40 pre-existing call sites are pinned
-to ``"wav"`` to keep their hashes, and the ``Job``'s own default stays ``"wav"``. ⚠ A new tag
+to ``"wav"`` to keep their hashes (the question TTS: only the question sets that wrote wavs, ``legacy_pins``;
+``ChatterboxSingleSpeakerInference`` defaults to ``"hf_pcm16"``). ⚠ A new tag
 therefore takes the ``"hf"`` write path on its very first run -- which is how the 3,000-clip pack in
 ``SpeechInference._pack_clips`` OOM-killed all four B6 evals on 2026-09-11. Assume any new
 ``storage="hf"`` consumer is seeing corpus scale for the first time.

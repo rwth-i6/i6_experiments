@@ -1611,5 +1611,12 @@
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_audex_curriculum_steps.py": {
   "env": "setup"
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_question_tts_layout.py": {
+  "env": "setup"
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_seamless_merge_layout.py": {
+  "env": "setup",
+  "timeout": 900
  }
 }

@@ -269,10 +269,8 @@ class ChatterboxSingleSpeakerInference(Job):
     """Synthesize a single speaker voice from question text using Chatterbox TTS."""
 
     __sis_hash_exclude__: ClassVar[dict] = {
-        # Clip storage layout: "wav" writes one <i>.wav per question (the original), "hf" writes a
-        # single arrow dataset. Excluded at the "wav" default so every existing benchmark keeps its
-        # hash and does NOT re-run; only a caller that opts in to "hf" gets a fresh hash. Consumers
-        # read either layout (clip_store.open_clips), so the two coexist indefinitely.
+        # Clip layout (worker --storage). "wav" (loose wavs) is excluded so the jobs that wrote them keep their hash;
+        # they are legacy pins (legacy_pins.py).
         "storage": "wav",
         # Our own FFmpeg build, passed so torchcodec does not depend on the node providing one.
         # Excluded at None so adding it re-hashes nothing.
@@ -286,7 +284,7 @@ class ChatterboxSingleSpeakerInference(Job):
         in_hf: tk.Path,
         speaker_dir: tk.Path,
         speaker_name: str = "user_voices/rng_a",
-        storage: str = "wav",
+        storage: str = "hf_pcm16",
         ffmpeg_path: tk.Path | None = None,
         env_ffmpeg_path: tk.Path | None = None,
     ):
@@ -305,7 +303,7 @@ class ChatterboxSingleSpeakerInference(Job):
         self.in_hf = in_hf
         self.speaker_dir = speaker_dir
         self.speaker_name = speaker_name
-        assert storage in ("wav", "hf"), f"storage must be 'wav' or 'hf', got {storage!r}"
+        assert storage in ("wav", "hf", "hf_pcm16"), f"storage must be 'wav', 'hf' or 'hf_pcm16', got {storage!r}"
         self.storage = storage
         self.out_dir = self.output_path("tts_output", directory=True)
         # Chatterbox pulls in torchcodec, which dlopens FFmpeg (libavutil.so.56). c25g has no system
@@ -389,7 +387,7 @@ class ChatterboxSingleSpeakerInference(Job):
 
         # Per-GPU fan-out: clips are strided by index across the workers (clip i's
         # seed is SEED + i, so each clip is bit-identical to the single-worker run). Under
-        # storage="wav" the workers write disjoint <i>.wav into the same dir; under "hf" each
+        # storage="wav" the workers write disjoint <i>.wav into the same dir; otherwise each
         # writes its own arrow part and the parts are merged (indices asserted disjoint).
         out_dir = self.out_dir.get()
 
@@ -397,7 +395,7 @@ class ChatterboxSingleSpeakerInference(Job):
             a = list(args)
             if n > 1:
                 a += ["--shard", k, "--num_shards", n]
-                if self.storage == "hf":
+                if self.storage != "wav":
                     a[a.index("--out_dir") + 1] = f"{out_dir}.gpu{k}"
             return a
 
@@ -409,7 +407,7 @@ class ChatterboxSingleSpeakerInference(Job):
             with_hf_home=False,
             env_hook=env_hook,
         )
-        if n > 1 and self.storage == "hf":
+        if n > 1 and self.storage != "wav":
             import shutil
 
             parts = [f"{out_dir}.gpu{k}" for k in range(n)]
@@ -1211,20 +1209,11 @@ def knowledge_benchmark_py(
             ``None`` benchmarks the base ``kyutai/moshiko``.
         checkpoint_step: which fine-tune checkpoint step to use (``None`` = latest).
         tag: output namespace for the model-dependent stages (e.g. ``moshi_base`` / ``moshi_ft``).
-        storage: clip layout for the question TTS and the model replies. ``"hf"`` (**the default
-            since 2026-09-10**) writes one arrow dataset per stage, cutting a 1000-example run from
-            ~2000 inodes to ~3 on the shared /hpcwork volume; ``"wav"`` writes one file per example,
-            as every benchmark scored before that date did. Both read identically downstream
-            (``clip_store.open_clips``), so a tag can switch without changing its numbers -- but it
-            DOES change the job hashes of that tag's TTS/inference stages, so switching re-runs them.
-            ⚠ **That is why all 40 pre-existing call sites pass ``storage="wav"`` explicitly.** They
-            are pinned to the layout their numbers were measured in; the pin is what made flipping
-            this default hash-neutral (verified: 1,780 job ids byte-identical before and after).
-            Do not "tidy them up" -- deleting a pin re-runs that benchmark. New tags inherit ``"hf"``
-            and should simply not mention storage. Note the ``SpeechInference``/TTS **jobs** still
-            default to ``"wav"`` for the same reason: constructing one directly without the kwarg
-            must keep its hash. Since 2026-12-06 the reply stage writes the arrow store under either value
-            (a run()-side change); only the question TTS still writes loose wavs under ``"wav"``.
+        storage: ``"hf"`` (default) or ``"wav"``, hashed into the question TTS and the reply job. Replies are one arrow
+            clip store either way; the question TTS is one arrow store of the float samples under ``"hf"``, and under
+            ``"wav"`` loose 16-bit wavs only for the question sets that already have them (``legacy_pins``), else
+            ``"hf_pcm16"`` (the same samples, one store). Readers take every layout (``clip_store.open_clips``).
+            ⚠ The pre-existing call sites pass ``"wav"`` to keep their hashes: removing it re-runs that benchmark.
         ffmpeg_path: our own ``InstallFFmpeg`` build, handed to the question-TTS job so torchcodec
             can load without the NODE providing FFmpeg. With this (plus nvidia-npp-cu12 in the
             venv) the job no longer needs ``requires: ["system_ffmpeg"]`` and stops being pinned to
@@ -1275,6 +1264,8 @@ def knowledge_benchmark_py(
         make_speakers,
     )
 
+    from .hashing.legacy_pins import pinned_or_default
+
     # "default" is resolved once the reply-producing job exists (default_knowledge_asr: keyed by that job, not the tag)
     resolve_asr, bench_n = asr == "default", (data_n if data is not None else max_examples)
     if resolve_asr:
@@ -1300,13 +1291,18 @@ def knowledge_benchmark_py(
     # InstallFFmpeg() is argument-free, so JobSingleton returns the SAME job the corpus pipeline
     # already builds -- no extra work in the graph -- and hash() drops this channel, so supplying
     # it here moves none of the settled benchmark hashes.
-    tts = ChatterboxSingleSpeakerInference(
-        venv_python_path=chatterbox_venv(),
-        in_hf=data,
-        speaker_dir=speakers.out_dir,
-        storage=storage,
-        ffmpeg_path=ffmpeg_path,
-        env_ffmpeg_path=InstallFFmpeg().out_path,
+    tts_kw = {
+        "venv_python_path": chatterbox_venv(),
+        "in_hf": data,
+        "speaker_dir": speakers.out_dir,
+        "ffmpeg_path": ffmpeg_path,
+        "env_ffmpeg_path": InstallFFmpeg().out_path,
+    }
+    # legacy pin: storage="wav" keeps the loose wavs of the question sets synthesised that way; a new set is packed
+    tts = (
+        pinned_or_default(ChatterboxSingleSpeakerInference, "storage", "wav", **tts_kw)
+        if storage == "wav"
+        else ChatterboxSingleSpeakerInference(storage=storage, **tts_kw)
     )
     tk.register_output(tts_alias, tts.out_dir)
 

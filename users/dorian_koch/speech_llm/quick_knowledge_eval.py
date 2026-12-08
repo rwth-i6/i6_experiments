@@ -40,6 +40,7 @@ import os
 
 from sisyphus import Job, Task, tk
 
+from .hashing.legacy_pins import pinned_or_default
 from .lib.clip_store import is_clip_dataset, materialise_clips
 from .knowledge_benchmark import (
     LoadRawDataset,
@@ -196,7 +197,11 @@ def quick_knowledge_eval_py(
 
     # 3-4. Speaker voice + TTS (cached; shared across quick evals with the same n/seed).
     speakers = make_speakers()
-    tts = ChatterboxSingleSpeakerInference(
+    # legacy pin: the question sets synthesised as loose wavs keep them; a new set is packed (the default)
+    tts = pinned_or_default(
+        ChatterboxSingleSpeakerInference,
+        "storage",
+        "wav",
         venv_python_path=chatterbox_venv(),
         in_hf=data,
         speaker_dir=speakers.out_dir,
@@ -475,7 +480,11 @@ def knowledge_probe_set_py(
     preprocess = llm_preprocess(in_hf=raw.out_hf, llm_name=llm_name)
     data = SubsampleDataset(in_hf=preprocess.out_hf, n=n, seed=seed).out_hf
     speakers = make_speakers()
-    tts = ChatterboxSingleSpeakerInference(
+    # legacy pin: the question sets synthesised as loose wavs keep them; a new set is packed (the default)
+    tts = pinned_or_default(
+        ChatterboxSingleSpeakerInference,
+        "storage",
+        "wav",
         venv_python_path=chatterbox_venv(),
         in_hf=data,
         speaker_dir=speakers.out_dir,
