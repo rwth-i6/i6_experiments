@@ -25,6 +25,14 @@ Checks, each through the real code:
   unknown token held a letter; written words map onto spoken numbers.
 * [empty] ``run_speak`` with every reply dropped writes an empty dataset; a part with stats but no dataset is redone.
 * [llm] a vLLM request failing 3 times raises (never a data drop).
+* [fixes after the pilot] no QE reply says "Option X." (Seamless never spoke "Option B." so that it read back as B);
+  Europarl-ST's quote tokens are joined in every item text (``source_text``: "l ’ Unione" -> "l’Unione", the
+  tables carry them); LibriSQA answers that are a question or over 30 words are dropped; the reply's first word
+  starts exactly ``USER_TAIL_S`` + the drawn gap after the user's speech end (the TTS's lead silence and a segment
+  cut right after its speech used to shift it); ``IwsltSftFilter`` (driven with a fake Seamless ASR) drops
+  a row whose user segment does not read back as its transcript, keeps one without a transcript, reads the USER
+  track up to the segment's length, writes an empty shard as a loadable dataset; the cells merge the filtered
+  shards.
 
 ``--mutant <name>`` must fail: ``qe_template`` (a spoken form the parser misses), ``probe_seed`` (the probe split
 with another seed), ``no_exclude`` (RL probe segments not held out), ``pair_letter`` (the letter on the worse
@@ -35,7 +43,14 @@ unchecked), ``unk_dropped`` (lost letters ignored), ``empty_bare`` (an empty sha
 ``resume_stats_only``, ``llm_none`` (an exhausted request returns None), ``judge_off``, ``qa_combined`` (one language
 check over question + answer), ``zh_empty_name`` (a Latin run may be read as nothing), ``percent`` ("%" not spelled
 back), ``untranslated`` (the English answer kept), ``voice_abort`` (an unspeakable voice text aborts the voices job),
-``resume_no_arrow`` (a shard counted done without its Arrow file).
+``resume_no_arrow`` (a shard counted done without its Arrow file), ``option_reply`` ("Option X." back among the QE
+replies), ``quotes_spaced`` (``source_text`` without the quote join), ``sqa_answer_unchecked``, ``gap_clamped`` (a
+segment ending within ``USER_TAIL_S`` of its speech: the gap counted from its end, up to 0.15 s early),
+``lead_ignored`` (the TTS's silence before its first word added to the gap), ``user_unchecked``, ``user_track`` (the
+assistant track read back as the user's), ``merge_unfiltered`` (the cells merge the speech shards),
+``no_transcript_dropped`` (an item without a transcript dropped as misaligned),
+``apostrophe_both`` (every separated ’ joins both
+words: "States’obligations", "po’di").
 
 Setup venv from the setup root (or a worktree view), CPU, ~20 s:
     CUDA_HOME=/usr .venv/bin/python
@@ -49,6 +64,7 @@ import io
 import json
 import os
 import random
+import re
 import sys
 import tempfile
 
@@ -77,6 +93,15 @@ def _ogg(seconds: float = 1.0) -> bytes:
     return buf.getvalue()
 
 
+def _sqa_answer(k: int) -> str:
+    """LibriSQA answers, some no answer: a question (k = 3 mod 8), one over 30 words (k = 6 mod 8)."""
+    if k % 8 == 3:
+        return f"Did the committee approve the budget {k}?"
+    if k % 8 == 6:
+        return "The committee approved the budget " + "and the plan " * 12 + f"{k}."
+    return f"The committee approved the budget {k}."
+
+
 def tiny_tables(tmp: str) -> dict:
     """Instruct-schema tables (``covost2`` en asr + st de/zh, ``europarl`` en asr + st de/it, ``librisqa`` sqa) of 40
     segments each, 1-20 s, saved as a DatasetDict with a ``train`` split; plus the LibriSQA join."""
@@ -99,7 +124,8 @@ def tiny_tables(tmp: str) -> dict:
                     "tgt_lang": "en",
                     "prompt": "",
                     "content": "",
-                    "text": f"{SENT['en']} {k}",
+                    # Europarl-ST writes quotation marks and apostrophes as tokens of their own
+                    "text": f"{SENT['en']} {k}" if name == "covost2" else f"Europe ’ s {SENT['en']} {k}",
                 }
             )
             rows.extend(
@@ -112,7 +138,7 @@ def tiny_tables(tmp: str) -> dict:
                     "tgt_lang": lg,
                     "prompt": "",
                     "content": "",
-                    "text": f"{SENT[lg]} {k}",
+                    "text": f"l ’ Unione {SENT[lg]} {k}" if lg == "it" else f"{SENT[lg]} {k}",
                 }
                 for lg in langs
             )
@@ -127,7 +153,7 @@ def tiny_tables(tmp: str) -> dict:
             "tgt_lang": "en",
             "prompt": "",
             "content": f"What did the committee approve {k}?",
-            "text": f"The committee approved the budget {k}.",
+            "text": _sqa_answer(k),
         }
         for k in range(40)
     ]
@@ -313,7 +339,7 @@ def check_items(dirs):
         assert S.segment_key(i) in got, f"items: {i} shares a probed recording but is not excluded"
     from moshi_family.corpora.sft_dialogue_corpus import heldout
 
-    drops = {}
+    drops, joined = {}, 0
     for sh, its, st in zip(shards, items, stats["shards"]):
         task, lang = sh["task"], sh["lang"]
         for k, v in st["drops"].items():
@@ -343,8 +369,19 @@ def check_items(dirs):
                 text = it.qe_choice_text(x["reply"]["text"]) or it.qe_choice_speech(x["reply"]["text"])
                 assert spoken == text == m["answer"], x["reply"]
                 assert m["judge"] <= S.QE_WORSE_MAX_SCORE, m
+            if task == "qe":
+                assert not x["reply"]["spoken"].startswith("Option"), f"items: QE reply {x['reply']['spoken']!r}"
+            if task == "sqa":
+                a = x["meta"]["answer_en"]
+                assert not a.endswith("?") and len(a.split()) <= 30, f"items: SQA answer {a!r} kept"
+            texts = [x["user_text"], x["reply"]["text"], x["meta"].get("reference", "")]
+            assert not any(re.search(r"(^| )[‘’“”‚„]( |$)", t) for t in texts), f"items: a quote token in {texts}"
+            joined += sum(("l’Unione" in t) + ("Europe’s" in t) for t in texts)
         if task == "qe":
             assert {x["meta"]["answer"] for x in its} == {"A", "B"}, (lang, [x["meta"]["answer"] for x in its])
+    assert joined, "items: no Europarl text with a joined quote (the tables test nothing)"
+    for why in ("answer_question", "answer_long"):
+        assert any(k[0] == "sqa" and k[2] == why for k in drops), f"items: no SQA drop {why}: {drops}"
     assert drops.get(("sqa", "it", "translate_lang")), f"items: an English 'Italian' answer was kept: {drops}"
     assert drops.get(("sqa", "en", "verify")), f"items: an answer the check refused was kept: {drops}"
     assert any(k[2] == "worse_unchanged" for k in drops), f"items: an unchanged worse translation was kept: {drops}"
@@ -414,6 +451,16 @@ def check_assemble():
             assert it.qe_choice_text(text) == "A" and row["segments"]["text"][1] == "[ANSWER: A]", text
         else:
             assert it.qe_choice_speech(text) == "A", text
+    # the reply's first word USER_TAIL_S + the gap after the user's speech end: a segment with silence after its
+    # speech and one cut right at its end (the old timeline clamped to it), the reply's first word 0.3 s into its audio
+    for user_s in (3.0, 2.0):
+        r = {**S.qe_reply("A", random.Random(0)), "spoken": "Answer A.", "text": "Answer A."}
+        row = W.assemble({**base, "reply": r, "duration": user_s}, user[: int(user_s * W.SR_OUT)], reply,
+                         "en/assistant/seamless/seamless_spk001.wav", "answer a", 0.0, 1)  # fmt: skip
+        got = row["turns"]["start_time"][1] - row["turns"]["end_time"][0]
+        assert abs(got - (S.USER_TAIL_S + base["gap_s"])) < 0.002, (
+            f"assemble: reply {got:.3f} s after the user's speech end, drawn {S.USER_TAIL_S + base['gap_s']}"
+        )
     zh = S.words_from_chars(list("▁委员会,AI批准。"), [(i * 0.1, i * 0.1 + 0.1) for i in range(10)], "zh")
     assert [w["text"] for w in zh] == ["委", "员", "会", "AI", "批", "准"], zh
     print("[assemble] ok")
@@ -431,6 +478,18 @@ def check_cer():
     )
     assert S.cer("她喜欢", "她喜欢AI", "zh") > 0, "cer: a name left out is free"
     assert S.cer("Mr. Smith", "Mister Smith", "en") == 0.0, "cer: titles"
+    # Europarl-ST's separated apostrophes and quotation marks, per language; CoVoST2 text untouched
+    for lang, raw, want in [("it", "l ’ Unione", "l’Unione"), ("it", "dell ’ Europa", "dell’Europa"),
+                            ("it", "un po ’ di tempo", "un po’ di tempo"), ("it", "E ’ vero", "E’ vero"),
+                            ("en", "Europe ’ s", "Europe’s"), ("en", "the Member States ’ obligations",
+                                                              "the Member States’ obligations"),
+                            ("en", "the ‘ suspected ’ cases", "the ‘suspected’ cases"), ("en", "is ‘ done ’.",
+                                                                                      "is ‘done’."),
+                            ("de", "eine „ Grenze “ zu ziehen", "eine „Grenze“ zu ziehen"),
+                            ("de", "eine ‚ Grenze ‘ zu", "eine ‚Grenze‘ zu")]:  # fmt: skip
+        got = S.source_text(raw, "europarl", lang)
+        assert got == want, f"source_text: {raw!r} -> {got!r}, want {want!r}"
+    assert S.source_text("Let ’ em", "covost2", "en") == "Let ’ em", "source_text: CoVoST2 text changed"
     print("[cer] ok")
 
 
@@ -606,6 +665,97 @@ def check_llm():
     print("[llm] ok")
 
 
+def _spoken_row(rid: str, user_text: str, reply_text: str, heard: str) -> dict:
+    """A corpus row as the speech job writes it (``assemble``): 2 s of user speech, a 1 s reply."""
+    from speech_llm.full_duplex.iwslt import sft_speak as W
+
+    wav = np.zeros(int(1.2 * W.SR_TTS), np.float32)
+    wav[int(0.1 * W.SR_TTS) : int(1.1 * W.SR_TTS)] = 0.2 * np.sin(np.arange(int(1.0 * W.SR_TTS)) / 7)
+    chars = list("▁" + reply_text.replace(" ", "▁"))
+    spans = [(0.1 + 0.9 * i / len(chars), 0.1 + 0.9 * (i + 1) / len(chars)) for i in range(len(chars))]
+    reply = {"wav": wav, "chars": chars, "spans": spans, "text": reply_text}
+    user = 0.1 * np.sin(np.arange(int(2.0 * W.SR_OUT)) / 5).astype(np.float32)
+    item = {"id": rid, "cell": "s2tt_it", "task": "s2tt", "lang": "it", "reply_lang": "it", "source": "europarl",
+            "row": 0, "row_id": f"europarl/{rid}/st-it", "duration": 2.0, "user_text": user_text, "gap_s": 0.5,
+            "instruction_lang": "en", "system_prompt": "Translate.", "meta": {},
+            "reply": {"spoken": reply_text, "text": reply_text, "words": None, "groups": None,
+                      "numbers": {}}}  # fmt: skip
+    return W.assemble(item, user, reply, "it/assistant/seamless/seamless_spk001.wav", heard, 0.0, 1)
+
+
+def check_filter():
+    """``IwsltSftFilter.run`` on two shards, its Seamless ASR (``run_user_asr``, in process) faked: the user track up
+    to the segment's length says ``said`` (anything else is heard as noise)."""
+    import moshi_family.rl.asr.seamless_asr as sa
+    from datasets import Dataset, load_from_disk
+    from sisyphus import tk
+
+    from speech_llm.full_duplex.iwslt import sft_jobs as J
+    from speech_llm.full_duplex.iwslt import sft_speak as W
+
+    said = "the committee approved the budget"
+
+    class Asr:
+        def __init__(self, *a, **k):
+            pass
+
+        def transcribe_many(self, wavs, sr, batch_size=16, langs=None):
+            # the user's speech starts at 0 and the segment is 2 s; the assistant track starts silent
+            return [said if len(w) <= 2 * sr + 1 and np.abs(w[: sr // 10]).max() > 0.01 else "mm" for w in wavs]
+
+    def worker(python, script, args, log_label=""):
+        with open(args[1]) as f:
+            W.run_user_asr(json.load(f))
+
+    rows = [_spoken_row("keep", said, "Answer A.", "answer a"),
+            _spoken_row("keep2", said, "Gli articoli 4, paragrafo 1, e 2.", "Gli articoli 4 e 2."),
+            _spoken_row("misaligned", "the fishing boats left at dawn", "Answer B.", "answer b"),
+            _spoken_row("untranscribed", "", "Answer A.", "answer a")]  # fmt: skip
+    with tempfile.TemporaryDirectory() as tmp:
+        shards = []
+        for k, part in enumerate((rows[:2], rows[2:3], rows[3:])):
+            shards.append(os.path.join(tmp, f"speak_{k}"))
+            Dataset.from_list(part, features=W._features()).save_to_disk(shards[-1])
+        job = J.IwsltSftFilter(venv_python=tk.Path("/x/python"), shards=[tk.Path(d) for d in shards],
+                               user_max_cer=J.FILTER["user_max_cer"])  # fmt: skip
+        job.out_hfs = [tk.Path(os.path.join(tmp, f"hf_{k}")) for k in range(3)]
+        job.out_stats_parts = [tk.Path(os.path.join(tmp, f"stats_{k}.json")) for k in range(3)]
+        cwd = os.getcwd()
+        os.chdir(tmp)
+        try:
+            with patched(sa, "SeamlessAsr", Asr), patched(J, "run_worker_script", worker):
+                job.run()
+        finally:
+            os.chdir(cwd)
+        kept = [load_from_disk(h.get())["id"] for h in job.out_hfs]
+        stats = []
+        for p in job.out_stats_parts:
+            with open(p.get()) as f:
+                stats.append(json.load(f))
+    assert kept == [["keep", "keep2"], [], ["untranscribed"]], f"filter: kept {kept}"
+    assert [st["drops"] for st in stats] == [{}, {"user_audio": 1}, {}], stats
+    assert stats[2]["no_transcript"] == 1, f"filter: an item without a transcript not counted: {stats[2]}"
+    print("[filter] ok")
+
+
+def check_build(dirs):
+    """The cells merge the filtered shards (``build_iwslt_sft``)."""
+    from sisyphus import tk
+
+    from speech_llm.full_duplex.iwslt import sft_jobs as J
+    from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl.track_rl_iwslt import iwslt_instructions
+
+    c = J.build_iwslt_sft(datasets={k: tk.Path(dirs[k]) for k in ("covost2", "europarl", "librisqa")},
+                          librisqa_join=tk.Path(dirs["join"]), wordings=iwslt_instructions(qe_spoken=False),
+                          venv_python=tk.Path("/x/python"), cell_items=4, shard_items=2, group="all",
+                          job_hours={"items": 1, "speak": 1, "filter": 1})  # fmt: skip
+    for cell, path in c.cells.items():
+        filtered = {p for s in c.shards[cell] for p in s["filter"].out_hfs}
+        merged = set(path.creator.shard_paths)
+        assert merged and merged <= filtered, f"build: {cell} merges unfiltered shards"
+    print("[build] ok")
+
+
 def run_all(dirs):
     check_qe_reply()
     check_rl_probe(dirs)
@@ -617,6 +767,8 @@ def run_all(dirs):
     check_voices()
     check_empty()
     check_llm()
+    check_filter()
+    check_build(dirs)
 
 
 def main():
@@ -625,7 +777,10 @@ def main():
                                          "probe_by_question", "id_split", "cycle", "zh_free_insert", "no_titles",
                                          "no_respell", "qe_letter", "unk_dropped", "empty_bare", "resume_stats_only",
                                          "llm_none", "judge_off", "qa_combined", "zh_empty_name", "percent",
-                                         "untranslated", "voice_abort", "resume_no_arrow"])  # fmt: skip
+                                         "untranslated", "voice_abort", "resume_no_arrow", "option_reply",
+                                         "quotes_spaced", "sqa_answer_unchecked", "gap_clamped", "lead_ignored",
+                                         "user_unchecked", "user_track", "merge_unfiltered",
+                                         "no_transcript_dropped", "apostrophe_both"])  # fmt: skip
     args = ap.parse_args()
     from speech_llm.full_duplex.iwslt import sft as S
     from speech_llm.full_duplex.iwslt import sft_jobs as J
@@ -696,6 +851,39 @@ def main():
             ),
             "words_unshifted": lambda: source_mutant(
                 W, "assemble", 'w_start = [round(t0 + w["start"], 3)', 'w_start = [round(w["start"], 3)'
+            ),
+            "option_reply": lambda: patched(S, "QE_REPLIES", (*S.QE_REPLIES, "Option {x}.")),
+            "quotes_spaced": lambda: source_mutant(
+                S, "source_text", 'return rejoin_quotes(t, lang) if source == "europarl" else t', "return t"
+            ),
+            "sqa_answer_unchecked": lambda: source_mutant(
+                J, "_draft", 'item["drop"] = S.check_sqa_answer(ref)', 'item["drop"] = None'
+            ),
+            # the worker imports the module as iwslt.sft: its own module object (W.S)
+            "gap_clamped": lambda: source_mutant(
+                W.S,
+                "timeline",
+                "start = round(user_end_s + USER_TAIL_S + gap_s - lead_s, 3)",
+                "start = round(min(user_len_s, user_end_s + USER_TAIL_S) + gap_s - lead_s, 3)",
+            ),
+            "lead_ignored": lambda: source_mutant(W.S, "timeline", "+ gap_s - lead_s, 3)", "+ gap_s, 3)"),
+            "user_unchecked": lambda: source_mutant(
+                J, "filter_shard", "kept = user_cer is None or user_cer <= user_max_cer", "kept = True"
+            ),
+            "user_track": lambda: source_mutant(
+                W, "run_user_asr", 'a["speaker"].index("user")', 'a["speaker"].index("assistant")'
+            ),
+            "apostrophe_both": lambda: source_mutant(
+                S,
+                "rejoin_quotes",
+                'apostrophe = "letter" if italian else ("" if lang == "it" else "clitic")',
+                'apostrophe = "letter"',
+            ),
+            "no_transcript_dropped": lambda: source_mutant(
+                J, "filter_shard", "if user_text.strip() else None", "if True else None"
+            ),
+            "merge_unfiltered": lambda: source_mutant(
+                J, "build_iwslt_sft", 'j["filter"].out_hfs[j["part"]]', 'j["speak"].out_hfs[j["part"]]'
             ),
         }[args.mutant]
         with mut():

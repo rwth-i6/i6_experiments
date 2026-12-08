@@ -17,6 +17,10 @@ that restores the old behaviour and must fail (``--mutant M``).
   4. POLICY. ``iwslt_if_tasks`` sets the flag at the latest policy only; mutant ``old_policy_on``.
   5. EMPTY. A quoted row that cleans to nothing is never a training draw at the latest policy (the old behaviour
      draws it); the probe split is unchanged. Mutant ``empty_drawn``.
+  6. REJOIN. Europarl-ST rows ("Europe ’ s", "„ Grenze “"): at ``RL2_POLICY_2026_12_10`` the references are
+     ``clean_text`` only (as its arms were declared), from ``RL2_POLICY_2026_12_11`` (latest) also
+     ``iwslt.sft.rejoin_quotes`` (as the SFT cells), in segments, QE donors and anchors; CoVoST2 rows never. Mutants
+     ``no_rejoin`` (the latest policy leaves them separated), ``rejoin_at_12_10`` (the 12-10 epoch rejoins).
 
 Setup venv, CPU, ~20 s, from the setup root or a worktree view::
 
@@ -42,6 +46,8 @@ from _guardlib import patched, source_mutant  # noqa: E402
 FAILS: list[str] = []
 #: MT v8's policy: the finished Haru IWSLT arm's
 OLD = "rl2-2026-11-06"
+#: the epoch that cleans the references but keeps Europarl-ST's separated quotes
+CLEAN_ONLY = "rl2-2026-12-10"
 INSTRUCTIONS = {"asr": {"en": ("a",)}, "sqa": {"en": ("a",)}, "s2tt": {f"{x}:en": ("a",) for x in ("de", "zh")},
                 "qe": {f"{x}:en": ("{a} {b}",) for x in ("de", "zh")}}  # fmt: skip
 N = 12
@@ -88,6 +94,9 @@ def table(d: str) -> tuple[str, dict]:
             trailing = " " if task == "st" else ""  # a trailing space: only the donor path must keep it
             rows.append((f"covost2/r{i}/{name}", task, lang, quoted(text) + trailing))
         rows.append((f"librisqaI/1-2-{i}#0/sqa-en", "sqa", "en", f'"Are you mad too, said number {i}?"'))
+        # Europarl-ST writes apostrophes and quotation marks as tokens of their own
+        rows.append((f"europarl_st/e{i}/asr-en", "asr", "en", f"Europe ’ s ‘ suspected ’ word {i} now"))
+        rows.append((f"europarl_st/e{i}/st-de", "st", "de", f"eine „ Grenze “ und Wort {i} jetzt"))
     # quoted rows that clean to nothing: no reference to score against
     rows.extend((f"covost2/empty{i}/asr", "asr", "en", '""') for i in range(4))
     rows = [{"id": i, "audio": audio, "duration": 5.0, "task": t, "src_lang": "en", "tgt_lang": lg, "prompt": "",
@@ -122,6 +131,21 @@ def sources(path: str, policy: str) -> dict:
     return {t.source.task: IwsltItemSource(t.source, sr=16000, log=lambda *_: None) for t in tasks}
 
 
+def lang_of(row_id: str) -> str:
+    return row_id.rsplit("-", 1)[-1] if "-" in row_id.rsplit("/", 1)[-1] else "en"
+
+
+def expected(policy: str, raw: dict):
+    """``row id -> its reference`` at ``policy``: raw stripped, cleaned, or cleaned + rejoined (Europarl-ST)."""
+    from iwslt.sft import clean_text, source_text
+
+    if policy == OLD:
+        return lambda rid: raw[rid].strip()
+    if policy == CLEAN_ONLY:
+        return lambda rid: clean_text(raw[rid])
+    return lambda rid: source_text(raw[rid], "europarl" if rid.startswith("europarl") else "covost2", lang_of(rid))
+
+
 def check_references(mutant: str | None) -> None:
     from iwslt import tasks as iwslt_tasks
     from iwslt.sft import clean_text
@@ -132,16 +156,21 @@ def check_references(mutant: str | None) -> None:
 
     real_clean = spec_iwslt.iwslt_clean_references
     muts = [
-        mutant_if(mutant == "no_clean", src.IwsltItemSource, "reference", "return clean_text(text)",
-                  "return str(text).strip()"),
+        mutant_if(mutant == "no_clean", src.IwsltItemSource, "reference", "t = clean_text(text)",
+                  "t = str(text).strip()"),
         mutant_if(mutant == "qe_donor_raw", src.IwsltItemSource, "segment",
-                  'donor=self.reference(str(self.tables[dk].column("text")[dj].as_py()), donor=True)',
-                  'donor=str(self.tables[dk].column("text")[dj].as_py())'),
+                  "donor=self.reference(donor_text, row_id=donor_id, lang=lang, donor=True)",
+                  "donor=donor_text"),
+        mutant_if(mutant == "no_rejoin", src.IwsltItemSource, "reference",
+                  'return rejoin_quotes(t, lang) if self.spec.rejoin_quotes and row_id.startswith("europarl") else t',
+                  "return t"),
+        patched(spec_iwslt, "iwslt_rejoin_quotes", real_clean)
+        if mutant == "rejoin_at_12_10" else contextlib.nullcontext(),
         mutant_if(mutant == "donor_stripped", src.IwsltItemSource, "reference",
                   "return text if donor else text.strip()",
                   "return text.strip()"),
         mutant_if(mutant == "anchor_raw", src.IwsltItemSource, "_anchor_item",
-                  'ref = self.reference(str(self.tables[k].column("text")[j].as_py()))',
+                  'ref = self.reference(str(self.tables[k].column("text")[j].as_py()), row_id=rid, lang=lang)',
                   'ref = str(self.tables[k].column("text")[j].as_py()).strip()'),
         patched(spec_iwslt, "iwslt_clean_references", lambda policy, task: real_clean(policy, "asr"))
         if mutant == "sqa_cleaned" else contextlib.nullcontext(),
@@ -154,9 +183,9 @@ def check_references(mutant: str | None) -> None:
         for m in muts:
             stack.enter_context(m)
         path, raw = table(d)
-        for policy, new in ((OLD, False), (RL2_POLICY_LATEST, True)):
+        for policy, new in ((OLD, False), (CLEAN_ONLY, True), (RL2_POLICY_LATEST, True)):
             srcs = sources(path, policy)
-            want = clean_text if new else str.strip
+            want = expected(policy, raw)
             asr = srcs["asr"]
             drawn = [asr.sample().meta["iwslt"]["row_id"] for _ in range(3 * len(asr.train["en"]))]
             empties = sorted({r for r in drawn if "/empty" in r})
@@ -170,7 +199,9 @@ def check_references(mutant: str | None) -> None:
                 s = srcs[task]
                 segs = [s.sample() for _ in range(2 * len(s.langs) * 3)] + s.probe_segments()
                 bad = [(m["row_id"], m["reference"]) for x in segs if (m := x.meta["iwslt"])
-                       and m["reference"] != want(raw[m["row_id"]])]  # fmt: skip
+                       and m["reference"] != want(m["row_id"])]  # fmt: skip
+                europarl = [m["reference"] for x in segs if (m := x.meta["iwslt"])["row_id"].startswith("europarl")]
+                check(bool(europarl), f"6 {task} at {policy}: Europarl-ST rows drawn ({len(europarl)})")
                 check(not bad, f"1 {task} at {policy}: {len(segs)} references are the {'cleaned' if new else 'raw'} "
                                f"text ({bad[:1]})")  # fmt: skip
             s = srcs["qe"]
@@ -183,7 +214,7 @@ def check_references(mutant: str | None) -> None:
 
             with patched(iwslt_tasks, "qe_pair", record):
                 segs = [s.sample() for _ in range(60)] + s.probe_segments()
-            by_text = {want(r) for r in raw.values()}
+            by_text = {want(r) for r in raw}
             check(
                 len(donors) == len(segs) and set(donors) <= by_text if new else set(donors) <= set(raw.values()),
                 f"1 qe donors at {policy}: {len(donors)} donor texts, "
@@ -192,7 +223,7 @@ def check_references(mutant: str | None) -> None:
             metas = [x.meta["iwslt"] for x in segs]
             opts = [o for m in metas for o in (m["qe_a"], m["qe_b"])]
             quote_artefacts = [o for o in opts if '""' in o]
-            refs_ok = all(m["reference"] == want(raw[m["row_id"]]) for m in metas)
+            refs_ok = all(m["reference"] == want(m["row_id"]) for m in metas)
             check(
                 refs_ok and bool(quote_artefacts) != new,
                 f"1 qe at {policy}: {len(opts)} options, {len(quote_artefacts)} with quote artefacts "
@@ -211,6 +242,9 @@ def check_references(mutant: str | None) -> None:
             check(bool(anchors.refs) and all(r == clean_text(r) for r in anchors.refs) == new,
                   f"2 anchors at {policy}: {len(anchors.refs)} references asked, "
                   f"{'cleaned' if new else 'raw'} ({anchors.refs[:1]})")  # fmt: skip
+            separated = [r for r in anchors.refs if " “" in r]
+            check(bool(separated) == (policy != RL2_POLICY_LATEST),
+                  f"6 anchors at {policy}: {len(separated)} with a separated quote ({separated[:1]})")  # fmt: skip
 
 
 def check_policy_flag(mutant: str | None) -> None:
@@ -219,18 +253,30 @@ def check_policy_flag(mutant: str | None) -> None:
 
     data = {t: ("/dev/null/x",) for t in INSTRUCTIONS}
     on = patched(spec_iwslt, "iwslt_clean_references", lambda policy, task: True)
-    flags = {}
+    flags, rejoin = {}, {}
     with on if mutant == "old_policy_on" else contextlib.nullcontext():
-        for p in (OLD, RL2_POLICY_LATEST):
+        for p in (OLD, CLEAN_ONLY, RL2_POLICY_LATEST):
             tasks = spec_iwslt.iwslt_if_tasks(data, INSTRUCTIONS, policy=p, langs=("de", "zh"))
             flags[p] = {t.source.task: t.source.clean_references for t in tasks}
+            rejoin[p] = {t.source.task: t.source.rejoin_quotes for t in tasks}
     check(set(flags[OLD].values()) == {False}, f"4 policy: MT v8's policy keeps the raw text ({flags[OLD]})")
     check(flags[RL2_POLICY_LATEST] == {"asr": True, "s2tt": True, "sqa": False, "qe": True},
           f"4 policy: the latest policy cleans asr / s2tt / qe, not sqa ({flags[RL2_POLICY_LATEST]})")  # fmt: skip
+    check(rejoin[RL2_POLICY_LATEST] == flags[RL2_POLICY_LATEST] and not any(rejoin[CLEAN_ONLY].values()),
+          f"6 policy: the latest policy rejoins where it cleans, 12-10 never ({rejoin})")  # fmt: skip
 
 
 CASES = {
-    check_references: ("no_clean", "qe_donor_raw", "anchor_raw", "sqa_cleaned", "empty_drawn", "donor_stripped"),
+    check_references: (
+        "no_clean",
+        "qe_donor_raw",
+        "anchor_raw",
+        "sqa_cleaned",
+        "empty_drawn",
+        "donor_stripped",
+        "no_rejoin",
+        "rejoin_at_12_10",
+    ),
     check_policy_flag: ("old_policy_on",),
 }
 
