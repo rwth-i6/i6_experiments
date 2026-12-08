@@ -464,6 +464,11 @@ LEGACY_PINS = {
         "set writes the same samples as one arrow clip store (storage='hf_pcm16', the default; clip_store.open_clips)",
         frozenset({"2DS1UdG3PQF6", "GEU7kvtQNfHR", "WAtkZCld6dEX", "elB799s4bd5Z", "nEEETFPmeu7Y", "zHKb1kYisIvC"}),
     ),
+    ("SeamlessAudioDownloadJob", "list_empty_audio", True): (
+        "a recording with no samples was written as a 0-byte FLAC and its interaction listed in manifest.jsonl (the "
+        "separation benchmark then failed on it); a new download skips it (list_empty_audio=False, the default)",
+        frozenset({"6JZrqGiswAtK", "krqyMRk3a6FR", "oi0cFctpuCc3", "wMDS9zd0Dr3a"}),
+    ),
     ("MergeSeamlessAudio", "layout", "symlinks"): (
         "one symlink per shard file costs an inode per file on the inode-bound /hpcwork volume; a new merge writes "
         "only manifest.jsonl pointing into the shards (layout='manifest', the default; transcript_util."

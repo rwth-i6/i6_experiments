@@ -136,7 +136,7 @@ class SeamlessInteractionIndexJob(Job):
 class SeamlessAudioDownloadJob(Job):
     """Download one shard's archives, extract+resample both participants' audio -> durable 24k FLAC + json."""
 
-    __sis_hash_exclude__: ClassVar[dict] = {"sample_rate": 24000, "rqmt": None}
+    __sis_hash_exclude__: ClassVar[dict] = {"sample_rate": 24000, "rqmt": None, "list_empty_audio": True}
 
     def __init__(
         self,
@@ -146,7 +146,11 @@ class SeamlessAudioDownloadJob(Job):
         shard_index: int,
         sample_rate: int = 24000,
         rqmt: dict | None = None,
+        list_empty_audio: bool = False,
     ):
+        """``list_empty_audio``: legacy (a pin): a recording with no samples becomes a 0-byte FLAC and its interaction
+        is listed in ``manifest.jsonl``; by default neither is written."""
+        self.list_empty_audio = list_empty_audio
         self.venv_python_path = venv_python_path
         self.shards_dir = shards_dir
         self.shard_index = shard_index
@@ -169,6 +173,8 @@ class SeamlessAudioDownloadJob(Job):
             "--sample_rate",
             self.sample_rate,
         ]
+        if getattr(self, "list_empty_audio", True):  # jobs unpickled from before the knob lack it
+            args.append("--list_empty_audio")
         run_worker_script(
             self.venv_python_path.get(),
             script,
@@ -350,11 +356,20 @@ def seamless_audio_dir(
         label=label, split=split, num_shards=num_shards, max_interactions=max_interactions
     )
     tk.register_output(f"seamless/{label}_{split}/shards", index.out_dir)
+    from .hashing.legacy_pins import pinned_or_default
+
+    # legacy pin: the finished improvised/dev downloads list interactions with empty audio (``list_empty_audio``)
     dls = [
-        SeamlessAudioDownloadJob(venv_python_path=venv_python_path, shards_dir=index.out_dir, shard_index=k)
+        pinned_or_default(
+            SeamlessAudioDownloadJob,
+            "list_empty_audio",
+            True,
+            venv_python_path=venv_python_path,
+            shards_dir=index.out_dir,
+            shard_index=k,
+        )
         for k in range(num_shards)
     ]
-    from .hashing.legacy_pins import pinned_or_default
 
     # legacy pin: the improvised/dev merge keeps its symlinks; a new split's merge is manifest-only (the default)
     merged = pinned_or_default(MergeSeamlessAudio, "layout", "symlinks", in_dirs=[d.out_dir for d in dls])
