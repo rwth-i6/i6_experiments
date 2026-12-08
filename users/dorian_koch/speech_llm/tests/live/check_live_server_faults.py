@@ -32,6 +32,10 @@ Each check drives the real code (fake model core, aiohttp test client, Opus via 
      directories. --mutant manifest_bare fails 10a. 10c: the line is on disk (the file's size on the fd) when the
      lock is released, so two servers appending at once cannot interleave a line (it was flushed only by
      ``close()``, after the unlock). --mutant manifest_no_flush fails 10c.
+  11. ``--drop_cap_ms`` below the jitter ceiling is refused at start (the cap is the last resort past the jitter
+      buffer; below it, ``_next_paced_chunk``'s drop count went negative: ``pending[n:]`` kept the TAIL and
+      ``dropped_s`` fell). At a cap equal to the ceiling, with the target there, the real ``_next_paced_chunk``
+      drops whole frames of the oldest audio and counts them. --mutant dropcap_unchecked fails 11a and 11b.
 
 moshi_family venv, CPU, ~10 s (``PYTHONPATH=recipe/speech_llm/full_duplex:recipe``; check 5 reads NVIDIA's ``dist.tgz``
 from the HF cache)::
@@ -505,6 +509,43 @@ def check_manifest_paths() -> None:
         )
 
 
+def paced_drop(server: "ls.LiveServer", target_s: float, n_pending: int) -> tuple[float, int, bool]:
+    """One real ``_next_paced_chunk`` on a queue of ``n_pending`` loud samples at jitter target ``target_s`` ->
+    (seconds counted dropped, samples dropped, what is left is the newest audio in order)."""
+    chat = ls._Chat(server, ws=SendWS())
+    chat.ctrl.target_s = target_s
+    queue = np.linspace(0.1, 0.2, n_pending, dtype=np.float32)
+    chat.pending = queue.copy()
+    chat.prep_input = lambda x, real: x  # the chunk as taken from the queue
+    chunk = chat._next_paced_chunk()
+    left = np.concatenate([chunk, chat.pending])
+    dropped = n_pending - left.size
+    return chat.dropped_s, dropped, bool(np.array_equal(left, queue[dropped:]))
+
+
+def check_drop_cap() -> None:
+    fs = 1920
+    try:
+        low = ls.LiveServer(OkCore(), idle_min=5, max_hours=1, label="x", drop_cap_ms=400, jitter_ceil_ms=600)
+    except ValueError as e:
+        low = None
+        check("--drop_cap_ms 400" in str(e), f"11a CAN FAIL: a cap below the jitter ceiling is refused at start ({e})")
+    else:
+        check(False, "11a CAN FAIL: a cap below the jitter ceiling is refused at start (accepted)")
+        s, n, order = paced_drop(low, 0.5, 10000)  # what that server then does with the target above its cap
+        check(s >= 0 and n >= 0 and n % fs == 0 and order,
+              f"11b CAN FAIL: the drop under that cap is whole frames of the oldest audio ({s:.3f} s counted, {n} "
+              "samples gone)")  # fmt: skip
+    off = ls.LiveServer(OkCore(), idle_min=5, max_hours=1, label="x", drop_cap_ms=400, jitter="off")
+    check(off.drop_cap_s == 0.4, "11c --jitter off (no cap in use) accepts any cap")
+    at = ls.LiveServer(OkCore(), idle_min=5, max_hours=1, label="x", drop_cap_ms=600, jitter_ceil_ms=600)
+    s, n, order = paced_drop(at, 0.6, 14400 + 5000)  # 5000 past the target: 2 whole frames
+    check(
+        n == 2 * fs and abs(s - n / 24000) < 1e-12 and order,
+        f"11d a cap at the ceiling: the oldest whole frames past the target go, counted ({n} samples, {s:.3f} s)",
+    )
+
+
 MUTANTS = {  # name -> (owner, attribute, old text, new text): the real code with one fix undone
     "out_uncapped": (ls._Chat, "send_outs", "and self.out_n < self.fed_cap:", "and True:"),
     "c2_old": (ls._Chat, "paced_loop", "max(3 * frame_s, self.chunk_s + frame_s)", "3 * frame_s"),
@@ -513,6 +554,7 @@ MUTANTS = {  # name -> (owner, attribute, old text, new text): the real code wit
     "c8b_nat_default": (ls, "_ui_extras", "not default_voice and not pt_voices and offered", "False"),
     "manifest_bare": (ls, "_append_manifest", "if os.path.dirname(path):", "if True:"),
     "manifest_no_flush": (ls, "_append_manifest", "f.flush()", "pass"),
+    "dropcap_unchecked": (ls.LiveServer, "__init__", 'jitter == "adaptive" and self.drop_cap_s < ceil_s', "False"),
 }
 
 
@@ -536,6 +578,7 @@ def main() -> int:
     check_queued_disconnect()
     check_pt_voice()
     check_manifest_paths()
+    check_drop_cap()
     print("\nALL PASS" if not FAILS else f"\n{len(FAILS)} FAILED: {FAILS}")
     return 1 if FAILS else 0
 
