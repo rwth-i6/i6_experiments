@@ -1125,6 +1125,7 @@ def build_sft_corpus(*, name: str, rows: dict, seed_sources: dict | None = None,
     :return: the jobs and outputs (``SftCorpus``).
     """
     from ..jobs.hf import HfMergeShards
+    from .hashing.legacy_pins import pinned_or_default
     from .tts import ChatterboxInferenceV2
 
     scenarios, langs = list(scenarios or SCENARIOS), list(langs or LANGS)
@@ -1155,7 +1156,9 @@ def build_sft_corpus(*, name: str, rows: dict, seed_sources: dict | None = None,
     max_err = dict(tts.get("max_err") or {"*": 0.1})
     shard_jobs = {}
     for grp in job_groups(list(seeds), group, shards_per_job):
-        write = SftWriteDialogues(seeds=[seeds[s].out_seeds for s in grp], per_input=True, **writer)
+        # legacy pin: the writer jobs finished before v17 keep v16 (invented identities, finish-time cap)
+        write = pinned_or_default(SftWriteDialogues, "writer_version", 16, seeds=[seeds[s].out_seeds for s in grp],
+                                  per_input=True, **writer)  # fmt: skip
         casts = [SftCastVoices(written=write.out_hfs[i], pool=pool.out_index, parler_share=voices["parler_share"])
                  for i in range(len(grp))]  # fmt: skip
         speech = ChatterboxInferenceV2(venv_python_path=env["chatterbox"], annotate_python_path=env["annotate"],

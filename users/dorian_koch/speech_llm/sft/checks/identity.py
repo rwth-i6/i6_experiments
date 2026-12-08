@@ -94,15 +94,23 @@ def operator_stem(op: str) -> str:
     return w[0][:2] if _CJK.search(w[0][:1]) else w[0][:4]
 
 
+def identity_cap(seeds: int) -> int:
+    """How many dialogues of a job with ``seeds`` seeds may share an assistant name or an operator stem."""
+    import math
+
+    return max(OPERATOR_STEM_CAP, math.ceil(OPERATOR_STEM_SHARE * seeds))
+
+
 class IdentityCap:
     """Counts invented assistant names (lower-cased) and operators' stems over one writer job (shared by its threads
-    and shards); ``take(obj, seed)``: None and counted, or why the dialogue is retried."""
+    and shards); ``take(obj, seed)``: None and counted, or why the dialogue is retried. Only the writers before
+    ``identity.SEED_IDENTITY_FROM`` use it: from there the cap holds when the seeds are drawn
+    (``identity.assign_seed_identities``)."""
 
     def __init__(self, cap: int | None = None, seeds: int = 0):
-        import math
         import threading
 
-        self.cap = cap if cap is not None else max(OPERATOR_STEM_CAP, math.ceil(OPERATOR_STEM_SHARE * seeds))
+        self.cap = cap if cap is not None else identity_cap(seeds)
         self.n, self.lock = {}, threading.Lock()
 
     def take(self, obj: dict, seed: dict) -> str | None:

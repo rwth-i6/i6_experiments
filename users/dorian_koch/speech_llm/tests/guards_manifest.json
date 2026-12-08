@@ -1603,6 +1603,10 @@
   "env": "setup",
   "timeout": 300
  },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_identity_cap_seed.py": {
+  "env": "setup",
+  "timeout": 300
+ },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_bench_audio_export.py": {
   "env": "setup"
  },

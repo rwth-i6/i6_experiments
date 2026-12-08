@@ -27,6 +27,7 @@ from sisyphus import Job, Task, tk
 
 from .common import read_jsonl, resume_json
 from .sft.checks.identity import IdentityCap
+from .sft.identity import SEED_IDENTITY_FROM, assign_seed_identities
 from .sft.langs import LANGS
 from .sft.requests import SCENARIO_SMOOTHING
 from .sft.scenarios import REQUEST_SCENARIOS, SCENARIO_SOURCES, SCENARIOS
@@ -49,7 +50,7 @@ SCENARIO_VERSIONS = {
 }  # fmt: skip (+1 each: a seeded shape for invented names, ``draw_name_shape``)
 #: the writer prompt / validation (every scenario): hashed into SftWriteDialogues. The template is code under this
 #: number, not a Job input: make it one at the next bump (``readability.md``, sft_dialogues audit)
-WRITER_VERSION = 16
+WRITER_VERSION = 17
 
 
 class SftSourceRows(Job):
@@ -131,7 +132,7 @@ class SftWriteDialogues(Job):
                  max_tokens: int = 12288, max_model_len: int | None = None, review: int = 0,
                  review_until_clean: bool = False, vllm_args: list[str] | None = None,
                  seed_slice: tuple[int, int] | None = None, workers: int = 64,
-                 rqmt: dict | None = None, per_input: bool = True):  # fmt: skip
+                 rqmt: dict | None = None, per_input: bool = True, writer_version: int | None = None):  # fmt: skip
         live = per_input and not thinking and reasoning_effort is None and not review_until_clean and seed_slice is None
         assert live, "SftWriteDialogues: only per_input=True without thinking, review_until_clean or seed_slice exists"
         self.seeds, self.model, self.temperature, self.max_tries = seeds, model, temperature, max_tries
@@ -139,7 +140,7 @@ class SftWriteDialogues(Job):
         self.max_model_len = max_model_len
         self.review, self.review_until_clean, self.vllm_args = review, review_until_clean, vllm_args
         self.seed_slice, self.workers = seed_slice, workers
-        self.writer_version = WRITER_VERSION
+        self.writer_version = writer_version or WRITER_VERSION
         self.per_input = per_input
         self.out_hfs = [self.output_path(f"out_hf_{i}", directory=True) for i in range(len(seeds))]
         self.out_stats_parts = [self.output_path(f"stats_{i}.json") for i in range(len(seeds))]
@@ -155,7 +156,7 @@ class SftWriteDialogues(Job):
                            ("per_input", False)):  # fmt: skip
             if d.get(k) == default:  # absent at their old defaults: the hashes from before these options stay
                 d.pop(k, None)
-        d["writer_version"] = WRITER_VERSION  # the constructor's arguments are all Sisyphus hashes by itself
+        d["writer_version"] = d.get("writer_version") or WRITER_VERSION  # an older one only for the pinned jobs
         return super().hash(d)
 
     def tasks(self):
@@ -168,11 +169,16 @@ class SftWriteDialogues(Job):
         return job_progress_fraction(self, ("progress.json",))
 
     def run(self):
+        """Write every shard on one server; from ``SEED_IDENTITY_FROM`` the identities are assigned (and capped)
+        over all shards first, so which dialogues are kept never depends on workers or finishing order."""
         from datasets import Dataset
 
         from .common import start_ticks, vllm_server
 
         lists = [read_jsonl(p.get()) for p in self.seeds]
+        if self.writer_version >= SEED_IDENTITY_FROM:  # the identity cap over the whole job, before any LLM call
+            named = iter(assign_seed_identities([s for part in lists for s in part]))
+            lists = [[next(named) for _ in part] for part in lists]
         start_ticks(sum(len(x) for x in lists))
         ticks = os.path.abspath("progress.ticks")  # every group's writer ticks the one file
         t0 = time.time()

@@ -11,7 +11,7 @@ import time
 from ..workers.tts.chatterbox_v2_core import CUT
 from .checks import validate
 from .checks.identity import IdentityCap
-from .identity import SEED_IDENTITY_FROM, with_seed_identity
+from .identity import SEED_IDENTITY_FROM
 from .checks.text import _utf8_safe
 from .prompt import REVIEW_SCHEMA, WRITER_SCHEMA, review_text, writer_messages
 from .repair import repair
@@ -31,7 +31,8 @@ def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float,
         checks replaces it, else the previous one stays; a pass that lists no problem and no unsourced claim ends the
         loop (round 7: one pass took the judge from 13 to 19 of 48).
     :param identities: the invented-name counter (default: one over these seeds; a job's shards share one); used
-        only before ``identity.SEED_IDENTITY_FROM``, from which the seed names a custom assistant.
+        only before ``identity.SEED_IDENTITY_FROM``, from which the seed names a custom assistant (capped when the
+        seeds are drawn: ``SftWriteDialogues.run`` assigns them over the whole job; unassigned ones are refused).
     :param ticks: the progress file ticked once per seed.
     :param writer_version: the job's ``sft_dialogues.WRITER_VERSION``, for the repair and check rules that changed with
         it (``repair``, ``validate``); None = the newest rules.
@@ -47,8 +48,9 @@ def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float,
     client = OpenAI(api_key=os.getenv("OPENAI_API_KEY", "nothing"), base_url=url, timeout=1800)
     identities = identities if identities is not None else IdentityCap(seeds=len(seeds))
     seed_named = writer_version is None or writer_version >= SEED_IDENTITY_FROM
-    if seed_named:  # the seed names a custom assistant: no invented names to cap
-        seeds = [with_seed_identity(s) for s in seeds]
+    unnamed = [s["id"] for s in seeds if s.get("identity") == "custom" and "assistant_name" not in s]
+    if seed_named and unnamed:  # ``SftWriteDialogues.run`` assigns them over the whole job: the cap is the job's
+        raise RuntimeError(f"writer {writer_version}: custom seeds without an assigned identity: {unnamed[:3]}")
     # the thinking / until-clean keys: constants now, kept so a re-run writes the stats it wrote before
     stats = {"seeds": len(seeds), "kept": 0, "dropped_after_tries": 0, "reasons": {}, "examples": {},
              "thinking": False, "reasoning_effort": None, "traces": [], "reasons_by_scenario": {},

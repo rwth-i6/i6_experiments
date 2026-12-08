@@ -57,23 +57,25 @@ OPERATOR_STYLES = [
 
 #: the writer version (``sft_dialogues.WRITER_VERSION``) from which a ``custom`` seed is given its assistant's name and
 #: operator (:func:`with_seed_identity`) and the dialogue must use them; before, the writer invented both within a
-#: drawn shape and ``checks.identity.IdentityCap`` limited repeats (a review rewrite could rename past the cap)
+#: drawn shape and ``checks.identity.IdentityCap`` limited repeats as dialogues finished; from here the cap holds when
+#: the seeds are drawn (:func:`assign_seed_identities`)
 SEED_IDENTITY_FROM = 17
 
 
-def with_seed_identity(seed: dict) -> dict:
+def with_seed_identity(seed: dict, attempt: int = 0) -> dict:
     """A ``custom`` seed with ``assistant_name`` (the cast's assistant's given name; a loaded or product name, or a
     one-character Chinese name (no word boundary to check its use by), is redrawn from the same pool and becomes the
     cast's assistant too, so the cast-name check accepts it) and ``assistant_operator`` (a family name of the system
-    prompt's language + a trade word), deterministic in the seed id; other seeds unchanged (a copy, never mutated)."""
+    prompt's language + a trade word), deterministic in the seed id and ``attempt`` (0: the first draw; more: another
+    person and operator); a seed that has its identity already, and other seeds, unchanged (a copy, never mutated)."""
     from ..lib.sft_names import draw_person
     from .checks.identity import _LOADED_NAME, _PRODUCT_NAME
 
-    if seed.get("identity") != "custom" or "cast" not in seed:
+    if seed.get("identity") != "custom" or "cast" not in seed or "assistant_name" in seed:
         return seed
-    rng = random.Random(f"{seed['id']}/assistant_identity")
+    rng = random.Random(f"{seed['id']}/assistant_identity" + (f"/{attempt}" if attempt else ""))
     a, taken = seed["cast"]["assistant"], {p["given"] for p in seed["cast"].values()}
-    person = a
+    person = a if attempt == 0 else draw_person(seed["lang"], a["gender"], rng, taken)
     for _ in range(50):
         name = person["given"]
         if not (_LOADED_NAME.search(name) or _PRODUCT_NAME.search(name) or FOREIGN_AI.search(name)
@@ -94,6 +96,39 @@ def with_seed_identity(seed: dict) -> dict:
     op = f"{family}氏{trade}" if pl == "zh" else f"{family} {trade}"
     cast = {**seed["cast"], "assistant": {**a, **{k: person[k] for k in ("given", "family", "full")}}}
     return {**seed, "cast": cast, "assistant_name": name, "assistant_operator": op}
+
+
+def assign_seed_identities(seeds: list[dict]) -> list[dict]:
+    """``with_seed_identity`` for every seed of one writer job, redrawn (``attempt`` 1, 2, ...) until neither its name
+    nor its operator stem is used by ``checks.identity.identity_cap`` seeds before it: seeds are taken in id order, so
+    the result depends on the seed list alone, never on threads, shards or the order the dialogues finish in. Seeds
+    that carry an identity count first and are never redrawn (a second call over part of the list changes nothing)."""
+    from collections import Counter
+
+    from .checks.identity import identity_cap, operator_stem
+
+    max_redraws = 200  # of one seed's identity, before the cap is called unreachable
+
+    def keys(s: dict) -> list[tuple[str, str]]:
+        name, op = s["assistant_name"], s["assistant_operator"]
+        return [("name", " ".join(name.lower().split())), ("operator", operator_stem(op))]
+
+    cap, used, out = identity_cap(len(seeds)), Counter(), list(seeds)
+    for s in seeds:
+        used.update(keys(s) if "assistant_name" in s else [])
+    for i in sorted(range(len(seeds)), key=lambda i: seeds[i]["id"]):
+        if seeds[i].get("identity") != "custom" or "assistant_name" in seeds[i]:
+            continue
+        if "cast" not in seeds[i]:  # ``make_seeds`` writes a cast to every seed
+            raise RuntimeError(f"{seeds[i]['id']}: a custom seed without a cast")
+        for attempt in range(max_redraws):
+            out[i] = with_seed_identity(seeds[i], attempt)
+            if all(used[k] < cap for k in keys(out[i])):
+                break
+        else:
+            raise RuntimeError(f"{seeds[i]['id']}: no identity under the cap of {cap} in {max_redraws} draws")
+        used.update(keys(out[i]))
+    return out
 
 
 def draw_name_shape(prompt_lang: str, rng: random.Random) -> dict:

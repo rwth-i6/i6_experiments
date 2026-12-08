@@ -1,14 +1,14 @@
-"""Guard: SFT writer / shard-stats fixes held for the next version bump (bug triage 2026-12-07: D2, D3, D4, D5), so the
+"""Guard: SFT writer / shard-stats fixes gated by a version (bug triage 2026-12-07: D2, D3, D4, D5; writer 17), so the
 finished ``SftWriteDialogues`` / ``SftShardStats`` keep their hash and behaviour; each is driven through its real
-caller at the next version (set in the test) and at today's. Each case also runs against a mutant that restores the
+caller at the gated version and the one before. Each case also runs against a mutant that restores the
 old behaviour and must fail (``--mutant M``).
 
   1. VERSION PLUMBING. ``SftWriteDialogues.run`` (stub vLLM server, stand-in writer) hands its ``writer_version`` to
      ``write_dialogues``, which hands it to ``repair`` and ``validate`` for the written and the reviewed dialogue.
      Mutant ``no_version``.
   2. REPEATED FACT (D3). ``write_dialogues`` (stand-in server) with a dialogue whose two ``user_facts`` are one fact
-     twice ("fix my bike" / "Fix my bike!"): rejected for too few facts at ``facts.DEDUPE_FACTS_FROM``, kept at
-     today's ``WRITER_VERSION``. Mutant ``facts_twice``.
+     twice ("fix my bike" / "Fix my bike!"): rejected for too few facts at ``facts.DEDUPE_FACTS_FROM``, kept one
+     version before. Mutant ``facts_twice``.
   3. LANGUAGE TIE (D5). ``repair`` of a dialogue whose user speaks one German and one English turn, a number in a
      user fact: at ``repair.LANG_TIE_FIRST_FROM`` the fact is spelled in the first language spoken (German) under
      every PYTHONHASHSEED 0-15 (subprocesses); the old tie-break depends on the seed. Mutant ``set_order``.
@@ -19,10 +19,10 @@ old behaviour and must fail (``--mutant M``).
   5. SEED IDENTITY (D2). ``write_dialogues`` at ``identity.SEED_IDENTITY_FROM`` with a ``custom`` seed: the writer
      is told the seed's name (the cast's assistant) and operator (family name + trade word) and a dialogue using them
      is kept; one with another name is rejected, and so is a review rewrite that renames the assistant (the written
-     version stays). Today's writer keeps an invented name (capped by ``IdentityCap``).
+     version stays). The writer one version before keeps an invented name (capped by ``IdentityCap``).
      Edges: a loaded cast name is redrawn into the cast, the retry names the seed's names,
      a short name matches whole words only.
-     Mutants ``seed_name_check``, ``no_assign``, ``cast_unsynced``, ``hint_invent``, ``name_substring``.
+     Mutants ``seed_name_check``, ``no_refusal``, ``cast_unsynced``, ``hint_invent``, ``name_substring``.
 
 Setup venv, CPU, ~1 min, from the setup root or a worktree view::
 
@@ -44,7 +44,7 @@ TESTS = Path(__file__).absolute().parent.parent
 sys.path[:0] = ["recipe", "recipe/sisyphus", str(TESTS)]
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-from _guardlib import patched, source_mutant  # noqa: E402
+from _guardlib import patched, raises, source_mutant  # noqa: E402
 
 FAILS: list[str] = []
 GOOD = {"system_prompt": "You are a friendly voice assistant.", "user_facts": ["fix my bike", "ten speed"],
@@ -138,7 +138,6 @@ def check_plumbing(mutant: str | None) -> None:
 def check_repeated_fact(mutant: str | None) -> None:
     import openai
 
-    from i6_experiments.users.dorian_koch.speech_llm import sft_dialogues as sd
     from i6_experiments.users.dorian_koch.speech_llm.sft import checks
     from i6_experiments.users.dorian_koch.speech_llm.sft import write as wr
     from i6_experiments.users.dorian_koch.speech_llm.sft.checks import facts
@@ -149,11 +148,11 @@ def check_repeated_fact(mutant: str | None) -> None:
     # validate calls the name its package imported: the mutant replaces that one
     with patched(openai, "OpenAI", _Server(twice)), mutant_if(mutant == "facts_twice", checks, "_user_facts_problem",
                                                                old, "if False:"):  # fmt: skip
-        for v in (sd.WRITER_VERSION, facts.DEDUPE_FACTS_FROM):
+        for v in (facts.DEDUPE_FACTS_FROM - 1, facts.DEDUPE_FACTS_FROM):
             rows, stats = wr.write_dialogues([_seed()], "http://stand-in", "m", 0.8, 1, workers=1, writer_version=v)
             out[v] = (len(rows), sorted(stats["reasons"]))
-    check(sd.WRITER_VERSION < facts.DEDUPE_FACTS_FROM and out[sd.WRITER_VERSION][0] == 1,
-          f"2 repeated fact: today's writer (v{sd.WRITER_VERSION}) keeps it ({out[sd.WRITER_VERSION]})")  # fmt: skip
+    before = facts.DEDUPE_FACTS_FROM - 1
+    check(out[before][0] == 1, f"2 repeated fact: the writer before it (v{before}) keeps it ({out[before]})")
     new = out[facts.DEDUPE_FACTS_FROM]
     check(new[0] == 0 and any("fewer than two user facts" in r for r in new[1]),
           f"2 repeated fact: v{facts.DEDUPE_FACTS_FROM} counts it once and rejects ({new})")  # fmt: skip
@@ -265,7 +264,6 @@ class _Seq:
 def check_seed_identity(mutant: str | None) -> None:
     import openai
 
-    from i6_experiments.users.dorian_koch.speech_llm import sft_dialogues as sd
     from i6_experiments.users.dorian_koch.speech_llm.sft import checks
     from i6_experiments.users.dorian_koch.speech_llm.sft import identity as ident
     from i6_experiments.users.dorian_koch.speech_llm.sft import write as wr
@@ -281,22 +279,25 @@ def check_seed_identity(mutant: str | None) -> None:
     own, other = dlg(name, op), dlg("Mira", "Brightline Labs")
     v = ident.SEED_IDENTITY_FROM
     diff = 'if seed.get("assistant_name") and ('
-    no_assign = "seeds = [with_seed_identity(s) for s in seeds]"
+    refuse = "if seed_named and unnamed:"
     with mutant_if(mutant == "seed_name_check", checks, "_identity_problem", diff, "if False and ("), \
-            mutant_if(mutant == "no_assign", wr, "write_dialogues", no_assign, "seeds = list(seeds)"):  # fmt: skip
+            mutant_if(mutant == "no_refusal", wr, "write_dialogues", refuse, "if False:"):  # fmt: skip
+        refused = raises(lambda: wr.write_dialogues([seed], "http://x", "m", 0.8, 1, workers=1, writer_version=v),
+                         match="without an assigned identity")  # fmt: skip
+        check(refused, f"5 seed identity: v{v} refuses a custom seed whose identity was not assigned ({refused})")
         srv = _Seq([own])
         with patched(openai, "OpenAI", srv):
-            rows, _ = wr.write_dialogues([seed], "http://stand-in", "m", 0.8, 1, workers=1, writer_version=v)
+            rows, _ = wr.write_dialogues([named], "http://stand-in", "m", 0.8, 1, workers=1, writer_version=v)
         prompt = srv.sent[0][-1]["content"] if srv.sent else ""
         told = f'"{name}"' in prompt and f'"{op}"' in prompt
         check(len(rows) == 1 and rows[0]["assistant_name"] == name and told,
               f"5 seed identity: v{v} tells the writer the seed's {name!r} / {op!r}, keeps the dialogue")  # fmt: skip
         with patched(openai, "OpenAI", _Seq([other])):
-            rows, stats = wr.write_dialogues([seed], "http://stand-in", "m", 0.8, 1, workers=1, writer_version=v)
+            rows, stats = wr.write_dialogues([named], "http://stand-in", "m", 0.8, 1, workers=1, writer_version=v)
         check(not rows and any("differs from the seed" in r for r in stats["reasons"]),
               f"5 seed identity: a dialogue with another name is rejected ({sorted(stats['reasons'])})")  # fmt: skip
         with patched(openai, "OpenAI", _Seq([own, other])):  # written with the seed's name, the review renames
-            rows, stats = wr.write_dialogues([seed], "http://stand-in", "m", 0.8, 1, workers=1, review=1,
+            rows, stats = wr.write_dialogues([named], "http://stand-in", "m", 0.8, 1, workers=1, review=1,
                                              writer_version=v)  # fmt: skip
         rej = stats["review"]["rejected"]
         kept = len(rows) == 1 and rows[0]["assistant_name"] == name
@@ -304,9 +305,9 @@ def check_seed_identity(mutant: str | None) -> None:
               f"5 seed identity: a review that renames the assistant is rejected ({rej})")  # fmt: skip
     with patched(openai, "OpenAI", _Seq([other])):  # today's writer: invented names, capped
         rows, _ = wr.write_dialogues([seed], "http://stand-in", "m", 0.8, 1, workers=1,
-                                     writer_version=sd.WRITER_VERSION)  # fmt: skip
-    check(sd.WRITER_VERSION < v and len(rows) == 1 and rows[0]["assistant_name"] == "Mira",
-          f"5 seed identity: today's writer (v{sd.WRITER_VERSION}) keeps the invented name as before")  # fmt: skip
+                                     writer_version=v - 1)  # fmt: skip
+    check(len(rows) == 1 and rows[0]["assistant_name"] == "Mira",
+          f"5 seed identity: the writer before it (v{v - 1}) keeps the invented name as before")  # fmt: skip
 
 
 def check_seed_identity_edges(mutant: str | None) -> None:
@@ -333,7 +334,7 @@ def check_seed_identity_edges(mutant: str | None) -> None:
     srv = _Seq([no_op])
     hint = 'if (seed or {}).get("assistant_name") and'
     with patched(openai, "OpenAI", srv), mutant_if(mutant == "hint_invent", wr, "_retry_hint", hint, "if False and"):
-        wr.write_dialogues([base], "http://stand-in", "m", 0.8, 2, workers=1, writer_version=v)
+        wr.write_dialogues([named], "http://stand-in", "m", 0.8, 2, workers=1, writer_version=v)
     fb = srv.sent[1][-1]["content"] if len(srv.sent) > 1 else ""
     check(
         f'"{op}"' in fb and "invent different" not in fb,
@@ -359,7 +360,7 @@ CASES = {
     check_repeated_fact: ("facts_twice",),
     check_language_tie: ("set_order",),
     check_all_segments: ("scored_denominator",),
-    check_seed_identity: ("seed_name_check", "no_assign"),
+    check_seed_identity: ("seed_name_check", "no_refusal"),
     check_seed_identity_edges: ("cast_unsynced", "hint_invent", "name_substring"),
 }
 
