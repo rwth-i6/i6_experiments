@@ -30,6 +30,8 @@ source audio's (no span).
 
   7. CACHE. A key asked twice in one request is computed once; after a run killed mid-write (a cut-off last line)
      the next record is readable (review 2026-12-08). Mutant ``no_newline`` (the cut-off line not ended).
+  8. FAILED BATCH. A batch whose TTS call raises is not kept in flight: the next ``get`` of its row computes it
+     (before, every later ``get`` re-raised the failed batch). Mutant ``keep_failed_batch``.
 
 Setup venv, CPU, ~1 min, from the setup root or a worktree view::
 
@@ -50,7 +52,7 @@ TESTS = Path(__file__).absolute().parent.parent
 sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe/speech_llm/full_duplex", str(TESTS)]
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-from _guardlib import patched, source_mutant  # noqa: E402
+from _guardlib import patched, raises, source_mutant  # noqa: E402
 
 FAILS: list[str] = []
 #: MT v8's policy: the finished Haru IWSLT arm's (``track_rl_v2``: ``register_iwslt_if_arms(r8["policy"], ...)``)
@@ -87,7 +89,9 @@ def stub_judge(self, hyp: str, meta: dict) -> dict:
     """``IwsltReward.judge`` stand-in (module docstring)."""
     h = hyp.strip()
     s = 4 if h == meta["reference"] else 3 if h in SEAMLESS_DE else 2 if h in ENGLISH else 0
-    return {"score": s if h else 0, "raw": None, "failed": False, "retries": 0}
+    from moshi_family.rl.rewards.iwslt_reward import Verdict
+
+    return Verdict(s if h else 0)
 
 
 def zero_judge(calls: list):
@@ -96,7 +100,9 @@ def zero_judge(calls: list):
 
     def judge(self, hyp: str, meta: dict) -> dict:
         calls.append(hyp)
-        return {"score": 0, "raw": None, "failed": False, "retries": 0}
+        from moshi_family.rl.rewards.iwslt_reward import Verdict
+
+        return Verdict(0)
 
     return judge
 
@@ -159,10 +165,26 @@ def _source(spec, cache: str, logs: list):
     from moshi_family.rl.data.iwslt_source import IwsltItemSource
 
     src = IwsltItemSource(spec, sr=SR, log=logs.append)
-    anchors = OnlineAnchors(asr=CodeAsr(), tts=CodeTts(), judge_model="m", judge_base_url="u", cache_path=cache,
+    anchors = OnlineAnchors(asr=CodeAsr(), tts=CodeTts(), judge=_judge(), cache_path=cache,
                             samples=spec.anchor_samples, seed=0, log=logs.append)  # fmt: skip
     src.attach_anchors(anchors)
     return src
+
+
+def _item(i: int):
+    """Row ``i`` as an anchors item (its source audio at level 0.01 (i + 1), as ``CodeAsr`` hears it)."""
+    import numpy as np
+    from moshi_family.rl.data import iwslt_anchors as A
+
+    en, ref = ROWS[i][0], ROWS[i][1]
+    return A.AnchorItem(f"de|clip{i}", "de", ref, en, lambda: np.full(16000, 0.01 * (i + 1), np.float32), 16000)
+
+
+def _judge():
+    """The judge settings every reward here uses (``IwsltReward.judge`` itself is patched with a stub)."""
+    from moshi_family.rl.rewards.iwslt_reward import JudgeSettings
+
+    return JudgeSettings("m", "u")
 
 
 def clip_of(seg) -> int:
@@ -173,7 +195,7 @@ def _reward(texts, asr_texts):
     import numpy as np
     from moshi_family.rl.rewards.iwslt_reward import IwsltReward
 
-    r = IwsltReward("s2tt", asr=ListAsr(asr_texts), judge_model="m", judge_base_url="u", fuse="anchored_min")
+    r = IwsltReward("s2tt", asr=ListAsr(asr_texts), judge=_judge(), fuse="anchored_min")
     ro = [types.SimpleNamespace(model_pcm=np.zeros(10, np.float32), sample_rate=SR, info={"monologue": t})
           for t in texts]  # fmt: skip
     return r, ro
@@ -232,7 +254,7 @@ def check_reward_source(mutant: str | None) -> None:
             r, ro = _reward(texts, asr)
             got[name] = r(seg, ro)[0]["correct"]
             info[name] = ro[0].info
-        old = IwsltReward("s2tt", asr=ListAsr([sea]), judge_model="m", judge_base_url="u")
+        old = IwsltReward("s2tt", asr=ListAsr([sea]), judge=_judge())
         old_reward = old(seg, _reward([en], [sea])[1])[0]["correct"]
     a = seg.meta["iwslt"]["anchors"]
     check(got["english"] == 0.0 and old_reward > 0.4,
@@ -314,28 +336,22 @@ def check_policy(mutant: str | None) -> None:
 def check_cache_repair(mutant: str | None) -> None:
     import json
 
-    import numpy as np
     from moshi_family.rl.data import iwslt_anchors as A
     from moshi_family.rl.rewards.iwslt_reward import IwsltReward
-
-    def item(i: int):
-        en, ref = ROWS[i][0], ROWS[i][1]
-        pcm = lambda: np.full(16000, 0.01 * (i + 1), np.float32)  # noqa: E731
-        return A.AnchorItem(f"de|clip{i}", "de", ref, en, pcm, 16000)
 
     old = 'if text and not text.endswith("\\n"):'
     with tempfile.TemporaryDirectory() as d, patched(IwsltReward, "judge", stub_judge), \
             mutant_if(mutant == "no_newline", A.OnlineAnchors, "__init__", old, "if False:"):  # fmt: skip
         cache = f"{d}/anchors.jsonl"
-        kw = {"asr": CodeAsr(), "tts": CodeTts(), "judge_model": "m", "judge_base_url": "u", "cache_path": cache,
-              "samples": 3, "seed": 0}  # fmt: skip
+        kw = {"asr": CodeAsr(), "tts": CodeTts(), "judge": _judge(), "cache_path": cache, "samples": 3,
+              "seed": 0}  # fmt: skip
         a = A.OnlineAnchors(**kw, log=lambda _: None)
-        a.get([item(0), item(3), item(3)])  # a key twice in one request: computed once
+        a.get([_item(0), _item(3), _item(3)])  # a key twice in one request: computed once
         a.close()
         with open(cache, "a", encoding="utf-8") as f:
             f.write('{"key": "de|clip4", "anch')  # a run killed mid-write
         b = A.OnlineAnchors(**kw, log=lambda _: None)
-        b.get([item(4)])
+        b.get([_item(4)])
         b.close()
         with open(cache, encoding="utf-8") as f:
             lines = f.read().splitlines()
@@ -349,10 +365,43 @@ def check_cache_repair(mutant: str | None) -> None:
     )
 
 
+# ------------------------------------------------------------------------- 8. a failed batch is computed again
+def check_failed_batch(mutant: str | None) -> None:
+    from moshi_family.rl.data import iwslt_anchors as A
+    from moshi_family.rl.rewards.iwslt_reward import IwsltReward
+
+    class FlakyTts(CodeTts):
+        """Fails its first call (a worker restart), then speaks."""
+
+        def __init__(self):
+            self.calls = 0
+
+        def speak_many(self, texts, langs, speakers):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("tts worker died")
+            return super().speak_many(texts, langs, speakers)
+
+    keep = mutant_if(mutant == "keep_failed_batch", A.OnlineAnchors, "_compute", "self._inflight.pop(it.key, None)",
+                     "pass")  # fmt: skip
+    with tempfile.TemporaryDirectory() as d, patched(IwsltReward, "judge", stub_judge), keep:
+        a = A.OnlineAnchors(asr=CodeAsr(), tts=FlakyTts(), judge=_judge(), cache_path=f"{d}/anchors.jsonl",
+                            samples=3, seed=0, log=lambda _: None)  # fmt: skip
+        first = raises(lambda: a.get([_item(0)]))
+        try:
+            second = a.get([_item(0)])[0] is not None
+        except RuntimeError as e:
+            second = f"raised {e}"
+        a.close()
+    check(bool(first) and second is True,
+          f"8 a batch that failed (first get: {first}) is computed again by the next get ({second})")  # fmt: skip
+
+
 CASES = {
     check_reward_source: ("no_floor", "mean_fuse", "no_redraw", "no_cache"),
     check_policy: ("old_policy_anchored", "no_check", "no_tts_share"),
     check_cache_repair: ("no_newline",),
+    check_failed_batch: ("keep_failed_batch",),
 }
 
 
