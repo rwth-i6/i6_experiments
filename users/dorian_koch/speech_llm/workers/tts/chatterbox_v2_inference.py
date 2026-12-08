@@ -43,9 +43,18 @@ import time
 
 import numpy as np
 import torch
-from datasets import Audio, Dataset, Features, Sequence, Value, load_from_disk
+from datasets import Dataset, Features, Value, load_from_disk
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # workers/: clip_codec, asr_worker_client
+try:  # the corpus row columns (``full_duplex/``): on the path when the job's PYTHONPATH has it, else beside the recipe
+    from sft_row_schema import sft_row_columns
+except ImportError:
+    _d = os.path.dirname(os.path.abspath(__file__))
+    while not os.path.exists(os.path.join(_d, "speech_llm", "full_duplex", "sft_row_schema.py")):
+        assert os.path.dirname(_d) != _d, "sft_row_schema.py (full_duplex/) not found above this file"
+        _d = os.path.dirname(_d)
+    sys.path.append(os.path.join(_d, "speech_llm", "full_duplex"))
+    from sft_row_schema import sft_row_columns
 
 import chatterbox_fast
 import chatterbox_fast_mtl
@@ -66,51 +75,7 @@ from asr_worker_client import (  # the worker-process client (shared with speech
 
 print("Imports successful", flush=True)
 
-FEATURES = Features(
-    {
-        "id": Value("string"),
-        "speaker_audio": Sequence({"speaker": Value("string"), "audio": Audio()}),
-        "turns": Sequence(
-            {
-                "speaker": Value("string"),
-                "start_time": Value("float32"),
-                "end_time": Value("float32"),
-                "text": Value("string"),
-                "lang": Value("string"),
-                # a cut was planned (<cut/>); the audio may be uncut, see chatterbox_v2_core
-                "interrupted": Value("bool"),
-            }
-        ),
-        "segments": Sequence(
-            {
-                "turn": Value("int32"),
-                "lang": Value("string"),
-                "text": Value("string"),
-                "start": Value("float32"),
-                "end": Value("float32"),
-                "err": Value("float32"),
-                "wer": Value("float32"),
-                "cer": Value("float32"),
-                "attempts": Value("int32"),
-                "asr_text": Value("string"),
-                "rate": Value("float32"),
-            }
-        ),
-        "words": Sequence(
-            {
-                "turn": Value("int32"),
-                "segment": Value("int32"),
-                "speaker": Value("string"),
-                "lang": Value("string"),
-                "text": Value("string"),
-                "start": Value("float32"),
-                "end": Value("float32"),
-            }
-        ),
-        "voices": Sequence({"speaker": Value("string"), "voice": Value("string"), "exaggeration": Value("float32")}),
-        "tts_model": Value("string"),
-    }
-)
+FEATURES = Features({"id": Value("string"), **sft_row_columns()})
 
 
 class Annotators:

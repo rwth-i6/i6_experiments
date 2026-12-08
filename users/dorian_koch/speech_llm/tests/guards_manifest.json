@@ -206,7 +206,9 @@
    "percent",
    "untranslated",
    "voice_abort",
-   "resume_no_arrow"
+   "resume_no_arrow",
+   "probe_lang_index",
+   "groups_all"
   ]
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_local_engine_fit.py": {

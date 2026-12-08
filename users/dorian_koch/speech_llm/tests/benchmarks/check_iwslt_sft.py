@@ -33,6 +33,8 @@ Checks, each through the real code:
   a row whose user segment does not read back as its transcript, keeps one without a transcript, reads the USER
   track up to the segment's length, writes an empty shard as a loadable dataset; the cells merge the filtered
   shards.
+* [groups] ``sft_pipeline.job_groups``: ``"all"`` one job, ``"cell"`` never mixes cells. [rl_probe] also pins the
+  shared ``iwslt.tasks.probe_rows`` split.
 
 ``--mutant <name>`` must fail: ``qe_template`` (a spoken form the parser misses), ``probe_seed`` (the probe split
 with another seed), ``no_exclude`` (RL probe segments not held out), ``pair_letter`` (the letter on the worse
@@ -50,7 +52,8 @@ segment ending within ``USER_TAIL_S`` of its speech: the gap counted from its en
 assistant track read back as the user's), ``merge_unfiltered`` (the cells merge the speech shards),
 ``no_transcript_dropped`` (an item without a transcript dropped as misaligned),
 ``apostrophe_both`` (every separated ’ joins both
-words: "States’obligations", "po’di").
+words: "States’obligations", "po’di"), ``probe_lang_index`` (SFT's probe rows of a
+language drawn with another language's index), ``groups_all`` (the pilot's ``"all"`` grouping not one job).
 
 Setup venv from the setup root (or a worktree view), CPU, ~20 s:
     CUDA_HOME=/usr .venv/bin/python
@@ -278,6 +281,13 @@ def check_rl_probe(dirs):
         # qe: the source drops undamageable rows after the split; ours holds the whole split out
         assert (want <= got if task == "qe" else want == got) and len(got) == rp["n_probe"] * len(spec.tgt_langs), (
             task, sorted(want), sorted(got))  # fmt: skip
+    # the one probe split both sides call is pinned: 20 rows, the second language, 4 probe rows, seed 0 (the RL arm's
+    # split: ``np.random.default_rng([seed, 11, language index])``); a moved split would put RL probe items into SFT
+    from speech_llm.full_duplex.iwslt import tasks as it
+
+    rows = [(0, j) for j in range(20)]
+    probe, train = it.probe_rows(rows, 1, n_probe=4, seed=0)
+    assert [j for _, j in probe] == [17, 19, 0, 10] and len(train) == 16 and not set(probe) & set(train), probe
     data = {"asr": ("c", "e"), "s2tt": ("c", "e"), "sqa": ("l",), "qe": ("c", "e")}
     words = {"asr": {"en": ("x",)}, "s2tt": {f"{lg}:en": ("x",) for lg in LANGS}, "sqa": {"en": ("x",)},
              "qe": {f"{lg}:en": ("{a}{b}",) for lg in LANGS}}  # fmt: skip
@@ -396,6 +406,8 @@ def check_items(dirs):
 
 
 def check_assemble():
+    import seamless_text as ST
+
     from moshi_family.corpora.sft_dialogue_corpus import assistant_words, decode_tracks
     from speech_llm.full_duplex.iwslt import sft as S
     from speech_llm.full_duplex.iwslt import sft_speak as W
@@ -407,7 +419,7 @@ def check_assemble():
     chars = list("▁Answer▁A.")
     # "Answer" 0.3-0.9 s, "A." 1.0-1.3 s; spaces in the gaps
     spans = [(0.25, 0.3)] + [(0.3 + 0.1 * i, 0.4 + 0.1 * i) for i in range(6)] + [(0.9, 1.0), (1.0, 1.2), (1.2, 1.3)]
-    reply = {"wav": wav, "chars": chars, "spans": spans, "text": S.spoken_text(chars)}
+    reply = {"wav": wav, "chars": chars, "spans": spans, "text": ST.spoken_text(chars)}
     user = np.zeros(int(3.0 * W.SR_OUT), np.float32)
     user[: int(2.0 * W.SR_OUT)] = 0.1 * np.sin(np.arange(int(2.0 * W.SR_OUT)) / 5)
     base = {
@@ -756,8 +768,18 @@ def check_build(dirs):
     print("[build] ok")
 
 
+def check_groups():
+    from i6_experiments.users.dorian_koch.speech_llm.sft_pipeline import job_groups
+
+    sh = [("asr", "en", 0), ("qe", "de", 0), ("qe", "de", 1)]
+    assert job_groups(sh, "all") == [sh], "groups: 'all' is not one job"
+    assert job_groups(sh, "cell", 2) == [[sh[0]], [sh[1], sh[2]]], "groups: 'cell' mixes cells or splits a group"
+    print("[groups] ok")
+
+
 def run_all(dirs):
     check_qe_reply()
+    check_groups()
     check_rl_probe(dirs)
     check_items(dirs)
     check_assemble()
@@ -780,11 +802,15 @@ def main():
                                          "untranslated", "voice_abort", "resume_no_arrow", "option_reply",
                                          "quotes_spaced", "sqa_answer_unchecked", "gap_clamped", "lead_ignored",
                                          "user_unchecked", "user_track", "merge_unfiltered",
-                                         "no_transcript_dropped", "apostrophe_both"])  # fmt: skip
+                                         "no_transcript_dropped", "apostrophe_both", "probe_lang_index",
+                                         "groups_all"])  # fmt: skip
     args = ap.parse_args()
     from speech_llm.full_duplex.iwslt import sft as S
     from speech_llm.full_duplex.iwslt import sft_jobs as J
     from speech_llm.full_duplex.iwslt import sft_speak as W
+    from speech_llm.full_duplex.iwslt import tasks as it
+    from i6_experiments.users.dorian_koch.speech_llm import sft_pipeline as sp
+    import seamless_text as ST
 
     with tempfile.TemporaryDirectory() as tmp:
         dirs = tiny_tables(tmp)
@@ -794,7 +820,15 @@ def main():
             return
         mut = {
             "qe_template": lambda: patched(S, "QE_REPLIES", (*S.QE_REPLIES, "Translation {x} wins.")),
-            "probe_seed": lambda: source_mutant(S, "rl_probe_rows", "[int(seed), 11, li]", "[int(seed) + 1, 11, li]"),
+            "probe_seed": lambda: source_mutant(
+                it, "probe_rows", "[int(seed), 11, int(lang_index)]", "[int(seed) + 1, 11, int(lang_index)]"
+            ),
+            "probe_lang_index": lambda: source_mutant(
+                S, "rl_probe_rows", "it.probe_rows(rows[lang], li,", "it.probe_rows(rows[lang], 0,"
+            ),
+            "groups_all": lambda: source_mutant(
+                sp, "job_groups", '"all": "all"', '"all": (sc, lg, k)'
+            ),
             "no_exclude": lambda: source_mutant(
                 J, "probe_segments", 'out.add(S.segment_key(tabs[k]["id"][j]))', "pass"
             ),
@@ -808,7 +842,7 @@ def main():
             "no_respell": lambda: source_mutant(S, "cer", "hyp = respell_numbers(hyp, numbers or {})", "pass"),
             "qe_letter": lambda: source_mutant(S, "readback_err", '!= item["meta"]["answer"]', '== "never"'),
             "unk_dropped": lambda: source_mutant(
-                W.S, "tokens_lost", "return keep(text) != keep(decoded)", "return False"
+                ST, "tokens_lost", "return keep(text) != keep(decoded)", "return False"
             ),
             "empty_bare": lambda: source_mutant(
                 W,

@@ -1051,11 +1051,12 @@ def job_groups(shards: list[tuple[str, str, int]], group: str = "cell", per_job:
     """Which shards ``(scenario, lang, k)`` one GPU job (writer, TTS) processes. ``"cell"``: shards ``k`` with the same
     ``k // per_job`` of one cell, so a job never mixes cells and growing a cell keeps its full groups (the full run:
     ``per_job=1``). ``"language"``: every shard of a language in one job, across scenarios (test runs only: a change
-    in one cell re-runs its language's whole group). A shard's seeds and outputs do not depend on its group."""
-    assert group in ("cell", "language") and per_job >= 1, (group, per_job)
+    in one cell re-runs its language's whole group). ``"all"``: every shard in one job (a pilot). A shard's seeds and
+    outputs do not depend on its group."""
+    assert group in ("cell", "language", "all") and per_job >= 1, (group, per_job)
     out: dict = {}
     for sc, lg, k in shards:
-        key = (sc, lg, k // per_job) if group == "cell" else lg
+        key = {"cell": (sc, lg, k // per_job), "language": lg, "all": "all"}[group]
         out.setdefault(key, []).append((sc, lg, k))
     return list(out.values())
 

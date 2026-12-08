@@ -37,6 +37,7 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")
 import numpy as np  # noqa: E402
 from _guardlib import patched, source_mutant  # noqa: E402
 
+import seamless_text  # noqa: E402
 from iwslt import sft_speak as W  # noqa: E402
 
 JOBS = SETUP / "work/speech_llm/full_duplex/iwslt/sft_jobs"
@@ -53,7 +54,7 @@ def forced_generate(tts, text: str, lang: str, speaker: int) -> np.ndarray:
     """The reference: Seamless T2ST with the text decoder forced to the text's tokens through ``generate``."""
     code = W.S.SEAMLESS[lang]
     tg = tts.targets(text, lang)
-    inputs = tts.proc(text=[W.S.tts_text(text)], src_lang=code, return_tensors="pt").to(tts.device)
+    inputs = tts.proc(text=[seamless_text.tts_text(text)], src_lang=code, return_tensors="pt").to(tts.device)
     start: dict = {}
 
     def allowed(b, ids):
@@ -145,7 +146,7 @@ def check_retry(tmp, tts, items, fails):
 MUTANTS = {
     "generate": lambda: source_mutant(W.SeamlessSpeech, "_units_batch", "torch, m = self.torch, self.model",
                                       "torch, m = self.torch, self.model; m.generate(input_ids=None)"),
-    "vocoder_lang": lambda: source_mutant(W.SeamlessSpeech, "vocode", "lang_ids[S.SEAMLESS[units[i].lang]]",
+    "vocoder_lang": lambda: source_mutant(W.SeamlessSpeech, "vocode", "lang_ids[T.SEAMLESS_LANG[units[i].lang]]",
                                           'lang_ids["eng"]'),
     "dur_ceil": lambda: source_mutant(W.SeamlessSpeech, "vocode", "torch.round(torch.expm1(voc.dur_predictor",
                                       "torch.ceil(torch.expm1(voc.dur_predictor"),
