@@ -6,8 +6,8 @@ model) would be credited to the anchor data. Both arms are built by the real rec
 the ablation does not follow (or the other way round) trips here.
 
   1. GRAPH: the whole recipe (``synthetic_train_data.py``) is loaded with ``RL_MT_V9`` and ``RL_MT_V9_EN_SFT_ANCHOR``
-     switched on in this process only (in the module MT v9 is on, since its launch, and the ablation stays off until
-     a PersonaPlex English-SFT read-out: checked first); the two ``RLFinetuneV2`` jobs
+     switched on in this process only (in the module both are on: MT v9 since its launch, the ablation since
+     2026-12-07; checked first); the two ``RLFinetuneV2`` jobs
      are taken from the real ``register_mt``'s return values.
   2. CONFIG DIFF: ``config_dict()`` of both, flattened (``out_dir`` dropped): every differing leaf is under
      ``train.sft_anchor``; the other hashed job arguments are equal. CAN FAIL: the same diff of MT v9 against a
@@ -82,9 +82,8 @@ def kwargs_diff(a, b) -> list[str]:
 
 # ---- 1. the real graph with both switches on ------------------------------------------------------------------------
 print("[1] graph")
-ck(m.RL_MT_V9 is True and m.RL_MT_V9_EN_SFT_ANCHOR is False,
-   "recipe state: MT v9 on (launched 2026-12-06), the English-SFT-anchor ablation off (waits for the PersonaPlex "
-   "English-SFT read-out)")  # fmt: skip
+ck(m.RL_MT_V9 is True and m.RL_MT_V9_EN_SFT_ANCHOR is True,
+   "recipe state: MT v9 on (launched 2026-12-06), the English-SFT-anchor ablation on (2026-12-07)")  # fmt: skip
 captured = {}  # {"v9" | "ablation": (the registered jobs, the MtArm)}
 real_register = m.register_mt
 
