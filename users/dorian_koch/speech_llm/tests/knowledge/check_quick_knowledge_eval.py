@@ -53,6 +53,17 @@ assert alias_match("   ", "Poland", []) == (0, 1)
 b, _ = alias_match("I think it's gazpacho, served cold", "GAZPACHO", json.dumps(["gazpacho soup"]))
 assert b == 1, "aliases given as a JSON string must be parsed"
 
+# One alias stored bare (a JSON string or number, not a list: 107 rows of the legacy LLM-echoed question sets) is
+# one alias, never its characters ("Q and Z" split into "q", "d", ... matched any reply with the word "d").
+assert alias_match("I would say option d", "Q and Z", json.dumps("Q and Z"))[0] == 0, (
+    "a bare alias split into characters"
+)
+assert alias_match("it was q and z", "Q and Z", json.dumps("Q and Z"))[0] == 1, "a bare alias must still match itself"
+assert alias_match("in 1952, I think", "February 1952", json.dumps(1952))[0] == 1, "a bare number alias is one alias"
+assert alias_match("in 1952, I think", "February 1952", [1952])[0] == 1, "a number in the alias list is an alias"
+assert alias_match("the answer is 0", "zero", json.dumps(0))[0] == 1, "a bare alias 0 is an alias, not 'no aliases'"
+assert alias_match("I think none of them", "Paris", [None])[0] == 0, "a null alias is no alias (not the word 'None')"
+
 # A short, essentially-just-the-answer reply gets the top quality bucket; a long one gets the middle.
 _, q_short = alias_match("Conclave.", "Conclave", [])
 _, q_long = alias_match("The name of the assembly of cardinals that elects a pope is the Conclave.", "Conclave", [])

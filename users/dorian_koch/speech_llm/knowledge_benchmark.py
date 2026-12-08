@@ -155,6 +155,17 @@ def llm_preprocess(*, in_hf: tk.Path, llm_name: str = "google/gemma-4-31B-it") -
     return pinned_or_default(LLMPreprocess, "gold_from_source", False, in_hf=in_hf, llm_name=llm_name)
 
 
+def _reply_text(value, source: str):
+    """An LLM reply's text field if it is a non-empty string, else ``source`` (the source row's value)."""
+    return value if isinstance(value, str) and value.strip() else source
+
+
+def _reply_aliases(value, source: list):
+    """An LLM reply's aliases if they are a list of non-empty strings, else ``source`` (the source row's)."""
+    ok = isinstance(value, list) and all(isinstance(a, str) and a.strip() for a in value)
+    return value if ok else source
+
+
 class LLMPreprocess(Job):
     """Clean raw dataset questions for speech synthesis via LLM."""
 
@@ -217,12 +228,13 @@ class LLMPreprocess(Job):
                     if not isinstance(data, dict):  # a JSON list / string / number: the source row, as for bad JSON
                         raise ValueError(f"reply is not a JSON object: {type(data).__name__}")
                     if getattr(self, "gold_from_source", False):
-                        data = {"question": data.get("question") or example["question"]}
+                        data = {"question": data.get("question")}
+                    # a malformed field (null, a number, a list, empty) keeps the source value: the graders and the
+                    # datasets.map shard merge need a non-empty str question / answer and a list of str aliases
                     return {
-                        "question": data.get("question") or example["question"],
-                        # a null answer / aliases keeps the source value (the graders would crash on None)
-                        "answer": example["answer"] if data.get("answer") is None else data["answer"],
-                        "aliases": json.dumps(aliases if data.get("aliases") is None else data["aliases"]),
+                        "question": _reply_text(data.get("question"), example["question"]),
+                        "answer": _reply_text(data.get("answer"), example["answer"]),
+                        "aliases": json.dumps(_reply_aliases(data.get("aliases"), aliases)),
                         "category": example.get("category", "unknown"),
                     }
                 except (ValueError, KeyError, TypeError):  # JSONDecodeError is a ValueError; TypeError: content None

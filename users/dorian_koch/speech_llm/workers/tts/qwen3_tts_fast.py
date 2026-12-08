@@ -50,20 +50,22 @@ Measured (one H100, 2026-11-19, p11 pilot dialogue turns; scripts and logs in
 
 from __future__ import annotations
 
+import os
 import time
 
 import numpy as np
 import torch
 import torch.nn.functional as F
+from huggingface_hub.constants import HF_HUB_CACHE
 
 try:
-    from .cuda_side_worker import side_stream_worker
+    from .cuda_side_worker import side_stream_worker, submit
 except ImportError:  # run as the worker's sibling module
-    from cuda_side_worker import side_stream_worker
+    from cuda_side_worker import side_stream_worker, submit
 
-MODEL = (
-    "/hpcwork/p0023999/common_hf_home/hub/models--Qwen--Qwen3-TTS-12Hz-1.7B-Base/snapshots/"
-    "fd4b254389122332181a7c3db7f27e918eec64e3"
+#: the pinned snapshot in the HF hub cache of the worker's env (``HF_HUB_CACHE``, else ``$HF_HOME/hub``)
+MODEL = os.path.join(
+    HF_HUB_CACHE, "models--Qwen--Qwen3-TTS-12Hz-1.7B-Base", "snapshots", "fd4b254389122332181a7c3db7f27e918eec64e3"
 )
 M32 = 0xFFFFFFFF
 
@@ -510,9 +512,7 @@ def synthesize(model, items: list[dict], *, slots: int = 64, dec_batch: int = 8,
         if not overlap:
             run_dec(batch)
             return
-        ev = torch.cuda.Event()
-        ev.record()
-        jq.put((ev, batch))
+        submit(jq, batch, dec.K.device)
 
     nbins = model.model.talker.code_predictor.config.vocab_size
 
@@ -529,7 +529,7 @@ def synthesize(model, items: list[dict], *, slots: int = 64, dec_batch: int = 8,
     overlap = overlap and torch.cuda.is_available() and dec.K.is_cuda
     if overlap:
         dec.precapture()
-        th = threading.Thread(target=side_stream_worker, args=(jq, run_dec, err), daemon=True)
+        th = threading.Thread(target=side_stream_worker, args=(jq, run_dec, err, dec.K.device), daemon=True)
         th.start()
     tm["capture_s"] = time.time() - t1
     try:

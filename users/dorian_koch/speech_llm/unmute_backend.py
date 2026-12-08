@@ -38,7 +38,8 @@ import numpy as np
 # Unmute streams the *same* 24 kHz mono audio in 80 ms Opus frames as Moshi
 # (kyutai_constants.py: SAMPLE_RATE=24000, SAMPLES_PER_FRAME=1920), so we reuse
 # Moshi's framing/encoding helpers verbatim.
-from .common import _terminate_process_group, managed_subprocess_server, pick_free_port
+from .common import HF_HOME_DIR, _terminate_process_group, managed_subprocess_server, pick_free_port
+from .common import worker_env as job_worker_env
 from .moshi_client import (
     FRAME_SAMPLES,
     SAMPLE_RATE,
@@ -59,7 +60,7 @@ SIF_STT_CONFIG = "/opt/unmute/configs/stt.toml"
 SIF_TTS_CONFIG = "/opt/unmute/configs/tts.toml"
 
 # Shared HF cache the workers/vLLM pull model weights from (compute nodes have net).
-HF_HOME = "/hpcwork/p0023999/common_hf_home"
+HF_HOME = HF_HOME_DIR.get()
 
 # Unmute FastAPI backend checkout (uv-synced from its lockfile); its .venv python runs
 # `uvicorn unmute.main_websocket:app`, and the dir is the backend's cwd.
@@ -168,9 +169,7 @@ def unmute_servers(
     backend_py = backend_python or UNMUTE_BACKEND_PYTHON
 
     base_env = {
-        **os.environ,
-        "PYTHONUNBUFFERED": "1",
-        "HF_HOME": HF_HOME,
+        **job_worker_env(offline=False, pythonpath=None),  # + PYTHONUNBUFFERED, HF_HOME, HF_HUB_CACHE
         "HUGGING_FACE_HUB_HOME": HF_HOME,
         # HF's Xet token endpoint rate-limits (429) when the TTS worker pulls the many
         # voice files anonymously; plain LFS download avoids that endpoint entirely.

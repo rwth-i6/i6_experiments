@@ -17,6 +17,10 @@ label-keyed hash is one of the jobs on disk on 2026-10-13 (``label_hash_legacy.p
       declarations collapsed into one job by differing only in labels (``label_collisions``).
   [3] CAN FAIL: ``--mutant <Class>`` makes that class's label-free view keep its labels in both children; [2] must then
       FAIL (e.g. ``--mutant PersonaSelfPlay``: the renamed arms' self-play moves).
+  [1b] (2026-12-07) a ``VoiceBenchResponses`` run written under an older tag: the job declared with a new tag (the same
+      job: the tag is out of the hash) names the file the run wrote, not one under the new tag that does not exist; a
+      fresh job uses its tag; two response files are refused. CAN FAIL: ``--mutant voicebench_tag_name`` (the name from
+      today's tag, as before) fails [1b] (unit only, no graph).
 
 Run from the setup root (~4 min, no GPU):
     CUDA_HOME=/usr .venv/bin/python
@@ -132,6 +136,47 @@ def child(mode: str, mutant: str | None, out: str) -> None:
             },
             fh,
         )
+
+
+def voicebench_renamed_tag(mutant: str | None) -> None:
+    """[1b] the response file of a VoiceBench run written under an older tag is the one its job names."""
+    import sisyphus.job as sjob
+    from sisyphus import global_settings as gs
+    from sisyphus import tk
+
+    from i6_experiments.users.dorian_koch.speech_llm import voicebench as vb
+
+    kw = {"venv_python_path": tk.Path("/guard/x"), "in_dir": tk.Path("/guard/vb_in"), "ref_ds": tk.Path("/guard/x"),
+          "subset": "sd-qa"}  # fmt: skip
+    saved = gs.WORK_DIR, dict(sjob.created_jobs), vb._written_name
+    if mutant == "voicebench_tag_name":
+        vb._written_name = lambda *a: None
+    try:
+        with tempfile.TemporaryDirectory(prefix="vb_tag_", dir="/tmp") as wd:
+            gs.WORK_DIR = wd
+            fresh = vb.VoiceBenchResponses(model_tag="old_tag", **kw)
+            check(Path(fresh.out_jsonl.get_path()).name == "old_tag-sd-qa-test-audio.jsonl",
+                  "[1b] VoiceBench: a fresh job names its file by its tag")  # fmt: skip
+            out = Path(fresh._sis_path(gs.JOB_OUTPUT))
+            out.mkdir(parents=True)
+            (out / "old_tag-sd-qa-test-audio.jsonl").write_text("{}\n")
+            (out / "old_tag-sd-qa-test-audio.jsonl.idx").write_text("0\n")
+            sjob.created_jobs.clear()  # a later manager load, the arm renamed
+            renamed = vb.VoiceBenchResponses(model_tag="new_tag", **kw)
+            got = renamed.out_jsonl.get_path()
+            check(renamed._sis_id() == fresh._sis_id() and Path(got).is_file(),
+                  f"[1b] VoiceBench: a renamed tag names the file the run wrote ({Path(got).name})")  # fmt: skip
+            (out / "new_tag-sd-qa-test-audio.jsonl").write_text("{}\n")
+            sjob.created_jobs.clear()
+            try:
+                vb.VoiceBenchResponses(model_tag="new_tag", **kw)
+                check(False, "[1b] VoiceBench: two response files are refused")
+            except RuntimeError:
+                check(True, "[1b] VoiceBench: two response files are refused")
+    finally:
+        gs.WORK_DIR, vb._written_name = saved[0], saved[2]
+        sjob.created_jobs.clear()
+        sjob.created_jobs.update(saved[1])
 
 
 def unit() -> None:
@@ -313,6 +358,10 @@ def main() -> int:
 
     print("[1] unit: every label-carrying class")
     unit()
+    voicebench_renamed_tag(a.mutant)
+    if a.mutant == "voicebench_tag_name":
+        print(f"\n{'FAILED: ' + str(len(FAILURES)) if FAILURES else 'all checks passed'}")
+        return 1 if FAILURES else 0
 
     print(
         "[2] real graph: the arms declared from 2026-10-13 on renamed" + (f" (MUTANT {a.mutant})" if a.mutant else "")

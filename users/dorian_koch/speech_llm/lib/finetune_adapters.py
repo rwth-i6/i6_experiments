@@ -715,7 +715,9 @@ FAST_TRAIN_PRESETS = {
 #:    trains the embeddings + depformer outright, like a full finetune);
 #:  * ``resume_data_position`` -- a preempted run continues its data stream instead of restarting it;
 #:  * ``loss_norm="weight"`` -- MoshiRAG's loss at the paper's eq. 7 denominator, like every other family;
-#:  * ``text_pad_weight_in_full_stage1`` -- Audex's replay/curriculum branch honours ``text_pad_weight``.
+#:  * ``text_pad_weight_in_full_stage1`` -- Audex's replay/curriculum branch honours ``text_pad_weight``;
+#:  * ``replay_loss_fp32`` -- Audex's replay text CE in float32, not bf16 (code review 2026-12-03, A14; no Audex arm
+#:    had launcher fixes when it was added, so no declared job moves).
 LAUNCHER_FIX_PRESETS = {
     "moshi_lib": {"ddp_static_graph": False},
     "moshi_lib_full": {},
@@ -727,6 +729,7 @@ LAUNCHER_FIX_PRESETS = {
         "fp32_master_weights": True,
         "resume_data_position": True,
         "text_pad_weight_in_full_stage1": True,
+        "replay_loss_fp32": True,
     },
     "rl_grpo": {"fp32_master_weights": True},
 }
@@ -737,6 +740,7 @@ LAUNCHER_FIX_KEYS = {
     "resume_data_position": bool,
     "loss_norm": str,
     "text_pad_weight_in_full_stage1": bool,
+    "replay_loss_fp32": bool,
     "ddp_static_graph": bool,
     "eval_fixed_batches": bool,
     "stable_softmax": bool,

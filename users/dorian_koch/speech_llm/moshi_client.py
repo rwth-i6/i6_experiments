@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .common import managed_subprocess_server, pick_free_port
+from .common import managed_subprocess_server, pick_free_port, projects_dir
 
 # Moshi streams 24 kHz mono audio split into 80 ms Opus frames.
 SAMPLE_RATE = 24_000
@@ -88,11 +88,7 @@ def moshi_server(
 
     # From-source moshi needs to run with projects/moshi as cwd; the pip-installed
     # package (python_exe set) is self-contained and runs from anywhere.
-    cwd = (
-        None
-        if python_exe is not None
-        else os.environ.get("MOSHI_SERVER_CWD", "/home/tt201262/setups/2026-01-speech-llm/projects/moshi")
-    )
+    cwd = None if python_exe is not None else os.environ.get("MOSHI_SERVER_CWD", os.path.join(projects_dir(), "moshi"))
     with managed_subprocess_server(
         cmd,
         port=port,

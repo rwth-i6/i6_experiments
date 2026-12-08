@@ -17,6 +17,14 @@ Each check drives the real code (fake model core, aiohttp test client, Opus via 
      the stereo recording has two channels of one length (out_pcm was uncapped: a long browser session grew it
      without bound and the left channel went silent after 30 min while the right ran on). --mutant out_uncapped
      (the cap removed from the real send_outs) fails 6a, 6b, 6c, 6d.
+  7. The paced loop resyncs its clock only past ``max(3 * frame, chunk + frame)`` behind: a 0.4-s-chunk core (Lychee:
+     40 ms frames, one heavy step per chunk) is not resynced after a chunk's compute (the old ``3 * frame`` = 120 ms
+     resynced on every chunk); an 80 ms core behaves as before. --mutant c2_old fails 7a.
+  8. A queued client that disconnected while waiting is skipped: ``begin_sync`` (the prompts) does not run for it
+     (``ws.closed`` does not flip without a read; the transport is checked). --mutant c7_no_transport fails 8a.
+  9. A ``.pt`` voice the core does not have is refused with a close reason before the prompts (cores that list their
+     ``nat_voices``); a page without the ``.pt`` voices preselects its first offered voice, not ``NATF0.pt``.
+     --mutant c8a_no_nat fails 9a; --mutant c8b_nat_default fails 9d.
 
 moshi_family venv, CPU, ~10 s (``PYTHONPATH=recipe/speech_llm/full_duplex:recipe``; check 5 reads NVIDIA's ``dist.tgz``
 from the HF cache)::
@@ -290,22 +298,163 @@ def check_out_cap() -> None:
         )
 
 
+class PacedCore:
+    """Records when each step starts; step ``slow_at`` takes ``slow_s`` (a chunk's compute); ends after ``n`` steps."""
+
+    def __init__(self, frame_size: int, slow_s: float, chunk_s: float | None = None, slow_at: int = 4, n: int = 14):
+        self.frame_size, self.slow_s, self.slow_at, self.n = frame_size, slow_s, slow_at, n
+        if chunk_s is not None:
+            self.chunk_s = chunk_s
+        self.t: list[float] = []
+        self.chat = None
+
+    def begin_sync(self, voice, text_prompt):
+        pass
+
+    def step_pcm(self, chunk):
+        self.t.append(time.perf_counter())
+        if len(self.t) - 1 == self.slow_at:
+            time.sleep(self.slow_s)
+        if len(self.t) >= self.n:
+            self.chat.close = True
+        return []
+
+
+def resynced(frame_size: int, slow_s: float, chunk_s: float | None = None) -> bool:
+    """Drive the real ``paced_loop``; True when the clock was reset after the slow step (the following steps are
+    one frame apart instead of back to back while the loop catches up)."""
+    core = PacedCore(frame_size, slow_s, chunk_s)
+    server = ls.LiveServer(core, idle_min=5, max_hours=1, label="x")
+    chat = core.chat = ls._Chat(server, ws=SendWS())
+    chat.writer = NullWriter()
+    chat.pending = np.full(30 * frame_size, 0.1, np.float32)
+    asyncio.run(asyncio.wait_for(chat.paced_loop(), 30))
+    gap = core.t[core.slow_at + 2] - core.t[core.slow_at + 1]  # the step after the immediate one
+    return gap > 0.5 * chat.frame_s
+
+
+def check_resync() -> None:
+    check(
+        not resynced(960, 0.3, chunk_s=0.4),
+        "7a CAN FAIL: a 0.4-s-chunk core (40 ms frames) after a 0.3 s chunk step catches up, no resync (3*frame = "
+        "120 ms resynced here)",
+    )
+    check(resynced(960, 0.6, chunk_s=0.4), "7b a stall past chunk + frame (0.6 s) still resyncs a 0.4-s-chunk core")
+    check(not resynced(1920, 0.25), "7c an 80 ms core 0.17 s behind (under 3 frames = 240 ms) catches up, as before")
+    check(resynced(1920, 0.4), "7d an 80 ms core 0.32 s behind (over 3 frames) resyncs, as before")
+
+
+class CountCore:
+    frame_size = 1920
+
+    def __init__(self):
+        self.begun = 0
+
+    def begin_sync(self, voice, text_prompt):
+        self.begun += 1
+
+    def step_pcm(self, chunk):
+        return []
+
+
+async def queued_client_left() -> int:
+    import aiohttp
+    from aiohttp import web
+
+    core = CountCore()
+    server = ls.LiveServer(core, idle_min=5, max_hours=1, label="q")
+    app = web.Application()
+    app.router.add_get("/api/chat", server.handle_chat)
+    runner = web.AppRunner(app)  # as the real server (aiohttp's TestServer cancels a handler on disconnect)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]
+    with contextlib.redirect_stdout(io.StringIO()):
+        try:
+            url = f"http://127.0.0.1:{port}/api/chat?voice_prompt=x&text_prompt=hi"
+            async with aiohttp.ClientSession() as first:
+                ws1 = await first.ws_connect(url)
+                assert (await ws1.receive()).data == b"\x00"  # the first client holds the lock
+                second = aiohttp.ClientSession()
+                await second.ws_connect(url)  # queued behind it
+                await asyncio.sleep(0.3)
+                await second.close()  # the TCP connection drops; the queued handler never reads
+                await asyncio.sleep(0.3)
+                await ws1.close()
+                for _ in range(100):
+                    if len(server.sessions) == 1 and not server.lock.locked():
+                        break
+                    await asyncio.sleep(0.05)
+                await asyncio.sleep(0.5)
+        finally:
+            await runner.cleanup()
+    return core.begun
+
+
+def check_queued_disconnect() -> None:
+    n = asyncio.run(queued_client_left())
+    check(n == 1, f"8a CAN FAIL: begin_sync ran only for the client that stayed ({n} runs, 2 pre-fix)")
+
+
+def check_pt_voice() -> None:
+    from moshi_family.live.voice_index import VoiceIndex
+
+    core = types.SimpleNamespace(frame_size=1920, voice_index=VoiceIndex(None), nat_voices=["NATF0.pt", "NATM1.pt"])
+    server = ls.LiveServer(core, idle_min=5, max_hours=1, label="x")
+    ws = FakeWS()
+    got = asyncio.run(server._resolve_voice(ws, "NATX9.pt"))
+    check(
+        got is None and b"unknown .pt voice" in (ws.closed_with or b""),
+        f"9a CAN FAIL: an unknown .pt voice is refused with a reason ({got!r}, {ws.closed_with!r})",
+    )
+    got = asyncio.run(server._resolve_voice(FakeWS(), "NATM1.pt"))
+    check(got is not None and got[0] == "NATM1.pt", "9b a .pt voice the core has is accepted")
+    core2 = types.SimpleNamespace(frame_size=1920)  # a core without a nat list (base Moshi) ignores voices
+    got = asyncio.run(ls.LiveServer(core2, idle_min=5, max_hours=1, label="x")._resolve_voice(FakeWS(), "NATX9.pt"))
+    check(got is not None and got[0] == "NATX9.pt", "9c a core without a nat list still accepts (ignores) it")
+    jre = [{"id": "a/b", "name": "A"}]
+    _tag, reps = ls._ui_extras(jre, None, pt_voices=False)
+    pre = [new for old, new, _n in reps if old.startswith("DEFAULT_VOICE_PROMPT")]
+    check(
+        pre == ['DEFAULT_VOICE_PROMPT = "jre:a/b"'],
+        f"9d CAN FAIL: a page without .pt voices preselects its first offered voice ({pre}; pre-fix: NATF0.pt)",
+    )
+    _tag, reps = ls._ui_extras(jre, None, pt_voices=True)
+    check(not [r for r in reps if r[0].startswith("DEFAULT_VOICE_PROMPT")], "9e a page with .pt voices keeps NATF0.pt")
+    _tag, reps = ls._ui_extras(jre, None, default_voice="jre:z", pt_voices=False)
+    pre = [new for old, new, _n in reps if old.startswith("DEFAULT_VOICE_PROMPT")]
+    check(pre == ['DEFAULT_VOICE_PROMPT = "jre:z"'], f"9f an explicit default voice wins ({pre})")
+
+
+MUTANTS = {  # name -> (owner, attribute, old text, new text): the real code with one fix undone
+    "out_uncapped": (ls._Chat, "send_outs", "and self.out_n < self.fed_cap:", "and True:"),
+    "c2_old": (ls._Chat, "paced_loop", "max(3 * frame_s, self.chunk_s + frame_s)", "3 * frame_s"),
+    "c7_no_transport": (ls.LiveServer, "handle_chat", "or _client_gone(request)", ""),
+    "c8a_no_nat": (ls.LiveServer, "_resolve_voice", "and voice not in nat", "and False"),
+    "c8b_nat_default": (ls, "_ui_extras", "not default_voice and not pt_voices and offered", "False"),
+}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mutant", choices=["out_uncapped"])
-    if ap.parse_args().mutant:  # the real send_outs without the output cap
-        src = textwrap.dedent(inspect.getsource(ls._Chat.send_outs))
-        old = "and self.out_n < self.fed_cap:"
+    ap.add_argument("--mutant", choices=sorted(MUTANTS))
+    if ap.parse_args().mutant:
+        owner, attr, old, new = MUTANTS[ap.parse_args().mutant]
+        src = textwrap.dedent(inspect.getsource(getattr(owner, attr)))
         assert src.count(old) == 1, old
         ns = dict(ls.__dict__)
-        exec(compile(src.replace(old, "and True:"), "<mutant>", "exec"), ns)
-        ls._Chat.send_outs = ns["send_outs"]
+        exec(compile(src.replace(old, new), "<mutant>", "exec"), ns)
+        setattr(owner, attr, ns[attr])
     check_out_cap()
     check_task_errors()
     check_fed_cap()
     check_clip_voice()
     check_session_info()
     check_temp_client()
+    check_resync()
+    check_queued_disconnect()
+    check_pt_voice()
     print("\nALL PASS" if not FAILS else f"\n{len(FAILS)} FAILED: {FAILS}")
     return 1 if FAILS else 0
 

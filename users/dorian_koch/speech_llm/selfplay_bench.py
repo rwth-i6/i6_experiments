@@ -43,9 +43,8 @@ import threading
 
 from sisyphus import Job, Task, tk
 
-from .common import json_schema_format, map_concurrent, prepend_pythonpath, vllm_gpu_mem_gb, vllm_server
+from .common import json_schema_format, map_concurrent, vllm_gpu_mem_gb, vllm_server, worker_env
 from .hashing.label_free_hash import hash_bytes, label_free_hash, values_canon
-from .podcast_ingest import _moshi_pythonpath
 from .row_filters import lexicon_digest, lexicon_hits, lexicon_patterns, norm_words
 from .selfplay_judge import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT, two_sided_transcript  # the v1 transcript builder
 
@@ -529,8 +528,7 @@ class EvalVoiceCodes(Job):
         yield Task("run", rqmt={"cpu": 4, "mem": 16, "time": 1})
 
     def run(self):
-        env = dict(os.environ)
-        env["PYTHONPATH"] = prepend_pythonpath(_moshi_pythonpath(), env.get("PYTHONPATH"))
+        env = worker_env(offline=False, pythonpath="moshi")
         cmd = [
             self.venv_python_path.get(),
             "-m",
@@ -627,9 +625,7 @@ class RlVoicePool(Job):
         path = os.path.join(self.out_work.get_path(), "spec.json")
         with open(path, "w") as f:
             json.dump(spec, f, indent=1)
-        env = dict(os.environ)
-        env["PYTHONPATH"] = prepend_pythonpath(_moshi_pythonpath(), env.get("PYTHONPATH"))
-        env.setdefault("HF_HUB_OFFLINE", "1")
+        env = worker_env(offline=True, pythonpath="moshi")
         cmd = [self.venv_python_path.get(), "-u", "-m", "moshi_family.corpora.rl_voice_pool", path]
         print("[rl-voice-pool] start: " + " ".join(cmd), flush=True)
         subprocess.run(cmd, env=env, check=True)

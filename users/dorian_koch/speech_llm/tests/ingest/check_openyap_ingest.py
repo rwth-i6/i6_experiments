@@ -25,6 +25,9 @@ Checked:
   4b. The worker writes ``progress.json`` into its cwd (the job work dir the manager reads), done == total. A resumed
      shard whose one remaining conversation fails every time passes the failure gate when that is within
      ``max_failure_frac`` of the SHARD (a gate on the resumed remainder could never pass again).
+  4c. (2026-12-07) ``progress.json`` / ``summary.json`` are written through ``_write_json_atomic`` (temp file +
+     rename): a write that dies half-way leaves the previous file whole (``--mutant direct_write`` fails); and a
+     ``part_*.tmp`` a killed run left behind contributes no file to the part written over it.
   5. DuplexChat's slicer (``podcast_slice_main``, pinned clone) on that part: the dialogue rows' ``words_a`` are track
      a's words (re-based), ``turns_json`` carries the two speaker ids. Can fail: the same check on a copy of the part
      whose ``asr_json`` channels are swapped FAILS.
@@ -34,6 +37,7 @@ moshi_family venv, CPU, ~2 min (setup root):
         recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_openyap_ingest.py'
 """
 
+import contextlib
 import glob
 from pathlib import Path
 import importlib.util
@@ -159,6 +163,33 @@ def write_archive(path, convs, order=None):
             tf.addfile(ti, io.BytesIO(data))
 
 
+def atomic_json(tmp):
+    """[4c] a JSON write that dies half-way (an unserialisable value) leaves the previous file whole; the worker's
+    progress / summary writes all go through the helper."""
+    import ast
+
+    write = OYI._write_json_atomic
+    if "--mutant" in sys.argv and sys.argv[sys.argv.index("--mutant") + 1] == "direct_write":
+
+        def write(path, obj, **kw):
+            with open(path, "w") as f:
+                json.dump(obj, f, **kw)
+
+    p = os.path.join(tmp, "atomic.json")
+    write(p, {"done": 1})
+    with contextlib.suppress(TypeError):  # the half-done write
+        write(p, {"done": 2, "bad": object()})
+    check(
+        "[4c] a half-done JSON write keeps the previous file", Path(p).read_text() == '{"done": 1}', Path(p).read_text()
+    )
+    src = Path(OYI.__file__).read_text()
+    dumps = [ast.unparse(c) for c in ast.walk(ast.parse(src)) if isinstance(c, ast.Call)
+             and ast.unparse(c.func) == "json.dump"]  # fmt: skip
+    # besides the helper only the part's episodes.json, written inside the temp part dir that is renamed whole
+    want = ["json.dump(obj, f, **dump_kw)", "json.dump(self.batch_ids, f)"]
+    check("[4c] every other JSON file of the worker goes through the helper", dumps == want, str(dumps))
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="oy_guard_", dir="/tmp")
     # conv 1: 120 s, A has ~62 s of exclusive speech (gets a reference clip), B ~53 s; conv 2: 40 s, nobody >= 60 s
@@ -280,6 +311,8 @@ def main():
         for cid, d in (("conv_one", 120.0), ("conv_two", 40.0)):
             f.write(json.dumps({"id": cid, "duration_sec": d}) + "\n")
     out_dir = os.path.join(tmp, "codes")
+    os.makedirs(os.path.join(out_dir, "parts", "part_00000.tmp"))  # a killed run's half-written part
+    Path(out_dir, "parts", "part_00000.tmp", "data-00007-of-00008.arrow").write_text("stale")
     env = dict(os.environ)
     env["PYTHONPATH"] = LIB + os.pathsep + os.path.join(ROOT, "recipe")
     env["PATH"] = f"{FFMPEG[0]}/bin:" + env.get("PATH", "")
@@ -301,6 +334,9 @@ def main():
     )  # fmt: skip
     prog = json.loads(Path(os.path.join(tmp, "progress.json")).read_text())
     check("[4b] progress.json in the worker cwd, done == total", prog["done"] == prog["total"] == 2, str(prog))
+    stale = glob.glob(os.path.join(out_dir, "parts", "*", "data-00007-of-00008.arrow"))
+    check("[4c] a killed run's part_*.tmp leaves no file in the part written over it", not stale, str(stale))
+    atomic_json(tmp)
     from datasets import load_from_disk
 
     from moshi_family.ingest.podcast_mimi_encode import part_features

@@ -618,6 +618,11 @@ def recipe_root() -> str:
     return root
 
 
+def projects_dir() -> str:
+    """The setup's ``projects/`` (the source checkouts beside ``recipe/``: ``moshi``, ``Full-Duplex-Bench``, ...)."""
+    return os.path.join(os.path.dirname(recipe_root()), "projects")
+
+
 def prepend_pythonpath(prefix: str, existing: str | None) -> str:
     """``prefix`` ahead of an ``existing`` PYTHONPATH value (None / "" = just ``prefix``). The one spelling of the idiom
     for every job that PREPENDS to the inherited PYTHONPATH (``worker_env``, the voice-code / TurnBench / MTR / Moshi
@@ -675,16 +680,12 @@ def run_worker_script(
 ) -> None:
     """Run ``python_exe script_path *args`` as a checked subprocess.
 
-    Sets ``PYTHONUNBUFFERED`` (and ``HF_HOME`` when ``with_hf_home``), then applies
+    The env is :func:`worker_env`'s (``PYTHONUNBUFFERED``, and the HF cache when ``with_hf_home``), then applies
     ``extra_env`` and finally ``env_hook(env)`` (in-place mutation, e.g. to splice in
     an FFmpeg install) before launching. Pure runtime helper; nothing here is hashed.
     """
     cmd = [str(python_exe), str(script_path), *[str(a) for a in args]]
-    env = os.environ.copy()
-    env["PYTHONUNBUFFERED"] = "1"
-    if with_hf_home:
-        env["HF_HOME"] = HF_HOME_DIR.get()
-        env["HF_HUB_CACHE"] = HF_CACHE_DIR.get()
+    env = worker_env(offline=False, pythonpath=None, hf_cache=with_hf_home)
     if extra_env:
         env.update({k: str(v) for k, v in extra_env.items()})
     if env_hook is not None:
@@ -771,11 +772,7 @@ def run_worker_script_per_gpu(
         )
         return 1
 
-    base_env = os.environ.copy()
-    base_env["PYTHONUNBUFFERED"] = "1"
-    if with_hf_home:
-        base_env["HF_HOME"] = HF_HOME_DIR.get()
-        base_env["HF_HUB_CACHE"] = HF_CACHE_DIR.get()
+    base_env = worker_env(offline=False, pythonpath=None, hf_cache=with_hf_home)
     if extra_env:
         base_env.update({k: str(v) for k, v in extra_env.items()})
     if env_hook is not None:

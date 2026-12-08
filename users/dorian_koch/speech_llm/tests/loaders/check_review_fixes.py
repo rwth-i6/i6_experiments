@@ -30,6 +30,9 @@
   t. SCLITE PRA. ``_pra_word_counts`` and ``FigureOutHowManyCorrectWordsAreBungedUp.read_report_dir`` count the last
      utterance of a ``sclite.pra`` that has no trailing blank line (before: dropped). Mutants ``pra_tail_counts``,
      ``pra_tail_report``.
+  s. TOKEN SUBSTITUTION. ``SimulateTokenSubstitution(seed=...)`` (2026-12-07): two runs with one seed write the same
+     file, and no replacement is a special label (unknown / bos / eos); ``seed=None`` hashes as before the knob (the
+     legacy unseeded path). Mutants ``subst_unseeded`` (global ``random``), ``subst_special`` (any label id).
 
 Setup venv, CPU, ~1 min (setup root or a worktree view)::
 
@@ -39,6 +42,7 @@ Setup venv, CPU, ~1 min (setup root or a worktree view)::
 
 import argparse
 import contextlib
+import gzip
 import inspect
 import io
 import json
@@ -646,6 +650,47 @@ def check_pra(mutant):
           f"t pra: read_report_dir keeps the last utterance ({sorted(report)})")  # fmt: skip
 
 
+# ---------------------------------------------------------------------------------------------------- s. token subst
+def check_token_subst(mutant):
+    from sisyphus import tk
+
+    from i6_experiments.users.dorian_koch.jobs import Text
+
+    job_cls = Text.SimulateTokenSubstitution
+    if mutant == "subst_unseeded":
+        mutate(job_cls, "run", "rng = random.Random(self.seed) if seeded else random", "rng = random")
+    if mutant == "subst_special":
+        mutate(job_cls, "run", "regular = _regular_label_ids(vocab) if seeded else None", "regular = None")
+    base = {"text_file": tk.Path("/x/text.gz"), "vocab_opts": {"vocab_file": "/x/vocab"}, "swapout_prob": (0.1, 0.2)}
+    check(job_cls.hash({**base, "seed": None}) == job_cls.hash(base) != job_cls.hash({**base, "seed": 3}),
+          "s token substitution: seed None hashes as before the knob, a seed re-hashes")  # fmt: skip
+    special = ("<s>", "</s>", "<unk>")
+    import returnn
+    from sisyphus import global_settings as gs
+
+    gs.RETURNN_ROOT = os.path.dirname(os.path.dirname(returnn.__file__))  # run() puts it on sys.path (the venv's here)
+    with tempfile.TemporaryDirectory() as td:
+        with open(td + "/vocab", "w") as fh:
+            fh.write(repr({lab: i for i, lab in enumerate([*special, *(f"w{i}" for i in range(5))])}))
+        with open(td + "/text", "w") as fh:
+            fh.write("w0 w1 w2 w3 w4\n" * 400)
+        outs = []
+        for k, seed in enumerate((7, 7, None)):
+            job = object.__new__(job_cls)  # run() alone: no job dir
+            job.text_file, job.swapout_prob, job.seed = td + "/text", (0.5, 0.9), seed
+            job.vocab_opts = {"vocab_file": td + "/vocab", "unknown_label": "<unk>", "bos_label": "<s>",
+                              "eos_label": "</s>"}  # fmt: skip
+            job.text_file_out = f"{td}/out{k}.txt.gz"
+            job.run()
+            with gzip.open(job.text_file_out, "rt") as fh:
+                outs.append(fh.read().split())
+    seeded = outs[0]
+    check(seeded == outs[1] and len(seeded) == 2000 and seeded != "w0 w1 w2 w3 w4".split() * 400,
+          "s token substitution: one seed, one output (tokens swapped)")  # fmt: skip
+    check(not set(seeded) & set(special), f"s token substitution: no special label drawn ({sorted(set(seeded))})")
+    check(len(outs[2]) == 2000, "s token substitution: seed None still runs (the legacy path)")
+
+
 MUTANTS = {
     "persona_equal": check_persona, "moshirag_shared": check_moshirag, "concat_by_row": check_concat,
     "lora_keep_config": check_lora, "cog_last": check_attention,
@@ -655,6 +700,7 @@ MUTANTS = {
     "lora_remove_first": check_lora, "chatterbox_leak": check_chatterbox, "extract_empty": check_extract_vals,
     "mixing_empty_not_at_end": check_mixing, "mixing_empty_wraps": check_mixing, "mixing_unknown_len": check_mixing,
     "pra_tail_counts": check_pra, "pra_tail_report": check_pra,
+    "subst_unseeded": check_token_subst, "subst_special": check_token_subst,
 }  # fmt: skip
 
 
@@ -663,7 +709,7 @@ def main() -> int:
     ap.add_argument("--mutant", choices=sorted(MUTANTS))
     mutant = ap.parse_args().mutant
     for fn in (check_persona, check_moshirag, check_concat, check_lora, check_attention, check_selfplay_copy,
-               check_chatterbox, check_extract_vals, check_mixing, check_pra):  # fmt: skip
+               check_chatterbox, check_extract_vals, check_mixing, check_pra, check_token_subst):  # fmt: skip
         try:
             fn(mutant)
         except Exception as e:  # a crash in one case is that case's failure

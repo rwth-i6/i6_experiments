@@ -5,7 +5,7 @@ from sisyphus import Job, Task, tk
 import os
 import sys
 import subprocess
-from .common import run_task, vllm_gpu_mem_gb, vllm_server
+from .common import run_task, vllm_gpu_mem_gb, vllm_server, worker_env
 from .lib.file_tree_store import tree_root
 from .speech_inference import SpeechInference
 from .lib.inference_harness import FDB_TASK_MAP
@@ -263,8 +263,7 @@ class FullDuplexBenchEval_Evaluation(Job):
                 "--out-json",
                 self.out_eval.get_path(),
             ]
-            env = dict(os.environ)
-            env["PYTHONUNBUFFERED"] = "1"
+            env = worker_env(offline=False, pythonpath=None)
             with open(self.out_log, "w", encoding="utf-8") as f:
                 subprocess.run(cmd, env=env, check=True, stdout=f, stderr=subprocess.STDOUT)
             return
@@ -336,8 +335,7 @@ class FDBTurnTakingRescore(Job):
             "--out-json",
             self.out_eval.get_path(),
         ]
-        env = dict(os.environ)
-        env["PYTHONUNBUFFERED"] = "1"
+        env = worker_env(offline=False, pythonpath=None)
         with open(self.out_log, "w", encoding="utf-8") as f:
             subprocess.run(cmd, env=env, check=True, stdout=f, stderr=subprocess.STDOUT)
 

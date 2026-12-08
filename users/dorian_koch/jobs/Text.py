@@ -1,6 +1,6 @@
 import collections
 import random
-from typing import Any, Dict, List, Tuple
+from typing import Any, ClassVar, Dict, List, Optional, Tuple
 from sisyphus import Job, Task, tk
 from i6_core.util import uopen
 import re
@@ -676,14 +676,26 @@ class FigureOutHowManyCorrectWordsAreBungedUp(Job):
 
 
 class SimulateTokenSubstitution(Job):
-    # ⚠ Not reproducible: the corruption draws from the unseeded global `random`,
-    # and the replacement id can be a special
-    # label (randint over the whole vocab). Left as is (no current graph use); seeding it needs a hashed seed argument
-    # or a __version bump, which re-hashes every consumer.
-    def __init__(self, text_file: tk.Path, vocab_opts: Dict[str, Any], swapout_prob: Tuple[float, float]):
+    """Replace a random share (per line, uniform in ``swapout_prob``) of each line's tokens by random vocab tokens.
+
+    :param seed: None (the default; every job before 2026-12-07 and its hash): the unseeded global ``random``, not
+        reproducible, and a replacement can be a special label (unknown / bos / eos / pad / control). An int: a
+        ``random.Random(seed)`` and regular labels only. New callers pass one.
+    """
+
+    __sis_hash_exclude__: ClassVar[dict] = {"seed": None}
+
+    def __init__(
+        self,
+        text_file: tk.Path,
+        vocab_opts: Dict[str, Any],
+        swapout_prob: Tuple[float, float],
+        seed: Optional[int] = None,
+    ):
         self.text_file = text_file
         self.vocab_opts = vocab_opts
         self.swapout_prob = swapout_prob  # (min, max) probabilities for swapping out tokens
+        self.seed = seed
         self.text_file_out = self.output_path("text_file_out.txt.gz")
 
     def tasks(self):
@@ -695,16 +707,17 @@ class SimulateTokenSubstitution(Job):
         d["__version"] = 2
         return super().hash(d)
 
-    def random_swapout(self, line: str, vocab: Vocabulary) -> str:
+    def random_swapout(self, line: str, vocab: Vocabulary, rng=random, regular: Optional[List[int]] = None) -> str:
+        """``line`` with its tokens swapped: draws from ``rng``, replacements from ``regular`` (None: any label id)."""
         words = line.strip()
         word_ids = vocab.get_seq(words)
         if not word_ids:
             print(f"No valid words to swap out in line: {line}")
             return words  # No valid words to swap out
-        prob = random.uniform(*self.swapout_prob)
+        prob = rng.uniform(*self.swapout_prob)
         for i in range(len(word_ids)):
-            if random.uniform(0, 1) < prob:  # Randomly decide to swap out
-                word_ids[i] = random.randint(0, vocab.num_labels - 1)  # Swap with a random word ID
+            if rng.uniform(0, 1) < prob:  # Randomly decide to swap out
+                word_ids[i] = rng.randint(0, vocab.num_labels - 1) if regular is None else rng.choice(regular)
         return vocab.get_seq_labels(word_ids)
 
     def run(self):
@@ -730,7 +743,19 @@ class SimulateTokenSubstitution(Job):
         print("num labels:", vocab.num_labels)
         assert vocab.num_labels == len(vocab.labels)
 
+        # a job pickled before the seed knob has no attribute: the legacy unseeded path
+        seeded = getattr(self, "seed", None) is not None
+        rng = random.Random(self.seed) if seeded else random
+        regular = _regular_label_ids(vocab) if seeded else None
         with uopen(self.text_file, "rt") as f, uopen(self.text_file_out, "wt") as out_f:
             for line in f:
                 line: str
-                out_f.write(self.random_swapout(line, vocab) + "\n")
+                out_f.write(self.random_swapout(line, vocab, rng, regular) + "\n")
+
+
+def _regular_label_ids(vocab: Vocabulary) -> List[int]:
+    """Every label id of ``vocab`` but its special ones (unknown, bos, eos, pad, control, user-defined symbols)."""
+    special = {getattr(vocab, f"{k}_label_id", None) for k in ("unknown", "bos", "eos", "pad")}
+    for k in ("control_symbol_ids", "user_defined_symbol_ids"):
+        special.update((getattr(vocab, k, None) or {}).values())
+    return [i for i in range(vocab.num_labels) if i not in special]

@@ -119,6 +119,17 @@ class VoiceBenchData(Job):
         )
 
 
+def _written_name(job: Job, suffix: str) -> str | None:
+    """The response file ending in ``suffix`` that a run of ``job`` already wrote (under any tag), else None."""
+    from sisyphus import global_settings as gs
+
+    out = job._sis_path(gs.JOB_OUTPUT)
+    names = sorted(n for n in os.listdir(out) if n.endswith(suffix)) if os.path.isdir(out) else []
+    if len(names) > 1:
+        raise RuntimeError(f"{out}: {len(names)} response files {names}, expected at most one")
+    return names[0] if names else None
+
+
 class VoiceBenchResponses(Job):
     """ASR-transcribe our model's reply wavs and assemble VoiceBench's response JSONL schema
     (`{**non_audio_fields, 'response': transcript}`), index-aligned to `out_ref`. Reuses the same
@@ -140,8 +151,10 @@ class VoiceBenchResponses(Job):
         self.model_tag = model_tag
         self.subset = subset
         self.whisper_model = whisper_model
-        # Their filename convention: {model}-{data}-{split}-{modality}.jsonl
-        self.out_jsonl = self.output_path(f"{model_tag}-{subset}-test-audio.jsonl")
+        # Their filename convention: {model}-{data}-{split}-{modality}.jsonl. The tag is out of the hash: a run written
+        # under an older tag keeps its file (a renamed tag would name a file that does not exist)
+        suffix = f"-{subset}-test-audio.jsonl"
+        self.out_jsonl = self.output_path(_written_name(self, suffix) or f"{model_tag}{suffix}")
         self.rqmt = {"gpu": 1, "cpu": 2, "mem": 8, "time": 2}
 
     @classmethod

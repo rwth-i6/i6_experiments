@@ -9,7 +9,6 @@ import math
 import os
 
 AUDEX_REPO = "nvidia/Nemotron-Labs-Audex-2B"
-HF_HUB_CACHE = "/hpcwork/p0023999/common_hf_home/hub"
 
 SOUND_PLACEHOLDER = "<sound>"
 SOUND_TOKEN = "<so_embedding>"
@@ -27,7 +26,9 @@ def resolve(subdir: str) -> str:
     """The repo subfolder in the shared hub cache (the current snapshot; downloads only missing files)."""
     from huggingface_hub import snapshot_download
 
-    root = snapshot_download(AUDEX_REPO, allow_patterns=[f"{subdir}/*"], cache_dir=HF_HUB_CACHE)
+    from ..common import HF_CACHE_DIR
+
+    root = snapshot_download(AUDEX_REPO, allow_patterns=[f"{subdir}/*"], cache_dir=HF_CACHE_DIR.get())
     return os.path.join(root, subdir)
 
 

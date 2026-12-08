@@ -31,10 +31,10 @@ import torch.nn.functional as F
 
 try:
     from . import chatterbox_fast as cf
-    from .cuda_side_worker import side_stream_worker
+    from .cuda_side_worker import side_stream_worker, submit
 except ImportError:  # run as the worker's sibling module
     import chatterbox_fast as cf
-    from cuda_side_worker import side_stream_worker
+    from cuda_side_worker import side_stream_worker, submit
 
 REPO = "ResembleAI/chatterbox"
 T3_FILES = {"v2": "t3_mtl23ls_v2.safetensors", "v3": "t3_mtl23ls_v3.safetensors"}
@@ -386,9 +386,7 @@ def synthesize(model, items: list[dict], *, slots: int = 64, s3_batch: int = 16,
         if not overlap:
             s3(batch)
             return
-        ev = torch.cuda.Event()
-        ev.record()
-        q.put((ev, batch))
+        submit(q, batch, model.t3.device)
 
     def done(i, t):
         t, n = finish_tokens(t)
@@ -399,7 +397,7 @@ def synthesize(model, items: list[dict], *, slots: int = 64, s3_batch: int = 16,
     th = None
     if overlap:
         dec.precapture()
-        th = threading.Thread(target=side_stream_worker, args=(q, s3, err), daemon=True)
+        th = threading.Thread(target=side_stream_worker, args=(q, s3, err, model.t3.device), daemon=True)
         th.start()
     try:
         dec.run([it["cond"].t3 for it in items], toks, [it["seed"] for it in items], on_done=done)

@@ -1106,6 +1106,15 @@
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_chatterbox_v2_core.py": {
   "env": "setup"
  },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_cuda_side_worker.py": {
+  "env": "setup"
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_audex_replay.py": {
+  "env": "setup"
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_no_cluster_paths.py": {
+  "env": "setup"
+ },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_speech_text_norm.py": {
   "env": "venv:speech_annotate_venv_v1"
  },

@@ -28,7 +28,7 @@ from pathlib import Path
 from sisyphus import Job, Task, tk
 
 from .lib.clip_store import is_clip_dataset, materialise_clips, open_clips, write_clips
-from .common import nested_shard, run_cmds_per_gpu, visible_gpus
+from .common import nested_shard, projects_dir, run_cmds_per_gpu, visible_gpus, worker_env
 from .lib.file_tree_store import is_tree_dataset, pack_tree
 
 from .lib.inference_harness import (
@@ -582,7 +582,7 @@ class SpeechInference(BackendInferenceMixin, Job):
         self.asr_venv_python = asr_venv_python
         if mode == "fdb":
             self.fdb_data = tk.Path(
-                "/home/tt201262/setups/2026-01-speech-llm/projects/Full-Duplex-Bench/v1_v1.5/dataset/v1.0",
+                os.path.join(projects_dir(), "Full-Duplex-Bench", "v1_v1.5", "dataset", "v1.0"),
                 hash_overwrite="FullDuplexBench-datasets",
             )
 
@@ -965,9 +965,7 @@ class SpeechInference(BackendInferenceMixin, Job):
         )
         cmd = [self.asr_venv_python.get(), asr_script, "--root_dir", str(out_root), "--task", asr_task]
         print("[asr]", " ".join(cmd), flush=True)
-        env = os.environ.copy()
-        env["PYTHONUNBUFFERED"] = "1"
-        subprocess.run(cmd, env=env, check=True)
+        subprocess.run(cmd, env=worker_env(offline=False, pythonpath=None), check=True)
 
         n = pack_tree(out_root, final_dir)
         print(f"[fdb] packed {n} files of {out_root} into {final_dir}", flush=True)

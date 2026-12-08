@@ -34,8 +34,8 @@ import subprocess
 
 from sisyphus import Job, Task, tk
 
-from .common import json_schema_format, map_concurrent, prepend_pythonpath, vllm_gpu_mem_gb, vllm_server
-from .podcast_ingest import WINDOW_SELECT_KEYS, _moshi_pythonpath, select_windows
+from .common import json_schema_format, map_concurrent, vllm_gpu_mem_gb, vllm_server, worker_env
+from .podcast_ingest import WINDOW_SELECT_KEYS, select_windows
 
 #: The paper's Minimal level, verbatim, and the opener every LLM level starts with.
 PERSONA_MINIMAL = "You enjoy having a good conversation."
@@ -673,8 +673,7 @@ class VoicePromptCodes(Job):
         yield Task("run", rqmt={"cpu": 8, "mem": 32, "time": 4})
 
     def run(self):
-        env = dict(os.environ)
-        env["PYTHONPATH"] = prepend_pythonpath(_moshi_pythonpath(), env.get("PYTHONPATH"))
+        env = worker_env(offline=False, pythonpath="moshi")
         parts_dirs = [os.path.join(d.get_path(), "parts") for d in self.episode_shard_dirs]
         cmd = [
             self.venv_python_path.get(),

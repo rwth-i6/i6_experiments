@@ -34,7 +34,7 @@ import subprocess
 
 from sisyphus import Job, Task, tk
 
-from .common import prepend_pythonpath
+from .common import worker_env
 
 #: Upstream repo + the exact commit we vendor. Pinned because the SCORER is the measurement: an
 #: unpinned clone would silently re-define the metric between two of our own runs.
@@ -138,8 +138,7 @@ class TurnBenchScore(Job):
         cmd = [self.venv_python.get(), "-m", "turnbench.score", pred]
         if self.dataset:
             cmd += ["--dataset", self.dataset]
-        env = os.environ.copy()
-        env["PYTHONPATH"] = prepend_pythonpath(repo, env.get("PYTHONPATH"))
+        env = worker_env(offline=False, pythonpath=repo)
         # rich wraps to the terminal width, and a wrapped table is unparseable. Pin it wide.
         env["COLUMNS"] = "240"
         env["TERM"] = "dumb"

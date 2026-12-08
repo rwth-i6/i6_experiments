@@ -18,24 +18,27 @@ each prompt from a table. Before the fixes both jobs crashed only AFTER every ro
   [3b] ``LLMPreprocess(gold_from_source=False)`` (the legacy question sets): a reply with ``"answer": null`` or
       ``"aliases": null`` kept the null (``json.loads("null")`` is None, so the graders crashed on ``join``). Now that
       field keeps the source row's value; a non-null LLM answer / aliases is kept as before.
+  [3c] ...and a malformed one (2026-12-07 review): a non-string / empty ``question`` or ``answer`` (a number, a list,
+      blanks) or ``aliases`` that are not a list of non-empty strings (a bare string, numbers) kept the LLM's value: a
+      number crashed the ``datasets.map`` shard merge, a bare string was later read as one alias per character. Now
+      each such field keeps the source value (both ``gold_from_source`` modes); every output column is a string.
   [1b] ``judge_errors`` counts only rows whose reasoning STARTS with the failure prefix: a graded row whose own
       reasoning mentions "LLM request/parse error" is not an error.
 
 CAN FAIL: the pre-fix code crashes in [1] and [3] (the check reports the exception); ``--mutant null`` (the old
 ``data.get("question", ...)``) fails [3], ``--mutant mention`` (the old substring count) [1], ``--mutant nullanswer`` /
-``--mutant nullaliases`` (the old ``data.get("answer", ...)`` / ``data.get("aliases", ...)``) fail [3b].
+``--mutant nullaliases`` (the old ``data.get("answer", ...)`` / ``data.get("aliases", ...)``) fail [3b],
+``--mutant nulltext`` / ``--mutant nulllist`` (the null-only checks of the [3b] fix) fail [3c].
 CPU, setup venv, ~1 min:
     CUDA_HOME=/usr .venv/bin/python
     recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_judge_replies.py
 """
 
 import contextlib
-import inspect
 import json
 import os
 import sys
 import tempfile
-import textwrap
 import types
 from pathlib import Path
 from typing import ClassVar
@@ -210,6 +213,51 @@ def preprocess_llm_gold(tmp):
     check("[3b] ...a null field keeps the source value, a non-null one the LLM's", got == want, got)
 
 
+def preprocess_malformed(tmp):
+    """[3c] a malformed question / answer / aliases in the reply keeps the source value, in both gold modes."""
+    replies = {
+        "NUMANS": '{"question": "cleaned question", "answer": 42, "aliases": ["llm alias"]}',
+        "LISTANS": '{"question": "cleaned question", "answer": ["llm answer"], "aliases": ["llm alias"]}',
+        "BLANKANS": '{"question": "cleaned question", "answer": "  ", "aliases": ["llm alias"]}',
+        "STRALI": '{"question": "cleaned question", "answer": "llm answer", "aliases": "llm alias"}',
+        "NUMALI": '{"question": "cleaned question", "answer": "llm answer", "aliases": [1, 2]}',
+        "NUMQ": '{"question": 7, "answer": "llm answer", "aliases": ["llm alias"]}',
+        "LISTQ": '{"question": ["cleaned question"], "answer": "llm answer", "aliases": ["llm alias"]}',
+    }
+    rows = [
+        {"question": f"{tag} q", "answer": f"answer {i}", "aliases": json.dumps([f"alias {i}"]), "category": "c"}
+        for i, tag in enumerate([*replies, "GOODGOLD"])
+    ]
+    Dataset.from_list(rows).save_to_disk(str(Path(tmp, "in_hf")))
+    FakeOpenAI.REPLIES = [*replies.items(), ("", GOOD_CLEAN)]
+    llm_q, llm_a, llm_al = "cleaned question", "llm answer", ["llm alias"]
+    for gold in (False, True):
+        out_hf = Path(tmp, f"out_hf_{gold}")
+        job = kb.LLMPreprocess(in_hf=tk.Path(str(Path(tmp, "in_hf"))), gold_from_source=gold)
+        job.out_hf = tk.Path(str(out_hf))
+        err = run_in(tmp, job)
+        check(f"[3c] gold_from_source={gold}: LLMPreprocess finishes on malformed fields", err is None, repr(err)[:300])
+        if err is not None:
+            continue
+        out = list(load_from_disk(str(out_hf)))
+        typed = all(isinstance(o[k], str) for o in out for k in ("question", "answer", "aliases"))
+        check(f"[3c] gold_from_source={gold}: every output column is a string", typed, out)
+        if not typed:
+            continue
+        src = {r["question"].split()[0]: (r["question"], r["answer"], json.loads(r["aliases"])) for r in rows}
+        want = {
+            tag: (
+                src[tag][0] if tag in ("NUMQ", "LISTQ") else llm_q,
+                src[tag][1] if gold or tag in ("NUMANS", "LISTANS", "BLANKANS") else llm_a,
+                src[tag][2] if gold or tag in ("STRALI", "NUMALI") else llm_al,
+            )
+            for tag in src
+        }
+        got = {tag: (o["question"], o["answer"], json.loads(o["aliases"])) for tag, o in zip(src, out)}
+        check(f"[3c] gold_from_source={gold}: each malformed field keeps the source value, the rest the LLM's",
+              got == want, {t: (got[t], want[t]) for t in got if got[t] != want[t]})  # fmt: skip
+
+
 def preprocess(tmp):
     rows = [
         {"question": {1: "LISTREPLY q", 2: "NONEREPLY q", 4: "NULLQ q"}.get(i, f"raw question {i}"),
@@ -240,30 +288,17 @@ def preprocess(tmp):
           [{k: o[k] for k in want[0]} for o in out] == want, out)  # fmt: skip
 
 
-@contextlib.contextmanager
-def _mutant_all(owner, name, old, new):
-    """``source_mutant`` for an ``old`` that occurs twice in the method: both replaced."""
-    fn = owner.__dict__[name]
-    src = textwrap.dedent(inspect.getsource(fn))
-    assert src.count(old) == 2, (name, old)
-    ns: dict = {}
-    exec(compile(src.replace(old, new), f"<mutant {name}>", "exec"), sys.modules[fn.__module__].__dict__, ns)
-    setattr(owner, name, ns[name])
-    try:
-        yield
-    finally:
-        setattr(owner, name, fn)
-
-
 def main():
-    old_null = ('data.get("question") or example["question"]', 'data.get("question", example["question"])')
-    old_answer = (
-        'example["answer"] if data.get("answer") is None else data["answer"]',
-        'data.get("answer", example["answer"])',
+    old_null = ('_reply_text(data.get("question"), example["question"])', 'data.get("question", example["question"])')
+    old_answer = ('_reply_text(data.get("answer"), example["answer"])', 'data.get("answer", example["answer"])')
+    old_aliases = ('_reply_aliases(data.get("aliases"), aliases)', 'data.get("aliases", aliases)')
+    old_text = (
+        "return value if isinstance(value, str) and value.strip() else source",
+        "return source if value is None else value",
     )
-    old_aliases = (
-        'aliases if data.get("aliases") is None else data["aliases"]',
-        'data.get("aliases", aliases)',
+    old_list = (
+        "ok = isinstance(value, list) and all(isinstance(a, str) and a.strip() for a in value)",
+        "ok = value is not None",
     )
     old_count = (
         'str(er.get("reasoning", "")).startswith(JUDGE_ERROR_PREFIX)',
@@ -271,7 +306,11 @@ def main():
     )
     with contextlib.ExitStack() as stack:
         if MUTANT == "null":
-            stack.enter_context(_mutant_all(kb.LLMPreprocess, "run", *old_null))
+            stack.enter_context(source_mutant(kb.LLMPreprocess, "run", *old_null))
+        if MUTANT == "nulltext":
+            stack.enter_context(source_mutant(kb, "_reply_text", *old_text))
+        if MUTANT == "nulllist":
+            stack.enter_context(source_mutant(kb, "_reply_aliases", *old_list))
         if MUTANT == "nullanswer":
             stack.enter_context(source_mutant(kb.LLMPreprocess, "run", *old_answer))
         if MUTANT == "nullaliases":
@@ -291,6 +330,8 @@ def _main():
             preprocess(tmp)
         with tempfile.TemporaryDirectory(prefix="preprocess_gold_") as tmp:
             preprocess_llm_gold(tmp)
+        with tempfile.TemporaryDirectory(prefix="preprocess_malformed_") as tmp:
+            preprocess_malformed(tmp)
     print(f"\n{'ALL PASS' if not FAILS else f'{len(FAILS)} FAILED: {FAILS}'}")
 
 
