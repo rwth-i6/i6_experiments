@@ -747,6 +747,8 @@ LAUNCHER_FIX_KEYS = {
     "rank_rng": bool,
     # RULE_SFT_ITEM_RNG (added by launcher_fix_hparams): each training item's draws keyed by stream position and rank
     "item_rng": str,
+    # RULE_MIX_STREAM_PER_CORPUS (added by launcher_fix_hparams, base Moshi): rank-consistent mixed-corpus row streams
+    "mix_stream": str,
 }
 
 
@@ -953,7 +955,7 @@ knowledge_probe_audio_n: {hp.get("knowledge_probe_audio_n", 0)}
             # full_ft_sharded (RULE_MOSHI_FULL_SHARDED): the full finetune's layout; a LoRA arm refuses it.
             # resume_data_position: rendered only when an arm sets it (false = restart the stream on a resume)
             ("ddp_static_graph", "eval_fixed_batches", "stable_softmax", "resume_data_position", "nonfinite_aux_check",
-             "rank_rng", "item_rng")
+             "rank_rng", "item_rng", "mix_stream")
             + (("full_ft_sharded",) if job.adapter.overlay_kind == "full" else ()),
             who="base-Moshi lib",
             rendered_elsewhere=("fp32_master_weights", "loss_norm"),

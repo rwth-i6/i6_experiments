@@ -331,6 +331,7 @@ def check_moshi() -> None:
         pack_gap_min=0.5,
         pack_gap_max=3.0,
         item_rng="per_item_rank",
+        mix_stream="shared",
         prefetch_batches_depth=0,
         max_steps=10,
         grad_accum=1,

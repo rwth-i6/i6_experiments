@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 
 from ..workers.tts.chatterbox_v2_core import CUT
@@ -53,16 +54,19 @@ def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float,
              "thinking": False, "reasoning_effort": None, "traces": [], "reasons_by_scenario": {},
              "review": {"rounds": review, "until_clean": False, "changed": 0, "unchanged": 0, "rejected": {},
                         "clean_after": {}, "never_clean": 0, "examples": []}}  # fmt: skip
+    lock = threading.Lock()  # the writer threads count into ``stats``: a read-modify-write each
 
     def review_loop(seed, obj):
         """Review rounds until one finds nothing; the last version that passed the checks is kept either way."""
         rv = stats["review"]
         for k in range(review):
-            obj, clean = _review_once(client, model, max_tokens, rv, seed, obj, writer_version)
+            obj, clean = _review_once(client, model, max_tokens, rv, seed, obj, lock, writer_version)
             if clean:
-                rv["clean_after"][k + 1] = rv["clean_after"].get(k + 1, 0) + 1
+                with lock:
+                    rv["clean_after"][k + 1] = rv["clean_after"].get(k + 1, 0) + 1
                 return obj
-        rv["never_clean"] += 1
+        with lock:
+            rv["never_clean"] += 1
         return obj
 
     def one(seed):
@@ -90,7 +94,8 @@ def write_dialogues(seeds: list[dict], url: str, model: str, temperature: float,
                                                 f"{_retry_hint(why, safe, seed)}. Write the whole conversation again, "
                                                 f"fixing that and keeping every other rule."},
                 ]  # fmt: skip
-            _note_rejection(stats, seed, why, obj)
+            with lock:
+                _note_rejection(stats, seed, why, obj)
             last = why
         return None, last
 
@@ -155,10 +160,10 @@ def _retry_hint(why: str, obj: dict, seed: dict | None = None) -> str:
     return ""
 
 
-def _review_once(client, model: str, max_tokens: int, rv: dict, seed: dict, obj: dict,
+def _review_once(client, model: str, max_tokens: int, rv: dict, seed: dict, obj: dict, lock: threading.Lock,
                  writer_version: int | None = None) -> tuple[dict, bool]:  # fmt: skip
     """One review pass (``prompt.REVIEW_TEXT``) over a kept dialogue: ``(the reviewed version if it passes the checks,
-    else obj; clean = no problem and no unsourced claim)``; counts into ``rv`` (``stats["review"]``)."""
+    else obj; clean = no problem and no unsourced claim)``; counts into ``rv`` (``stats["review"]``) under ``lock``."""
     from ..common import json_schema_format
 
     msgs = [*writer_messages(seed), {"role": "assistant", "content": json.dumps(obj, ensure_ascii=False)},
@@ -175,19 +180,22 @@ def _review_once(client, model: str, max_tokens: int, rv: dict, seed: dict, obj:
     except Exception as e:
         new, problems, why = None, [], f"error: {type(e).__name__}"
     if why is not None:
-        rv["rejected"][why] = rv["rejected"].get(why, 0) + 1
+        with lock:
+            rv["rejected"][why] = rv["rejected"].get(why, 0) + 1
         return obj, False
     same = json.dumps(new, sort_keys=True) == json.dumps(obj, sort_keys=True)
-    rv["unchanged" if same else "changed"] += 1
-    if not same and len(rv["examples"]) < 40:
-        rv["examples"].append(
-            _utf8_safe({"id": seed["id"], "claims": claims, "problems": problems, "before": obj, "after": new})
-        )
+    with lock:
+        rv["unchanged" if same else "changed"] += 1
+        if not same and len(rv["examples"]) < 40:
+            rv["examples"].append(
+                _utf8_safe({"id": seed["id"], "claims": claims, "problems": problems, "before": obj, "after": new})
+            )
     return new, not problems and not any(c.get("source") == "none" for c in claims)
 
 
 def _note_rejection(stats: dict, seed: dict, why: str, obj) -> None:
-    """Count a rejected attempt in ``stats`` (reasons, per scenario, up to 3 examples per scenario)."""
+    """Count a rejected attempt in ``stats`` (reasons, per scenario, up to 3 examples per scenario); the caller holds
+    the stats lock."""
     stats["reasons"][why] = stats["reasons"].get(why, 0) + 1
     by = stats["reasons_by_scenario"].setdefault(seed["scenario"], {})
     by[why] = by.get(why, 0) + 1
