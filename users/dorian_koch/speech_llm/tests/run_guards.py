@@ -13,6 +13,10 @@ this file) says for each guard how it runs:
 * ``args``: extra argv (e.g. ``["--graph"]``); ``graph``: loads the recipe config (at most ``MAX_GRAPH_PARALLEL`` at
   once); ``gpu``: needs a GPU (skipped unless ``--gpu``); ``gpus``: how many (default 1; skipped unless ``--gpu N`` with
   N at least that, the run's own cards are what the guard sees); ``timeout`` (s).
+* ``mutants``: the names the guard's ``--mutant <name>`` accepts (its argparse choices or ``MUTANTS`` table, copied
+  from there, not invented); ``all_mutants``: it has a ``--mutants`` mode that runs all of them itself and passes when
+  each is caught. Ignored by a normal run; ``--mutants`` runs only these: each ``--mutant <name>`` run must FAIL
+  (exit code other than 0; 2 = an argparse usage error = a stale name, reported as ``error``), else it ``survived``.
 
 A guard with several modes (unit tests in a job venv, ``--graph`` in the setup venv) has a list of such specs.
 
@@ -23,6 +27,7 @@ Run from the setup root, never for long on the login node: ``--sbatch`` submits 
     python3 .../run_guards.py --sbatch [--jobs 16]          # all CPU guards in one SLURM job, report in OUT_ROOT
     python3 .../run_guards.py --only legacy_pins awaited     # name substrings, run here (short ones only)
     python3 .../run_guards.py --report                       # the newest report
+    python3 .../run_guards.py --mutants --sbatch             # every declared mutant must make its guard fail
 
 Standard library only (the login node's python3, 3.9).
 """
@@ -118,13 +123,27 @@ def command(path: str, spec: dict, root: str):
     raise ValueError(f"{path}: unknown env {kind!r}")
 
 
+def mutant_runs(todo: list) -> list:
+    """The (path, spec) runs of the declared mutants of ``todo``'s guards: ``--mutant <name>`` must fail."""
+    runs = []
+    for path, spec in todo:
+        args = spec.get("args", [])
+        runs += [(path, dict(spec, args=[*args, "--mutant", name], must_fail=True)) for name in spec.get("mutants", [])]
+        if spec.get("all_mutants"):
+            runs.append((path, dict(spec, args=[*args, "--mutants"])))
+    return runs
+
+
 def run_one(path: str, spec: dict, root: str) -> dict:
     argv, env = command(path, spec, root)
     t0 = time.time()
     try:
         p = subprocess.run(argv, cwd=root, env=env, capture_output=True, text=True,
                            timeout=spec.get("timeout", DEFAULT_TIMEOUT), errors="replace", check=False)  # fmt: skip
-        status = "pass" if p.returncode == 0 else "fail"
+        if spec.get("must_fail"):  # a mutant: 0 = the guard did not notice it, 2 = argparse refused the name
+            status = {0: "survived", 2: "error"}.get(p.returncode, "caught")
+        else:
+            status = "pass" if p.returncode == 0 else "fail"
         tail = (p.stdout + p.stderr)[-3000:]
     except subprocess.TimeoutExpired as e:
         status = "timeout"
@@ -162,6 +181,8 @@ def run(root: str, args) -> int:
     THREADS_PER_GUARD = max(1, len(os.sched_getaffinity(0)) // args.jobs)
     manifest = load_manifest()
     todo, skipped, unlisted, missing = select(root, manifest, args.only, args.gpu)
+    if args.mutants:
+        todo = mutant_runs(todo)
     graph = [t for t in todo if t[1].get("graph")]
     rest = [t for t in todo if t not in graph]
     print(f"run_guards: {len(todo)} to run ({len(graph)} graph), {len(skipped)} GPU skipped, {len(unlisted)} unlisted, "
@@ -191,7 +212,7 @@ def run(root: str, args) -> int:
     with open(path, "w") as f:
         json.dump(report, f, indent=1)
     print_report(report, path)
-    return 0 if all(r["status"] == "pass" for r in results) and not unlisted and not missing else 1
+    return 0 if all(r["status"] in ("pass", "caught") for r in results) and not unlisted and not missing else 1
 
 
 def print_report(report: dict, path: str = "") -> None:
@@ -204,7 +225,7 @@ def print_report(report: dict, path: str = "") -> None:
     print("  " + ", ".join(f"{k} {len(v)}" for k, v in sorted(by.items())) +
           f", GPU skipped {len(report['skipped_gpu'])}, unlisted {len(report['unlisted'])}, missing "
           f"{len(report['missing'])}")  # fmt: skip
-    for k in ("fail", "timeout", "error"):
+    for k in ("fail", "survived", "timeout", "error"):
         for r in by.get(k, []):
             last = [ln for ln in r["tail"].strip().splitlines() if ln.strip()][-1:] or [""]
             print(f"  {k.upper():7s} {r['guard']} ({r['env']}, {r['seconds']:.0f}s): {last[0][:160]}")
@@ -222,6 +243,7 @@ def sbatch(root: str, args) -> int:
     os.makedirs(d, exist_ok=True)
     me = os.path.relpath(os.path.abspath(__file__), root)
     only = (" --only " + " ".join(args.only)) if args.only else ""
+    only += " --mutants" if args.mutants else ""
     script = os.path.join(d, f"guards_{stamp}.sh")
     with open(script, "w") as f:
         f.write(f"""#!/bin/bash
@@ -245,6 +267,7 @@ def main(argv=None) -> int:
     ap.add_argument("--list", action="store_true", help="the guards and how each runs")
     ap.add_argument("--report", action="store_true", help="print the newest report")
     ap.add_argument("--sbatch", action="store_true", help="submit the run as a CPU SLURM job")
+    ap.add_argument("--mutants", action="store_true", help="run only the declared mutants (each must fail)")
     ap.add_argument("--only", nargs="+", help="guards whose path contains any of these")
     ap.add_argument("--gpu", nargs="?", type=int, const=1, default=0, metavar="N",
                     help="also run gpu guards needing <= N cards (default 1; the host must have them)")  # fmt: skip

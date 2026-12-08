@@ -702,9 +702,8 @@ def main():
             try:
                 run_all(dirs)
             except AssertionError as e:
-                print(f"mutant {args.mutant}: caught ({str(e)[:160]})")
-                return
-        raise SystemExit(f"mutant {args.mutant}: NOT caught")
+                raise SystemExit(f"mutant {args.mutant}: caught ({str(e)[:160]})") from e  # nonzero: it fails
+        print(f"mutant {args.mutant}: NOT caught")
 
 
 if __name__ == "__main__":

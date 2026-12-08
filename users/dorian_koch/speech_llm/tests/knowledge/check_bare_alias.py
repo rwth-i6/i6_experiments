@@ -215,7 +215,7 @@ def main() -> int:
         check_new_behaviour(tmp)
     if MUTANT:
         print(f"{len(FAILS)} FAILED (mutant {MUTANT})" if FAILS else "NO FAILURE: the mutant was not caught")
-        return 0 if FAILS else 1
+        return 1 if FAILS else 0  # nonzero: the guard fails under the mutant
     with fake_server(), tempfile.TemporaryDirectory() as tmp:
         check_legacy_behaviour(tmp)
     print(f"{len(FAILS)} FAILED" if FAILS else "ALL PASS", flush=True)
