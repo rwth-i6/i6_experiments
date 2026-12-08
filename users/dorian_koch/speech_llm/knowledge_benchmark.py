@@ -166,6 +166,17 @@ def _reply_aliases(value, source: list):
     return value if ok else source
 
 
+def stored_aliases(value: list[str] | str, *, bare_as_list: bool = True) -> list[str] | str:
+    """The alias list of a stored ``aliases`` value (a list, or its JSON string). Older ``LLMPreprocess`` sets store
+    one alias as a bare JSON string (``'"Peter Cook and Dudley Moore"'``): it becomes a one-element list, not its
+    characters. ``bare_as_list=False`` is the legacy behaviour (``legacy_pins``): the bare string itself, which
+    ``", ".join`` then spells out."""
+    aliases = value if isinstance(value, list) else json.loads(value)
+    if isinstance(aliases, str) and bare_as_list:
+        return [aliases]
+    return aliases
+
+
 class LLMPreprocess(Job):
     """Clean raw dataset questions for speech synthesis via LLM."""
 
@@ -927,9 +938,14 @@ def bench_out_prefix(grader: str, n: int | None, asr: str | None = None) -> str:
 class LLMGrading(Job):
     """Grade ASR transcriptions using an LLM judge."""
 
-    def __init__(self, *, in_json: tk.Path, llm_name: str = "google/gemma-4-31B-it"):
+    #: bare_alias_as_list=False: a bare-string alias reaches the judge prompt as its characters (``stored_aliases``).
+    #: The jobs submitted before the fix keep False, their hash and rows (``llm_grading``, ``legacy_pins``).
+    __sis_hash_exclude__: ClassVar[dict] = {"bare_alias_as_list": False}
+
+    def __init__(self, *, in_json: tk.Path, llm_name: str = "google/gemma-4-31B-it", bare_alias_as_list: bool = True):
         self.in_json = in_json
         self.llm_name = llm_name
+        self.bare_alias_as_list = bare_alias_as_list
         self.out_eval = self.output_path("eval_results.jsonl")
         self.out_summary = self.output_path("summary.json")
         # Grading prompts are short (worst ~4.1k tokens), so we serve the judge with a small
@@ -1005,7 +1021,7 @@ class LLMGrading(Job):
 
             def grade_fn(r):
                 client = OpenAI(api_key="EMPTY", base_url=llm_url)
-                aliases = r["aliases"] if isinstance(r["aliases"], list) else json.loads(r["aliases"])
+                aliases = stored_aliases(r["aliases"], bare_as_list=getattr(self, "bare_alias_as_list", False))
                 prompt = GRADING_PROMPT_TEMPLATE.format(
                     question=r["question"],
                     answer=r["answer"],
@@ -1131,9 +1147,17 @@ def _question_set(dataset_name: str, split: str, llm_name: str, max_examples: in
     return data
 
 
+def llm_grading(in_json: tk.Path, llm_name: str = "google/gemma-4-31B-it") -> LLMGrading:
+    """The ``LLMGrading`` of ``in_json``: a job submitted before the bare-alias fix keeps its prompt (hash and rows),
+    every new one passes a bare alias as one alias."""
+    from .hashing.legacy_pins import pinned_or_default
+
+    return pinned_or_default(LLMGrading, "bare_alias_as_list", False, in_json=in_json, llm_name=llm_name)
+
+
 def _grade(prefix: str, in_json: tk.Path, llm_name: str) -> LLMGrading:
     """Grade a transcription with ``llm_name``; registers ``<prefix>/eval_results`` and ``<prefix>/summary``."""
-    grading = LLMGrading(in_json=in_json, llm_name=llm_name)
+    grading = llm_grading(in_json, llm_name)
     tk.register_output(f"{prefix}/eval_results", grading.out_eval)
     tk.register_output(f"{prefix}/summary", grading.out_summary)
     return grading

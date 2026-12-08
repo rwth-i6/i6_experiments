@@ -58,10 +58,15 @@ LEAD, TAIL, MIN_AFTER_Q = 2.0, 1.5, 3.0
 CONDITIONS = ("K_text", "K_audio", "S_text", "S_audio")
 #: ``AudioJudgeAgreement(judge_version=...)``: tries per knowledge / self-play call, a new self-play seed per retry
 #: (as ``SelfPlayJudgeV2``; with one seed an unparsable reply repeats), ``summarize(counts=...)``. 1: the job built
-#: before 2026-12-07 (``legacy_pins``); 2: the reference graders' tries, reseeded, counted.
+#: before 2026-12-07 (``legacy_pins``); 2: the reference graders' tries, reseeded, counted; 3: as 2, and a bare-string
+#: alias is one alias in the prompt, not its characters (``kb.stored_aliases``). v3 compares with the reference grades
+#: of pinned ``LLMGrading`` jobs, which saw those characters: only bare rows differ (1 of 1000 in the n=1000 set).
 JUDGE_VERSIONS = {
-    1: {"know_tries": 3, "sp_tries": 3, "reseed": False, "counts": False},
-    2: {"know_tries": kb.JUDGE_MAX_ATTEMPTS, "sp_tries": sb.SPJ2_ATTEMPTS, "reseed": True, "counts": True},
+    1: {"know_tries": 3, "sp_tries": 3, "reseed": False, "counts": False, "bare_alias_as_list": False},
+    2: {"know_tries": kb.JUDGE_MAX_ATTEMPTS, "sp_tries": sb.SPJ2_ATTEMPTS, "reseed": True, "counts": True,
+        "bare_alias_as_list": False},
+    3: {"know_tries": kb.JUDGE_MAX_ATTEMPTS, "sp_tries": sb.SPJ2_ATTEMPTS, "reseed": True, "counts": True,
+        "bare_alias_as_list": True},
 }
 
 AUDIO_RESPONSE = (
@@ -177,7 +182,7 @@ class AudioJudgeAgreement(Job):
         judge_model: str = NEMOTRON_OMNI,
         n_knowledge: int = 300,
         seed: int = 20261019,
-        judge_version: int = 2,
+        judge_version: int = 3,
     ):
         """:param judge_version: retries and summary counts, ``JUDGE_VERSIONS`` (1: the finished job, pinned)."""
         assert judge_version in JUDGE_VERSIONS, judge_version
@@ -282,9 +287,10 @@ class AudioJudgeAgreement(Job):
             with open(v["grades"].get_path()) as fh:
                 e = [json.loads(line) for line in fh]
             d = wav / "know" / hashlib.md5(tag.encode()).hexdigest()[:12]
+            bare_as_list = JUDGE_VERSIONS[getattr(self, "judge_version", 1)]["bare_alias_as_list"]
             for i in self.know_indices():
                 assert t[i]["question"] == e[i]["question"] and int(t[i]["index"]) == i, (tag, i)
-                aliases = t[i]["aliases"] if isinstance(t[i]["aliases"], list) else json.loads(t[i]["aliases"])
+                aliases = kb.stored_aliases(t[i]["aliases"], bare_as_list=bare_as_list)
                 base = {
                     "pop": "know",
                     "tag": tag,

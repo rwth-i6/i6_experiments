@@ -1560,6 +1560,9 @@
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_judge_replies.py": {
   "env": "setup"
  },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_bare_alias.py": {
+  "env": "setup"
+ },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_analysis_tools_import.py": {
   "env": "setup"
  },

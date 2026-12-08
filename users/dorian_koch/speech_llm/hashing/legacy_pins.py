@@ -381,8 +381,83 @@ LEGACY_PINS = {
     ),
     ("AudioJudgeAgreement", "judge_version", 1): (
         "self-play retries reuse the failed call's seed, 3 tries per call, no scenario counts in the summary; a new "
-        "job reseeds each retry, retries as often as the reference graders and states the counts (v2, the default)",
+        "job reseeds each retry, retries as often as the reference graders and states the counts (v2), and passes a "
+        "bare-string alias as one alias (v3, the default)",
         frozenset({"1icrfp25PS3n"}),
+    ),
+    ("AudioJudgeAgreement", "judge_version", 2): (
+        "as v1 on the prompts: a bare-string alias reaches the judge as its characters; a new job passes it as one "
+        "alias (v3, the default). No job was built at v2",
+        frozenset(),
+    ),
+    ("LLMGrading", "bare_alias_as_list", False): (
+        "a stored alias that is one bare JSON string reaches the judge prompt as its characters ('Also acceptable: P, "
+        "e, t, e, r, ...'); a new job passes it as a one-element alias list (the default). Pinned: the jobs submitted "
+        "before the fix (finished or queued)",
+        frozenset(
+            """
+            0DbLGG8w7ymJ 0FlWYAjV6HxU 0HUJKWfUijzI 0XWfdUa9RJ5b 0aJXFZMHEIAZ 0peB7pNpElzA 11vfWOUJKTNi 1CZBjLv7wEks
+            1VQm5VNE2fd2 1Wsq7QaVJkTz 1a3e55RQOntK 1ekAjMnn6lSf 1xQ1jNWprqOM 1zjbjyVBUJZk 22LpyPHe68yf 24ijo8WwcTWh
+            2CLhWgCJoGkH 2HgzmH1JBIiB 2NhdimgFiwcK 2tepqJ1nO8SC 353JyoCNEe9i 35dbgDosyXNs 3CcyhmNppgmD 3IioLurz8v2q
+            3K2QWwt5Ft7O 3Lk84zz66o4K 3XH49HgIbuZn 3YZLTth8s7i6 3cx4dhQm1kBY 3hbDoVicIcIX 3wFgCDEaCDcE 3xaXDTw6ZCNF
+            40ZLacJxJjGi 4c3hAIk9ywNK 4leKO5vg7mJL 50IGcOz3l97Y 598nGYHpt3MN 5ApsUyQPdgz5 5BaWO43hGwxv 5NEbLNnBVnv5
+            5TBzyTbAIBuH 5dyk7xfL23Vi 5rXBjwRtseHT 6rk7FAmVqtuF 6v8WUNDCrMez 7CBDMAnwJVYg 7HU1kS1pC9vL 7O7S73W84P5L
+            7h7GzYu5AIJN 7l36WaJDYeZ6 7nmcUFPh9QK0 86SEFLuGbQty 8DxmN6TvmOA3 8V1clxyyYDNj 8Y0MuD6o7zSM 8nAjLG2cWfaX
+            8xmU1abmV35L 8zgTN8kmpQke 9GDq2BNOaxiz 9Zqm0gjCNQbV 9iIUkxhRvHBI 9iKQizuDc3Ym 9vcuuXVPHisL A5pqyiARihXI
+            ASaABCBzA5Fj ASjCRd9bJlvU AZAMNFFkPX9X AZPLkdnVpIJV AbpW3YmoSdLg AcWsk7AFTS9X BGHCwJFbnazt BVYshg7ufbNR
+            BVikIq10ICj8 BaMxgYo7qYGZ Bg40CNyG8jYy BmPTVg5PzTz7 Bo8ci7xs9L0b BqXDxhxvV3lf BvjK2CjTwiVh C9cbodHGmXnb
+            CA2n6Wc1R0gN CDYZtlzjeAHm CDuUNIlmapya CJD8IU2t781l ClbqIhqEPMtu CweHoBcZrxz9 D0JyKmGfjujd D7LzoGQyXtSf
+            D8evog2XaVc0 DAurrG6MvLZ6 DG1QrDf4VJ15 DGCQ1D2Uh3wN DMivsXI99C1b Dcl3H9bGO9q6 DguxpvYMgVLO DhFydwuNzdmN
+            DzK3KMZ1KvMx E6CgUruQWbMQ EAp4I32UgFyB EHO7cCC62hNo EKA6feFldVJA EMQi9ZBFULwd EfQN8ubizXaW Ei7BtShnf0lY
+            EioN76g1KhEo EpzmAxWPpF1g EuDrGHIS7hNE FODt7oddazNU FRusAxI3wy5T FSId2rDeTgjL FVnBHj7CJO9k FdoBw2E4wBzT
+            Fi3018P8WAEQ FiPvI4P8OLw6 FwExXjQ20sN1 Ghd1pA4g7wBf GhqYHqDXVWKe H7aDPMsOt6wc H9ZHEqWFGnAS H9vZNjRSag3t
+            HHHLcrazYALR HJrZPji4jXPe HTNmOjgvxXte HUVz2VgYaKUQ Hesid8ih8GEu HhhXLkVYVzbS HjRzEa0hAyMj HtEIRpPXCt0b
+            I4TFi5XlL7rr IAEv7uuvXZty IB3ws80waEPe ICZ4HZ3qgNbn ISPLWytKr3az IXjOv8rT4rFO IZCilKsT5tAq Ico543iLLyTd
+            IqaBxZhV43eR Ix2HwRWbfPqM J44Dt3NVgYOp JB2MU3DLi02q JCAJhtgRpeEz JHs5ChDfDMZ7 JIC9xwM82luR JORp34GO6Sqr
+            JOfnZcYqiMid JyCeVwnfJaIv K4pyYIEFY1sB K8aSqVbQQfJb KV64DJpzSqQO KlzOba4xnXue L50A4VdmcrBV LD4zlYCLZESE
+            LLwH3Ggl18Pi LNs6VgzERO61 LSc4NWT3mRqW LTxhniuHLeLp LftcHmsgwgo0 LojbsfRLZ9RH Lt2rbuPFVSf2 M7XYd4cRssG3
+            MCRQ8IIAGjlX MWYRSsWm7py3 N3nUedjWxTvu NJVO2ynEeJ8D NNCmL2dC8ofG NSbEhypWAptr NUQNcmfZqp8v NWIlhE2gjw7C
+            NiYtWv5cUGdW NozWBC7YJ7bc O4vZZFJmxJuc O5tgL9i0KBBb OCC1OxPqidCw OLKPtGwjrTDm OTbgkm6CEtiG OhMC7fh2oY3q
+            Okldw2jA2QOh OmuTeT86JZDm P4AU0LSQof9t P8EFOdJRNAun P9mGmtEE6gu5 PA8UwoamlHcZ PBjyyC4rKCR5 PDeyppMxDQFc
+            PI9X2ZgeLvEP PRsBYYOoFMIq PjY7OcnN81qj PqQG1jxfXoeu PrFIN36lmO3E PwFsw1luPUzT QEyX95Y2KRlE QH0AIyiwsrFF
+            QJleWkQ46Y7W QNcvbyd99V9W QPKgM155dchB QS3sObMa1ZV8 QTnHDjh1Yr2I QducyI3cSr4d QjzaUf2mTdVS QwBuyWwmdvvX
+            QwlYGCrilaw2 R5wOBzXaWzCa RJ7ldKKusbDA RNOzBUrYznvA RRtxmqlljr36 RYsdxHcwqxqc RhDHcih6S0x5 S35FWEXEyuai
+            S9Io2cmo1j0t SKivuRYju9Kz SdNwxXjVXdT7 Se2vJhDHdgz1 SeDgQMJB40Xu ShBH8Tz1flxe SlKHwVXSZKFU SpZxeTrmcGPf
+            SuzR3bFq0syI SvPDfEWJzu3N SxQaLVtE4yH2 T0Iv67yzBH14 T7Yq20PMOYOc T9flTNXUTuzC THVsV1EnyG5J TL2YdSl9R2YT
+            TaWhr9REhUg7 Tp0uUb3fw2UU U1B8lE940p1A U1yXmwdJK5dx U6OPE3FdAhqb U7iHqCa0jO0R UEZ8imzt3SOG UOcXR4ox8LR5
+            UQvJ8VHvhUX1 UVSEZBfDwqyN UW1QUrkF7zSI Udh0kfGi36pE UeyrWIOaPU4d UopdjLPNyQty UqsPYjQLMu2H Uu7I40JR3tkr
+            VCtSca6GAwAn VKpoW1yK40Tk VcHDBp1M2R37 Vd2cYJ8QlNOd VhaiHbrzFy6h VlGhY6ifyJ3h VtAW5UTJUJoJ VteinLkzjZkm
+            W25YMCCS3q9Z W44ldGrwoOnB WG7YlVHAPcPf WV3IyiKc45cA Waj30lNqTxY6 WpFOWKVTumoa WzkpThgrIomM X3Elf4RhMhji
+            X7eC8Wiy6WMw XEEO6XGJpjt1 XEZ2vV0ce0ih XLBQUL1cijqQ XfnsD6JoURbJ XkH3qf0080Mk XuJlweQpUKQU Y2EtyE0hNXbp
+            Y2Fx6U4f2IR4 Y3RtuFyOKvMW YC8YFNLE43Tw YCU3MjeuLkfD YNV1YJToCMoE YY9wzZlzc8yQ YZ92jMrZ5wHf Yfhj7vduxKhd
+            YyuBcXGiDtyZ Z5moCVQ0UK5w Z6PZaYM5qOUd Z8IuhXWM6p51 ZOMF3f7vJWHk ZQ2iKUJSFZp9 ZTc1NAa0ZrPC ZV52tZhp4sKZ
+            ZVMtU7k5v3uL ZYe7wZAgzG8I ZdaRdVNObDkG ZhxiEOKMaNM3 ZjpPZ6mVwaTs ZzqfOR5NJipq aRJTpRFbcole aYj5jlmBC88V
+            aZXuFr7KLuiZ aZtMZn2w7Ddu akVZYf2D1aA8 akw7NMbl7wpF ap1lVgoVlkI0 b4KZdYbKQCRI bCirdu8mD7zt bDGobtBHDHN1
+            bYGMFag9qhrL bfwHHvVxuDuS bj392cp4hEsO bnFX2810n3I7 c2UWmB91zF9d c7GxNsrTPENJ cDG6oPDuWVlN cPcVCnQObWgF
+            cWqYTn3rrO1J cWv7GrjOjF1P cp0gHakp5ShM cu0hA5Yoda76 cyVzfGPoQNly dA2IVBAxUKfd dB615uT7FHVr dJfxE1PrBVni
+            dRxAa8k5jHf3 dTZLqCakuJhi dXtGlKqK5HfX dad19o2ANwru dfGimwdomTDb dpNcfeWIUkQA dtGJSFgieCC0 eAOlQIna0O63
+            eNwLQrZjf75q eVhQjo1wUS8V eYPUGrKF7NxR eaCaGuXjVA4c eiIUvX6lOqtM esWRXRcOHxdU fLzoxeZQ8OLF fVrKwNnFDNYr
+            fXFZa8GKIwWc fY5xWscjkJI1 faZixVqhSWU8 fjxdozqGpXo4 gPcgnebx4Pqz gPdOh7nw3ucW gbnFrynm9udO giWtkDKZA5mU
+            goL7TznqXTdD h9YwXJycLThm hCb9ghr0Ru1z hEO0KyZ8WKyg hNtvB800Lfxi hQ4SgZjItk21 hU44VR9jW9KF heP6R1LT7pJn
+            hpvdjaNSqKDz hrerUoymNfaw i4Rp0B6fQAIb i6Mc9QPJBPbG ibZeLTGZoXnP id2duUrOhBf1 ilka5iaDj2Yu inwfggxXAbOR
+            j12d52x61ovi j1bntiacdNSy j72ARXlJKw3Z jRaALUDqe3UT jT7Umvwz8XDZ jiZhhLPq2PRr jrBBYdZf9gww jzMnXiho9hK4
+            k81xMdgqxs7i k93mIvYOSN9V kCLVuCpcvtLe kGDrR5wwqIEv kI9D3Pk0KrSw kNnk5iaRV3D2 kVIbcatebSPP kiO44D412YSX
+            kqy2RGIok4oi l4NhpWmFzi70 l7yatxGf3pBT lIQmdQez9NUV lJSLV0sV8XZl lUdVNAxzqrxV la2GLWkDlfYf m4ZiNOeIxofF
+            m6SHcyHNhKQF m6bhGb7pFQRm mCTAZDNgwbcv mGOdJADF0YWc mMQnoeRruxst mP9rMI93M2jJ mY4XDzYByf2s mqyldexDOsyi
+            mx4amnjeyvk6 mxtuSHFc8NZi nLWbdlqW3Bgh nUGkQ499f7SW npKBeLR0E5nl o7SfpyNobtKR oFBzV4OA0PFQ oHuPzU9wkFpy
+            oufD58vMrmJo pBvgQBN3fckW pOMV7Lwkrlrn pRQ7OYtCjkWc pVav1XTcQDOG pZmmVG0OuJM6 pby2lFxBsR63 pcgBN0JhIVVW
+            q112lohjekiX qFnGtSAvjleU qKHZE5IeaaT2 qLDZ55Tq3pyt qLZenrSEvtim qPzmrkzo7L4x qWFhkRjzEnZH qcCsACXZIICZ
+            qmRaJvdpGnua qyFA2ZmOibla r7yDeaGmZCDh rOPjWW41mrW7 rQscahN1TUMP rXxFQFKTU70o raOrJGLfUHUZ s3CebPV2EVIO
+            s8aLpdfdvaPF sCmcpZQLz2NJ sG6bUsuLN1UA sGs1OES9RURb sJwzyw3nXWzg sc1vff3P7HB0 t2ubFtukzeuL tL7GcFtW0Ong
+            tQX6PpyRlSpF tnkrebr2frC3 u1ZmIJV7wGdW u2BfXQyewrLa uNAqnuI9ULOv uX7ru3dbOwdv uZyTMXYifNwG um9FPqmtgoKA
+            umr94rtU373Z uv1hsyva2It7 uxhIR7yaSlEn v4e3HivsHnlz v6rHw3fMhKrR vL6u2Nwqhjfe vMOCFf9b04uc vjRR6VtUmBFG
+            vuJ7bPqru27G wEKHNOUybyhR wFxs4YgY1pcn wJi9oQRcacUD wNzOYflbTbWd wZYAqVGc5t8f wdG0oyxnOOH0 wdqL4d68FUB7
+            wj9eJLfa6XJo wjR9vLBFYPBM ww4uvpGTGJB9 wzRBpROtBjBK x2CXPY9Bdeck xJ0eyyJK48GS xRCvOqCRPhvd xSaXxx3zEcwL
+            xVYRslHL9hhq xX1uKZcxJGag xn5Fwjae8She y64Eem1KoBxZ yARONdvuFynR yGBYfIeagT34 yHIvLlP387PD yLGT0A21Mbbe
+            ySg1HJJkOU2X yZe2mjWgIgxi yZoYFEnk5qH5 ycd9KiqDqwob yppyBURpwg0W yuHZaBu9zg08 yy9mkkNZrDhP z0bHCpuSx7jb
+            z5JwI2CplCiU zITyE0Q9gVWK zRflSFESpQqT zX4KeMZnq93w zmtUVnEaEc03 znZCutFYvEGC zvkiCXufLs6Y zz8caon2GWbT
+            """.split()
+        ),
     ),
 }
 

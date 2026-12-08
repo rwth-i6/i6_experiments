@@ -30,7 +30,12 @@ from sisyphus.loader import config_manager  # noqa: E402
 
 config_manager.load_configs(["recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"])
 from i6_experiments.users.dorian_koch.speech_llm.hashing import legacy_pins as lp  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.audio_judge import AudioJudgeAgreement  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.knowledge_benchmark import LLMPreprocess  # noqa: E402
+
+#: ``--mutant no_v2_pin``: the pins as before AudioJudgeAgreement v2 was pinned (the [3] checks must then fail)
+if "--mutant" in sys.argv:
+    lp.LEGACY_PINS = {k: v for k, v in lp.LEGACY_PINS.items() if k != ("AudioJudgeAgreement", "judge_version", 2)}
 
 FAILURES = []
 
@@ -55,6 +60,18 @@ bad = LLMPreprocess(in_hf=probe, gold_from_source=False)
 good = LLMPreprocess(in_hf=probe)
 check(len(lp.violations([bad])) == 1, "LLMPreprocess(gold_from_source=False) on a new input is flagged")
 check(not lp.violations([good]), "the same job with the default is not")
+
+print("[3] CAN FAIL: a new AudioJudgeAgreement at a pinned judge version")
+node = tk.Path("/dev/null/_legacy_pin_probe_judge")
+judge_kw = {
+    "knowledge": {"t": {"replies": node, "transcription": node, "grades": node}},
+    "selfplay": {},
+    "question_audio": node,
+    "venv_python_path": node,
+}
+for version, flagged in ((1, True), (2, True), (3, False)):
+    n = len(lp.violations([AudioJudgeAgreement(judge_version=version, **judge_kw)]))
+    check(n == int(flagged), f"AudioJudgeAgreement(judge_version={version}) is {'' if flagged else 'not '}flagged")
 
 print("\nFAILURES: " + ("; ".join(FAILURES) if FAILURES else "none"))
 sys.exit(1 if FAILURES else 0)
