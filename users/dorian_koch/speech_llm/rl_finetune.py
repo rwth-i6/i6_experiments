@@ -14,7 +14,7 @@ lora.safetensors``), so an RL-tuned model evaluates through the unchanged
 
 from __future__ import annotations
 
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 import dataclasses
 from pathlib import Path
 from sisyphus import Job, Task, tk
@@ -364,13 +364,16 @@ def _rl_render_shim(job: "RLFinetune", _batch_size: int, _max_steps: int) -> str
     return _render_rl_config(job)
 
 
+if TYPE_CHECKING:  # go-to-definition target of launcher_module (run as a subprocess, never imported)
+    from moshi_family.rl.launcher import main as rl_launcher_main  # noqa: F401
+
 # The launcher_module + pythonpath_package are all ``launch_training`` reads off the adapter; the config is
 # rendered by the job itself (no arrow sizing).
 RL_LIB_ADAPTER = FinetuneAdapter(
     name="rl_grpo",
     batch_size=1,
     render_config=_rl_render_shim,
-    launcher_module="moshi_family.rl.launcher",
+    launcher_module="moshi_family.rl.launcher",  # entry: main
     pythonpath_package="moshi_family",
 )
 

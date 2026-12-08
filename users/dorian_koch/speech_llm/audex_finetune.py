@@ -11,7 +11,7 @@ The Audex-2B checkpoint is snapshot-downloaded lazily by ``AudexDuplexLM.from_pr
 node (HF cache on hpcwork), so no separate download job is needed.
 """
 
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 import json
 
 from sisyphus import Job, Task
@@ -87,11 +87,15 @@ def _audex_render_shim(job: "AudexDuplexFinetune", _batch_size: int, _max_steps:
     return _render_audex_config(job)
 
 
+if TYPE_CHECKING:  # go-to-definition target of launcher_module (run as a subprocess, never imported)
+    from moshi_family.audex.finetune_launcher import main as audex_launcher_main  # noqa: F401
+
+
 AUDEX_STAGE0_ADAPTER = FinetuneAdapter(
     name="audex_stage0",
     batch_size=1,
     render_config=_audex_render_shim,
-    launcher_module="moshi_family.audex.finetune_launcher",
+    launcher_module="moshi_family.audex.finetune_launcher",  # entry: main
     pythonpath_package="moshi_family",
 )
 

@@ -328,6 +328,9 @@
   "env": "setup",
   "graph": true
  },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_launcher_entries.py": {
+  "env": "setup"
+ },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_launcher_config_reads.py": {
   "env": "setup"
  },

@@ -14,6 +14,16 @@ from typing import TYPE_CHECKING, Callable
 if TYPE_CHECKING:
     from ..finetune import SpeechFinetune
 
+    # go-to-definition targets of each adapter's launcher_module (run as ``python -m``, never imported);
+    # check_launcher_entries.py ties them to the strings
+    from i6_experiments.users.dorian_koch.speech_llm.legacy_fork.moshi_finetune_launcher import (  # noqa: F401
+        main as legacy_moshi_main,
+    )
+    from moshi_family.haru.finetune_launcher import main as haru_main  # noqa: F401
+    from moshi_family.moshi_finetune_launcher import main as moshi_main  # noqa: F401
+    from moshi_family.moshirag_finetune_launcher import main as moshirag_main  # noqa: F401
+    from moshi_family.personaplex.finetune_launcher import main as personaplex_main  # noqa: F401
+
 
 # --------------------------------------------------------------------------- #
 # Adapter: everything architecture-specific, bundled as data.
@@ -183,7 +193,7 @@ MOSHI_ADAPTER = FinetuneAdapter(
     base_model="kyutai/moshiko-pytorch-bf16",
     weights_name="lora.safetensors",
     render_config=partial(_render_moshi_finetune_config, hf_repo_id="kyutai/moshiko-pytorch-bf16"),
-    launcher_module="i6_experiments.users.dorian_koch.speech_llm.legacy_fork.moshi_finetune_launcher",
+    launcher_module="i6_experiments.users.dorian_koch.speech_llm.legacy_fork.moshi_finetune_launcher",  # entry: main
     pythonpath_package="moshi_finetune",
 )
 
@@ -199,7 +209,7 @@ PERSONAPLEX_LIB_ADAPTER = FinetuneAdapter(
     base_model="nvidia/personaplex-7b-v1",
     weights_name="trained_heads.safetensors",
     render_config=partial(_render_personaplex_config, hf_repo_id="nvidia/personaplex-7b-v1"),
-    launcher_module="moshi_family.personaplex.finetune_launcher",
+    launcher_module="moshi_family.personaplex.finetune_launcher",  # entry: main
     pythonpath_package="moshi_family",
 )
 
@@ -795,7 +805,7 @@ PERSONAPLEX_LIB_LORA_ADAPTER = FinetuneAdapter(
     base_model="nvidia/personaplex-7b-v1",
     weights_name="lora.safetensors",
     render_config=partial(_render_personaplex_lora_config, hf_repo_id="nvidia/personaplex-7b-v1"),
-    launcher_module="moshi_family.personaplex.finetune_launcher",
+    launcher_module="moshi_family.personaplex.finetune_launcher",  # entry: main
     pythonpath_package="moshi_family",
 )
 
@@ -812,7 +822,7 @@ PERSONAPLEX_LIB_FULL_ADAPTER = FinetuneAdapter(
     base_model="nvidia/personaplex-7b-v1",
     weights_name="model.safetensors",
     render_config=partial(_render_personaplex_lora_config, hf_repo_id="nvidia/personaplex-7b-v1", train_scope="full"),
-    launcher_module="moshi_family.personaplex.finetune_launcher",
+    launcher_module="moshi_family.personaplex.finetune_launcher",  # entry: main
     pythonpath_package="moshi_family",
 )
 
@@ -988,7 +998,7 @@ MOSHI_LIB_ADAPTER = FinetuneAdapter(
     base_model="kyutai/moshiko-pytorch-bf16",
     weights_name="lora.safetensors",
     render_config=partial(_render_moshi_lib_config, hf_repo_id="kyutai/moshiko-pytorch-bf16"),
-    launcher_module="moshi_family.moshi_finetune_launcher",
+    launcher_module="moshi_family.moshi_finetune_launcher",  # entry: main
     pythonpath_package="moshi_family",
 )
 
@@ -1007,7 +1017,7 @@ MOSHI_LIB_FULL_ADAPTER = FinetuneAdapter(
     base_model="kyutai/moshiko-pytorch-bf16",
     weights_name="model.safetensors",
     render_config=partial(_render_moshi_lib_config, hf_repo_id="kyutai/moshiko-pytorch-bf16"),
-    launcher_module="moshi_family.moshi_finetune_launcher",
+    launcher_module="moshi_family.moshi_finetune_launcher",  # entry: main
     pythonpath_package="moshi_family",
 )
 
@@ -1064,7 +1074,7 @@ MOSHIRAG_LIB_ADAPTER = FinetuneAdapter(
     base_model="kyutai/moshika-rag-pytorch-bf16",
     weights_name="lora.safetensors",
     render_config=partial(_render_moshirag_lib_config, hf_repo_id="kyutai/moshika-rag-pytorch-bf16"),
-    launcher_module="moshi_family.moshirag_finetune_launcher",
+    launcher_module="moshi_family.moshirag_finetune_launcher",  # entry: main
     pythonpath_package="moshi_family",
 )
 
@@ -1201,7 +1211,7 @@ HARU_LIB_ADAPTER = FinetuneAdapter(
     base_model="higurashi-ai/Haru-4B",
     weights_name="lora.safetensors",
     render_config=partial(_render_haru_lib_config, hf_repo_id="higurashi-ai/Haru-4B"),
-    launcher_module="moshi_family.haru.finetune_launcher",
+    launcher_module="moshi_family.haru.finetune_launcher",  # entry: main
     pythonpath_package="moshi_family",
 )
 
