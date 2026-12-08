@@ -77,33 +77,32 @@ def build_items(rows, langs=MCIF_LANGS, *, prompted: bool, limit_per_task: int =
     return items
 
 
-def _text_trace():
-    """``moshi_family/text_trace.py`` (stdlib only) loaded by path: importing the ``moshi_family`` package pulls in
-    the model stack, and this runs as a mini_task in the manager's environment."""
+def _load_by_path(name: str, path: str):
+    """A stdlib-only module loaded from ``path`` without importing its package (the ``moshi_family`` package pulls in
+    the model stack, and this runs as a mini_task in the manager's environment). Registered in ``sys.modules`` first:
+    ``@dataclass`` looks its module up there."""
     import importlib.util
+    import sys
 
-    from .common import moshi_family_lib_parent
-
-    spec = importlib.util.spec_from_file_location(
-        "_mcif_text_trace", os.path.join(moshi_family_lib_parent(), "moshi_family", "text_trace.py")
-    )
+    spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
     spec.loader.exec_module(mod)
     return mod
+
+
+def _text_trace():
+    """``moshi_family/text_trace.py`` loaded by path (:func:`_load_by_path`)."""
+    from .common import moshi_family_lib_parent
+
+    return _load_by_path("_mcif_text_trace", os.path.join(moshi_family_lib_parent(), "moshi_family", "text_trace.py"))
 
 
 def _iwslt_tasks():
-    """``iwslt/tasks.py`` (stdlib only, ``full_duplex/``) loaded by path, like :func:`_text_trace`."""
-    import importlib.util
-
+    """``iwslt/tasks.py`` (``full_duplex/``) loaded by path (:func:`_load_by_path`)."""
     from .common import moshi_family_lib_parent
 
-    spec = importlib.util.spec_from_file_location(
-        "_mcif_iwslt_tasks", os.path.join(moshi_family_lib_parent(), "iwslt/tasks.py")
-    )
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return _load_by_path("_mcif_iwslt_tasks", os.path.join(moshi_family_lib_parent(), "iwslt/tasks.py"))
 
 
 def canonical_hyp(item: dict, hyp: str, source: str) -> str:

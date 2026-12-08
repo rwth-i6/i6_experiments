@@ -205,7 +205,7 @@ class _FakeDataset:
         _captured["path"] = path
 
 
-_marker = "#: Base seed"
+_marker = "class ClipWriter(Protocol):"  # the writers after write_clips need torch / torchaudio: not exec'd
 if "class ClipSpool:" not in _bench_src or _marker not in _bench_src:
     failures.append("could not locate ClipSpool/write_clips in the worker source")
 else:
