@@ -207,7 +207,7 @@ def run_step(core, batch, **kw):
 
 
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
-from _guardlib import raises, source_mutant  # noqa: E402
+from _guardlib import patched, raises, source_mutant  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm.lib import finetune_adapters as FA  # noqa: E402
 from moshi_family.training import salad_teacher as ST  # noqa: E402
@@ -397,7 +397,7 @@ finally:
     for m, s in saved:
         m.scaling = s
 ck(leaked, "can fail: a LoRA-off context that does not restore is caught")
-with source_mutant(ST.SaladDistill, "teacher", "@torch.no_grad()\n", ""):
+with patched(ST.SaladDistill, "teacher", inspect.unwrap(vars(ST.SaladDistill)["teacher"])):  # no @torch.no_grad()
     st_m = distill.before(codes, mask, metas)
 ck(any(t.requires_grad for t in st_m["teacher"]), "can fail: a teacher forward without no_grad is caught")
 # the KL's LoRA gradient == that of the cross-entropy -sum q_T log p_S with q_T a constant (teacher gets no gradient);

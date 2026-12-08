@@ -8,8 +8,9 @@ from __future__ import annotations
 import contextlib
 import inspect
 import os
-import sys
+import re
 import textwrap
+import types
 
 #: What a guard's "this must be refused" check accepts unless it names the type: the refusals the recipe code raises.
 REFUSALS = (ValueError, AssertionError, RuntimeError)
@@ -49,17 +50,52 @@ def patched(obj, name, value):
 
 @contextlib.contextmanager
 def source_mutant(owner, name, old, new):
-    """``owner.name`` recompiled from its own source with ``old`` (exactly once) replaced by ``new``, restored after."""
-    fn = owner.__dict__[name]
-    src = textwrap.dedent(inspect.getsource(fn))
-    assert src.count(old) == 1, (name, old)
+    """The function ``owner.name`` runs its own source with ``old`` (exactly once, in the body) replaced by ``new``
+    inside the block, restored after.
+
+    The mutant replaces the function's code object in place, so every reference to the function runs it: a caller
+    that did ``from m import f``, a dict holding ``f``, a decorator's wrapper. (Rebinding ``owner.name`` reached only
+    callers that look the name up on ``owner``.) Methods, staticmethods, classmethods and ``functools.wraps``
+    decorators are unwrapped to the function; a decorator line itself is not mutable here, use ``patched``.
+
+    :param owner: the module or class whose ``__dict__`` holds ``name``"""
+    fn = _plain_function(owner.__dict__[name])
+    raw = inspect.getsource(fn)
+    src = textwrap.dedent(raw)  # ``old`` and ``new`` are written against the dedented source
+    start = re.search(rf"^[ \t]*(async\s+)?def\s+{fn.__name__}\b", src, re.M).start()  # decorators dropped
+    assert src.count(old) == 1 and src[start:].count(old) == 1, f"{name}: {old!r} is not in its body exactly once"
+
+    # compile it at its own indentation (multi-line strings unchanged) where it was defined: the same free variables
+    # (closure cells) and, for a method, inside a class of the same name (``super()``, ``__private`` mangling)
+    pad = raw[: len(raw.split("\n")[0]) - len(src.split("\n")[0])]
+    code = textwrap.indent(src[start:].replace(old, new), pad)
+    ind = " " * (len(code) - len(code.lstrip()))
+    free = [v for v in fn.__code__.co_freevars if v != "__class__"]
+    if not ind:  # a module-level function
+        scope = [code]
+    elif isinstance(owner, type):
+        cls = "__" + owner.__name__.lstrip("_")  # mangles as the real class, which it must not shadow
+        scope = ["def _scope():", *(f" {v} = None" for v in free), f" class {cls}:", code, f" return vars({cls})"]
+    else:
+        scope = ["def _scope():", *(f"{ind}{v} = None" for v in free), code, f"{ind}return locals()"]
     ns: dict = {}
-    exec(compile(src.replace(old, new), f"<mutant {name}>", "exec"), sys.modules[fn.__module__].__dict__, ns)
-    setattr(owner, name, ns[name])
+    exec(compile("\n".join(scope), f"<mutant {name}>", "exec"), fn.__globals__, ns)
+    mutant = ns[fn.__name__] if not ind else ns["_scope"]()[fn.__name__]
+    assert mutant.__code__.co_freevars == fn.__code__.co_freevars, f"{name}: the mutant changes the closure variables"
+
+    saved = fn.__code__, fn.__defaults__, fn.__kwdefaults__
+    fn.__code__, fn.__defaults__, fn.__kwdefaults__ = mutant.__code__, mutant.__defaults__, mutant.__kwdefaults__
     try:
         yield
     finally:
-        setattr(owner, name, fn)
+        fn.__code__, fn.__defaults__, fn.__kwdefaults__ = saved
+
+
+def _plain_function(obj):
+    """The plain function behind a staticmethod, classmethod or ``functools.wraps`` decorator (``torch.no_grad``)."""
+    fn = inspect.unwrap(getattr(obj, "__func__", obj))
+    assert isinstance(fn, types.FunctionType), f"source_mutant mutates functions, not {type(fn).__name__}"
+    return fn
 
 
 def expect_fail(fn, text):

@@ -1,9 +1,11 @@
 """``_guardlib`` fails when it should: each helper is run against the case it exists to catch (nothing raised, the
-wrong message, a mutant that is not applied, an attribute left patched after an exception).
+wrong message, a mutant that is not applied or misses a caller that imported the function by name, an attribute
+left patched after an exception).
 
     CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_guardlib.py
 """
 
+import functools
 import os
 import sys
 import tempfile
@@ -122,6 +124,69 @@ check(
     "source_mutant: an `old` that occurs twice is refused",
 )
 check(Calc().total(5, 3) == 8, "source_mutant: a refused mutant leaves the class untouched")
+
+# a mutant must reach every name bound to the function, not only ``owner.name``: a caller that imported it by name
+# and a table holding it kept the original under the old rebinding, so a guard's mutant could never fail
+with tempfile.TemporaryDirectory() as tmp:
+    with open(os.path.join(tmp, "guardlib_lib.py"), "w") as f:
+        f.write("def answer():\n    return 'original'\n")
+    with open(os.path.join(tmp, "guardlib_user.py"), "w") as f:
+        f.write("from guardlib_lib import answer\nTABLE = {'a': answer}\n\n\ndef call():\n    return answer()\n")
+    sys.path.insert(0, tmp)
+    import guardlib_lib  # noqa: E402
+    import guardlib_user  # noqa: E402
+
+    sys.path.remove(tmp)
+    with source_mutant(guardlib_lib, "answer", "'original'", "'mutant'"):
+        inside = guardlib_user.call(), guardlib_user.TABLE["a"]()
+    check(inside == ("mutant", "mutant"), f"source_mutant: reaches a `from m import f` caller and a table ({inside})")
+    check(guardlib_user.call() == "original", "source_mutant: the importer's function is restored")
+
+
+def suffixed(f):
+    @functools.wraps(f)
+    def wrapper(*a):
+        return f(*a) + "!"
+
+    return wrapper
+
+
+class Child(Base):
+    @suffixed
+    def f(self):
+        return "child of " + super().f()
+
+    def kind(self):
+        return Child.__name__
+
+
+def make_scaled(k):
+    def scaled(x):
+        return x * k
+
+    return scaled
+
+
+with source_mutant(Child, "f", '"child of "', '"mutant of "'):
+    inside = Child().f()
+check(
+    inside == "mutant of base!" and Child().f() == "child of base!",
+    f"source_mutant: a decorated method with super() ({inside})",
+)
+with source_mutant(Child, "kind", "Child.__name__", "Child.__name__ + '?'"):
+    inside = Child().kind()
+check(inside == "Child?", f"source_mutant: a method naming its own class reaches the real class ({inside})")
+closures = types.SimpleNamespace(scaled=make_scaled(3))
+with source_mutant(closures, "scaled", "x * k", "x * k + 1"):
+    inside = closures.scaled(2)
+check(inside == 7 and closures.scaled(2) == 6, f"source_mutant: a closure keeps its cells ({inside})")
+with source_mutant(Base, "s", '"static"', '"mutant"'):
+    inside = Base.s()
+check(inside == "mutant" and isinstance(vars(Base)["s"], staticmethod), "source_mutant: a staticmethod")
+check(
+    fails(lambda: source_mutant(Child, "f", "@suffixed", "").__enter__()),
+    "source_mutant: a decorator line is refused (use patched)",
+)
 
 
 # ---- expect_fail
