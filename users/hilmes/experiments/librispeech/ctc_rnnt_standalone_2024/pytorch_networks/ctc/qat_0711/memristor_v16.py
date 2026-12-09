@@ -147,7 +147,9 @@ class ConformerPositionwiseFeedForwardQuant(nn.Module):
                 self.linear_ff.weight.data = self.linear_ff.prune_for_memristor_init(
                     self.linear_ff.weight.data, training=False
                 )
-        mem_lin = TiledMemristorLinear(
+        from .memristor_v16_per_channel import tiled_memristor_linear_cls  # per-channel ranges (2026-09-17)
+        # mem_lin = TiledMemristorLinear(
+        mem_lin = tiled_memristor_linear_cls(self.linear_ff.weight_quant_method)(
             in_features=self.linear_ff.in_features,
             out_features=self.linear_ff.out_features,
             weight_precision=self.linear_ff.weight_bit_prec if not self.linear_ff.weight_bit_prec == 1.5 else 2,
@@ -171,7 +173,8 @@ class ConformerPositionwiseFeedForwardQuant(nn.Module):
                 self.linear_out.weight.data = self.linear_out.prune_for_memristor_init(
                     self.linear_out.weight.data, training=False
                 )
-        mem_lin = TiledMemristorLinear(
+        # mem_lin = TiledMemristorLinear(
+        mem_lin = tiled_memristor_linear_cls(self.linear_out.weight_quant_method)(
             in_features=self.linear_out.in_features,
             out_features=self.linear_out.out_features,
             weight_precision=self.linear_out.weight_bit_prec if not self.linear_out.weight_bit_prec == 1.5 else 2,
@@ -402,7 +405,9 @@ class ConformerConvolutionQuant(nn.Module):
                 self.pointwise_conv1.weight.data = self.pointwise_conv1.prune_for_memristor_init(
                     self.pointwise_conv1.weight.data, training=False
                 )
-        mem_lin = TiledMemristorLinear(
+        from .memristor_v16_per_channel import tiled_memristor_linear_cls  # per-channel ranges (2026-09-17)
+        # mem_lin = TiledMemristorLinear(
+        mem_lin = tiled_memristor_linear_cls(self.pointwise_conv1.weight_quant_method)(
             in_features=self.pointwise_conv1.in_features,
             out_features=self.pointwise_conv1.out_features,
             weight_precision=self.pointwise_conv1.weight_bit_prec
@@ -450,7 +455,8 @@ class ConformerConvolutionQuant(nn.Module):
                 self.pointwise_conv2.weight.data = self.pointwise_conv2.prune_for_memristor_init(
                     self.pointwise_conv2.weight.data, training=False
                 )
-        mem_lin = TiledMemristorLinear(
+        # mem_lin = TiledMemristorLinear(
+        mem_lin = tiled_memristor_linear_cls(self.pointwise_conv2.weight_quant_method)(
             in_features=self.pointwise_conv2.in_features,
             out_features=self.pointwise_conv2.out_features,
             weight_precision=self.pointwise_conv2.weight_bit_prec
@@ -808,6 +814,9 @@ class Model(torch.nn.Module):
         self.specaug_start_epoch = self.train_config.specauc_start_epoch
         self.converter_hardware_settings = self.train_config.converter_hardware_settings
         # No particular weight init!
+        for name, module in self.named_modules():  # per-matrix pruning criteria look up their statistics by this name
+            if isinstance(module, LinearQuant):
+                module.pruning_key = name
 
     def forward(
         self,
@@ -873,7 +882,9 @@ class Model(torch.nn.Module):
                     self.lin_out[-1].weight.data = self.lin_out[-1].prune_for_memristor_init(
                         self.lin_out[-1].weight.data, training=False
                     )
-            mem_lin = TiledMemristorLinear(
+            from .memristor_v16_per_channel import tiled_memristor_linear_cls  # per-channel ranges (2026-09-17)
+            # mem_lin = TiledMemristorLinear(
+            mem_lin = tiled_memristor_linear_cls(self.lin_out[-1].weight_quant_method)(
                 in_features=self.lin_out[-1].in_features,
                 out_features=self.lin_out[-1].out_features * 2,
                 weight_precision=self.lin_out[-1].weight_bit_prec if not self.lin_out[-1].weight_bit_prec == 1.5 else 2,

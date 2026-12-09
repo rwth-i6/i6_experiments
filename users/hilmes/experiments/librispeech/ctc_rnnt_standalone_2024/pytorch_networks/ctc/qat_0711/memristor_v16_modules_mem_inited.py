@@ -208,7 +208,9 @@ class QuantizedMultiheadAttention(nn.Module):
             from synaptogen_ml.memristor_modules.linear import TiledMemristorLinear
 
         # projection matrices
-        self.qkv_proj = TiledMemristorLinear(
+        from .memristor_v16_per_channel import tiled_memristor_linear_cls  # per-channel ranges (2026-09-17)
+        # self.qkv_proj = TiledMemristorLinear(
+        self.qkv_proj = tiled_memristor_linear_cls(cfg.weight_quant_method)(
             in_features=self.embed_dim,
             out_features=3 * self.embed_dim,
             weight_precision=cfg.bit_prec_W_i if not cfg.bit_prec_W_i == 1.5 else 2,
@@ -240,7 +242,8 @@ class QuantizedMultiheadAttention(nn.Module):
             moving_avrg=cfg.moving_average,
         )
 
-        self.out_proj = TiledMemristorLinear(
+        # self.out_proj = TiledMemristorLinear(
+        self.out_proj = tiled_memristor_linear_cls(cfg.weight_quant_method)(
             in_features=self.embed_dim,
             out_features=self.embed_dim,
             weight_precision=cfg.bit_prec_W_o if not cfg.bit_prec_W_o == 1.5 else 2,
@@ -268,7 +271,8 @@ class QuantizedMultiheadAttention(nn.Module):
         if self.learnable_pos_emb:
             self.rel_pos_embeddings = nn.parameter.Parameter(torch.empty(self.rel_pos_clip * 2 + 1, self.pos_emb_dim))
         if cfg.with_linear_pos:
-            self.linear_pos = TiledMemristorLinear(
+            # self.linear_pos = TiledMemristorLinear(
+            self.linear_pos = tiled_memristor_linear_cls(cfg.weight_quant_method)(
                 in_features=self.pos_emb_dim,
                 out_features=self.embed_dim if cfg.separate_pos_emb_per_head else self.embed_dim_per_head,
                 weight_precision=cfg.bit_prec_learn_emb if not cfg.bit_prec_learn_emb == 1.5 else 2,

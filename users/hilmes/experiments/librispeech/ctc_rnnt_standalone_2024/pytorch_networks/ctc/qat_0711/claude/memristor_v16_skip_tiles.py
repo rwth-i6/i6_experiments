@@ -1,0 +1,16 @@
+"""Conversion variant of ..memristor_v16: empty crossbars are marked as not programmed (granularity "tile").
+
+Same model and state-dict keys, distinct module name (= hash carrier). Use as recog_network_module of
+run_memristor_cycle_eval (the prior keeps the plain module); see claude/skip_empty_readout.py.
+"""
+from ..memristor_v16 import *  # noqa: F401,F403
+from ..memristor_v16 import Model as _BaseModel
+from .skip_empty_readout import mark_empty_arrays
+
+
+class Model(_BaseModel):
+    def prep_quant(self):
+        self.skip_empty_counts = {}
+        with mark_empty_arrays("tile", self.skip_empty_counts):
+            super().prep_quant()
+        print(f"skip_empty (tile): {self.skip_empty_counts}")

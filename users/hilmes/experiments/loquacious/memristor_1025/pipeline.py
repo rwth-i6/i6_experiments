@@ -331,8 +331,13 @@ def search_multi(
     workers = max(1, min(num_search_workers, n_lm))
     # forward dominates; add a conservative per-combination search budget on top of a base.
     per_search_h = 1.0
-    time_rqmt = 24 + math.ceil(n_lm / workers) * n_prior * per_search_h
-    mem_rqmt = 16
+    # time_rqmt = 24 + math.ceil(n_lm / workers) * n_prior * per_search_h  # = 29 h; TIMEOUTs on gpu_11gb 2026-08-30
+    time_rqmt = max(48, 24 + math.ceil(n_lm / workers) * n_prior * per_search_h)
+    # mem_rqmt = 16  # measured MaxRSS 17-34 GB -> Slurm packed 3 jobs per 62 GB node
+    # mem_rqmt = 32  # rqmt only, no rehash
+    # 2026-09-08: 764-job audit -- real cgroup peak 7-14 GB (RSS-sum double-counts workers),
+    # 0 OOMs, packing showed no Search-RTF slowdown; 24 GB allows 2 jobs / 62 GB node. Monitored.
+    mem_rqmt = 24  # rqmt only, no rehash
 
     wers = {}
     search_jobs = []

@@ -60,7 +60,9 @@ class ConformerPositionwiseFeedForwardQuant(nn.Module):
         except ModuleNotFoundError:
             from synaptogen_ml.memristor_modules.linear import TiledMemristorLinear
 
-        self.linear_ff = TiledMemristorLinear(
+        from .memristor_v16_per_channel import tiled_memristor_linear_cls  # per-channel ranges (2026-09-17)
+        # self.linear_ff = TiledMemristorLinear(
+        self.linear_ff = tiled_memristor_linear_cls(cfg.weight_quant_method)(
             in_features=cfg.input_dim,
             out_features=cfg.hidden_dim,
             weight_precision=cfg.weight_bit_prec if not cfg.weight_bit_prec == 1.5 else 2,
@@ -70,7 +72,8 @@ class ConformerPositionwiseFeedForwardQuant(nn.Module):
         )
 
         self.activation = cfg.activation
-        self.linear_out = TiledMemristorLinear(
+        # self.linear_out = TiledMemristorLinear(
+        self.linear_out = tiled_memristor_linear_cls(cfg.weight_quant_method)(
             in_features=cfg.hidden_dim,
             out_features=cfg.input_dim,
             weight_precision=cfg.weight_bit_prec if not cfg.weight_bit_prec == 1.5 else 2,
@@ -186,7 +189,9 @@ class ConformerConvolutionQuant(nn.Module):
 
         self.model_cfg = model_cfg
 
-        self.pointwise_conv1 = TiledMemristorLinear(
+        from .memristor_v16_per_channel import tiled_memristor_linear_cls  # per-channel ranges (2026-09-17)
+        # self.pointwise_conv1 = TiledMemristorLinear(
+        self.pointwise_conv1 = tiled_memristor_linear_cls(model_cfg.weight_quant_method)(
             in_features=model_cfg.channels,
             out_features=2 * model_cfg.channels,
             weight_precision=model_cfg.weight_bit_prec if not model_cfg.weight_bit_prec == 1.5 else 2,
@@ -216,7 +221,8 @@ class ConformerConvolutionQuant(nn.Module):
             moving_avrg=model_cfg.moving_average,
         )
 
-        self.pointwise_conv2 = TiledMemristorLinear(
+        # self.pointwise_conv2 = TiledMemristorLinear(
+        self.pointwise_conv2 = tiled_memristor_linear_cls(model_cfg.weight_quant_method)(
             in_features=model_cfg.channels,
             out_features=model_cfg.channels,
             weight_precision=model_cfg.weight_bit_prec if not model_cfg.weight_bit_prec == 1.5 else 2,
@@ -536,7 +542,9 @@ class Model(torch.nn.Module):
             except ModuleNotFoundError:
                 from synaptogen_ml.memristor_modules.linear import TiledMemristorLinear
 
-            self.lin_out = TiledMemristorLinear(
+            from .memristor_v16_per_channel import tiled_memristor_linear_cls  # per-channel ranges (2026-09-17)
+            # self.lin_out = TiledMemristorLinear(
+            self.lin_out = tiled_memristor_linear_cls(self.train_config.weight_quant_method)(
                 in_features=self.train_config.conformer_size,
                 out_features=self.train_config.label_target_size + 1,
                 weight_precision=self.train_config.weight_bit_prec if not self.train_config.weight_bit_prec == 1.5 else 2,

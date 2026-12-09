@@ -112,6 +112,11 @@ def forward_init_hook(run_ctx, **kwargs):
         raise NotImplementedError
         run_ctx.engine._model.prep_dequant()  # TODO: needs fix
     run_ctx.engine._model.to(device=run_ctx.device)
+    # reverted 2026-10-04: >2 torch threads next to librasr -> ~40% segfaults at search start (batch_study)
+    # if str(run_ctx.device) == "cpu":  # settings.py caps OMP/MKL at 2 threads; use all allocated cores
+    #     import os
+    #     torch.set_num_threads(int(os.environ.get("SLURM_CPUS_PER_TASK", len(os.sched_getaffinity(0)))))
+    #     print(f"torch threads: {torch.get_num_threads()}")
 
 
 def forward_finish_hook(run_ctx, **kwargs):

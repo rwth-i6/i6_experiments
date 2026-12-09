@@ -2,7 +2,8 @@
 v14 adds weight sparsity / pruning
 """
 
-from dataclasses import dataclass, field
+# from dataclasses import dataclass, field
+from dataclasses import dataclass, field, InitVar, asdict
 
 import torch
 from torch import nn
@@ -56,7 +57,52 @@ class PercentilePruningConfig:
         return weight * (weight.abs() >= cutoff).to(weight.dtype)
 
 
-WeightPruningConfig = Union[ThresholdPruningConfig, PercentilePruningConfig]
+@dataclass
+class TilePruningConfig:
+    """Structured pruning: zero whole ``tile_size`` x ``tile_size`` tiles of the [out, in] weight.
+    2026-10-20: copied verbatim from memristor_v16_cfg so per-tile models can load the structured pruning rows.
+
+    Tiles are ranked per matrix by their L2 norm and the lowest ``tile_fraction`` of them are
+    dropped, so every bit-slice crossbar of a dropped tile disappears from the mapping (the
+    energy report counts them as inactive arrays). The mask is recomputed every step on the
+    continuous weight (``prune_before_quant`` kept for symmetry with the other configs; only
+    True is meaningful). Weights whose dims are no multiple of ``tile_size`` (depthwise conv)
+    are left untouched; pointwise convs [out, in, 1] are treated as [out, in].
+    """
+    start_epoch: int
+    tile_fraction: float
+    prune_before_quant: bool
+    tile_size: int = 128
+
+    def tile_mask(self, weight: torch.Tensor) -> Optional[torch.Tensor]:
+        """[out, in] keep-mask (1 = keep), or None if the weight is not tileable / nothing dropped."""
+        if weight.dim() < 2:
+            return None
+        w2 = weight.reshape(weight.shape[0], -1)
+        out_f, in_f, ts = w2.shape[0], w2.shape[1], self.tile_size
+        if out_f % ts or in_f % ts:
+            return None
+        nr, nc = out_f // ts, in_f // ts
+        num_drop = int(round(self.tile_fraction * nr * nc))
+        if num_drop <= 0:
+            return None
+        norms = w2.detach().float().reshape(nr, ts, nc, ts).pow(2).sum(dim=(1, 3))  # [nr, nc]
+        cutoff = torch.kthvalue(norms.flatten(), num_drop).values
+        keep = (norms > cutoff).to(weight.dtype)  # ties at the cutoff are dropped as well
+        return keep[:, None, :, None].expand(nr, ts, nc, ts).reshape(out_f, in_f)
+
+    def apply(self, weight: torch.Tensor, training: bool) -> torch.Tensor:
+        from returnn.torch.context import get_run_ctx
+        if training and get_run_ctx().epoch < self.start_epoch:
+            return weight
+        mask = self.tile_mask(weight)
+        if mask is None:
+            return weight
+        return (weight.reshape(weight.shape[0], -1) * mask).reshape(weight.shape)
+
+
+# WeightPruningConfig = Union[ThresholdPruningConfig, PercentilePruningConfig]
+WeightPruningConfig = Union[ThresholdPruningConfig, PercentilePruningConfig, TilePruningConfig]
 
 
 # A weight precision spec for a single matrix: a scalar (uniform precision, legacy behavior),
@@ -234,6 +280,10 @@ def split_conv_spec(
 def _apply_noise_per_tile(noise_config, weight: torch.Tensor, weight_quantizer) -> torch.Tensor:
     """Apply a weight noise config tile-by-tile for a TiledWeightQuantizer (duck-typed via
     ``is_tiled`` to avoid a circular import of the modules file)."""
+    if isinstance(noise_config, GaussianWeightNoiseConfig) and getattr(weight_quantizer, "_exact_tiling", False):
+        return _apply_gauss_noise_packed(noise_config, weight, weight_quantizer)
+    # PERFORMANCE: v16 tile loop kept as fallback for ragged grids and bit-flip noise; it costs ~25x the
+    # quantization per step, vectorize it too if such a training becomes slow (2026-09-30)
     out = weight.clone()
     for r, c, row_sl, col_sl, prec in weight_quantizer.sub_matrix_precision.iter_tiles():
         assert float(prec).is_integer(), (
@@ -243,6 +293,26 @@ def _apply_noise_per_tile(noise_config, weight: torch.Tensor, weight_quantizer) 
         tile_quantizer = weight_quantizer.get_tile_quantizer(r, c)
         out[row_sl, col_sl] = noise_config._apply_single(weight[row_sl, col_sl], tile_quantizer, int(prec))
     return out
+
+
+def _apply_gauss_noise_packed(noise_config, weight: torch.Tensor, weight_quantizer) -> torch.Tensor:
+    """Vectorized GaussianWeightNoiseConfig for exactly tiled matrices (2026-09-30). ``_apply_single`` adds
+    one N(2 * (-zp), sqrt(2) * dev * 2^i) draw per bit slice i < n - 1 (in units of the tile scale); the sum
+    of these independent Gaussians is drawn here at once: N((n - 1) * 2 * (-zp), sqrt(2) * dev * sqrt(sum 4^i)),
+    per tile with its own scale / zero point / bit width n."""
+    smp = weight_quantizer.sub_matrix_precision
+    num_rows, num_cols, ts = smp.num_row_tiles, smp.num_col_tiles, smp.tile_size
+    precs = [p for row in smp.grid for p in row]
+    assert all(float(p).is_integer() for p in precs), f"weight noise requires integer tile precisions ({smp.name})"
+    scales, zps = weight_quantizer.packed_scales_zps()
+    scales = scales.to(torch.float32)
+    n = torch.tensor([float(int(p)) for p in precs], device=weight.device)
+    var_units = (4.0 ** (n - 1) - 1.0) / 3.0  # sum_{i < n-1} 4^i
+    std = (2**0.5 * noise_config.dev) * var_units.sqrt() * scales  # [num_tiles]
+    mean = (n - 1) * 2 * (-zps).to(torch.float32) * scales
+    flat = weight.reshape(num_rows, ts, num_cols, ts).permute(0, 2, 1, 3).reshape(num_rows * num_cols, ts * ts)
+    noisy = flat + torch.normal(mean=mean[:, None].expand_as(flat), std=std[:, None].expand_as(flat))
+    return noisy.reshape(num_rows, num_cols, ts, ts).permute(0, 2, 1, 3).reshape(smp.out_features, smp.in_features)
 
 
 @dataclass
@@ -260,13 +330,20 @@ class GaussianWeightNoiseConfig:
         return self._apply_single(weight, weight_quantizer, weight_bit_prec)
 
     def _apply_single(self, weight: torch.Tensor, weight_quantizer, weight_bit_prec: int) -> torch.Tensor:
-        for i in range(weight_bit_prec - 1):
-            mean = 2 * (-weight_quantizer.zero_point).expand(weight.shape).to(weight.device).to(torch.float32)
-            std = (torch.tensor(self.dev) * (2 ** i)).expand(weight.shape).to(weight.device).to(torch.float32)
-            std = 2**0.5 * std
-            noise = torch.normal(mean=mean, std=std).to(weight.device) * weight_quantizer.scale
-            weight = weight + noise
-        return weight
+        # per-bit loop until 2026-09-30 (one draw + a CPU->GPU copy per bit slice); the sum of the independent
+        # Gaussians is drawn at once below: N((n-1) * 2 * (-zp), sqrt(2) * dev * sqrt(sum_{i<n-1} 4^i)) * scale
+        # for i in range(weight_bit_prec - 1):
+        #     mean = 2 * (-weight_quantizer.zero_point).expand(weight.shape).to(weight.device).to(torch.float32)
+        #     std = (torch.tensor(self.dev) * (2 ** i)).expand(weight.shape).to(weight.device).to(torch.float32)
+        #     std = 2**0.5 * std
+        #     noise = torch.normal(mean=mean, std=std).to(weight.device) * weight_quantizer.scale
+        #     weight = weight + noise
+        # return weight
+        n = weight_bit_prec
+        var_units = (4 ** (n - 1) - 1) / 3  # sum_{i < n-1} 4^i
+        mean = ((n - 1) * 2 * (-weight_quantizer.zero_point)).to(weight.device, torch.float32).expand(weight.shape)
+        noise = torch.normal(mean=mean, std=(2 * var_units) ** 0.5 * self.dev) * weight_quantizer.scale
+        return weight + noise
 
 
 @dataclass
@@ -548,6 +625,36 @@ class QuantModelTrainConfigV16:
     aux_ctc_loss_scales: Optional[List[float]]
     weight_dropout: float
     weight_pruning: Optional[WeightPruningConfig]
+    # NOTE: memristor.py run_memristor_cycle_eval rebuilds this config as other classes from __dict__ (v18 device
+    # backend cfg is a copy of this one): mirror any new attribute there, incl. __post_init__ (tile_clip, 2026-11-19)
+    # 2026-10-20: tile observer ranges from the loaded weights (diagnostic). InitVar, not a field: asdict() and
+    # thereby every existing hash stay unchanged; serialised only when True via to_net_args()
+    tile_observers_from_weights: InitVar[bool] = False
+    # 2026-10-20 allocation study A: stochastic rounding in the training-mode weight fake-quant (eval unchanged)
+    stochastic_rounding: InitVar[bool] = False
+    # 2026-10-20 allocation study C: learned per-tile bit widths, see memristor_v17_dynmic_prec_learnbits
+    learn_bits: InitVar[Optional[dict]] = None  # {"candidates": [3, 4, 5], "lambda": .., "harden_at_subepoch": ..}
+    # 2026-10-20 allocation study B: importance-sorted re-tiling every N sub-epochs until M (memristor_v17_dynmic_prec_perm)
+    perm_every_subepochs: InitVar[int] = 0
+    perm_until_subepoch: InitVar[int] = 0
+    # 2026-11-19 clip study: {tile bits: factor}, training-time per-tile range = factor x running extreme
+    tile_clip: InitVar[Optional[dict]] = None
+
+    def to_net_args(self) -> dict:
+        """asdict() plus the opt-in flags that are no dataclass fields (only when set)"""
+        d = asdict(self)
+        if self.tile_observers_from_weights:
+            d["tile_observers_from_weights"] = True
+        if getattr(self, "stochastic_rounding", False):
+            d["stochastic_rounding"] = True
+        if getattr(self, "learn_bits", None) is not None:
+            d["learn_bits"] = self.learn_bits
+        if getattr(self, "perm_every_subepochs", 0):
+            d["perm_every_subepochs"] = int(self.perm_every_subepochs)
+            d["perm_until_subepoch"] = int(self.perm_until_subepoch)
+        if getattr(self, "tile_clip", None):
+            d["tile_clip"] = {int(bits): float(factor) for bits, factor in self.tile_clip.items()}
+        return d
 
     @classmethod
     def from_dict(cls, d):
@@ -573,6 +680,8 @@ class QuantModelTrainConfigV16:
                     percentile=pruning_d["percentile"],
                     prune_before_quant=pruning_d["prune_before_quant"],
                 )
+            elif "tile_fraction" in pruning_d:  # 2026-10-20: structured (whole-tile) pruning rows of the v16 recipe
+                d["weight_pruning"] = TilePruningConfig(**pruning_d)
             else:
                 raise NotImplementedError(f"Cannot determine pruning type from keys: {list(pruning_d.keys())}")
         else:
@@ -634,7 +743,18 @@ class QuantModelTrainConfigV16:
         SubMatrixPrecision.from_spec(pconv1, 2 * conf, conf, name=f"layer {layer_idx} conv.pconv_1")
         SubMatrixPrecision.from_spec(pconv2, conf, conf, name=f"layer {layer_idx} conv.pconv_2")
 
-    def __post_init__(self):
+    # def __post_init__(self):
+    def __post_init__(
+        self, tile_observers_from_weights: bool = False, stochastic_rounding: bool = False,
+        learn_bits: Optional[dict] = None, perm_every_subepochs: int = 0, perm_until_subepoch: int = 0,
+        tile_clip: Optional[dict] = None,
+    ):
+        self.tile_clip = tile_clip  # instance attr, not a field (clip study 2026-11-19)
+        self.tile_observers_from_weights = bool(tile_observers_from_weights)  # instance attr, not a field
+        self.stochastic_rounding = bool(stochastic_rounding)  # instance attr, not a field (allocation study A)
+        self.learn_bits = learn_bits  # instance attr, not a field (allocation study C, validated in enable_learned_bits)
+        self.perm_every_subepochs = int(perm_every_subepochs)  # allocation study B (memristor_v17_dynmic_prec_perm)
+        self.perm_until_subepoch = int(perm_until_subepoch)
         if isinstance(self.weight_bit_prec, list):
             assert len(self.weight_bit_prec) == self.num_layers, (
                 f"weight_bit_prec list length {len(self.weight_bit_prec)} must match num_layers {self.num_layers}"

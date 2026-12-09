@@ -47,9 +47,15 @@ from .memristor_v17_dynmic_prec_modules import (
     QuantizedMultiheadAttention,
     Conv1dQuant,
     TiledWeightQuantizer,
+    WeightQuantizer,
     convert_linear_to_memristor,
 )
 from torch.nn.quantized._reference.modules import Linear, Conv1d
+# from .memristor_v17_dynmic_prec_learnbits import enable_learned_bits, harden_if_due, expected_mean_bits  # 2026-10-20
+from .memristor_v17_dynmic_prec_learnbits import (  # 2026-10-20; bits_penalty_term = budget variant 2026-11-05
+    enable_learned_bits, harden_if_due, expected_mean_bits, bits_penalty_term,
+)
+from .memristor_v17_dynmic_prec_perm import maybe_permute  # 2026-10-20 allocation study B
 
 # from lovely_tensors import monkey_patch
 
@@ -599,8 +605,9 @@ class Model(torch.nn.Module):
 
         def _make_block_cfg(weight_bit_prec):
             if isinstance(weight_bit_prec, dict):
-                ff1_prec = weight_bit_prec.get("ff1", weight_bit_prec["ff"])
-                ff2_prec = weight_bit_prec.get("ff2", weight_bit_prec["ff"])
+                # ff1_prec = weight_bit_prec.get("ff1", weight_bit_prec["ff"])  (eager default -> KeyError without "ff")
+                ff1_prec = weight_bit_prec["ff1"] if "ff1" in weight_bit_prec else weight_bit_prec["ff"]
+                ff2_prec = weight_bit_prec["ff2"] if "ff2" in weight_bit_prec else weight_bit_prec["ff"]
                 mhsa_prec = weight_bit_prec["mhsa"]
                 conv_prec = weight_bit_prec["conv"]
             else:
@@ -704,6 +711,23 @@ class Model(torch.nn.Module):
             block_cfg=block_cfg,
         )
         self.conformer = ConformerEncoderQuant(cfg=conformer_config)
+        if self.train_config.tile_observers_from_weights:
+            # 2026-10-20: per-tile ranges from the loaded weights (re-quantise per-tensor checkpoints per tile)
+            for module in self.conformer.modules():
+                if isinstance(module, LinearQuant) and getattr(module.weight_quantizer, "is_tiled", False):
+                    module.enable_tile_observers_from_weights()
+        if self.train_config.stochastic_rounding:
+            # 2026-10-20 allocation study A: all weight quantizers (tiled + scalar, incl. the per-tile children)
+            for module in self.conformer.modules():
+                if isinstance(module, (WeightQuantizer, TiledWeightQuantizer)):
+                    module.stochastic_rounding = True
+        if getattr(self.train_config, "tile_clip", None):
+            # 2026-11-19 clip study: per-tile training range = factor x running extreme for the given tile bit widths
+            for module in self.conformer.modules():
+                if isinstance(module, TiledWeightQuantizer):
+                    module.enable_tile_clip(self.train_config.tile_clip)
+        if getattr(self.train_config, "learn_bits", None) is not None:
+            enable_learned_bits(self)  # 2026-10-20 allocation study C: per-tile bit widths learned (soft, then hardened)
 
         self.num_output_linears = 1 if self.train_config.aux_ctc_loss_layers is None else len(self.train_config.aux_ctc_loss_layers)
         if self.train_config.quantize_output is True:
@@ -849,13 +873,16 @@ class Model(torch.nn.Module):
 
 
 def train_step(*, model: Model, data, run_ctx, **kwargs):
-
+    maybe_permute(model, run_ctx)  # 2026-10-20 allocation study B: no-op unless perm_every_subepochs > 0
     raw_audio = data["raw_audio"]  # [B, T', F]
     raw_audio_len = data["raw_audio:size1"].to("cpu")  # [B]
 
     labels = data["labels"]  # [B, N] (sparse)
     labels_len = data["labels:size1"]  # [B, N]
 
+    learn_bits = getattr(model, "learn_bits", None)  # 2026-10-20 allocation study C
+    if learn_bits is not None:
+        harden_if_due(model, run_ctx.epoch)
     logprobs_list, audio_features_len = model(
         raw_audio=raw_audio,
         raw_audio_len=raw_audio_len,
@@ -875,6 +902,13 @@ def train_step(*, model: Model, data, run_ctx, **kwargs):
         run_ctx.mark_as_loss(
             name=f"ctc_loss_layer{layer_index + 1}", loss=ctc_loss, scale=scale, inv_norm_factor=num_phonemes
         )
+    if learn_bits is not None:
+        # logged value = expected mean bit width over the learned tiles; total loss += lambda * that
+        # run_ctx.mark_as_loss(name="bits_penalty", loss=expected_mean_bits(model), scale=learn_bits["lambda"])
+        # 2026-11-05: with target_bits the penalty is (mean - target)^2; the mean itself is logged unscaled as mean_bits
+        run_ctx.mark_as_loss(name="bits_penalty", loss=bits_penalty_term(model), scale=learn_bits["lambda"])
+        if "target_bits" in learn_bits:
+            run_ctx.mark_as_loss(name="mean_bits", loss=expected_mean_bits(model), scale=0.0)
 
 
 def prior_init_hook(run_ctx, **kwargs):

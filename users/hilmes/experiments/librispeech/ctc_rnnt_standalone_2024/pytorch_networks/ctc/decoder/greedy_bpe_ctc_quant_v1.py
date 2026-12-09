@@ -32,6 +32,10 @@ class ExtraConfig:
 def forward_init_hook(run_ctx, **kwargs):
     # we are storing durations, but call it output.hdf to match
     # the default output of the ReturnnForwardJob
+    from .memristor_runtime import apply_readout_noise_model, apply_linear_iv
+
+    apply_readout_noise_model(kwargs)  # no-op unless the eval sets readout_noise
+    apply_linear_iv(kwargs)  # no-op unless the eval sets linear_iv
     config = DecoderConfig(**kwargs["config"])
     extra_config_dict = kwargs.get("extra_config", {})
     extra_config = ExtraConfig(**extra_config_dict)

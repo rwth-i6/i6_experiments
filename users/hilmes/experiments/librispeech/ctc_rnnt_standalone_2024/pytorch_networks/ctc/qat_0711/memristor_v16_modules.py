@@ -59,6 +59,7 @@ class WeightQuantizer(nn.Module):
         self.reduce_range = reduce_range
         self.quant_fn, self.observer = None, None
         self.quant_fn, self.observer = self.__get_quant_fn_and_observer_for_method(method)
+        self.per_channel = method == "per_channel_symmetric"
         self.scale = None
         self.zero_point = None
 
@@ -79,6 +80,20 @@ class WeightQuantizer(nn.Module):
                 reduce_range=self.reduce_range,
                 qscheme=torch.per_tensor_symmetric,
             )
+        elif method == "per_channel_symmetric":
+            # one symmetric range per output channel (axis 0 = crossbar column), 2026-09-17;
+            # device side: memristor_v16_per_channel.PerChannelTiledMemristorLinear
+            def quant_fn(tensor, scale, zero_point, quant_min, quant_max):
+                return torch.fake_quantize_per_channel_affine(tensor, scale, zero_point, 0, quant_min, quant_max)
+
+            observer = torch_quant.observer.PerChannelMinMaxObserver(
+                ch_axis=0,
+                quant_min=self.quant_min,
+                quant_max=self.quant_max,
+                dtype=self.dtype,
+                reduce_range=self.reduce_range,
+                qscheme=torch.per_channel_symmetric,
+            )
         else:
             raise ValueError(f"Unknown quantization method: {method}!")
 
@@ -86,6 +101,13 @@ class WeightQuantizer(nn.Module):
 
     def forward(self, tensor: torch.Tensor):
         if self.training:
+            if self.per_channel and self.observer.min_val.numel() == 1:
+                # per-tensor range preloaded from a checkpoint: drop it, the MinMax observer
+                # would otherwise fold the tensor-wide range into every channel.
+                # reset_min_max_vals() re-creates the buffers on the CPU (torch.rand(0,)) while
+                # eps stays on the GPU -> device mismatch in calculate_qparams; move them back
+                self.observer.reset_min_max_vals()
+                self.observer.to(tensor.device)
             tensor = self.observer(tensor)
         self.set_scale_and_zp()
         assert self.scale is not None and self.zero_point is not None
@@ -253,13 +275,21 @@ class LinearQuant(nn.Module):
         pruning is configured this is just the weight quantizer.
         """
         if self.pruning_config is not None and self.pruning_config.prune_before_quant:
-            weight = self.pruning_config.apply(weight, training)
+            # weight = self.pruning_config.apply(weight, training)
+            weight = self._prune(weight, training)
             weight = self.weight_quantizer(weight)
         else:
             weight = self.weight_quantizer(weight)
             if self.pruning_config is not None:
-                weight = self.pruning_config.apply(weight, training)
+                # weight = self.pruning_config.apply(weight, training)
+                weight = self._prune(weight, training)
         return weight
+
+    def _prune(self, weight: torch.Tensor, training: bool) -> torch.Tensor:
+        """pruning_config.apply; per-matrix criteria (TilePruningConfigV3 'inw') also get this module's name as key"""
+        if getattr(self.pruning_config, "per_matrix", False):
+            return self.pruning_config.apply(weight, training, key=getattr(self, "pruning_key", None))
+        return self.pruning_config.apply(weight, training)
 
     def prune_for_memristor_init(self, weight: torch.Tensor, training: bool) -> torch.Tensor:
         """Prune the weight that is handed to ``init_from_linear_quant`` (which quantizes it itself).
@@ -273,11 +303,26 @@ class LinearQuant(nn.Module):
         if self.pruning_config is None:
             return weight
         if self.pruning_config.prune_before_quant:
-            return self.pruning_config.apply(weight, training)
-        return self.pruning_config.apply(self.weight_quantizer(weight), training)
+            # return self.pruning_config.apply(weight, training)
+            return self._prune(weight, training)
+        # return self.pruning_config.apply(self.weight_quantizer(weight), training)
+        return self._prune(self.weight_quantizer(weight), training)
+
+    def _quantized_weight(self) -> torch.Tensor:
+        """quantize_and_prune, cached in eval without grad (the pruning quantile sorts all weights per call)."""
+        if self.training or torch.is_grad_enabled():
+            self._eval_weight_cache = None
+            return self.quantize_and_prune(self.weight, self.training)
+        key = (self.weight.data_ptr(), self.weight._version)
+        cache = getattr(self, "_eval_weight_cache", None)
+        if cache is None or cache[0] != key:
+            cache = (key, self.quantize_and_prune(self.weight, False))
+            self._eval_weight_cache = cache
+        return cache[1]
 
     def forward(self, tensor: torch.Tensor):
-        weight = self.quantize_and_prune(self.weight, self.training)
+        # weight = self.quantize_and_prune(self.weight, self.training)  # recomputed per call until 2026-09-29
+        weight = self._quantized_weight()
         if self.weight_dropout > 0.0 and self.training:
             weight = F.dropout(weight, p=self.weight_dropout, training=True)
         if self.noise_config is not None:
@@ -326,7 +371,10 @@ class Conv1dQuant(nn.Module):
 
         self.weight_bit_prec = weight_bit_prec
         self.weight_quant_dtype = weight_quant_dtype
-        self.weight_quant_method = weight_quant_method
+        # convs keep per-tensor ranges (depthwise / frontend convs are not column-mapped)
+        self.weight_quant_method = (
+            weight_quant_method if weight_quant_method != "per_channel_symmetric" else "per_tensor_symmetric"
+        )
         self.weight_quantizer = WeightQuantizer(
             bit_precision=self.weight_bit_prec,
             dtype=self.weight_quant_dtype,
@@ -394,7 +442,10 @@ class Conv2dQuant(nn.Module):
 
         self.weight_bit_prec = weight_bit_prec
         self.weight_quant_dtype = weight_quant_dtype
-        self.weight_quant_method = weight_quant_method
+        # convs keep per-tensor ranges (depthwise / frontend convs are not column-mapped)
+        self.weight_quant_method = (
+            weight_quant_method if weight_quant_method != "per_channel_symmetric" else "per_tensor_symmetric"
+        )
         self.weight_quantizer = WeightQuantizer(
             bit_precision=self.weight_bit_prec,
             dtype=self.weight_quant_dtype,
@@ -555,7 +606,8 @@ class QuantizedMultiheadAttention(nn.Module):
                 bias=False,
                 noise_config=self.noise_config,
                 weight_dropout=cfg.weight_dropout,
-                pruning_config=cfg.weight_pruning,
+                # pruning_config=cfg.weight_pruning,
+                pruning_config=None if getattr(cfg.weight_pruning, "skip_pos_enc", False) else cfg.weight_pruning,
             )
             self.learn_emb_in_quant = ActivationQuantizer(
                 bit_precision=cfg.activation_bit_prec,
@@ -744,7 +796,9 @@ class QuantizedMultiheadAttention(nn.Module):
                 self.out_proj.weight.data = self.out_proj.prune_for_memristor_init(
                     self.out_proj.weight.data, training=False
                 )
-        mem_lin = TiledMemristorLinear(
+        from .memristor_v16_per_channel import tiled_memristor_linear_cls  # per-channel ranges (2026-09-17)
+        # mem_lin = TiledMemristorLinear(
+        mem_lin = tiled_memristor_linear_cls(self.out_proj.weight_quant_method)(
             in_features=self.out_proj.in_features,
             out_features=self.out_proj.out_features,
             weight_precision=self.out_proj.weight_bit_prec if not self.out_proj.weight_bit_prec == 1.5 else 2,
@@ -769,7 +823,8 @@ class QuantizedMultiheadAttention(nn.Module):
                 self.qkv_proj.weight.data = self.qkv_proj.prune_for_memristor_init(
                     self.qkv_proj.weight.data, training=False
                 )
-        mem_lin = TiledMemristorLinear(
+        # mem_lin = TiledMemristorLinear(
+        mem_lin = tiled_memristor_linear_cls(self.qkv_proj.weight_quant_method)(
             in_features=self.qkv_proj.in_features,
             out_features=self.qkv_proj.out_features,
             weight_precision=self.qkv_proj.weight_bit_prec if not self.qkv_proj.weight_bit_prec == 1.5 else 2,
@@ -793,7 +848,8 @@ class QuantizedMultiheadAttention(nn.Module):
                     self.linear_pos.weight.data = self.linear_pos.prune_for_memristor_init(
                         self.linear_pos.weight.data, training=False
                     )
-            mem_lin = TiledMemristorLinear(
+            # mem_lin = TiledMemristorLinear(
+            mem_lin = tiled_memristor_linear_cls(self.linear_pos.weight_quant_method)(
                 in_features=self.linear_pos.in_features,
                 out_features=self.linear_pos.out_features,
                 weight_precision=self.linear_pos.weight_bit_prec if not self.linear_pos.weight_bit_prec == 1.5 else 2,

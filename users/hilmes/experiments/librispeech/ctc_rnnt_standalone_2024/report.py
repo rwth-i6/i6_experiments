@@ -642,6 +642,17 @@ def build_qat_report_v2(report: Dict, pruning_info: Optional[Dict] = None, devic
             if not all(filtered.values()):
                 summary[short] = ("rng", "")
                 continue
+            # multi-scale sweep (several lm/prior combos per cycle): statistics of the combo with the best
+            # mean, plus the mean at lm0.8/p0.5, the fixed point of the single-scale rows (2026-10-05)
+            by_scale: Dict[str, Dict] = {}
+            for _k, _v in filtered.items():
+                by_scale.setdefault(_parse_scales(_k), {})[_k] = _v
+            fixed_mean = None
+            if len(by_scale) > 1:
+                best_scale = min(by_scale, key=lambda sc: float(np.mean(list(by_scale[sc].values()))))
+                if "lm0.8/p0.5" in by_scale:
+                    fixed_mean = float(np.round(np.mean(list(by_scale["lm0.8/p0.5"].values())), decimals=1))
+                filtered = by_scale[best_scale]
             vals = list(filtered.values())
             mean = float(np.round(np.mean(vals), decimals=1))
             std = float(np.round(np.std(vals), decimals=4))
@@ -655,7 +666,7 @@ def build_qat_report_v2(report: Dict, pruning_info: Optional[Dict] = None, devic
             detail = "best={} mean={:.2f} std={:.4f} min={:.1f} max={:.1f} n={}".format(
                 best, mean, std, mini, maxi, len(vals))
             summary[short] = (wer_str, detail)
-            cycle_raw[short] = {"mean": mean, "std": std, "min": mini, "max": maxi, "n": len(vals), "rel": rel, "bline": bline, "scales": _parse_scales(best)}
+            cycle_raw[short] = {"mean": mean, "std": std, "min": mini, "max": maxi, "n": len(vals), "rel": rel, "bline": bline, "scales": _parse_scales(best), "fixed": fixed_mean}
         else:
             def _ckpt_min(d, tag):
                 if tag == "best4":
@@ -817,7 +828,10 @@ def build_qat_report_v2(report: Dict, pruning_info: Optional[Dict] = None, devic
 
     def cycle_table(exps_dict: Dict) -> List[str]:
         has_rel = any(cycle_raw.get(e, {}).get("rel") is not None for e in exps_dict)
-        sub_cols = ["mean", "±std"] + (["rel%"] if has_rel else []) + ["min", "max", "n", "scales"]
+        # sub_cols = ["mean", "±std"] + (["rel%"] if has_rel else []) + ["min", "max", "n", "scales"]
+        has_fixed = any(cycle_raw.get(e, {}).get("fixed") is not None for e in exps_dict)
+        sub_cols = (["mean", "±std"] + (["rel%"] if has_rel else []) + ["min", "max", "n", "scales"]
+                    + (["lm0.8/p0.5"] if has_fixed else []))
         n_sub = len(sub_cols)
 
         def raw_cells(e: str) -> List[str]:
@@ -829,6 +843,8 @@ def build_qat_report_v2(report: Dict, pruning_info: Optional[Dict] = None, devic
                 cells.append("{:+.1f} ({:.1f})".format(r["rel"], r["bline"])
                              if r.get("rel") is not None else "—")
             cells += ["{:.1f}".format(r["min"]), "{:.1f}".format(r["max"]), str(r["n"]), r.get("scales", "—")]
+            if has_fixed:
+                cells.append("{:.1f}".format(r["fixed"]) if r.get("fixed") is not None else "—")
             return cells
 
         data_rows = [[exp_label(e)] + raw_cells(e) for e in exps_dict]
@@ -878,30 +894,41 @@ def build_qat_report_v2(report: Dict, pruning_info: Optional[Dict] = None, devic
                 # max bitline current and total ADC saturation count instead
                 max_bl = max((e.get("max_bitline_current", 0.0) for e in plm.values()), default=0.0)
                 sat = sum(e.get("sat_count", 0) for e in plm.values())
+                # active arrays / *_active sums / DAC input stats only exist in newer runs
+                active = dv.get("active_arrays")
+                arrays = "{}/{}".format(_human(int(active)), _human(int(dv["num_arrays"]))) if active is not None else "—"
+                iv_active = "{:.4g}".format(ct["sum_abs_iv_active"]) if "sum_abs_iv_active" in ct else "—"
+                inp = s.get("inputs") or {}
+                zero_in = "{:.1f}".format(100 * inp["zero_fraction"]) if "zero_fraction" in inp else "—"
                 return [
                     name,
                     _human(int(dv["conducting"])),
                     _human(int(dv["allocated"])),
+                    arrays,
                     "{:.4g}".format(ct["sum_abs_iv"]),
+                    iv_active,
                     "{:.4g}".format(ct["charge_proxy_sum_abs"]),
                     "{:.4g}".format(ct["sum_abs_percell"]),
                     "{:.3g}".format(max_bl),
                     _human(sat),
+                    zero_in,
                     str(s.get("num_batches", "—")),
                 ]
             except Exception:
-                return [name, "—", "—", "—", "—", "—", "—", "—", "—"]
+                return [name] + ["—"] * 11
 
-        header2 = ["Experiment", "conduct", "alloc", "Σ|I·V|", "Σ|I| col", "Σ|I| cell", "maxI_bl[A]", "sat", "batches"]
+        header2 = ["Experiment", "conduct", "alloc", "arr act/all", "Σ|I·V|", "Σ|I·V| act", "Σ|I| col",
+                   "Σ|I| cell", "maxI_bl[A]", "sat", "0-in %", "batches"]
         data_rows = [_energy_row(shorten(k), v) for k, v in sorted(energy_info.items())]
         title = "Energy (fast path, fixed scales, dev-other)"
         lines.append(title)
         lines.append("=" * len(title))
-        lines.append("(devices | run totals over all batches; comparable only within the same dataset/batching)")
+        lines.append("(devices | run totals over all batches; comparable only within the same dataset/batching; "
+                     "act = without all-HRS arrays, 0-in = zero DAC inputs)")
         lines.extend(_two_row_table(
             header2, data_rows,
-            [("devices", 1, 2), ("currents", 3, 3), ("", 6, 3)],
-            double_after=[2, 5],
+            [("devices", 1, 3), ("currents", 4, 4), ("", 8, 4)],
+            double_after=[3, 7],
         ))
         lines.append("")
 

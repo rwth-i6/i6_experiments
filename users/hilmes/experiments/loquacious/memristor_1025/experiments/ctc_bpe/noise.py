@@ -305,7 +305,8 @@ def bpe_loq_small_noise_from100eps_0826():
         return model_config
 
     def _run_cycle_loop(train_job, prior_train_args, prior_model_config, name_suffix, final_name_suffix,
-                        prior_scales, lm_scales, batch_size, max_runs, greedy=False):
+                        prior_scales, lm_scales, batch_size, max_runs,
+                        run_rasr_multi=False, search_gpu=24, greedy=False, run_search_on_hpc=False, dev_tuples=None):
         # prior_model_config must already have weight_noise=None; recognition adds HW settings per cycle
         res, res_greedy = {}, {}
         for num_cycles in range(1, max_runs + 1):
@@ -326,9 +327,10 @@ def bpe_loq_small_noise_from100eps_0826():
                 train_args=train_args_recog,
                 train_data=train_data_bpe,
                 decoder_config=rasr_config_memristor,
-                dev_dataset_tuples=short_dev_dataset_tuples,
+                dev_dataset_tuples=dev_tuples if dev_tuples is not None else short_dev_dataset_tuples,
                 result_dict=res,
-                decoder_module="ctc.decoder.rasr_ctc_v1_batched_fast",
+                decoder_module="ctc.decoder.rasr_ctc_v1_batched_multi_fast" if run_rasr_multi
+                else "ctc.decoder.rasr_ctc_v1_batched_fast",
                 prior_scales=prior_scales,
                 lm_scales=lm_scales,
                 use_gpu=True,
@@ -337,10 +339,13 @@ def bpe_loq_small_noise_from100eps_0826():
                 run_best_4=False,
                 run_best=False,
                 prior_args=prior_args,
-                run_search_on_hpc=False,
+                run_search_on_hpc=run_search_on_hpc,
                 run_rasr=True,
                 split_mem_init=True,
-                search_gpu=24,
+                search_gpu=search_gpu,
+                # multi kwargs only when sweeping, so the finished fixed-point evals keep
+                # their exact previous eval_model call
+                **({"run_rasr_multi": True, "num_search_workers": 8} if run_rasr_multi else {}),
             )
 
             if greedy:
@@ -511,6 +516,36 @@ def bpe_loq_small_noise_from100eps_0826():
                         batch_size=2500000 if weight_bit == 8 else 3500000,
                         max_runs=5,
                         greedy=True,
+                    )
+                    # scale-sweep calibration of the fixed point (paper Tab. 1/4, 2026-08-27);
+                    # lm grid reaches below 0.9 -- the 200ep-base sweep optima all sat on that edge
+                    _run_cycle_loop(
+                        train_job=train_job,
+                        prior_train_args=base_prior_args,
+                        prior_model_config=base_prior_config,
+                        name_suffix=f"_base{epochs // PARTITION_EPOCH}eps_512dim_w{weight_bit}_a{activation_bit}_multi_sweep_seed_{seed}",
+                        final_name_suffix=f"_base{epochs // PARTITION_EPOCH}eps_512dim_w{weight_bit}_a{activation_bit}_multi_sweep_seed_{seed}",
+                        prior_scales=[0.3, 0.4, 0.5, 0.6],
+                        lm_scales=[0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3],
+                        batch_size=2500000 if weight_bit == 8 else 3500000,
+                        max_runs=5,  # 2026-09-02: was 3; cycles 4-5 append-only (paper n=5)
+                        run_rasr_multi=True,
+                        search_gpu=48,
+                    )
+                    # 2026-09-03: same sweep on the FULL dev (4 sub-devs + dev_all); lowest prio
+                    _run_cycle_loop(
+                        train_job=train_job,
+                        prior_train_args=base_prior_args,
+                        prior_model_config=base_prior_config,
+                        name_suffix=f"_base{epochs // PARTITION_EPOCH}eps_512dim_w{weight_bit}_a{activation_bit}_multi_sweep_fulldev_seed_{seed}",
+                        final_name_suffix=f"_base{epochs // PARTITION_EPOCH}eps_512dim_w{weight_bit}_a{activation_bit}_multi_sweep_fulldev_seed_{seed}",
+                        prior_scales=[0.3, 0.4, 0.5, 0.6],
+                        lm_scales=[0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3],
+                        batch_size=2500000 if weight_bit == 8 else 3500000,
+                        max_runs=5,  # fulldev: n=5 like the paper sweeps (2026-09-03)
+                        run_rasr_multi=True,
+                        search_gpu=48,
+                        dev_tuples=dev_dataset_tuples,
                     )
 
     # --- Noise finetunes from the 100eps checkpoint ---
@@ -718,6 +753,9 @@ def bpe_loq_small_noise_from100eps_0826():
                                     run_rasr=True,
                                     run_best_4=False,
                                     run_best=False,
+                                    # 2026-09-03: digital numbers on the FULL dev too (test route at best params)
+                                    **({"test_dataset_tuples": {**dev_dataset_tuples}, "run_test": True}
+                                       if noise_name in ["nonoise", "gauss0.05_ep1", "unifbit0.1_ep1", "studentt0.035_nu5.9_ep1", "bitflipste0.001_ep1", "synpool1.0_ep1", "wdrop0.1"] else {}),
                                 )
                                 generate_report(results=results, exp_name=training_name + "/without_noise")
                                 full_results[training_name + "/without_noise"] = results
@@ -735,6 +773,46 @@ def bpe_loq_small_noise_from100eps_0826():
                                     max_runs=5,
                                     greedy=True,
                                 )
+                                if noise_name in [
+                                    # paper Tab. 4 rows (2026-08-27); same grid as the base sweep
+                                    "nonoise",
+                                    "gauss0.05_ep1",
+                                    "unifbit0.1_ep1",
+                                    "studentt0.035_nu5.9_ep1",
+                                    "bitflipste0.001_ep1",
+                                    "synpool1.0_ep1",
+                                    "wdrop0.1",
+                                ]:
+                                    _run_cycle_loop(
+                                        train_job=train_job,
+                                        prior_train_args=prior_args,
+                                        prior_model_config=prior_config,
+                                        name_suffix=name_suffix + "_multi_sweep",
+                                        final_name_suffix=name_suffix + "_multi_sweep",
+                                        prior_scales=[0.3, 0.4, 0.5, 0.6],
+                                        lm_scales=[0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3],
+                                        batch_size=2500000 if weight_bit == 8 else 3500000,
+                                        max_runs=5,  # 2026-09-02: was 3; cycles 4-5 append-only (paper n=5)
+                                        run_rasr_multi=True,
+                                        search_gpu=48,
+                                        run_search_on_hpc=False,  # 2026-09-02 evening: HPC probe reverted (HPC full), keep local
+                                    )
+                                    # 2026-09-03: same sweep on the FULL dev (4 sub-devs + dev_all); lowest prio
+                                    _run_cycle_loop(
+                                        train_job=train_job,
+                                        prior_train_args=prior_args,
+                                        prior_model_config=prior_config,
+                                        name_suffix=name_suffix + "_multi_sweep_fulldev",
+                                        final_name_suffix=name_suffix + "_multi_sweep_fulldev",
+                                        prior_scales=[0.3, 0.4, 0.5, 0.6],
+                                        lm_scales=[0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3],
+                                        batch_size=2500000 if weight_bit == 8 else 3500000,
+                                        max_runs=5,  # fulldev: n=5 like the paper sweeps (2026-09-03)
+                                        run_rasr_multi=True,
+                                        search_gpu=48,
+                                        run_search_on_hpc=False,  # 2026-09-02 evening: HPC probe reverted (HPC full), keep local
+                                        dev_tuples=dev_dataset_tuples,
+                                    )
 
     tk.register_report(
         "reports/loquacious/v2/noise_small_from100eps",
@@ -928,7 +1006,10 @@ def _bpe_loq_noise(corpus: str):
         rasr_noise_lm_scales = [0.9, 1.0, 1.1, 1.2, 1.3]
         cycle_lm_scale = 1.0
         multi_prior_scales = [0.3, 0.4, 0.5, 0.6]
-        multi_lm_scales = [0.9, 1.1, 1.3]
+        # extended 2026-09-02 to match the from100eps sweep grid: the old-grid optima all
+        # sat on the lm 0.9 edge; forwards are reused, only the searches re-run
+        multi_lm_scales = [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3]
+        # multi_lm_scales = [0.9, 1.1, 1.3]
     else:
         rasr_prior_scales = [0.2, 0.3, 0.4, 0.5]
         rasr_lm_scales = [0.4, 0.5, 0.6, 0.7, 0.8]
@@ -1039,7 +1120,7 @@ def _bpe_loq_noise(corpus: str):
 
     def _run_cycle_loop(train_job, prior_train_args, prior_model_config, name_suffix, final_name_suffix,
                         prior_scales, lm_scales, batch_size, max_runs,
-                        run_rasr_multi=False, search_gpu=24, greedy=False):
+                        run_rasr_multi=False, search_gpu=24, greedy=False, dev_tuples=None):
         # prior_model_config must already have weight_noise=None; recognition adds HW settings per cycle
         res, res_greedy = {}, {}
         for num_cycles in range(1, max_runs + 1):
@@ -1060,7 +1141,7 @@ def _bpe_loq_noise(corpus: str):
                 train_args=train_args_recog,
                 train_data=train_data_bpe,
                 decoder_config=rasr_config_memristor,
-                dev_dataset_tuples=short_dev_dataset_tuples,
+                dev_dataset_tuples=dev_tuples if dev_tuples is not None else short_dev_dataset_tuples,
                 result_dict=res,
                 decoder_module="ctc.decoder.rasr_ctc_v1_batched_multi_fast" if run_rasr_multi
                 else "ctc.decoder.rasr_ctc_v1_batched_fast",
@@ -1334,6 +1415,38 @@ def _bpe_loq_noise(corpus: str):
                             max_runs=3,
                             run_rasr_multi=True,
                             search_gpu=48,
+                        )
+
+                    if corpus == "medium":
+                        # base sweep for paper Tab. 1 (2026-08-27); own grid centered on the
+                        # medium fixed point lm0.6/p0.5 (small's multi_* lists stay untouched)
+                        _run_cycle_loop(
+                            train_job=train_job,
+                            prior_train_args=base_prior_args,
+                            prior_model_config=base_prior_config,
+                            name_suffix=f"_base{epochs // PARTITION_EPOCH}eps_512dim_w{weight_bit}_a{activation_bit}_multi_sweep_seed_{seed}",
+                            final_name_suffix=f"_base{epochs // PARTITION_EPOCH}eps_512dim_w{weight_bit}_a{activation_bit}_multi_sweep_seed_{seed}",
+                            prior_scales=[0.3, 0.4, 0.5, 0.6],
+                            lm_scales=[0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
+                            batch_size=2500000 if weight_bit == 8 else 3500000,
+                            max_runs=5,  # 2026-09-02: was 3; cycles 4-5 append-only (paper n=5)
+                            run_rasr_multi=True,
+                            search_gpu=48,
+                        )
+                        # 2026-09-03: same sweep on the FULL dev (4 sub-devs + dev_all); lowest prio
+                        _run_cycle_loop(
+                            train_job=train_job,
+                            prior_train_args=base_prior_args,
+                            prior_model_config=base_prior_config,
+                            name_suffix=f"_base{epochs // PARTITION_EPOCH}eps_512dim_w{weight_bit}_a{activation_bit}_multi_sweep_fulldev_seed_{seed}",
+                            final_name_suffix=f"_base{epochs // PARTITION_EPOCH}eps_512dim_w{weight_bit}_a{activation_bit}_multi_sweep_fulldev_seed_{seed}",
+                            prior_scales=[0.3, 0.4, 0.5, 0.6],
+                            lm_scales=[0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
+                            batch_size=2500000 if weight_bit == 8 else 3500000,
+                            max_runs=5,  # fulldev: n=5 like the paper sweeps (2026-09-03)
+                            run_rasr_multi=True,
+                            search_gpu=48,
+                            dev_tuples=dev_dataset_tuples,
                         )
 
     # --- Noise finetunes ---
@@ -1627,6 +1740,9 @@ def _bpe_loq_noise(corpus: str):
                                     run_rasr=True,
                                     run_best_4=False,
                                     run_best=False,
+                                    # 2026-09-03: digital numbers on the FULL dev too (test route at best params)
+                                    **({"test_dataset_tuples": {**dev_dataset_tuples}, "run_test": True}
+                                       if corpus == "medium" and noise_name in ["nonoise", "gauss0.05_ep1", "unifbit0.1_ep1", "studentt0.035_nu5.9_ep1", "bitflipste0.001_ep1", "synpool1.0_ep1", "wdrop0.1"] else {}),
                                 )
                                 generate_report(results=results, exp_name=training_name + "/without_noise")
                                 full_results[training_name + "/without_noise"] = results
@@ -1645,7 +1761,17 @@ def _bpe_loq_noise(corpus: str):
                                     greedy=True,
                                 )
 
-                                if corpus == "small" and noise_name == "gauss0.05_ep1":
+                                # 2026-09-02: extended from gauss0.05-only to the paper Tab. 3
+                                # rows, so the 200eps setting gets the same sweep treatment
+                                if corpus == "small" and noise_name in [
+                                    "nonoise",
+                                    "gauss0.05_ep1",
+                                    "unifbit0.1_ep1",
+                                    "studentt0.035_nu5.9_ep1",
+                                    "bitflipste0.001_ep1",
+                                    "synpool1.0_ep1",
+                                    "wdrop0.1",
+                                ]:
                                     # scale-sweep calibration for the best noise finetune
                                     _run_cycle_loop(
                                         train_job=train_job,
@@ -1659,6 +1785,46 @@ def _bpe_loq_noise(corpus: str):
                                         max_runs=3,
                                         run_rasr_multi=True,
                                         search_gpu=48,
+                                    )
+
+                                if corpus == "medium" and noise_name in [
+                                    # paper Tab. 4 rows (2026-08-27); grid centered on the medium
+                                    # fixed point lm0.6/p0.5, matching the medium base sweep
+                                    "nonoise",
+                                    "gauss0.05_ep1",
+                                    "unifbit0.1_ep1",
+                                    "studentt0.035_nu5.9_ep1",
+                                    "bitflipste0.001_ep1",
+                                    "synpool1.0_ep1",
+                                    "wdrop0.1",
+                                ]:
+                                    _run_cycle_loop(
+                                        train_job=train_job,
+                                        prior_train_args=prior_args,
+                                        prior_model_config=prior_config,
+                                        name_suffix=name_suffix + "_multi_sweep",
+                                        final_name_suffix=name_suffix + "_multi_sweep",
+                                        prior_scales=[0.3, 0.4, 0.5, 0.6],
+                                        lm_scales=[0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
+                                        batch_size=2500000 if weight_bit == 8 else 3500000,
+                                        max_runs=5,  # 2026-09-02: was 3; cycles 4-5 append-only (paper n=5)
+                                        run_rasr_multi=True,
+                                        search_gpu=48,
+                                    )
+                                    # 2026-09-03: same sweep on the FULL dev (4 sub-devs + dev_all); lowest prio
+                                    _run_cycle_loop(
+                                        train_job=train_job,
+                                        prior_train_args=prior_args,
+                                        prior_model_config=prior_config,
+                                        name_suffix=name_suffix + "_multi_sweep_fulldev",
+                                        final_name_suffix=name_suffix + "_multi_sweep_fulldev",
+                                        prior_scales=[0.3, 0.4, 0.5, 0.6],
+                                        lm_scales=[0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
+                                        batch_size=2500000 if weight_bit == 8 else 3500000,
+                                        max_runs=5,  # fulldev: n=5 like the paper sweeps (2026-09-03)
+                                        run_rasr_multi=True,
+                                        search_gpu=48,
+                                        dev_tuples=dev_dataset_tuples,
                                     )
 
     tk.register_report(

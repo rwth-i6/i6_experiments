@@ -69,7 +69,8 @@ def search_single(
         mem_rqmt=mem_rqmt,
         time_rqmt=24,
         device="gpu" if use_gpu else "cpu",
-        cpu_rqmt=8 if mem_rqmt < 30 else 16,
+        cpu_rqmt=8 if mem_rqmt < 30 else 16,  # CPU forward uses all of them (rasr_ctc_v1 init hook)
+        # cpu_rqmt=(8 if use_gpu else 2) if mem_rqmt < 30 else 16,  # 2-core variant 2026-09-29, Slurm caps job count not cores
         returnn_python_exe=returnn_exe,
         returnn_root=returnn_root,
         output_files=["search_out.py"] + (additional_output_files or []),
@@ -353,10 +354,15 @@ def search_multi(
     workers = max(1, min(num_search_workers, n_lm))
     # forward dominates; add a conservative per-combination search budget on top of a base.
     per_search_h = 1.0  # measured ~0.56 h per (lm,prior) over one dev set, rounded up
-    time_rqmt = 24 + math.ceil(n_lm / workers) * n_prior * per_search_h
+    # time_rqmt = 24 + math.ceil(n_lm / workers) * n_prior * per_search_h  # = 29 h; 27 TIMEOUTs on gpu_11gb 2026-08-30
+    time_rqmt = max(48, 24 + math.ceil(n_lm / workers) * n_prior * per_search_h)
     # same as the old single-scale jobs for now; bump manually to fit W resident LMs.
     # heuristic once calibrated (W workers hold ~W LMs at once): mem_rqmt = 16 + workers * 6
-    mem_rqmt = 16
+    # mem_rqmt = 16  # measured MaxRSS 17-34 GB -> Slurm packed 3 jobs per 62 GB node, search 5-7x slower
+    # mem_rqmt = 32  # rqmt only, no rehash; <= 1 job per 62 GB gpu_11gb node
+    # 2026-09-08: 764-job audit -- "5-7x" not reproduced (config/GPU-type confound); real cgroup
+    # peak 7-14 GB, 0 OOMs. 24 GB = 2 jobs / 62 GB node. Monitored by multi_mem_watch.py.
+    mem_rqmt = 24  # rqmt only, no rehash
 
     wers = {}
     search_jobs = []

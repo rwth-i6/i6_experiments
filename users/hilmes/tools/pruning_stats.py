@@ -34,6 +34,8 @@ class CalculatePruningStatsJob(Job):
         weight_name_patterns: Optional[List[str]] = None,
         histogram_buckets: Optional[List[float]] = None,
         per_layer_histogram: bool = False,
+        tile_fraction: Optional[float] = None,
+        tile_size: int = 128,
     ):
         """
         :param checkpoint: checkpoint to analyze
@@ -47,6 +49,10 @@ class CalculatePruningStatsJob(Job):
             the negative side so the histogram is symmetric around a dedicated exact-zero
             bucket, with underflow/overflow buckets beyond the outermost edges
         :param per_layer_histogram: additionally include a histogram per matched tensor
+        :param tile_fraction: structured pruning: count the weights of the lowest-L2-norm
+            tile_fraction of tile_size x tile_size tiles per tensor as pruned (union with the
+            threshold/percentile mask if given); tile counts are reported additionally
+        :param tile_size: tile edge length for tile_fraction
         """
         self.checkpoint = checkpoint
         self.threshold = threshold
@@ -57,6 +63,8 @@ class CalculatePruningStatsJob(Job):
             e > 0 for e in self.histogram_buckets
         ), "histogram_buckets must be ascending positive edges"
         self.per_layer_histogram = per_layer_histogram
+        self.tile_fraction = tile_fraction
+        self.tile_size = tile_size
 
         self.out_pruning_percent = self.output_var("pruning_percent")
         self.out_zero_percent = self.output_var("zero_percent")
@@ -66,8 +74,33 @@ class CalculatePruningStatsJob(Job):
 
         self.rqmt = {"cpu": 1, "mem": 8, "time": 1}
 
+    @classmethod
+    def hash(cls, parsed_args):
+        # tile pruning was added later: keep the hashes of all earlier jobs unchanged
+        d = dict(parsed_args)
+        if d.get("tile_fraction") is None:
+            d.pop("tile_fraction", None)
+            d.pop("tile_size", None)
+        return super().hash(d)
+
     def tasks(self):
         yield Task("run", mini_task=True)
+
+    def _tile_drop_mask(self, tensor):
+        """[out, in] bool mask of the dropped tiles (True = dropped), or None if not tileable."""
+        import torch
+
+        w2 = tensor.reshape(tensor.shape[0], -1)
+        out_f, in_f, ts = w2.shape[0], w2.shape[1], self.tile_size
+        if out_f % ts or in_f % ts:
+            return None
+        nr, nc = out_f // ts, in_f // ts
+        num_drop = int(round(self.tile_fraction * nr * nc))
+        if num_drop <= 0:
+            return torch.zeros(nr, nc, dtype=torch.bool)
+        norms = w2.float().reshape(nr, ts, nc, ts).pow(2).sum(dim=(1, 3))
+        cutoff = torch.kthvalue(norms.flatten(), num_drop).values
+        return norms <= cutoff
 
     def _matches(self, name: str, tensor) -> bool:
         if self.weight_name_patterns is not None:
@@ -104,6 +137,8 @@ class CalculatePruningStatsJob(Job):
         matched_params = 0
         matched_zeros = 0
         matched_pruned = 0
+        tiles_total = 0
+        tiles_dropped = 0
         for name, tensor in state.items():
             if not torch.is_tensor(tensor) or not tensor.is_floating_point():
                 continue
@@ -124,9 +159,20 @@ class CalculatePruningStatsJob(Job):
                     else:
                         pctile_cutoff = torch.kthvalue(abs_flat, max(1, int(round(self.percentile * numel)))).values
                     cutoff = max(cutoff, float(pctile_cutoff))
-                pruned = int((tensor.abs() < cutoff).sum())
+                pruned_mask = tensor.abs() < cutoff
             else:
-                pruned = zeros
+                pruned_mask = tensor == 0
+            tile_info = {}
+            if self.tile_fraction is not None:
+                drop = self._tile_drop_mask(tensor)
+                if drop is not None:
+                    ts = self.tile_size
+                    full = drop[:, None, :, None].expand(drop.shape[0], ts, drop.shape[1], ts)
+                    pruned_mask = pruned_mask | full.reshape(tensor.shape)
+                    tiles_total += drop.numel()
+                    tiles_dropped += int(drop.sum())
+                    tile_info = {"tiles": int(drop.numel()), "tiles_dropped": int(drop.sum())}
+            pruned = int(pruned_mask.sum())
             matched_params += numel
             matched_zeros += zeros
             matched_pruned += pruned
@@ -137,6 +183,7 @@ class CalculatePruningStatsJob(Job):
                 "pruned": pruned,
                 "zero_percent": 100.0 * zeros / numel,
                 "pruning_percent": 100.0 * pruned / numel,
+                **tile_info,
             }
             if self.per_layer_histogram:
                 per_tensor[name]["histogram"] = dict(zip(hist_labels, tensor_hist))
@@ -157,6 +204,10 @@ class CalculatePruningStatsJob(Job):
                 "zero_percent": zero_percent,
                 "threshold": self.threshold,
                 "percentile": self.percentile,
+                "tile_fraction": self.tile_fraction,
+                "tiles_total": tiles_total,
+                "tiles_dropped": tiles_dropped,
+                "tiles_dropped_percent": 100.0 * tiles_dropped / tiles_total if tiles_total else None,
                 "histogram": dict(zip(hist_labels, hist_counts)),
                 "per_tensor": per_tensor,
             }
@@ -168,7 +219,13 @@ class CalculatePruningStatsJob(Job):
             f.write(f"total params (all float tensors): {total_params}\n")
             f.write(f"matched params: {matched_params} ({100.0 * matched_params / total_params:.1f}% of total)\n")
             f.write(f"pruned: {matched_pruned} ({pruning_percent:.2f}% of matched)\n")
-            f.write(f"exact zeros: {matched_zeros} ({zero_percent:.2f}% of matched)\n\n")
+            f.write(f"exact zeros: {matched_zeros} ({zero_percent:.2f}% of matched)\n")
+            if self.tile_fraction is not None:
+                f.write(
+                    f"tiles ({self.tile_size}x{self.tile_size}): {tiles_dropped} of {tiles_total} dropped"
+                    f" ({100.0 * tiles_dropped / max(tiles_total, 1):.2f}%)\n"
+                )
+            f.write("\n")
             f.write("weight value histogram (all matched tensors):\n")
             label_len = max(len(label) for label in hist_labels)
             for label, count in zip(hist_labels, hist_counts):

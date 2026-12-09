@@ -420,8 +420,9 @@ class Model(torch.nn.Module):
 
         def _make_block_cfg(weight_bit_prec):
             if isinstance(weight_bit_prec, dict):
-                ff1_prec = weight_bit_prec.get("ff1", weight_bit_prec["ff"])
-                ff2_prec = weight_bit_prec.get("ff2", weight_bit_prec["ff"])
+                # ff1_prec = weight_bit_prec.get("ff1", weight_bit_prec["ff"])  (eager default -> KeyError without "ff")
+                ff1_prec = weight_bit_prec["ff1"] if "ff1" in weight_bit_prec else weight_bit_prec["ff"]
+                ff2_prec = weight_bit_prec["ff2"] if "ff2" in weight_bit_prec else weight_bit_prec["ff"]
                 mhsa_prec = weight_bit_prec["mhsa"]
                 conv_prec = weight_bit_prec["conv"]
             else:

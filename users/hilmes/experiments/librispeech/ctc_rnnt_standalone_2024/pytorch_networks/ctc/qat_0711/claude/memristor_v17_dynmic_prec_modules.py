@@ -132,6 +132,8 @@ class WeightQuantizer(nn.Module):
             self.observer.min_val, self.observer.max_val,
             self._quant_min_int, self._quant_max_int, self.observer.eps, self._symmetric,
         )
+        if self.training and getattr(self, "stochastic_rounding", False):  # 2026-10-20 (allocation study A)
+            return _fake_quant_stochastic(tensor, self.scale, self.zero_point, self._quant_min_int, self._quant_max_int)
         tensor = self.quant_fn(tensor, self.scale, self.zero_point, self._quant_min_int, self._quant_max_int)
         return tensor
 
@@ -141,6 +143,19 @@ class WeightQuantizer(nn.Module):
         scale, zero_point = self.observer.calculate_qparams()
         self.scale = scale.to(dtype=torch.float32)
         self.zero_point = zero_point.to(dtype=torch.int32)
+
+
+def _fake_quant_stochastic(tensor, scale, zero_point, quant_min: int, quant_max: int):
+    """Training-mode fake quant with stochastic rounding floor(x / s + U[0, 1)) instead of round(), gradient = STE
+    (identity). scale / zero_point: 0-dim (per tensor) or [N] broadcast over dim 0 of tensor (per channel / tile)."""
+    if scale.dim() == 1:
+        shape = (-1,) + (1,) * (tensor.dim() - 1)
+        scale, zero_point = scale.reshape(shape), zero_point.reshape(shape)
+    scale = scale.to(tensor.dtype)
+    zero_point = zero_point.to(tensor.dtype)
+    x = tensor.detach() / scale
+    q = torch.clamp(torch.floor(x + torch.rand_like(x)) + zero_point, quant_min, quant_max) - zero_point
+    return tensor + (q * scale - tensor).detach()
 
 
 class TiledWeightQuantizer(nn.Module):
@@ -216,6 +231,15 @@ class TiledWeightQuantizer(nn.Module):
         else:  # older torch: sync via the private post-hook instead
             self._register_state_dict_hook(TiledWeightQuantizer._state_dict_post_hook)
 
+    def enable_tile_clip(self, clip_by_bits: dict):
+        """2026-11-19: tiles of the given bit widths store factor x running extreme (range clipped at training time,
+        e.g. {3: 3/7} = 4-bit step without its top plane); checkpoints stay plain v17, eval is unchanged"""
+        assert self._exact_tiling and self._symmetric, "tile clip: exact tiling + symmetric quantizers only"
+        clip_by_bits = {int(bits): float(factor) for bits, factor in clip_by_bits.items()}
+        assert all(0.0 < factor <= 1.0 for factor in clip_by_bits.values()), clip_by_bits
+        factors = [clip_by_bits.get(int(prec), 1.0) for row in self.sub_matrix_precision.grid for prec in row]
+        self.register_buffer("_tile_clip", torch.tensor(factors, dtype=torch.float32), persistent=False)
+
     @staticmethod
     def _load_hook(module, incompatible_keys):
         module._seed_packed_from_observers()
@@ -274,6 +298,8 @@ class TiledWeightQuantizer(nn.Module):
         flat = tensor.reshape(num_rows, ts, num_cols, ts).permute(0, 2, 1, 3).reshape(num_rows * num_cols, ts * ts)
         if self.training:
             mn, mx = torch.aminmax(flat.detach(), dim=1)
+            if getattr(self, "_tile_clip", None) is not None:  # 2026-11-19 opt-in: clipped per-tile range
+                mn, mx = mn * self._tile_clip, mx * self._tile_clip
             torch.minimum(self._packed_min, mn, out=self._packed_min)
             torch.maximum(self._packed_max, mx, out=self._packed_max)
         min_neg = torch.clamp(self._packed_min, max=0.0)
@@ -287,18 +313,22 @@ class TiledWeightQuantizer(nn.Module):
             zps = torch.clamp(self._qmins_f - torch.round(min_neg / scales), self._qmins_f, self._qmaxs_f).to(
                 torch.int32
             )
+        if self.training and getattr(self, "stochastic_rounding", False):  # 2026-10-20 (allocation study A)
+            fake_quant = _fake_quant_stochastic
+        else:
+            fake_quant = lambda t, s, z, qmin, qmax: torch.fake_quantize_per_channel_affine(t, s, z, 0, qmin, qmax)
         if len(self._groups) == 1:
             qmin, qmax, _ = self._groups[0]
-            quantized = torch.fake_quantize_per_channel_affine(flat, scales, zps, 0, qmin, qmax)
+            # quantized = torch.fake_quantize_per_channel_affine(flat, scales, zps, 0, qmin, qmax)
+            quantized = fake_quant(flat, scales, zps, qmin, qmax)
         else:
             reordered = flat[self._order]
             scales_r, zps_r = scales[self._order], zps[self._order]
             outs, start = [], 0
             for qmin, qmax, size in self._groups:
                 sl = slice(start, start + size)
-                outs.append(
-                    torch.fake_quantize_per_channel_affine(reordered[sl], scales_r[sl], zps_r[sl], 0, qmin, qmax)
-                )
+                # outs.append(torch.fake_quantize_per_channel_affine(reordered[sl], scales_r[sl], zps_r[sl], 0, qmin, qmax))
+                outs.append(fake_quant(reordered[sl], scales_r[sl], zps_r[sl], qmin, qmax))
                 start += size
             quantized = torch.cat(outs, dim=0)[self._inv_order]
         return (
@@ -312,6 +342,20 @@ class TiledWeightQuantizer(nn.Module):
         for r, c, row_sl, col_sl, _ in smp.iter_tiles():
             tile_rows[r][c] = self.quantizers[r][c](tensor[row_sl, col_sl])
         return torch.cat([torch.cat(row, dim=1) for row in tile_rows], dim=0)
+
+    def packed_scales_zps(self):
+        """Per-tile (scale, zero_point), each [num_tiles], from the packed min/max (formula of forward);
+        used by the vectorized weight-noise path (2026-09-30)."""
+        if not self._packed_seeded:
+            self._seed_packed_from_observers()
+        min_neg = torch.clamp(self._packed_min, max=0.0)
+        max_pos = torch.clamp(self._packed_max, min=0.0)
+        if self._symmetric:
+            max_pos = torch.maximum(-min_neg, max_pos)
+            return torch.maximum(max_pos / self._half_ranges, self._eps), self._zp_zeros
+        scales = torch.maximum((max_pos - min_neg) / self._full_ranges, self._eps)
+        zps = torch.clamp(self._qmins_f - torch.round(min_neg / scales), self._qmins_f, self._qmaxs_f).to(torch.int32)
+        return scales, zps
 
     def set_scale_and_zp(self):
         self._sync_observers_from_packed()
@@ -487,6 +531,31 @@ class LinearQuant(nn.Module):
         self.weight_dropout = weight_dropout
         self.pruning_config = pruning_config
 
+    def enable_tile_observers_from_weights(self):
+        """2026-10-20 (diagnostic): on load, drop the checkpoint's per-tensor weight observer and set every tile
+        observer from min/max of that tile's (pruned) weights, so per-tensor checkpoints load strictly as per-tile."""
+        assert getattr(self.weight_quantizer, "is_tiled", False), "only for tiled weight quantizers"
+        if hasattr(self, "register_load_state_dict_pre_hook"):
+            self.register_load_state_dict_pre_hook(LinearQuant._tile_observers_from_weights_hook)
+        else:  # older torch: private API with the same signature
+            self._register_load_state_dict_pre_hook(LinearQuant._tile_observers_from_weights_hook, with_module=True)
+
+    @staticmethod
+    def _tile_observers_from_weights_hook(module, state_dict, prefix, *args):
+        wq_prefix = f"{prefix}weight_quantizer."
+        for name in ("min_val", "max_val", "eps"):
+            state_dict.pop(f"{wq_prefix}observer.{name}", None)  # per-tensor observer of the source checkpoint
+        weight = state_dict[f"{prefix}weight"].detach().float()
+        if module.pruning_config is not None:
+            weight = module.pruning_config.apply(weight, training=False)
+        for r, c, row_sl, col_sl, _ in module.weight_quantizer.sub_matrix_precision.iter_tiles():
+            observer = module.weight_quantizer.quantizers[r][c].observer
+            tile = weight[row_sl, col_sl]
+            tile_prefix = f"{wq_prefix}quantizers.{r}.{c}.observer."
+            state_dict[f"{tile_prefix}min_val"] = tile.min().to(observer.min_val.dtype).reshape(observer.min_val.shape)
+            state_dict[f"{tile_prefix}max_val"] = tile.max().to(observer.max_val.dtype).reshape(observer.max_val.shape)
+            state_dict[f"{tile_prefix}eps"] = observer.eps.detach().clone()
+
     def quantize_and_prune(self, weight: torch.Tensor, training: bool) -> torch.Tensor:
         """Fake-quantize and prune the weight, ordered by ``pruning_config.prune_before_quant``.
 
@@ -519,8 +588,21 @@ class LinearQuant(nn.Module):
             return self.pruning_config.apply(weight, training)
         return self.pruning_config.apply(self.weight_quantizer(weight), training)
 
+    def _quantized_weight(self) -> torch.Tensor:
+        """quantize_and_prune, cached in eval without grad (the pruning quantile sorts all weights per call)."""
+        if self.training or torch.is_grad_enabled():
+            self._eval_weight_cache = None
+            return self.quantize_and_prune(self.weight, self.training)
+        key = (self.weight.data_ptr(), self.weight._version)
+        cache = getattr(self, "_eval_weight_cache", None)
+        if cache is None or cache[0] != key:
+            cache = (key, self.quantize_and_prune(self.weight, False))
+            self._eval_weight_cache = cache
+        return cache[1]
+
     def forward(self, tensor: torch.Tensor):
-        weight = self.quantize_and_prune(self.weight, self.training)
+        # weight = self.quantize_and_prune(self.weight, self.training)  # recomputed per call until 2026-09-29
+        weight = self._quantized_weight()
         if self.weight_dropout > 0.0 and self.training:
             weight = F.dropout(weight, p=self.weight_dropout, training=True)
         if self.noise_config is not None:

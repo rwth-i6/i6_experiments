@@ -113,6 +113,52 @@ TORCH_MEMRISTOR_PATH_v5 = CloneGitRepositoryJob(
     checkout_folder_name="SynaptogenML",
 ).out_repository.copy()
 
+# pre-merge test pin: main f7c22ce + set_readout_noise_model (branch bene_readout_noise_model),
+# no hash_overwrite on purpose; see observations/synaptogen_readout_noise_plan.md
+TORCH_MEMRISTOR_PATH_v6 = CloneGitRepositoryJob(
+    url="https://github.com/rwth-i6/SynaptogenML",
+    commit="a30660d3c5ea0e41daef6571c9282af2b35fff40",
+    checkout_folder_name="SynaptogenML",
+).out_repository.copy()
+
+# v6 + TiledMemristorConv2d (branch bene_tiled_conv2d on top of bene_readout_noise_model); used by the
+# frontend-on-crossbar chains with frontend_conv_tiling. Conversion jobs also run on this pin (tune_eval).
+TORCH_MEMRISTOR_PATH_v7_COMMIT = "df4c1def8c41eaf5232216cbfcd73c51de69761a"  # bene_tiled_conv2d, 2026-10-08
+TORCH_MEMRISTOR_PATH_v7 = CloneGitRepositoryJob(
+    url="https://github.com/rwth-i6/SynaptogenML",
+    commit=TORCH_MEMRISTOR_PATH_v7_COMMIT,
+    checkout_folder_name="SynaptogenML",
+).out_repository.copy() if TORCH_MEMRISTOR_PATH_v7_COMMIT else None
+
+# v6 + linear I-V oracle readout (set_linear_iv; branch linear-iv-oracle-v6 on top of bene_readout_noise_model);
+# recognition only, conversions stay on the default pin. Used by the readout_test lineariv arms.
+TORCH_MEMRISTOR_PATH_v8_COMMIT = "308cbbdf5f807c3d35d6f25e238da950b951fd23"  # linear-iv-oracle-v6, 2026-10-20
+TORCH_MEMRISTOR_PATH_v8 = CloneGitRepositoryJob(
+    url="https://github.com/rwth-i6/SynaptogenML",
+    commit=TORCH_MEMRISTOR_PATH_v8_COMMIT,
+    checkout_folder_name="SynaptogenML",
+).out_repository.copy() if TORCH_MEMRISTOR_PATH_v8_COMMIT else None
+
+# device backends (branch empirical-backend): synaptogen_ml.backends / synaptogen_ml.empirical (DeviceSpec,
+# EmpiricalBackend on the W/Ta PCMO measurements, pulse-count arrays); default path bit-identical to v6+.
+# Conversions must run on this pin too (tune_eval whitelists it).
+TORCH_MEMRISTOR_PATH_v9_COMMIT = "62ee04025a31dc818973ecc084929199ba67b060"  # empirical-backend, 2026-11-04; contains synaptogen_ml/empirical/spec.py
+TORCH_MEMRISTOR_PATH_v9 = CloneGitRepositoryJob(
+    url="https://github.com/rwth-i6/SynaptogenML",
+    commit=TORCH_MEMRISTOR_PATH_v9_COMMIT,
+    checkout_folder_name="SynaptogenML",
+).out_repository.copy() if TORCH_MEMRISTOR_PATH_v9_COMMIT else None
+
+# v9 + amplitude coding on measured devices: shared_poly fit options (degree, window, odd) in DeviceSpec, array
+# sized to the fit. Fill the commit after pushing SynaptogenML (branch empirical-backend); None = arms skipped.
+# TORCH_MEMRISTOR_PATH_v10_COMMIT = None  # until 2026-11-19
+TORCH_MEMRISTOR_PATH_v10_COMMIT = "5eea4e327b316284f7178c85ec76645340bedc37"  # empirical-backend, 2026-11-19
+TORCH_MEMRISTOR_PATH_v10 = CloneGitRepositoryJob(
+    url="https://github.com/rwth-i6/SynaptogenML",
+    commit=TORCH_MEMRISTOR_PATH_v10_COMMIT,
+    checkout_folder_name="SynaptogenML",
+).out_repository.copy() if TORCH_MEMRISTOR_PATH_v10_COMMIT else None
+
 # identical to TORCH_MEMRISTOR_PATH except for the no-op current_capture_hook in
 # MemristorArray.forward (branch bene_add_energy_measure); used only by the energy
 # measurement recognitions via import_memristor="energy"

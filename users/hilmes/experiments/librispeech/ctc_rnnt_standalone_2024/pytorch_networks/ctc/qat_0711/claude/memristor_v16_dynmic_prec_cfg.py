@@ -234,6 +234,8 @@ def split_conv_spec(
 def _apply_noise_per_tile(noise_config, weight: torch.Tensor, weight_quantizer) -> torch.Tensor:
     """Apply a weight noise config tile-by-tile for a TiledWeightQuantizer (duck-typed via
     ``is_tiled`` to avoid a circular import of the modules file)."""
+    # PERFORMANCE: this Python loop over all tiles (+ one draw per bit slice) made the noise ~25x the cost
+    # of the quantization per step; memristor_v17_dynmic_prec_cfg has the vectorized version (2026-09-30).
     out = weight.clone()
     for r, c, row_sl, col_sl, prec in weight_quantizer.sub_matrix_precision.iter_tiles():
         assert float(prec).is_integer(), (

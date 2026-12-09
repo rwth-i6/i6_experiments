@@ -1,0 +1,1366 @@
+# bit-level / per-tile precision chain (session energy-bitlevel)
+# moved verbatim out of memristor.py on 2026-10-05 (backup memristor.py.bak_20261005b); shared helpers stay there
+from dataclasses import asdict
+from typing import cast
+import os
+
+
+from i6_experiments.common.setups.returnn.datastreams.vocabulary import LabelDatastream
+
+from ...data.common import DatasetSettings, build_test_dataset
+from ...default_tools import RETURNN_EXE, MINI_RETURNN_ROOT
+from ...lm import get_4gram_binary_lm, get_arpa_lm_config
+from ...pipeline import training
+from ...report import generate_report, build_qat_report_v2, multi_scale_cycle_report_format
+
+from ..ctc_phon.tune_eval import eval_model
+from functools import partial
+from sisyphus import tk
+import numpy as np
+import copy
+from ...data.bpe import build_bpe_training_datasets, get_bpe_bliss_lexicon
+from .memristor import (
+    bpe_ls960_1225_memristor,
+    get_observer_excludes,
+    get_observer_excludes_v2,
+    multi_scale_search_kwargs,
+    run_memristor_cycle_eval,
+    run_non_memristor_eval,
+)
+
+
+def bpe_ls960_1225_memristor_mixed_prec():
+    finetune_models, pretrain_report = bpe_ls960_1225_memristor()
+
+    prefix_name = "experiments/librispeech/ctc_rnnt_standalone_2024/bpe_ls960_memristor/mixed_prec"
+
+    # digital -> device gap decomposition (2026-09-17), recognition only on the fast path:
+    #   nonoise        readout noise (Johnson + shot) off, programming noise on, 5 cycles
+    #   ideal          ideal programming, readout noise on, 3 runs
+    #   ideal_nonoise  both off -> only DAC/ADC quantization left, deterministic
+    # Names get their own subfolder so the report keys stay apart from the plain evals.
+    def _gap_decomposition_evals(train_job, train_config, model_config, training_name, network_module, batch_size):
+        from synaptogen_ml.memristor_modules.config import CycleCorrectionSettings
+        model_config_ideal = copy.deepcopy(model_config)
+        model_config_ideal.correction_settings = CycleCorrectionSettings(
+            num_cycles=None, test_input_value=None, relative_deviation=None, ideal_programming=True
+        )
+        for suffix, cfg, max_runs, nonoise in [
+            ("nonoise", model_config, 5, True),
+            ("ideal", model_config_ideal, 3, False),
+            ("ideal_nonoise", model_config_ideal, 1, True),
+        ]:
+            run_memristor_cycle_eval(
+                train_job=train_job,
+                train_data=train_data_bpe128,
+                train_config=train_config,
+                model_config=cfg,
+                recog_name_prefix=training_name + "/" + suffix,
+                rasr_config=rasr_config_memristor,
+                greedy_config=None,
+                dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                prior_scales=[0.5],
+                lm_scales=[0.8],
+                batch_size=batch_size,
+                max_runs=max_runs,
+                report_dict=memristor_report,
+                prior_network_module=network_module,
+                recog_network_module=network_module,
+                fast_inference=True,
+                noise_free_inference=nonoise,
+            )
+
+    train_settings = DatasetSettings(
+        preemphasis=0.97,
+        peak_normalization=True,
+        train_partition_epoch=10,
+        train_seq_ordering="laplace:.1000",
+    )
+
+    train_data_bpe128 = build_bpe_training_datasets(
+        prefix=prefix_name,
+        librispeech_key="train-other-960",
+        bpe_size=128,
+        settings=train_settings,
+        use_postfix=False,
+    )
+    label_datastream_bpe128 = cast(LabelDatastream, train_data_bpe128.datastreams["labels"])
+    vocab_size_without_blank = label_datastream_bpe128.vocab_size
+
+    dev_dataset_tuples = {}
+    for testset in ["dev-clean", "dev-other"]:
+        dev_dataset_tuples[testset] = build_test_dataset(
+            dataset_key=testset,
+            settings=train_settings,
+        )
+
+    default_returnn = {
+        "returnn_exe": RETURNN_EXE,
+        "returnn_root": MINI_RETURNN_ROOT,
+    }
+
+    from ...pytorch_networks.ctc.decoder.rasr_ctc_v1 import DecoderConfig as RasrDecoderConfig
+    from ...rasr_recog_config import get_tree_timesync_recog_config, get_no_op_label_scorer_config
+
+    recog_rasr_config, recog_rasr_post_config = get_tree_timesync_recog_config(
+        lexicon_file=get_bpe_bliss_lexicon(bpe_size=128, add_blank=True, librispeech_key="train-other-960"),
+        collapse_repeated_labels=True,
+        label_scorer_config=get_no_op_label_scorer_config(),
+        blank_index=vocab_size_without_blank,
+        max_beam_size=2048,
+        score_threshold=18.0,
+        logfile_suffix="recog",
+        lm_config=get_arpa_lm_config(
+            "4gram",
+            lexicon_file=get_bpe_bliss_lexicon(bpe_size=128, add_blank=True, librispeech_key="train-other-960"),
+            scale=0.0,
+        ),
+    )
+    as_training_rasr_config = RasrDecoderConfig(
+        rasr_config_file=recog_rasr_config,
+        rasr_post_config=recog_rasr_post_config,
+        blank_log_penalty=None,
+        prior_scale=0.0,
+        prior_file=None,
+        turn_off_quant="leave_as_is",
+    )
+    rasr_config_memristor = copy.deepcopy(as_training_rasr_config)
+    rasr_config_memristor.turn_off_quant = False
+
+    rasr_prior_scales = [0.2, 0.3, 0.4, 0.5]
+    rasr_lm_scales = [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2]
+
+    from ...pytorch_networks.ctc.decoder.greedy_bpe_ctc_quant_v1 import DecoderConfig as GreedyDecoderConfig
+    as_training_greedy_decoder_config = GreedyDecoderConfig(
+        returnn_vocab=label_datastream_bpe128.vocab,
+        turn_off_quant="leave_as_is",
+    )
+    greedy_decoder_memristor = copy.deepcopy(as_training_greedy_decoder_config)
+    greedy_decoder_memristor.turn_off_quant = False
+
+    from ...pytorch_networks.ctc.conformer_distill_1007.i6modelsRelPosEncV1_VGG4LayerActFrontendV1_v1_cfg import (
+        ConformerPosEmbConfig,
+    )
+    from ...pytorch_networks.ctc.conformer_1023.i6modelsV1_VGG4LayerActFrontendV1_v6_cfg import (
+        SpecaugConfig, VGG4LayerActFrontendV1Config_mod, LogMelFeatureExtractionV1Config,
+    )
+
+    fe_config = LogMelFeatureExtractionV1Config(
+        sample_rate=16000,
+        win_size=0.025,
+        hop_size=0.01,
+        f_min=60,
+        f_max=7600,
+        min_amp=1e-10,
+        num_filters=80,
+        center=False,
+    )
+    specaug_config_full = SpecaugConfig(
+        repeat_per_n_frames=25,
+        max_dim_time=20,
+        max_dim_feat=16,
+        num_repeat_feat=5,
+    )
+    pos_emb_cfg = ConformerPosEmbConfig(
+        learnable_pos_emb=False,
+        rel_pos_clip=16,
+        with_linear_pos=True,
+        with_pos_bias=True,
+        separate_pos_emb_per_head=True,
+        pos_emb_dropout=0.0,
+    )
+
+    def _make_frontend_config(out_features):
+        return VGG4LayerActFrontendV1Config_mod(
+            in_features=80,
+            conv1_channels=32,
+            conv2_channels=64,
+            conv3_channels=64,
+            conv4_channels=32,
+            conv_kernel_size=(3, 3),
+            conv_padding=None,
+            pool1_kernel_size=(2, 1),
+            pool1_stride=(2, 1),
+            pool1_padding=None,
+            pool2_kernel_size=(2, 1),
+            pool2_stride=(2, 1),
+            pool2_padding=None,
+            activation_str="ReLU",
+            out_features=out_features,
+            activation=None,
+        )
+
+    def _make_model_config_kwargs(frontend_config, conformer_size, activation_bit, converter_hardware_settings):
+        return dict(
+            feature_extraction_config=fe_config,
+            frontend_config=frontend_config,
+            specaug_config=specaug_config_full,
+            label_target_size=vocab_size_without_blank,
+            conformer_size=conformer_size,
+            num_layers=12,
+            num_heads=8,
+            ff_dim=conformer_size * 4,
+            att_weights_dropout=0.1,
+            conv_dropout=0.1,
+            ff_dropout=0.1,
+            mhsa_dropout=0.1,
+            conv_kernel_size=31,
+            final_dropout=0.1,
+            specauc_start_epoch=11,
+            weight_quant_dtype="qint8",
+            weight_quant_method="per_tensor_symmetric",
+            activation_quant_dtype="qint8",
+            activation_quant_method="per_tensor_symmetric",
+            dot_quant_dtype="qint8",
+            dot_quant_method="per_tensor_symmetric",
+            Av_quant_dtype="qint8",
+            Av_quant_method="per_tensor_symmetric",
+            moving_average=None,
+            activation_bit_prec=activation_bit,
+            quantize_output=False,
+            converter_hardware_settings=converter_hardware_settings,
+            quant_in_linear=True,
+            num_cycles=0,
+            correction_settings=None,
+            weight_noise_func=None,
+            weight_noise_values=None,
+            weight_noise_start_epoch=None,
+            pos_emb_config=pos_emb_cfg,
+            module_list=["ff", "mhsa", "conv", "ff"], # this was handled wrong internally, so this was the correct ordering
+            module_scales=[0.5, 1.0, 1.0, 0.5],
+            aux_ctc_loss_layers=None,
+            aux_ctc_loss_scales=None,
+            dropout_broadcast_axes=None,
+        )
+
+    from ...pytorch_networks.ctc.qat_0711.memristor_v14_cfg import (
+        QuantModelTrainConfigV14 as MemristorModelTrainConfigV14,
+    )
+    from torch_memristor.memristor_modules import DacAdcHardwareSettings
+
+    network_module_mem_v10 = "ctc.qat_0711.memristor_v10"
+    network_module_mem_v14 = "ctc.qat_0711.memristor_v14"
+    baseline_network_module = "ctc.conformer_distill_1007.i6modelsRelPosEncV1_VGG4LayerActFrontendV1_v1"
+
+    # seed report with float32 baseline (1000 epoch, 512dim)
+    baseline_prefix = "experiments/librispeech/ctc_rnnt_standalone_2024/bpe_ls960_memristor"
+    fp32_baseline_name = (
+        baseline_prefix + "/" + baseline_network_module
+        + ".baseline_512dim_sub4_48gbgpu_100eps_radam_bs360_sp"
+    )
+    memristor_report = {
+        k: pretrain_report[k]
+        for k in [fp32_baseline_name, fp32_baseline_name + "_greedy"]
+        if k in pretrain_report
+    }
+
+    # device usage (crossbars / individual resistances) of the QAT baseline, shown as an
+    # extra report column; keyed like memristor_report so the report can match the rows
+    device_stats = {}
+    # fast-path energy summaries per energy eval, own table in the report
+    energy_stats = {}
+
+    # 2026-10-05: decoder without per-frame search stats (small rasr logs) for all NEW recognitions;
+    # finished / running ones keep as_training_rasr_config / rasr_config_memristor (the flag is hashed)
+    from ...rasr_recog_config import get_tree_timesync_recog_config_no_stepstats
+    recog_rasr_config_nostats, recog_rasr_post_config_nostats = get_tree_timesync_recog_config_no_stepstats(
+        lexicon_file=get_bpe_bliss_lexicon(bpe_size=128, add_blank=True, librispeech_key="train-other-960"),
+        collapse_repeated_labels=True,
+        label_scorer_config=get_no_op_label_scorer_config(),
+        blank_index=vocab_size_without_blank,
+        max_beam_size=2048,
+        score_threshold=18.0,
+        logfile_suffix="recog",
+        lm_config=get_arpa_lm_config(
+            "4gram",
+            lexicon_file=get_bpe_bliss_lexicon(bpe_size=128, add_blank=True, librispeech_key="train-other-960"),
+            scale=0.0,
+        ),
+    )
+    as_training_rasr_config_nostats = RasrDecoderConfig(
+        rasr_config_file=recog_rasr_config_nostats,
+        rasr_post_config=recog_rasr_post_config_nostats,
+        blank_log_penalty=None,
+        prior_scale=0.0,
+        prior_file=None,
+        turn_off_quant="leave_as_is",
+    )
+    rasr_config_memristor_nostats = copy.deepcopy(as_training_rasr_config_nostats)
+    rasr_config_memristor_nostats.turn_off_quant = False
+
+    def _device_stats_spec(layer_cfg):
+        """Convert one layer's weight_bit_prec cfg (v14 module-type scalars or v16
+        per-matrix sub-specs) into the {regex: spec} format of the device stats job."""
+        ff, mhsa, conv = layer_cfg["ff"], layer_cfg["mhsa"], layer_cfg["conv"]
+        if isinstance(ff, dict):  # v16 per-matrix (sub-matrix precision) specs
+            return {
+                r"linear_ff\.weight$": ff["lin_1"],
+                r"linear_out\.weight$": ff["lin_2"],
+                r"qkv_proj\.weight$": mhsa["W_i"],
+                r"out_proj\.weight$": mhsa["W_o"],
+                r"linear_pos\.weight$": mhsa["learn_emb"],
+                r"pointwise_conv1\.weight$": conv["pconv_1"],
+                r"pointwise_conv2\.weight$": conv["pconv_2"],
+                r"depthwise_conv\.weight$": conv["dconv"],
+            }
+        return {
+            r"linear_ff\.weight$|linear_out\.weight$": ff,
+            r"qkv_proj\.weight$|out_proj\.weight$|linear_pos\.weight$": mhsa,
+            r"pointwise_conv1\.weight$|pointwise_conv2\.weight$|depthwise_conv\.weight$": conv,
+        }
+
+    def _register_device_stats(exp_key, checkpoint=None, layer_cfgs=None):
+        """checkpoint defaults to the pretrained model of exp_key; layer_cfgs is the
+        per-layer weight_bit_prec list of the model config (uniform 8 bit if None)."""
+        if exp_key in device_stats:
+            return
+        if checkpoint is None:
+            if exp_key not in finetune_models:
+                return
+            checkpoint = finetune_models[exp_key]
+        if layer_cfgs is None:
+            weight_bit_prec = 8
+        else:
+            # the job addresses matrices by name across all layers, so the per-layer
+            # cfgs must be identical (holds for all current sweeps)
+            assert all(cfg == layer_cfgs[0] for cfg in layer_cfgs), exp_key
+            weight_bit_prec = _device_stats_spec(layer_cfgs[0])
+        from i6_experiments.users.hilmes.tools.device_stats import CalculateMemristorDeviceStatsJob
+
+        stats_job = CalculateMemristorDeviceStatsJob(
+            checkpoint=checkpoint,
+            weight_bit_prec=weight_bit_prec,
+        )
+        stats_job.add_alias(exp_key + "/device_stats")
+        tk.register_output(exp_key + "/device_stats.txt", stats_job.out_report)
+        device_stats[exp_key] = (stats_job.out_num_crossbars, stats_job.out_num_resistances)
+
+    base_checkpoint_name = (
+        baseline_prefix + "/" + network_module_mem_v10
+        + f"_{1000 // 10}eps_{512}dim_w4_a{8}_seed_0"
+    )
+    # seed pretrain QAT baseline for this finetune configuration
+    for key in [base_checkpoint_name, base_checkpoint_name + "_greedy"]:
+        if key in pretrain_report:
+            memristor_report[key] = pretrain_report[key]
+
+    for activation_bit in [8]:
+        for base_epochs in [1000]:
+            for num_finetune_epochs in [50, 100, 250, 500, 750, 1000]:
+                for dim in [512]:
+                    frontend_config_dim = _make_frontend_config(dim)
+                    prior_train_dac_settings = DacAdcHardwareSettings(
+                        input_bits=0,
+                        output_precision_bits=0,
+                        output_range_bits=0,
+                        hardware_input_vmax=0.6,
+                        hardware_output_current_scaling=8020.0,
+                    )
+                    base_checkpoint_name = (
+                        baseline_prefix + "/" + network_module_mem_v10
+                        + f"_{base_epochs // 10}eps_{dim}dim_w8_a{activation_bit}_seed_0"
+                    )
+                    # seed pretrain QAT baseline for this finetune configuration
+                    for key in [base_checkpoint_name, base_checkpoint_name + "_greedy"]:
+                        if key in pretrain_report:
+                            memristor_report[key] = pretrain_report[key]
+                    _register_device_stats(base_checkpoint_name)
+                    # 2026-10-05: uniform precision sweep (per tensor N/N/N), 25 passes only; 2 bit = ternary
+                    uniform_sweep_bits = [7, 5, 3, 2]
+                    uniform_sweep_names = [f"ff{bits}mhsa{bits}conv{bits}" for bits in uniform_sweep_bits]
+                    # for mixed_prec_cfg, prec_name in [
+                    # optional 3rd element "fullobs" = complete observer reset test (2026-10-05), 10 passes only
+                    for mixed_prec_cfg, prec_name, *obs in [
+                        ([{"ff": 4, "mhsa": 8, "conv": 4}] * 12, "ff4mhsa8conv4"),
+                        ([{"ff": 4, "mhsa": 6, "conv": 4}] * 12, "ff4mhsa6conv4"),
+                        ([{"ff": 6, "mhsa": 6, "conv": 6}] * 12, "ff6mhsa6conv6"),
+                        ([{"ff": 8, "mhsa": 4, "conv": 4}] * 12, "ff8mhsa4conv4"),
+                        ([{"ff": 8, "mhsa": 3, "conv": 3}] * 12, "ff8mhsa3conv3"),
+                        ([{"ff": 8, "mhsa": 3, "conv": 2}] * 12, "ff8mhsa3conv2"),
+                        ([{"ff": 4, "mhsa": 4, "conv": 8}] * 12, "ff4mhsa4conv8"),
+                        ([{"ff": 4, "mhsa": 4, "conv": 4}] * 12, "ff4mhsa4conv4"),
+                        ([{"ff": 8, "mhsa": 8, "conv": 8}] * 12, "ff8mhsa8conv8"),
+                        *[
+                            ([{"ff": bits, "mhsa": bits, "conv": bits}] * 12, f"ff{bits}mhsa{bits}conv{bits}")
+                            for bits in uniform_sweep_bits
+                        ],
+                        ([{"ff": 8, "mhsa": 8, "conv": 8}] * 12, "ff8mhsa8conv8", "fullobs"),
+                        ([{"ff": 4, "mhsa": 4, "conv": 4}] * 12, "ff4mhsa4conv4", "fullobs"),
+                    ]:
+                        if prec_name != "ff4mhsa8conv4" and num_finetune_epochs not in [50, 100, 250]:
+                            continue
+                        if prec_name in uniform_sweep_names and num_finetune_epochs != 250:
+                            continue
+                        obs_tag = obs[0] if obs else "newobs"
+                        if obs_tag == "fullobs" and num_finetune_epochs != 100:
+                            continue
+                        # fullobs: reset ALL base observers, not only the ff blocks
+                        obs_excludes = get_observer_excludes_v2() if obs_tag == "fullobs" else get_observer_excludes()
+                        # rows wired from 2026-10-05 on: RASR config without stepwise stats (new recognitions only)
+                        new_row = prec_name in uniform_sweep_names or obs_tag == "fullobs"
+                        row_rasr_config = as_training_rasr_config_nostats if new_row else as_training_rasr_config
+                        row_rasr_config_memristor = rasr_config_memristor_nostats if new_row else rasr_config_memristor
+
+                        model_config = MemristorModelTrainConfigV14(
+                            **_make_model_config_kwargs(
+                                frontend_config_dim, dim, activation_bit, prior_train_dac_settings
+                            ),
+                            weight_bit_prec=mixed_prec_cfg,
+                            pos_enc_converter_hardware_settings=prior_train_dac_settings,
+                            weight_dropout=0.0,
+                            weight_pruning=None,
+                        )
+                        train_config_finetune = {
+                            "optimizer": {
+                                "class": "radam",
+                                "epsilon": 1e-12,
+                                "weight_decay": 1e-2,
+                                "decoupled_weight_decay": True,
+                            },
+                            "learning_rates": (
+                                list(np.linspace(7e-6, 1e-4, num_finetune_epochs // 2))
+                                + list(np.linspace(1e-4, 1e-7, num_finetune_epochs // 2))
+                            ),
+                            "batch_size": 360 * 16000,
+                            "max_seq_length": {"audio_features": 35 * 16000},
+                            "accum_grad_multiple_step": 1,
+                            "gradient_clip_norm": 1.0,
+                            "seed": 0,
+                            "torch_amp_options": {"dtype": "bfloat16"},
+                            "preload_from_files": {
+                                "model": {
+                                    "filename": finetune_models[base_checkpoint_name],
+                                    "init_for_train": True,
+                                    "ignore_missing": False,
+                                }
+                            },
+                        }
+                        train_args = {
+                            "config": train_config_finetune,
+                            "network_module": network_module_mem_v14,
+                            "net_args": {"model_config_dict": asdict(model_config)},
+                            "debug": False,
+                            "post_config": {"num_workers_per_gpu": 8},
+                            "use_speed_perturbation": True,
+                        }
+                        train_config_finetune = {
+                            "optimizer": {
+                                "class": "radam",
+                                "epsilon": 1e-12,
+                                "weight_decay": 1e-2,
+                                "decoupled_weight_decay": True,
+                            },
+                            "learning_rates": (
+                                list(np.linspace(7e-6, 1e-4, num_finetune_epochs // 2))
+                                + list(np.linspace(1e-4, 1e-7, num_finetune_epochs // 2))
+                            ),
+                            "batch_size": 360 * 16000,
+                            "max_seq_length": {"audio_features": 35 * 16000},
+                            "accum_grad_multiple_step": 1,
+                            "gradient_clip_norm": 1.0,
+                            "seed": 0,
+                            "torch_amp_options": {"dtype": "bfloat16"},
+                            "preload_from_files": {
+                                "model": {
+                                    "filename": finetune_models[base_checkpoint_name],
+                                    "init_for_train": True,
+                                    "ignore_missing": False,
+                                    # 'ignore_params_prefixes': get_observer_excludes(),
+                                    'ignore_params_prefixes': obs_excludes,
+                                }
+                            },
+                        }
+                        train_args = {
+                            "config": train_config_finetune,
+                            "network_module": network_module_mem_v14,
+                            "net_args": {"model_config_dict": asdict(model_config)},
+                            "debug": False,
+                            "post_config": {"num_workers_per_gpu": 8},
+                            "use_speed_perturbation": True,
+                        }
+                        training_name = (
+                            prefix_name + "/" + network_module_mem_v14
+                            + f"_ft{num_finetune_epochs//10}eps_from{base_epochs // 10}eps"
+                              # f"_mixedprec_newobs_{prec_name}_{dim}dim_a{activation_bit}_seed_0"
+                              f"_mixedprec_{obs_tag}_{prec_name}_{dim}dim_a{activation_bit}_seed_0"
+                        )
+                        train_job = training(
+                            training_name, train_data_bpe128, train_args,
+                            num_epochs=num_finetune_epochs, **default_returnn,
+                        )
+                        _register_device_stats(
+                            training_name, train_job.out_checkpoints[num_finetune_epochs], mixed_prec_cfg
+                        )
+
+                        if not os.path.exists(f"{train_job._sis_path()}/finished.run.1"):
+                            train_job.rqmt['cpu'] = 8
+                            train_job.hold()
+                            train_job.move_to_hpc = True
+                            train_job.rqmt['time'] = 24
+                            if prec_name in uniform_sweep_names:
+                                # v14 at 250 sub-epochs measured ~24 h: 12 h chain segments like the v17 rows
+                                train_job.rqmt['time'] = 30
+                                train_job.use_new_partition = True
+
+                        _ = run_non_memristor_eval(
+                            training_name=training_name,
+                            train_job=train_job,
+                            train_args=train_args,
+                            train_data=train_data_bpe128,
+                            # rasr_config=as_training_rasr_config,
+                            rasr_config=row_rasr_config,
+                            greedy_config=as_training_greedy_decoder_config,
+                            dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                            rasr_prior_scales=rasr_prior_scales,
+                            rasr_lm_scales=rasr_lm_scales,
+                            report_dict=memristor_report,
+                        )
+
+                        # fast_inference replaced the slow eval under the same name after
+                        # being validated against it (36 rasr + 6 greedy pairs within
+                        # cycle noise; same switch as in noise.py). The finished fast
+                        # results (previously "_newsynap_fast_hpctest_" rows) carry over
+                        # unchanged since the name is not hashed; the slow searches were
+                        # removed from the graph and cancelled.
+                        # energy (fast path, cycle 1, cached conversion) for the per-tensor rows
+                        # of the poster's bit-level table at 10 and 25 passes (2026-09-21); the
+                        # fast collector wraps the synaptogen arrays, so the v14 module needs no
+                        # dedicated energy variant
+                        energy_kwargs_v14 = {}
+                        # if num_finetune_epochs in (100, 250) and prec_name in (
+                        #     "ff8mhsa8conv8", "ff6mhsa6conv6", "ff8mhsa4conv4", "ff4mhsa4conv4"
+                        # ):
+                        # 2026-09-26: the five remaining 10-pass per-tensor layouts join the poster table
+                        if (num_finetune_epochs in (100, 250) and prec_name in (
+                            "ff8mhsa8conv8", "ff6mhsa6conv6", "ff8mhsa4conv4", "ff4mhsa4conv4"
+                        )) or (num_finetune_epochs == 100 and prec_name in (
+                            "ff4mhsa8conv4", "ff4mhsa6conv4", "ff4mhsa4conv8", "ff8mhsa3conv3", "ff8mhsa3conv2"
+                        # )):
+                        )) or (num_finetune_epochs == 250 and prec_name in uniform_sweep_names):  # sweep, 2026-10-05
+                            energy_kwargs_v14 = {
+                                "energy_recog_network_module": network_module_mem_v14,
+                                "energy_cycles": [1],
+                                "energy_lm_scale": 0.8,
+                                "energy_prior_scale": 0.5,
+                                "energy_measure_args": {
+                                    "detail": "summary",
+                                    "raw_batches": 0,
+                                    "raw_layers": [],
+                                    "raw_max_rows": 0,
+                                    "raw_dtype": "float16",
+                                    "percell_map_layers": [],
+                                    "enabled": True,
+                                    "input_stats": True,
+                                },
+                                "energy_report_dict": energy_stats,
+                            }
+                        run_memristor_cycle_eval(
+                            train_job=train_job,
+                            train_data=train_data_bpe128,
+                            train_config=train_config_finetune,
+                            model_config=model_config,
+                            recog_name_prefix=training_name,
+                            # rasr_config=rasr_config_memristor,
+                            rasr_config=row_rasr_config_memristor,
+                            greedy_config=greedy_decoder_memristor,
+                            dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                            # prior_scales=[0.5], lm_scales=[0.8],
+                            # 2026-10-05: rows without any recognition yet search the scale grid in one job per cycle
+                            **(multi_scale_search_kwargs() if new_row else {"prior_scales": [0.5], "lm_scales": [0.8]}),
+                            batch_size=3500000,
+                            max_runs=5,
+                            report_dict=memristor_report,
+                            prior_network_module=network_module_mem_v14,
+                            recog_network_module=network_module_mem_v14,
+                            fast_inference=True,
+                            **energy_kwargs_v14,
+                        )
+                        # if prec_name == "ff8mhsa8conv8" and num_finetune_epochs == 100:
+                        if prec_name == "ff8mhsa8conv8" and num_finetune_epochs == 100 and obs_tag == "newobs":
+                            _gap_decomposition_evals(
+                                train_job, train_config_finetune, model_config, training_name,
+                                network_module_mem_v14, batch_size=3500000,
+                            )
+
+    # sub-matrix mixed precision: different 128x128 memristor subarrays of one weight matrix
+    # are quantized to different bit precisions (claude v16 network)
+    from ...pytorch_networks.ctc.qat_0711.claude.memristor_v16_dynmic_prec_cfg import (
+        QuantModelTrainConfigV16 as MemristorModelTrainConfigV16SubMatrix,
+        GaussianWeightNoiseConfig as SubMatrixGaussianWeightNoiseConfig,  # per-bit noise (2026-09-27)
+    )
+
+    network_module_mem_v16_submatrix = "ctc.qat_0711.claude.memristor_v16_dynmic_prec"
+
+    def _stretch_prec_pattern(pattern, out_features, tile_size=128):
+        """Stretch a precision pattern (one entry per equally sized band of output tile rows of
+        W [out, in]) to one precision per 128-row tile,
+        e.g. [8, 6, 6, 4] for out_features=2048 (16 tiles) -> [8]*4 + [6]*8 + [4]*4."""
+        num_tiles = out_features // tile_size
+        assert num_tiles % len(pattern) == 0, (num_tiles, pattern)
+        return [prec for prec in pattern for _ in range(num_tiles // len(pattern))]
+
+    def _rotated_prec_grid(base_pattern, out_features, in_features, tile_size=128, shift=1):
+        """Build a balanced ("rotated") 2D precision grid for W [out_features, in_features].
+
+        ``base_pattern`` is stretched (same banding rule as _stretch_prec_pattern) to one
+        precision per input (column) tile, giving the layout of output-row-tile 0. Each
+        subsequent row tile r is that pattern cyclically rotated by ``r * shift`` positions, so
+        every row is a permutation of the same multiset (equal row sums, i.e. equal total
+        precision per output channel) and -- when num_row_tiles is a multiple of num_col_tiles --
+        every column is balanced too. Unlike the row-band _stretch_prec_pattern, no output
+        channel runs entirely at the lowest precision. Cost-neutral: same multiset of tile
+        precisions as the row-band layout. Returns a 2D list[list[int]] usable as a
+        SubMatrixPrecision 2D spec, e.g. [8, 6, 4] on a 3x3 grid -> [[8,6,4],[6,4,8],[4,8,6]]."""
+        num_row_tiles = out_features // tile_size
+        num_col_tiles = in_features // tile_size
+        assert num_col_tiles > 1, (
+            f"rotated layout needs >1 input tile column (got in_features={in_features}); "
+            f"use a row-band spec instead"
+        )
+        base_col = _stretch_prec_pattern(base_pattern, in_features, tile_size)
+        return [
+            [base_col[(c + r * shift) % num_col_tiles] for c in range(num_col_tiles)]
+            for r in range(num_row_tiles)
+        ]
+
+    for activation_bit in [8]:
+        for base_epochs in [1000]:
+            for num_finetune_epochs in [10, 50, 100]:
+                for dim in [512]:
+                    frontend_config_dim = _make_frontend_config(dim)
+                    prior_train_dac_settings = DacAdcHardwareSettings(
+                        input_bits=0,
+                        output_precision_bits=0,
+                        output_range_bits=0,
+                        hardware_input_vmax=0.6,
+                        hardware_output_current_scaling=8020.0,
+                    )
+                    base_checkpoint_name = (
+                        baseline_prefix + "/" + network_module_mem_v10
+                        + f"_{base_epochs // 10}eps_{dim}dim_w8_a{activation_bit}_seed_0"
+                    )
+                    for key in [base_checkpoint_name, base_checkpoint_name + "_greedy"]:
+                        if key in pretrain_report:
+                            memristor_report[key] = pretrain_report[key]
+                    _register_device_stats(base_checkpoint_name)
+
+                    # example: row-tapered precision over the output tile rows of the large
+                    # linears; in the qkv projection the query/key parts (attention logits,
+                    # sensitive) stay at 8 bit while the value part runs at 4 bit
+                    taper_pattern = [8, 6, 6, 4]
+                    sub_prec_layer = {
+                        "ff": {
+                            "lin_1": _stretch_prec_pattern(taper_pattern, dim * 4),
+                            "lin_2": _stretch_prec_pattern(taper_pattern, dim),
+                        },
+                        "mhsa": {
+                            "W_i": _stretch_prec_pattern([8, 8, 4], 3 * dim),  # query/key/value bands
+                            "W_o": _stretch_prec_pattern(taper_pattern, dim),
+                            "learn_emb": 8,
+                        },
+                        "conv": {
+                            "pconv_1": _stretch_prec_pattern(taper_pattern, 2 * dim),
+                            "pconv_2": _stretch_prec_pattern(taper_pattern, dim),
+                            "dconv": 8,
+                        },
+                    }
+                    # balanced ("rotated") variant: same taper multiset, but distributed across
+                    # the input tiles of each output-row tile and cyclically rotated down the
+                    # rows, so every output channel gets a mix of precisions (Latin-square layout)
+                    # instead of whole channels running at a single precision. qkv keeps its
+                    # semantic row-band assignment (query/key 8 bit, value 4 bit).
+                    # per-column balance is only approximate here: lin_2 is 4x16 (num_row_tiles
+                    # not a multiple of num_col_tiles), so only 4 of the 16 rotations are sampled
+                    # and its input tile columns range from all-8-bit to all-4-bit (col sums
+                    # 32..16). The "rotb" variant below fixes this with shift=4 for lin_2.
+                    sub_prec_layer_rot = {
+                        "ff": {
+                            "lin_1": _rotated_prec_grid(taper_pattern, dim * 4, dim),
+                            "lin_2": _rotated_prec_grid(taper_pattern, dim, dim * 4),
+                        },
+                        "mhsa": {
+                            "W_i": _stretch_prec_pattern([8, 8, 4], 3 * dim),  # keep semantic row-band
+                            "W_o": _rotated_prec_grid(taper_pattern, dim, dim),
+                            "learn_emb": 8,
+                        },
+                        "conv": {
+                            "pconv_1": _rotated_prec_grid(taper_pattern, 2 * dim, dim),
+                            "pconv_2": _rotated_prec_grid(taper_pattern, dim, dim),
+                            "dconv": 8,
+                        },
+                    }
+                    # fully balanced rotated variant: identical to sub_prec_layer_rot except that
+                    # lin_2 rotates by one whole precision band per row tile (shift = band width
+                    # = num_col_tiles // len(taper_pattern) = 4) instead of one tile, so the 4
+                    # sampled rotations hit each band exactly once and every input tile column
+                    # sums to the same total precision (all 24 instead of 32..16). Cost-neutral:
+                    # same tile-precision multiset as the other two layouts.
+                    sub_prec_layer_rot_bal = {
+                        "ff": {
+                            "lin_1": _rotated_prec_grid(taper_pattern, dim * 4, dim),
+                            "lin_2": _rotated_prec_grid(taper_pattern, dim, dim * 4, shift=4),
+                        },
+                        "mhsa": {
+                            "W_i": _stretch_prec_pattern([8, 8, 4], 3 * dim),  # keep semantic row-band
+                            "W_o": _rotated_prec_grid(taper_pattern, dim, dim),
+                            "learn_emb": 8,
+                        },
+                        "conv": {
+                            "pconv_1": _rotated_prec_grid(taper_pattern, 2 * dim, dim),
+                            "pconv_2": _rotated_prec_grid(taper_pattern, dim, dim),
+                            "dconv": 8,
+                        },
+                    }
+                    # ablation: every tensor at 6 bit like v14 ff6mhsa6conv6 (same device count),
+                    # but through the v16 per-tile quantizers ([6] is a 1D spec -> per-tile
+                    # observers/scales; a scalar would fall back to the legacy per-tensor
+                    # quantizer). Isolates the per-tile-scale machinery from the taper layout.
+                    # learn_emb and dconv stay scalar (per-tensor) as in the taper variants;
+                    # conv weights do not support per-tile specs.
+                    sub_prec_layer_uniform6 = {
+                        "ff": {
+                            "lin_1": _stretch_prec_pattern([6], dim * 4),
+                            "lin_2": _stretch_prec_pattern([6], dim),
+                        },
+                        "mhsa": {
+                            "W_i": _stretch_prec_pattern([6], 3 * dim),
+                            "W_o": _stretch_prec_pattern([6], dim),
+                            "learn_emb": 6,
+                        },
+                        "conv": {
+                            "pconv_1": _stretch_prec_pattern([6], 2 * dim),
+                            "pconv_2": _stretch_prec_pattern([6], dim),
+                            "dconv": 6,
+                        },
+                    }
+                    # prec_name scheme: "taper<pattern>" = output-row precision pattern of the
+                    # large linears (taper8664 = [8, 6, 6, 4]), "qk8v4" = qkv projection with
+                    # query/key at 8 bit and value at 4 bit, "rot" = balanced/rotated tile layout,
+                    # "rotb" = rot with per-column balance recovered for lin_2 (shift=4),
+                    # "uniform6" = all-6-bit per-tile ablation (device budget of ff6mhsa6conv6)
+                    for sub_prec_cfg, prec_name in [
+                        ([sub_prec_layer] * 12, "taper8664_qk8v4"),
+                        ([sub_prec_layer_rot] * 12, "taper8664_rot_qk8v4"),
+                        ([sub_prec_layer_rot_bal] * 12, "taper8664_rotb_qk8v4"),
+                        ([sub_prec_layer_uniform6] * 12, "uniform6"),
+                    ]:
+                        v16_kwargs = _make_model_config_kwargs(
+                            frontend_config_dim, dim, activation_bit, prior_train_dac_settings
+                        )
+                        # the claude v16 config replaces the v14 weight noise args
+                        for noise_key in ["weight_noise_func", "weight_noise_values", "weight_noise_start_epoch"]:
+                            v16_kwargs.pop(noise_key)
+                        model_config = MemristorModelTrainConfigV16SubMatrix(
+                            **v16_kwargs,
+                            weight_bit_prec=sub_prec_cfg,
+                            weight_noise=None,
+                            pos_enc_converter_hardware_settings=prior_train_dac_settings,
+                            weight_dropout=0.0,
+                            weight_pruning=None,
+                        )
+                        train_config_finetune = {
+                            "optimizer": {
+                                "class": "radam",
+                                "epsilon": 1e-12,
+                                "weight_decay": 1e-2,
+                                "decoupled_weight_decay": True,
+                            },
+                            "learning_rates": (
+                                list(np.linspace(7e-6, 1e-4, num_finetune_epochs // 2))
+                                + list(np.linspace(1e-4, 1e-7, num_finetune_epochs // 2))
+                            ),
+                            "batch_size": 360 * 16000,
+                            "max_seq_length": {"audio_features": 35 * 16000},
+                            "accum_grad_multiple_step": 1,
+                            "gradient_clip_norm": 1.0,
+                            "seed": 0,
+                            "torch_amp_options": {"dtype": "bfloat16"},
+                            "preload_from_files": {
+                                "model": {
+                                    "filename": finetune_models[base_checkpoint_name],
+                                    "init_for_train": True,
+                                    "ignore_missing": False,
+                                    "ignore_params_prefixes": get_observer_excludes(),
+                                    # The uniform base checkpoint has a single weight observer per
+                                    # matrix (...weight_quantizer.observer.*), but the mixed-precision
+                                    # model expects per-tile observers
+                                    # (...weight_quantizer.quantizers.R.C.observer.*). Since
+                                    # get_observer_excludes() drops the checkpoint observers, the
+                                    # per-tile ones would be reported missing; allow that and let the
+                                    # MinMax observers recalibrate from data during finetuning.
+                                    "allowed_missing_suffix": [
+                                        ".observer.min_val",
+                                        ".observer.max_val",
+                                        ".observer.eps",
+                                    ],
+                                }
+                            },
+                        }
+                        train_args = {
+                            "config": train_config_finetune,
+                            "network_module": network_module_mem_v16_submatrix,
+                            "net_args": {"model_config_dict": asdict(model_config)},
+                            "debug": False,
+                            "post_config": {"num_workers_per_gpu": 8},
+                            "use_speed_perturbation": True,
+                        }
+                        training_name = (
+                            prefix_name + "/" + network_module_mem_v16_submatrix
+                            + f"_ft{num_finetune_epochs//10}eps_from{base_epochs // 10}eps"
+                              f"_submatrix_{prec_name}_{dim}dim_a{activation_bit}_seed_0"
+                        )
+                        train_job = training(
+                            training_name, train_data_bpe128, train_args,
+                            num_epochs=num_finetune_epochs, **default_returnn,
+                        )
+                        _register_device_stats(
+                            training_name, train_job.out_checkpoints[num_finetune_epochs], sub_prec_cfg
+                        )
+
+                        if not os.path.exists(f"{train_job._sis_path()}/finished.run.1"):
+                            train_job.rqmt['cpu'] = 8
+                            # train_job.rqmt['gpu_mem'] = 24
+                            # train_job.has_priority = True
+                            train_job.hold()
+                            train_job.move_to_hpc = True
+                            train_job.rqmt['time'] = 12
+
+                        _ = run_non_memristor_eval(
+                            training_name=training_name,
+                            train_job=train_job,
+                            train_args=train_args,
+                            train_data=train_data_bpe128,
+                            rasr_config=as_training_rasr_config,
+                            greedy_config=as_training_greedy_decoder_config,
+                            dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                            rasr_prior_scales=rasr_prior_scales,
+                            rasr_lm_scales=rasr_lm_scales,
+                            report_dict=memristor_report,
+                        )
+                        # energy for all finetune lengths (conversions all cached): cycle 1
+                        # everywhere, plus cycle 5 on ft1eps as the cycle-invariance check
+                        energy_kwargs = {
+                            "energy_recog_network_module" : network_module_mem_v16_submatrix,
+                            "energy_cycles" : [1, 5] if num_finetune_epochs == 10 else [1],
+                            "energy_lm_scale" : 0.8,
+                            "energy_prior_scale" : 0.5,
+                            "energy_measure_args" : {
+                                "detail": "summary",
+                                "raw_batches": 0,
+                                "raw_layers": [],
+                                "raw_max_rows": 0,
+                                "raw_dtype": "float16",
+                                "percell_map_layers": [],
+                                "enabled": True,
+                            },
+                            "energy_report_dict": energy_stats,
+                        }
+                        # fast_inference replaced the slow eval under the same name (see
+                        # the v14 block above / noise.py); energy evals ride along
+                        # unchanged and keep running locally.
+                        run_memristor_cycle_eval(
+                            train_job=train_job,
+                            train_data=train_data_bpe128,
+                            train_config=train_config_finetune,
+                            model_config=model_config,
+                            recog_name_prefix=training_name,
+                            rasr_config=rasr_config_memristor,
+                            greedy_config=greedy_decoder_memristor,
+                            dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                            prior_scales=[0.5],
+                            lm_scales=[0.8],
+                            batch_size=3500000,
+                            max_runs=5,
+                            report_dict=memristor_report,
+                            prior_network_module=network_module_mem_v16_submatrix,
+                            recog_network_module=network_module_mem_v16_submatrix,
+                            fast_inference=True,
+                            **energy_kwargs,
+                        )
+                        # DAC input statistics for the per-tile 6 bit reference (cycle 1 only,
+                        # cached conversion), keyed "<...>_energy_in"
+                        if prec_name == "uniform6" and num_finetune_epochs == 100:
+                            energy_kwargs_in = copy.deepcopy(energy_kwargs)
+                            energy_kwargs_in["energy_cycles"] = [1]
+                            energy_kwargs_in["energy_measure_args"]["input_stats"] = True
+                            run_memristor_cycle_eval(
+                                train_job=train_job,
+                                train_data=train_data_bpe128,
+                                train_config=train_config_finetune,
+                                model_config=model_config,
+                                recog_name_prefix=training_name,
+                                rasr_config=rasr_config_memristor,
+                                greedy_config=greedy_decoder_memristor,
+                                dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                                prior_scales=[0.5],
+                                lm_scales=[0.8],
+                                batch_size=3500000,
+                                max_runs=5,
+                                report_dict=memristor_report,
+                                prior_network_module=network_module_mem_v16_submatrix,
+                                recog_network_module=network_module_mem_v16_submatrix,
+                                fast_inference=True,
+                                energy_name_suffix="_in",
+                                **energy_kwargs_in,
+                            )
+                            _gap_decomposition_evals(
+                                train_job, train_config_finetune, model_config, training_name,
+                                network_module_mem_v16_submatrix, batch_size=3500000,
+                            )
+
+                        # v17 comparison run: identical setting to the v16 taper ft1eps run
+                        # above (same base checkpoint, config and HPC hardware), only the
+                        # network module changes to the vectorized/sync-free QAT
+                        # implementation (bit-exact vs v16, see claude/test_v17_speed_equiv.py).
+                        # Single run to compare training wall-clock and, as a sanity check,
+                        # QAT + cycle WER; no energy evals.
+                        if prec_name == "taper8664_qk8v4" and num_finetune_epochs == 10:
+                            for network_module_mem_v17_submatrix in ["ctc.qat_0711.claude.memristor_v17_dynmic_prec"]:
+                                train_args_v17 = copy.deepcopy(train_args)
+                                train_args_v17["network_module"] = network_module_mem_v17_submatrix
+                                training_name_v17 = (
+                                    prefix_name + "/" + network_module_mem_v17_submatrix
+                                    + f"_ft{num_finetune_epochs//10}eps_from{base_epochs // 10}eps"
+                                      f"_submatrix_{prec_name}_{dim}dim_a{activation_bit}_seed_0"
+                                )
+                                train_job_v17 = training(
+                                    training_name_v17, train_data_bpe128, train_args_v17,
+                                    num_epochs=num_finetune_epochs, **default_returnn,
+                                )
+                                _register_device_stats(
+                                    training_name_v17,
+                                    train_job_v17.out_checkpoints[num_finetune_epochs],
+                                    sub_prec_cfg,
+                                )
+                                if not os.path.exists(f"{train_job_v17._sis_path()}/finished.run.1"):
+                                    train_job_v17.rqmt['cpu'] = 8
+                                    train_job_v17.hold()
+                                    train_job_v17.move_to_hpc = True
+                                    train_job_v17.rqmt['time'] = 12
+                                _ = run_non_memristor_eval(
+                                    training_name=training_name_v17,
+                                    train_job=train_job_v17,
+                                    train_args=train_args_v17,
+                                    train_data=train_data_bpe128,
+                                    rasr_config=as_training_rasr_config,
+                                    greedy_config=as_training_greedy_decoder_config,
+                                    dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                                    rasr_prior_scales=rasr_prior_scales,
+                                    rasr_lm_scales=rasr_lm_scales,
+                                    report_dict=memristor_report,
+                                )
+                                run_memristor_cycle_eval(
+                                    train_job=train_job_v17,
+                                    train_data=train_data_bpe128,
+                                    train_config=train_config_finetune,
+                                    model_config=model_config,
+                                    recog_name_prefix=training_name_v17,
+                                    rasr_config=rasr_config_memristor,
+                                    greedy_config=greedy_decoder_memristor,
+                                    dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                                    prior_scales=[0.5],
+                                    lm_scales=[0.8],
+                                    batch_size=3500000,
+                                    max_runs=5,
+                                    report_dict=memristor_report,
+                                    prior_network_module=network_module_mem_v17_submatrix,
+                                    recog_network_module=network_module_mem_v17_submatrix,
+                                    fast_inference=True,
+                                )
+
+    # aggressive bit-level pruning (per-tile precision at / below the uniform-4-bit budget) and
+    # bit-level + unstructured pruning stacked; v17 module (bit-exact vs v16, 5.3x faster
+    # training), ft10 from the 100-ep 8-bit model, fast-path eval + energy incl. DAC input stats.
+    # pconv stays >= 4 bit (conv2 was the catastrophic per-tensor case), dconv/learn_emb scalar.
+    from ...pytorch_networks.ctc.qat_0711.claude.memristor_v16_dynmic_prec_cfg import (
+        PercentilePruningConfig as PercentilePruningConfigTile,
+    )
+    network_module_mem_v17_submatrix = "ctc.qat_0711.claude.memristor_v17_dynmic_prec"
+
+    def _tile_layout(taper, qkv, pconv, scalar, rotated=False):
+        """per-layer precision spec: taper = output-row bands of the large linears (or a rotated
+        grid), qkv = [q, k, v] bands, pconv = bands of the pointwise convs, scalar = learn_emb/dconv"""
+        if rotated:
+            lin_1 = _rotated_prec_grid(taper, dim * 4, dim)
+            lin_2 = _rotated_prec_grid(taper, dim, dim * 4, shift=4)
+            w_o = _rotated_prec_grid(taper, dim, dim)
+        else:
+            lin_1 = _stretch_prec_pattern(taper, dim * 4)
+            lin_2 = _stretch_prec_pattern(taper, dim)
+            w_o = _stretch_prec_pattern(taper, dim)
+        return {
+            "ff": {"lin_1": lin_1, "lin_2": lin_2},
+            "mhsa": {"W_i": _stretch_prec_pattern(qkv, 3 * dim), "W_o": w_o, "learn_emb": scalar},
+            "conv": {
+                "pconv_1": _stretch_prec_pattern(pconv, 2 * dim),
+                "pconv_2": _stretch_prec_pattern(pconv, dim),
+                "dconv": scalar,
+            },
+        }
+
+    for activation_bit in [8]:
+        for base_epochs in [1000]:
+            # for num_finetune_epochs in [100]:
+            for num_finetune_epochs in [100, 250]:  # 250 sub-epochs = 25 passes added 2026-09-19 (comparable length study)
+                for dim in [512]:
+                    frontend_config_dim = _make_frontend_config(dim)
+                    prior_train_dac_settings = DacAdcHardwareSettings(
+                        input_bits=0,
+                        output_precision_bits=0,
+                        output_range_bits=0,
+                        hardware_input_vmax=0.6,
+                        hardware_output_current_scaling=8020.0,
+                    )
+                    base_checkpoint_name = (
+                        baseline_prefix + "/" + network_module_mem_v10
+                        + f"_{base_epochs // 10}eps_{dim}dim_w8_a{activation_bit}_seed_0"
+                    )
+                    variants = [
+                        # (alias subfolder, name, per-layer layout, pruning)
+                        # per-tile uniform 8 bit (2026-09-21): same bits as per-tensor 8/8/8, only the
+                        # range granularity differs -> the cleanest control for the "per-tile range" claim
+                        ("long", "uniform8", _tile_layout([8], [8, 8, 8], [8], 8), None),
+                        ("aggressive", "uniform4", _tile_layout([4], [4, 4, 4], [4], 4), None),
+                        ("aggressive", "taper4442_qk4v4", _tile_layout([4, 4, 4, 2], [4, 4, 4], [4], 4), None),
+                        ("aggressive", "taper6442_qk6v4", _tile_layout([6, 4, 4, 2], [6, 6, 4], [6, 4, 4, 4], 6), None),
+                        ("aggressive", "taper4422_rotb_qk4v2", _tile_layout([4, 4, 2, 2], [4, 4, 2], [4], 4, rotated=True), None),
+                        ("stacked", "uniform6_pctile0.2", _tile_layout([6], [6, 6, 6], [6], 6),
+                         PercentilePruningConfigTile(start_epoch=1, percentile=0.2, prune_before_quant=True)),
+                        ("stacked", "uniform6_pctile0.4", _tile_layout([6], [6, 6, 6], [6], 6),
+                         PercentilePruningConfigTile(start_epoch=1, percentile=0.4, prune_before_quant=True)),
+                    ]
+                    if num_finetune_epochs == 100:
+                        # 2026-09-26: unstructured pruning on top of per-tile 8 / 4 bit, the poster's table (2)
+                        # levels at the same 10 passes as every other bit-level row
+                        for stacked_bits in [8, 4]:
+                            for stacked_pct in [0.1, 0.2, 0.4, 0.5, 0.6, 0.7, 0.8]:
+                                variants.append((
+                                    "stacked_table2", f"uniform{stacked_bits}_pctile{stacked_pct}",
+                                    _tile_layout([stacked_bits], [stacked_bits] * 3, [stacked_bits], stacked_bits),
+                                    PercentilePruningConfigTile(start_epoch=1, percentile=stacked_pct, prune_before_quant=True),
+                                ))
+                        # 2026-10-05: complete observer reset test (get_observer_excludes_v2 instead of the
+                        # ff-only list), per-tile 8 / 4 bit at 10 passes; alias subfolder fullobs_test/
+                        for fullobs_bits in [8, 4]:
+                            variants.append((
+                                "fullobs_test", f"uniform{fullobs_bits}_fullobs",
+                                _tile_layout([fullobs_bits], [fullobs_bits] * 3, [fullobs_bits], fullobs_bits), None,
+                            ))
+                    if num_finetune_epochs == 250:
+                        # the two v16 poster rows again with the v17 module (bit-exact) at 25 passes;
+                        # at 100 sub-epochs they exist as v16 runs (mixed_prec/..._v16_dynmic_prec_ft10eps_...).
+                        # Layouts copied 1:1 from the v16 block (uniform6; taper8664_rot = the poster's
+                        # "8·6·6·4" row: rotated grids incl. both pointwise convs, shift=1 for lin_2)
+                        _taper = [8, 6, 6, 4]
+                        _rot_layout = {
+                            "ff": {
+                                "lin_1": _rotated_prec_grid(_taper, dim * 4, dim),
+                                "lin_2": _rotated_prec_grid(_taper, dim, dim * 4),
+                            },
+                            "mhsa": {
+                                "W_i": _stretch_prec_pattern([8, 8, 4], 3 * dim),
+                                "W_o": _rotated_prec_grid(_taper, dim, dim),
+                                "learn_emb": 8,
+                            },
+                            "conv": {
+                                "pconv_1": _rotated_prec_grid(_taper, 2 * dim, dim),
+                                "pconv_2": _rotated_prec_grid(_taper, dim, dim),
+                                "dconv": 8,
+                            },
+                        }
+                        variants += [
+                            ("long", "uniform6", _tile_layout([6], [6, 6, 6], [6], 6), None),
+                            ("long", "taper8664_rot_qk8v4", _rot_layout, None),
+                        ]
+                        # 2026-09-27: Gaussian noise-aware finetune on top of per-tile ranges (noise study's
+                        # best magnitudes at 25 passes: gauss 0.04 / 0.05); alias subfolder noise/
+                        for noise_bits in [8, 4]:  # the noise paper's widths (w8 / w4 per-tensor)
+                            for noise_dev in [0.05, 0.04]:
+                                variants.append((
+                                    "noise", f"uniform{noise_bits}_gauss{noise_dev}",
+                                    _tile_layout([noise_bits], [noise_bits] * 3, [noise_bits], noise_bits), None,
+                                    SubMatrixGaussianWeightNoiseConfig(dev=noise_dev, start_epoch=1),
+                                ))
+                        # 2026-10-05: uniform precision sweep (per tile), 25 passes only; alias subfolder
+                        # uniform_sweep/. uniform8/6/4 exist in long/ and aggressive/. 2 bit = ternary.
+                        for sweep_bits in [7, 5, 3, 2]:
+                            variants.append((
+                                "uniform_sweep", f"uniform{sweep_bits}",
+                                _tile_layout([sweep_bits], [sweep_bits] * 3, [sweep_bits], sweep_bits), None,
+                            ))
+                    for subfolder, prec_name, sub_prec_layer, pruning_cfg, *extra in variants:
+                        noise_cfg = extra[0] if extra else None  # optional 5th element: weight noise (2026-09-27)
+                        # rows wired from 2026-10-05 on: RASR config without stepwise stats (new recognitions only)
+                        new_row = subfolder in ("uniform_sweep", "fullobs_test")
+                        row_rasr_config = as_training_rasr_config_nostats if new_row else as_training_rasr_config
+                        row_rasr_config_memristor = rasr_config_memristor_nostats if new_row else rasr_config_memristor
+                        # fullobs_test: reset ALL base observers, not only the ff blocks
+                        obs_excludes = get_observer_excludes_v2() if subfolder == "fullobs_test" else get_observer_excludes()
+                        sub_prec_cfg = [sub_prec_layer] * 12
+                        v16_kwargs = _make_model_config_kwargs(
+                            frontend_config_dim, dim, activation_bit, prior_train_dac_settings
+                        )
+                        for noise_key in ["weight_noise_func", "weight_noise_values", "weight_noise_start_epoch"]:
+                            v16_kwargs.pop(noise_key)
+                        model_config = MemristorModelTrainConfigV16SubMatrix(
+                            **v16_kwargs,
+                            weight_bit_prec=sub_prec_cfg,
+                            # weight_noise=None,  # (before 2026-09-27)
+                            weight_noise=noise_cfg,
+                            pos_enc_converter_hardware_settings=prior_train_dac_settings,
+                            weight_dropout=0.0,
+                            weight_pruning=pruning_cfg,
+                        )
+                        train_config_finetune = {
+                            "optimizer": {
+                                "class": "radam",
+                                "epsilon": 1e-12,
+                                "weight_decay": 1e-2,
+                                "decoupled_weight_decay": True,
+                            },
+                            "learning_rates": (
+                                list(np.linspace(7e-6, 1e-4, num_finetune_epochs // 2))
+                                + list(np.linspace(1e-4, 1e-7, num_finetune_epochs // 2))
+                            ),
+                            "batch_size": 360 * 16000,
+                            "max_seq_length": {"audio_features": 35 * 16000},
+                            "accum_grad_multiple_step": 1,
+                            "gradient_clip_norm": 1.0,
+                            "seed": 0,
+                            "torch_amp_options": {"dtype": "bfloat16"},
+                            "preload_from_files": {
+                                "model": {
+                                    "filename": finetune_models[base_checkpoint_name],
+                                    "init_for_train": True,
+                                    "ignore_missing": False,
+                                    # "ignore_params_prefixes": get_observer_excludes(),
+                                    "ignore_params_prefixes": obs_excludes,
+                                    # per-tile observers recalibrate from data (see the v16 block)
+                                    "allowed_missing_suffix": [
+                                        ".observer.min_val",
+                                        ".observer.max_val",
+                                        ".observer.eps",
+                                    ],
+                                }
+                            },
+                        }
+                        train_args = {
+                            "config": train_config_finetune,
+                            "network_module": network_module_mem_v17_submatrix,
+                            "net_args": {"model_config_dict": asdict(model_config)},
+                            "debug": False,
+                            "post_config": {"num_workers_per_gpu": 8},
+                            "use_speed_perturbation": True,
+                        }
+                        training_name = (
+                            prefix_name + f"/{subfolder}/" + network_module_mem_v17_submatrix
+                            + f"_ft{num_finetune_epochs//10}eps_from{base_epochs // 10}eps"
+                              f"_submatrix_{prec_name}_{dim}dim_a{activation_bit}_seed_0"
+                        )
+                        train_job = training(
+                            training_name, train_data_bpe128, train_args,
+                            num_epochs=num_finetune_epochs, **default_returnn,
+                        )
+                        _register_device_stats(
+                            training_name, train_job.out_checkpoints[num_finetune_epochs], sub_prec_cfg
+                        )
+                        if not os.path.exists(f"{train_job._sis_path()}/finished.run.1"):
+                            train_job.rqmt['cpu'] = 8
+                            train_job.hold()
+                            train_job.move_to_hpc = True
+                            if num_finetune_epochs <= 100:
+                                train_job.rqmt['time'] = 12
+                            else:
+                                # ~22 h (v17: ~9 h per 100 sub-epochs): 12 h chain segments on c25g
+                                train_job.rqmt['time'] = 30
+                                train_job.use_new_partition = True
+
+                        _ = run_non_memristor_eval(
+                            training_name=training_name,
+                            train_job=train_job,
+                            train_args=train_args,
+                            train_data=train_data_bpe128,
+                            # rasr_config=as_training_rasr_config,
+                            rasr_config=row_rasr_config,
+                            greedy_config=as_training_greedy_decoder_config,
+                            dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                            rasr_prior_scales=rasr_prior_scales,
+                            rasr_lm_scales=rasr_lm_scales,
+                            report_dict=memristor_report,
+                        )
+                        run_memristor_cycle_eval(
+                            train_job=train_job,
+                            train_data=train_data_bpe128,
+                            train_config=train_config_finetune,
+                            model_config=model_config,
+                            recog_name_prefix=training_name,
+                            # rasr_config=rasr_config_memristor,
+                            rasr_config=row_rasr_config_memristor,
+                            greedy_config=greedy_decoder_memristor,
+                            dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                            # prior_scales=[0.5], lm_scales=[0.8],
+                            # 2026-10-05: rows without any recognition yet search the scale grid in one job per cycle
+                            **(multi_scale_search_kwargs() if new_row else {"prior_scales": [0.5], "lm_scales": [0.8]}),
+                            batch_size=3500000,
+                            max_runs=5,
+                            report_dict=memristor_report,
+                            prior_network_module=network_module_mem_v17_submatrix,
+                            recog_network_module=network_module_mem_v17_submatrix,
+                            fast_inference=True,
+                            energy_recog_network_module=network_module_mem_v17_submatrix,
+                            energy_cycles=[1],
+                            energy_lm_scale=0.8,
+                            energy_prior_scale=0.5,
+                            energy_measure_args={
+                                "detail": "summary",
+                                "raw_batches": 0,
+                                "raw_layers": [],
+                                "raw_max_rows": 0,
+                                "raw_dtype": "float16",
+                                "percell_map_layers": [],
+                                "enabled": True,
+                                "input_stats": True,
+                            },
+                            energy_report_dict=energy_stats,
+                        )
+                        if prec_name == "uniform4":
+                            _gap_decomposition_evals(
+                                train_job, train_config_finetune, model_config, training_name,
+                                network_module_mem_v17_submatrix, batch_size=3500000,
+                            )
+
+    # 2026-10-04: the per-tile layouts of table (3) trained FROM SCRATCH (no 8-bit base checkpoint): same
+    # 100-epoch recipe as the v10 per-tensor bases (one-cycle schedule, bf16, speed perturbation, seed 0),
+    # v17 module, observers trained from the start. Question: are the taper layouts worse only because the
+    # finetune starts from weights shaped by uniform 8-bit QAT? Alias subfolder scratch/.
+    for activation_bit in [8]:
+        for epochs in [1000]:
+            for dim in [512]:
+                frontend_config_dim = _make_frontend_config(dim)
+                prior_train_dac_settings = DacAdcHardwareSettings(
+                    input_bits=0,
+                    output_precision_bits=0,
+                    output_range_bits=0,
+                    hardware_input_vmax=0.6,
+                    hardware_output_current_scaling=8020.0,
+                )
+                scratch_variants = [
+                    ("uniform8", _tile_layout([8], [8, 8, 8], [8], 8)),
+                    ("uniform6", _tile_layout([6], [6, 6, 6], [6], 6)),
+                    ("uniform4", _tile_layout([4], [4, 4, 4], [4], 4)),
+                    ("taper8664_qk8v4", _tile_layout([8, 6, 6, 4], [8, 8, 4], [8, 6, 6, 4], 8)),  # = the v16 poster row
+                    ("taper6442_qk6v4", _tile_layout([6, 4, 4, 2], [6, 6, 4], [6, 4, 4, 4], 6)),
+                    ("taper4442_qk4v4", _tile_layout([4, 4, 4, 2], [4, 4, 4], [4], 4)),
+                    ("taper4422_rotb_qk4v2", _tile_layout([4, 4, 2, 2], [4, 4, 2], [4], 4, rotated=True)),
+                ]
+                for prec_name, sub_prec_layer in scratch_variants:
+                    sub_prec_cfg = [sub_prec_layer] * 12
+                    v16_kwargs = _make_model_config_kwargs(
+                        frontend_config_dim, dim, activation_bit, prior_train_dac_settings
+                    )
+                    for noise_key in ["weight_noise_func", "weight_noise_values", "weight_noise_start_epoch"]:
+                        v16_kwargs.pop(noise_key)
+                    model_config = MemristorModelTrainConfigV16SubMatrix(
+                        **v16_kwargs,
+                        weight_bit_prec=sub_prec_cfg,
+                        weight_noise=None,
+                        pos_enc_converter_hardware_settings=prior_train_dac_settings,
+                        weight_dropout=0.0,
+                        weight_pruning=None,
+                    )
+                    train_config_scratch = {  # = train_config_24gbgpu of the v10 bases (bpe_ls960_1225_memristor)
+                        "optimizer": {
+                            "class": "radam",
+                            "epsilon": 1e-12,
+                            "weight_decay": 1e-2,
+                            "decoupled_weight_decay": True,
+                        },
+                        "learning_rates": list(np.linspace(7e-6, 5e-4, (epochs // 2 - 20)))
+                                          + list(np.linspace(5e-4, 5e-5, (epochs // 2 - 20)))
+                                          + list(np.linspace(5e-5, 1e-7, 40)),
+                        "batch_size": 360 * 16000,
+                        "max_seq_length": {"audio_features": 35 * 16000},
+                        "accum_grad_multiple_step": 1,
+                        "gradient_clip_norm": 1.0,
+                        "seed": 0,
+                        "torch_amp_options": {"dtype": "bfloat16"},
+                    }
+                    train_args = {
+                        "config": train_config_scratch,
+                        "network_module": network_module_mem_v17_submatrix,
+                        "net_args": {"model_config_dict": asdict(model_config)},
+                        "debug": False,
+                        "post_config": {"num_workers_per_gpu": 8},
+                        "use_speed_perturbation": True,
+                    }
+                    training_name = (
+                        prefix_name + "/scratch/" + network_module_mem_v17_submatrix
+                        + f"_{epochs // 10}eps_submatrix_{prec_name}_{dim}dim_a{activation_bit}_seed_0"
+                    )
+                    train_job = training(
+                        training_name, train_data_bpe128, train_args, num_epochs=epochs, **default_returnn,
+                    )
+                    _register_device_stats(training_name, train_job.out_checkpoints[epochs], sub_prec_cfg)
+                    if not os.path.exists(f"{train_job._sis_path()}/finished.run.1"):
+                        train_job.rqmt['cpu'] = 8
+                        train_job.hold()
+                        train_job.move_to_hpc = True
+                        # ~5.5 min per sub-epoch on an H100 (v17 per-tile) -> ~90 h: 12 h chain segments on c25g
+                        # train_job.rqmt['time'] = 200
+                        train_job.rqmt['time'] = 110
+                        train_job.use_new_partition = True
+                    _ = run_non_memristor_eval(
+                        training_name=training_name,
+                        train_job=train_job,
+                        train_args=train_args,
+                        train_data=train_data_bpe128,
+                        # rasr_config=as_training_rasr_config,  # (before 2026-10-05, no eval had run yet)
+                        rasr_config=as_training_rasr_config_nostats,
+                        greedy_config=as_training_greedy_decoder_config,
+                        dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                        rasr_prior_scales=rasr_prior_scales,
+                        rasr_lm_scales=rasr_lm_scales,
+                        report_dict=memristor_report,
+                    )
+                    run_memristor_cycle_eval(
+                        train_job=train_job,
+                        train_data=train_data_bpe128,
+                        train_config=train_config_scratch,
+                        model_config=model_config,
+                        recog_name_prefix=training_name,
+                        # rasr_config=rasr_config_memristor,  # (before 2026-10-05, no eval had run yet)
+                        rasr_config=rasr_config_memristor_nostats,
+                        greedy_config=greedy_decoder_memristor,
+                        dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                        # prior_scales=[0.5], lm_scales=[0.8],
+                        # 2026-10-05: rows without any recognition yet search the scale grid in one job per cycle
+                        **multi_scale_search_kwargs(),
+                        batch_size=3500000,
+                        max_runs=5,
+                        report_dict=memristor_report,
+                        prior_network_module=network_module_mem_v17_submatrix,
+                        recog_network_module=network_module_mem_v17_submatrix,
+                        fast_inference=True,
+                        energy_recog_network_module=network_module_mem_v17_submatrix,
+                        energy_cycles=[1],
+                        energy_lm_scale=0.8,
+                        energy_prior_scale=0.5,
+                        energy_measure_args={
+                            "detail": "summary",
+                            "raw_batches": 0,
+                            "raw_layers": [],
+                            "raw_max_rows": 0,
+                            "raw_dtype": "float16",
+                            "percell_map_layers": [],
+                            "enabled": True,
+                            "input_stats": True,
+                        },
+                        energy_report_dict=energy_stats,
+                    )
+
+    tk.register_report(
+        "reports/lbs/v2/memristor_bpe_mixed_prec",
+        partial(build_qat_report_v2, memristor_report, device_info=device_stats, energy_info=energy_stats),
+        required=memristor_report,
+        update_frequency=400,
+    )

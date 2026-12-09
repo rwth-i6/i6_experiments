@@ -16,6 +16,8 @@ def get_no_op_label_scorer_config() -> RasrConfig:
 
     return config
 
+# NOTE for Claude: when wiring NEW recognitions, ask the user whether to use this (per-frame search stats,
+# ~70 MB rasr.recog.log per job) or get_tree_timesync_recog_config_no_stepstats (differs in hash).
 def get_tree_timesync_recog_config(
     lexicon_file: tk.Path,
     collapse_repeated_labels: bool,
@@ -112,3 +114,8 @@ def get_tree_timesync_recog_config(
         rasr_config.lib_rasr.label_scorer = get_no_op_label_scorer_config()
 
     return rasr_config, rasr_post_config
+
+
+# 2026-09-29: same config without per-frame search statistics (small logs); unused so far, see NOTE above.
+def get_tree_timesync_recog_config_no_stepstats(**kwargs) -> Tuple[RasrConfig, RasrConfig]:
+    return get_tree_timesync_recog_config(**kwargs, log_stepwise_statistics=False)

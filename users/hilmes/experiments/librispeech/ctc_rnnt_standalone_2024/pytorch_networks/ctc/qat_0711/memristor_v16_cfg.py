@@ -85,7 +85,121 @@ class PercentileThresholdPruningConfig:
         return weight * (weight.abs() >= cutoff).to(weight.dtype)
 
 
-WeightPruningConfig = Union[ThresholdPruningConfig, PercentilePruningConfig, PercentileThresholdPruningConfig]
+@dataclass
+class TilePruningConfig:
+    """Structured pruning: zero whole ``tile_size`` x ``tile_size`` tiles of the [out, in] weight.
+
+    Tiles are ranked per matrix by their L2 norm and the lowest ``tile_fraction`` of them are
+    dropped, so every bit-slice crossbar of a dropped tile disappears from the mapping (the
+    energy report counts them as inactive arrays). The mask is recomputed every step on the
+    continuous weight (``prune_before_quant`` kept for symmetry with the other configs; only
+    True is meaningful). Weights whose dims are no multiple of ``tile_size`` (depthwise conv)
+    are left untouched; pointwise convs [out, in, 1] are treated as [out, in].
+    """
+    start_epoch: int
+    tile_fraction: float
+    prune_before_quant: bool
+    tile_size: int = 128
+
+    def tile_mask(self, weight: torch.Tensor) -> Optional[torch.Tensor]:
+        """[out, in] keep-mask (1 = keep), or None if the weight is not tileable / nothing dropped."""
+        if weight.dim() < 2:
+            return None
+        w2 = weight.reshape(weight.shape[0], -1)
+        out_f, in_f, ts = w2.shape[0], w2.shape[1], self.tile_size
+        if out_f % ts or in_f % ts:
+            return None
+        nr, nc = out_f // ts, in_f // ts
+        num_drop = int(round(self.tile_fraction * nr * nc))
+        if num_drop <= 0:
+            return None
+        norms = w2.detach().float().reshape(nr, ts, nc, ts).pow(2).sum(dim=(1, 3))  # [nr, nc]
+        cutoff = torch.kthvalue(norms.flatten(), num_drop).values
+        keep = (norms > cutoff).to(weight.dtype)  # ties at the cutoff are dropped as well
+        return keep[:, None, :, None].expand(nr, ts, nc, ts).reshape(out_f, in_f)
+
+    def apply(self, weight: torch.Tensor, training: bool) -> torch.Tensor:
+        from returnn.torch.context import get_run_ctx
+        if training and get_run_ctx().epoch < self.start_epoch:
+            return weight
+        mask = self.tile_mask(weight)
+        if mask is None:
+            return weight
+        return (weight.reshape(weight.shape[0], -1) * mask).reshape(weight.shape)
+
+
+@dataclass
+class TilePruningConfigV2(TilePruningConfig):
+    """TilePruningConfig with module exclusion (2026-09-18): ``skip_pos_enc`` leaves the
+    positional-encoding projection (linear_pos) unpruned. Separate class so the serialized dicts
+    (and job hashes) of the existing TilePruningConfig runs stay unchanged."""
+    skip_pos_enc: bool = False
+
+
+@dataclass
+class TilePruningConfigV3(TilePruningConfigV2):
+    """TilePruningConfigV2 + tile ranking ``criterion`` (2026-10-24, noft study): "l2" (Frobenius, = V2), "l1"
+    (sum |w|) or "inw" (sum_ij |w_ij| E|x_j|; E|x_j| per input column from the json at ``input_stats_path``,
+    keyed by the LinearQuant's module name, which LinearQuant passes as ``key``). Own class: V2 dicts/hashes unchanged."""
+    criterion: str = "l2"
+    input_stats_path: Optional[str] = None
+    per_matrix = True  # class attribute, not a field: LinearQuant routes apply(..., key=<module name>)
+
+    def _input_stats(self, key: str) -> torch.Tensor:
+        cache = self.__dict__.setdefault("_input_stats_cache", {})
+        if "_json" not in cache:
+            import json
+            assert self.input_stats_path is not None, "criterion 'inw' needs input_stats_path"
+            with open(self.input_stats_path) as f:
+                cache["_json"] = json.load(f)
+        if key not in cache:
+            assert key in cache["_json"], f"no input statistics for {key!r} in {self.input_stats_path}"
+            cache[key] = torch.tensor(cache["_json"][key], dtype=torch.float32)
+        return cache[key]
+
+    def tile_mask(self, weight: torch.Tensor, key: Optional[str] = None) -> Optional[torch.Tensor]:
+        """as TilePruningConfig.tile_mask, tiles scored by ``criterion`` instead of the squared L2 norm"""
+        if weight.dim() < 2:
+            return None
+        w2 = weight.reshape(weight.shape[0], -1)
+        out_f, in_f, ts = w2.shape[0], w2.shape[1], self.tile_size
+        if out_f % ts or in_f % ts:
+            return None
+        nr, nc = out_f // ts, in_f // ts
+        num_drop = int(round(self.tile_fraction * nr * nc))
+        if num_drop <= 0:
+            return None
+        w = w2.detach().float()
+        if self.criterion == "l2":
+            scores = w.pow(2)
+        elif self.criterion == "l1":
+            scores = w.abs()
+        elif self.criterion == "inw":
+            assert key is not None, "criterion 'inw' needs the module name as key"
+            stats = self._input_stats(key).to(w.device)
+            assert stats.numel() == in_f, f"{key}: {stats.numel()} input statistics for {in_f} input columns"
+            scores = w.abs() * stats[None, :]
+        else:
+            raise NotImplementedError(f"unknown tile criterion {self.criterion!r}")
+        scores = scores.reshape(nr, ts, nc, ts).sum(dim=(1, 3))  # [nr, nc]
+        cutoff = torch.kthvalue(scores.flatten(), num_drop).values
+        keep = (scores > cutoff).to(weight.dtype)  # ties at the cutoff are dropped as well
+        return keep[:, None, :, None].expand(nr, ts, nc, ts).reshape(out_f, in_f)
+
+    def apply(self, weight: torch.Tensor, training: bool, key: Optional[str] = None) -> torch.Tensor:
+        from returnn.torch.context import get_run_ctx
+        if training and get_run_ctx().epoch < self.start_epoch:
+            return weight
+        mask = self.tile_mask(weight, key=key)
+        if mask is None:
+            return weight
+        return (weight.reshape(weight.shape[0], -1) * mask).reshape(weight.shape)
+
+
+WeightPruningConfig = Union[
+    ThresholdPruningConfig, PercentilePruningConfig, PercentileThresholdPruningConfig, TilePruningConfig,
+    TilePruningConfigV2, TilePruningConfigV3,
+]
 
 
 @dataclass
@@ -391,7 +505,22 @@ class QuantModelTrainConfigV16:
         d["pos_emb_config"] = ConformerPosEmbConfig(**d["pos_emb_config"])
         if d.get("weight_pruning") is not None:
             pruning_d = d["weight_pruning"]
-            if "threshold" in pruning_d and "percentile" in pruning_d:
+            if "tile_fraction" in pruning_d:
+                # tile_cls = TilePruningConfigV2 if "skip_pos_enc" in pruning_d else TilePruningConfig
+                # extra = {"skip_pos_enc": pruning_d["skip_pos_enc"]} if "skip_pos_enc" in pruning_d else {}
+                tile_cls = TilePruningConfigV2 if "skip_pos_enc" in pruning_d else TilePruningConfig
+                extra = {"skip_pos_enc": pruning_d["skip_pos_enc"]} if "skip_pos_enc" in pruning_d else {}
+                if "criterion" in pruning_d:  # V3 (2026-10-24)
+                    tile_cls = TilePruningConfigV3
+                    extra.update(criterion=pruning_d["criterion"], input_stats_path=pruning_d["input_stats_path"])
+                d["weight_pruning"] = tile_cls(
+                    start_epoch=pruning_d["start_epoch"],
+                    tile_fraction=pruning_d["tile_fraction"],
+                    prune_before_quant=pruning_d["prune_before_quant"],
+                    tile_size=pruning_d.get("tile_size", 128),
+                    **extra,
+                )
+            elif "threshold" in pruning_d and "percentile" in pruning_d:
                 d["weight_pruning"] = PercentileThresholdPruningConfig(
                     start_epoch=pruning_d["start_epoch"],
                     percentile=pruning_d["percentile"],

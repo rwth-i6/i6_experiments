@@ -83,6 +83,23 @@ def bpe_ls960_0426_noise():
     )
     rasr_config_memristor = copy.deepcopy(as_training_rasr_config)
     rasr_config_memristor.turn_off_quant = False
+    # 2026-12-03: same decoder without per-frame search stats, for the grid extension rows (GRID_EXT)
+    from ...rasr_recog_config import get_tree_timesync_recog_config_no_stepstats
+    recog_rasr_config_nostats, recog_rasr_post_config_nostats = get_tree_timesync_recog_config_no_stepstats(
+        lexicon_file=get_bpe_bliss_lexicon(bpe_size=128, add_blank=True, librispeech_key="train-other-960"),
+        collapse_repeated_labels=True,
+        label_scorer_config=get_no_op_label_scorer_config(),
+        blank_index=vocab_size_without_blank,
+        max_beam_size=2048,
+        score_threshold=18.0,
+        logfile_suffix="recog",
+        lm_config=get_arpa_lm_config("4gram", lexicon_file=get_bpe_bliss_lexicon(bpe_size=128, add_blank=True, librispeech_key="train-other-960"), scale=0.0),
+    )
+    as_training_rasr_config_nostats = copy.deepcopy(as_training_rasr_config)
+    as_training_rasr_config_nostats.rasr_config_file = recog_rasr_config_nostats
+    as_training_rasr_config_nostats.rasr_post_config = recog_rasr_post_config_nostats
+    rasr_config_memristor_nostats = copy.deepcopy(as_training_rasr_config_nostats)
+    rasr_config_memristor_nostats.turn_off_quant = False
 
     rasr_prior_scales = [0.2, 0.3, 0.4, 0.5]
     rasr_lm_scales = [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2]
@@ -382,6 +399,32 @@ def bpe_ls960_0426_noise():
                                 num_search_workers=9,
                                 fast_inference=True,
                             )
+                            if seed == 0:
+                                # no_outq twin of the paper BL sweep (tab:baseline, tab:general BL row);
+                                # conversion/prior shared with the sweep above, lands under <prefix>_no_outq
+                                run_memristor_cycle_eval(
+                                    train_job=train_job,
+                                    train_data=train_data_bpe128,
+                                    train_config=train_config_24gbgpu,
+                                    model_config=model_config,
+                                    recog_name_prefix=prefix_name + "/" + network_module_mem_v11 + f"_{epochs // 10}eps_{dim}dim_w{weight_bit}_a{activation_bit}_fixed_multi_sweep_seed_{seed}",
+                                    rasr_config=rasr_config_memristor,
+                                    greedy_config=None,
+                                    dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                                    prior_scales=[0.3, 0.4, 0.5, 0.6, 0.7],
+                                    lm_scales=[0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2],
+                                    batch_size=3500000,
+                                    max_runs=memristor_runs,
+                                    report_dict=memristor_report,
+                                    prior_network_module=network_module_mem_v10,
+                                    recog_network_module=network_module_mem_v11,
+                                    recog_model_config_class=MemristorModelTrainConfigV11,
+                                    search_gpu=48,
+                                    run_rasr_multi=True,
+                                    num_search_workers=9,
+                                    fast_inference=True,
+                                    no_outq=True,
+                                )
                         prior_config = copy.deepcopy(model_config)
                         prior_args = copy.deepcopy(train_args)
                         prior_args["net_args"] = {"model_config_dict": asdict(prior_config)}
@@ -949,6 +992,10 @@ def bpe_ls960_0426_noise():
         # Tail-cliff bisect: nu=5.9 is at the floor, nu=3 (infinite kurtosis) killed even the
         # digital model. nu=4 sits exactly on the finite-kurtosis boundary.
         (StudentTWeightNoiseConfig(dev=0.035, nu=4.0, start_epoch=1), "studentt0.035_nu4.0_ep1"),
+        # Just above the boundary (2026-08-31): kappa_w = 12 / 6 but kappa_dy ~ 0.04 / 0.02 after
+        # fan-in -> risky prediction: both tie the floor; degradation onsets AT nu=4, not before.
+        (StudentTWeightNoiseConfig(dev=0.035, nu=4.5, start_epoch=1), "studentt0.035_nu4.5_ep1"),
+        (StudentTWeightNoiseConfig(dev=0.035, nu=5.0, start_epoch=1), "studentt0.035_nu5.0_ep1"),
         # Correlation length: ts=128 (n_eff 16) failed like colgain (n_eff 1); iid (n_eff 2048)
         # is at the floor. ts=32 / ts=8 (n_eff 64 / 256) locate the recovery threshold.
         (TileGainNoiseConfig(tile_gain=0.05, tile_size=32, start_epoch=1), "tilegain0.05_ts32_ep1"),
@@ -969,7 +1016,80 @@ def bpe_ls960_0426_noise():
         # non-zero-mean discrete noise; expected flip count matches bitflipste0.001 (~6.0/6.3).
         (AsymmetricBitFlipSTENoiseConfig(flip_p_set=0.002, flip_p_reset=0.0, start_epoch=1), "asymflip0.002_set_ep1"),
         (AsymmetricBitFlipSTENoiseConfig(flip_p_set=0.0, flip_p_reset=0.002, start_epoch=1), "asymflip0.002_reset_ep1"),
+        # --- 2026-12-03 grid extension (README tables): two values below and two above the three
+        # paper values of weight dropout, uniform, Student's t and device pooling (names in GRID_EXT).
+        (None, "wdrop0.01"),
+        (None, "wdrop0.025"),
+        (None, "wdrop0.3"),
+        (None, "wdrop0.4"),
+        (UniformBitNoiseConfig(bit_amplitude=0.02, start_epoch=1), "unifbit0.02_ep1"),
+        (UniformBitNoiseConfig(bit_amplitude=0.035, start_epoch=1), "unifbit0.035_ep1"),
+        (UniformBitNoiseConfig(bit_amplitude=0.2, start_epoch=1), "unifbit0.2_ep1"),
+        (UniformBitNoiseConfig(bit_amplitude=0.25, start_epoch=1), "unifbit0.25_ep1"),
+        (StudentTWeightNoiseConfig(dev=0.01, nu=5.9, start_epoch=1), "studentt0.01_nu5.9_ep1"),
+        (StudentTWeightNoiseConfig(dev=0.015, nu=5.9, start_epoch=1), "studentt0.015_nu5.9_ep1"),
+        (StudentTWeightNoiseConfig(dev=0.065, nu=5.9, start_epoch=1), "studentt0.065_nu5.9_ep1"),
+        (StudentTWeightNoiseConfig(dev=0.08, nu=5.9, start_epoch=1), "studentt0.08_nu5.9_ep1"),
+        (
+            SynaptogenPoolNoiseConfig(
+                pool_size=1000000,
+                num_cycles=1,
+                read_noise="none",
+                strength=0.35,
+                parametric=False,
+                pool_seed=0,
+                refresh_per_epoch=False,
+                start_epoch=1,
+            ),
+            "synpool0.35_ep1",
+        ),
+        (
+            SynaptogenPoolNoiseConfig(
+                pool_size=1000000,
+                num_cycles=1,
+                read_noise="none",
+                strength=0.5,
+                parametric=False,
+                pool_seed=0,
+                refresh_per_epoch=False,
+                start_epoch=1,
+            ),
+            "synpool0.5_ep1",
+        ),
+        (
+            SynaptogenPoolNoiseConfig(
+                pool_size=1000000,
+                num_cycles=1,
+                read_noise="none",
+                strength=2.0,
+                parametric=False,
+                pool_seed=0,
+                refresh_per_epoch=False,
+                start_epoch=1,
+            ),
+            "synpool2.0_ep1",
+        ),
+        (
+            SynaptogenPoolNoiseConfig(
+                pool_size=1000000,
+                num_cycles=1,
+                read_noise="none",
+                strength=2.8,
+                parametric=False,
+                pool_seed=0,
+                refresh_per_epoch=False,
+                start_epoch=1,
+            ),
+            "synpool2.8_ep1",
+        ),
     ]
+    # 2026-12-03: grid extension rows; training + digital eval + legacy / physical multi sweep only
+    GRID_EXT = {
+        "wdrop0.01", "wdrop0.025", "wdrop0.3", "wdrop0.4",
+        "unifbit0.02_ep1", "unifbit0.035_ep1", "unifbit0.2_ep1", "unifbit0.25_ep1",
+        "studentt0.01_nu5.9_ep1", "studentt0.015_nu5.9_ep1", "studentt0.065_nu5.9_ep1", "studentt0.08_nu5.9_ep1",
+        "synpool0.35_ep1", "synpool0.5_ep1", "synpool2.0_ep1", "synpool2.8_ep1",
+    }
     # att_weights/conv/ff/mhsa/final dropout -> 0.0 for these variants (default stays 0.1).
     FINETUNE_NO_ACT_DROPOUT = {
         "gauss0.05_actdrop0_ep1", "gauss0.035_actdrop0_ep1",
@@ -984,6 +1104,7 @@ def bpe_ls960_0426_noise():
         "wdrop0.05": 0.05,
         "wdrop0.1": 0.1,
         "wdrop0.2": 0.2,
+        "wdrop0.01": 0.01, "wdrop0.025": 0.025, "wdrop0.3": 0.3, "wdrop0.4": 0.4,  # GRID_EXT (2026-12-03)
         "wdrop0.05_gauss0.035_ep1": 0.05,
         "wdrop0.1_gauss0.02_ep1": 0.1,
         "wdrop0.05_gauss0.02_ep1": 0.05,
@@ -1161,6 +1282,8 @@ def bpe_ls960_0426_noise():
                                         # fast noises (~0.30-0.32 s/step: pool noise, fused gauss,
                                         # bitflipste at +10%) finish in ~26-28 h -> 36 h = 3 chain segments
                                         train_job.rqmt['time'] = 36
+                                    if noise_name in GRID_EXT:
+                                        train_job.rqmt['time'] = 36  # fused / pool cost class
                                     train_job.move_to_hpc = True
                                     # submit as a chain of ceil(36/12)=3 x 12h segments on the
                                     # c25g queue (--dependency=afterany, see sis_itc_helper.submit_flags):
@@ -1171,6 +1294,56 @@ def bpe_ls960_0426_noise():
                                 prior_config.weight_noise = None
                                 prior_args = copy.deepcopy(train_args)
                                 prior_args["net_args"] = {"model_config_dict": asdict(prior_config)}
+
+                                if noise_name in GRID_EXT:
+                                    # digital (QAT) WER with tuned scales, as the without_noise eval below
+                                    results = {}
+                                    results, best_params_job = eval_model(
+                                        training_name=training_name + "_without_noise",
+                                        train_job=train_job,
+                                        train_args=prior_args,
+                                        train_data=train_data_bpe128,
+                                        decoder_config=as_training_rasr_config_nostats,
+                                        dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                                        result_dict=results,
+                                        decoder_module="ctc.decoder.rasr_ctc_v1",
+                                        prior_scales=rasr_prior_scales,
+                                        lm_scales=rasr_lm_scales,
+                                        prior_args=prior_args,
+                                        import_memristor=True,
+                                        get_best_params=True,
+                                        run_rasr=True,
+                                        run_best_4=False,
+                                        run_best=False,
+                                    )
+                                    generate_report(results=results, exp_name=training_name + "/without_noise")
+                                    memristor_report[training_name + "/without_noise"] = results
+                                    # paper metric: 5-cycle multi-scale sweep; legacy = paper simulator, physical = corrected read noise
+                                    for readout_noise, readout_tag in [("legacy", ""), ("physical", "_physical")]:
+                                        run_memristor_cycle_eval(
+                                            train_job=train_job,
+                                            train_data=train_data_bpe128,
+                                            train_config=train_config_24gbgpu,
+                                            model_config=prior_config,
+                                            recog_name_prefix=prefix_name + "/" + network_module_mem_v15 + f"_{finetune_epochs // 10}eps_from{1000 // 10}eps_{dim}dim_w{weight_bit}_a{activation_bit}_noise_{noise_name}_drop{dropout}_multi_sweep{readout_tag}_seed_{seed}",
+                                            rasr_config=rasr_config_memristor_nostats,
+                                            greedy_config=None,
+                                            dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                                            prior_scales=[0.2, 0.3, 0.4, 0.5, 0.6],
+                                            lm_scales=[0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2],
+                                            batch_size=3500000,
+                                            max_runs=memristor_runs,
+                                            report_dict=memristor_report,
+                                            prior_network_module=network_module_mem_v15,
+                                            recog_network_module=network_module_mem_v15,
+                                            recog_model_config_class=MemristorModelTrainConfigV15,
+                                            search_gpu=48,
+                                            run_rasr_multi=True,
+                                            num_search_workers=9,
+                                            fast_inference=True,
+                                            readout_noise=readout_noise,
+                                        )
+                                    continue
 
                                 if noise_cfg is not None:
                                     # with_noise eval is meaningless for the no-noise control
@@ -1351,12 +1524,63 @@ def bpe_ls960_0426_noise():
                                         fast_inference=True,
                                         no_outq=True,
                                     )
-                                if finetune_epochs == 250 and noise_name == "gauss0.05_ep1":
-                                    # single-forward multi-scale sweep (paper numbers) for the best
-                                    # (Gaussian) noise finetune. Recognises with prior_config
-                                    # (weight_noise off) and reuses the cached conversion/prior jobs
-                                    # of the single-point cycle above. Prior trimmed to the noise
-                                    # good region [0.2-0.6] (gauss sweep optima at prior 0.3-0.4).
+                                # if finetune_epochs == 250 and noise_name == "gauss0.05_ep1":  # pre-2026-08-27: sweep only gauss0.05
+                                if finetune_epochs == 250 and noise_name in [
+                                    # every paper Tab. 2/3 row (2026-08-27); bitflipste0.01 (WER ~98)
+                                    # and the diverged Cauchy stay out. gauss0.05 keeps its old jobs.
+                                    "gauss0.05_ep1",
+                                    "nonoise",
+                                    "gauss0.01_ep1",
+                                    "gauss0.02_ep1",
+                                    "gauss0.03_ep1",
+                                    "gauss0.035_ep1",
+                                    "gauss0.04_ep1",
+                                    "gauss0.06_ep1",
+                                    "gauss0.07_ep1",
+                                    "gauss0.1_ep1",
+                                    "gauss0.035_actdrop0_ep1",
+                                    "gauss0.05_actdrop0_ep1",
+                                    "unifbit0.05_ep1",
+                                    "unifbit0.1_ep1",
+                                    "unifbit0.15_ep1",
+                                    "wdrop0.05",
+                                    "wdrop0.1",
+                                    "wdrop0.2",
+                                    "wdrop0.05_gauss0.02_ep1",
+                                    "wdrop0.05_gauss0.035_ep1",
+                                    "wdrop0.05_gauss0.05_ep1",
+                                    "wdrop0.1_gauss0.02_ep1",
+                                    "wdrop0.1_gauss0.035_ep1",
+                                    "wdrop0.1_gauss0.05_ep1",
+                                    "cauchydev0.00325_clip1_ep1",
+                                    "cauchydev0.000322_clip10_ep1",
+                                    "studentt0.02_nu5.9_ep1",
+                                    "studentt0.035_nu5.9_ep1",
+                                    "studentt0.05_nu5.9_ep1",
+                                    "bitflipste0.0003_ep1",
+                                    "bitflipste0.001_ep1",
+                                    "bitflipste0.003_ep1",
+                                    "synpool0.7_ep1",
+                                    "synpool1.0_ep1",
+                                    "synpool1.4_ep1",
+                                    # correlated-gain + decoupled rows added to Tab. 2 (2026-08-31)
+                                    "colgain0.05_ep1",
+                                    "tilegain0.05_ep1",
+                                    "tilegain0.05_ts8_ep1",
+                                    "rowgain_unif0.05_ep1",
+                                    "rowgain_t0.05_nu5.9_ep1",
+                                    "gauss0.05_fwdonly_ep1",
+                                    "gauss0.05_bwdonly_ep1",
+                                    # nu ladder rows of the CLT table (2026-08-31); nu=3.0 stays
+                                    # out (WER ~99, sweeping garbage -- bitflipste0.01 precedent)
+                                    "studentt0.035_nu4.0_ep1",
+                                    "studentt0.035_nu4.5_ep1",
+                                    "studentt0.035_nu5.0_ep1",
+                                ]:
+                                    # single-forward multi-scale sweep (paper numbers). Recognises with
+                                    # prior_config (weight_noise off) and reuses the cached conversion/
+                                    # prior jobs of the single-point cycle above. Prior trimmed to the
+                                    # noise good region [0.2-0.6] (gauss sweep optima at prior 0.3-0.4).
                                     run_memristor_cycle_eval(
                                         train_job=train_job,
                                         train_data=train_data_bpe128,
@@ -1379,6 +1603,41 @@ def bpe_ls960_0426_noise():
                                         num_search_workers=9,
                                         fast_inference=True,
                                     )
+                                    if seed == 0 and noise_name in [
+                                        # paper tab:general rows (FT, WD, Uni., Gau., Stud., Bit Flip, Dev.)
+                                        "nonoise",
+                                        "wdrop0.05", "wdrop0.1", "wdrop0.2",
+                                        "unifbit0.05_ep1", "unifbit0.1_ep1", "unifbit0.15_ep1",
+                                        "gauss0.04_ep1", "gauss0.05_ep1", "gauss0.06_ep1",
+                                        "studentt0.02_nu5.9_ep1", "studentt0.035_nu5.9_ep1", "studentt0.05_nu5.9_ep1",
+                                        "bitflipste0.0003_ep1", "bitflipste0.001_ep1", "bitflipste0.003_ep1",
+                                        "synpool1.0_ep1",
+                                    ]:
+                                        # no_outq twin of the paper sweep above; conversion/prior shared,
+                                        # lands under <prefix>_no_outq
+                                        run_memristor_cycle_eval(
+                                            train_job=train_job,
+                                            train_data=train_data_bpe128,
+                                            train_config=train_config_24gbgpu,
+                                            model_config=prior_config,
+                                            recog_name_prefix=prefix_name + "/" + network_module_mem_v15 + f"_{finetune_epochs // 10}eps_from{1000 // 10}eps_{dim}dim_w{weight_bit}_a{activation_bit}_noise_{noise_name}_drop{dropout}_multi_sweep_seed_{seed}",
+                                            rasr_config=rasr_config_memristor,
+                                            greedy_config=None,
+                                            dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                                            prior_scales=[0.2, 0.3, 0.4, 0.5, 0.6],
+                                            lm_scales=[0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2],
+                                            batch_size=3500000,
+                                            max_runs=memristor_runs,
+                                            report_dict=memristor_report,
+                                            prior_network_module=network_module_mem_v15,
+                                            recog_network_module=network_module_mem_v15,
+                                            recog_model_config_class=MemristorModelTrainConfigV15,
+                                            search_gpu=48,
+                                            run_rasr_multi=True,
+                                            num_search_workers=9,
+                                            fast_inference=True,
+                                            no_outq=True,
+                                        )
 
                                 model_config_ideal = copy.deepcopy(prior_config)
                                 train_dac_settings_ideal = DacAdcHardwareSettings(
@@ -1428,4 +1687,525 @@ def bpe_ls960_0426_noise():
                                 )
 
     tk.register_report("reports/lbs/v2/memristor_noise_bpe", partial(build_qat_report_v2, memristor_report),
+                       required=memristor_report, update_frequency=400)
+
+
+def bpe_ls960_0426_noise_noisefix():
+    """Paper LBS rows (BL + tab:general) re-evaluated with the corrected SynaptogenML readout-noise
+    constants (v4 pin), with and without output quantizers. Separate entry for a small graph."""
+    prefix_name = "experiments/librispeech/ctc_rnnt_standalone_2024/bpe_ls960_memristor/noise"
+
+    train_settings = DatasetSettings(
+        preemphasis=0.97,
+        peak_normalization=True,
+        train_partition_epoch=10,
+        train_seq_ordering="laplace:.1000",
+    )
+
+    train_data_bpe128 = build_bpe_training_datasets(
+        prefix=prefix_name,
+        librispeech_key="train-other-960",
+        bpe_size=128,
+        settings=train_settings,
+        use_postfix=False,
+    )
+    label_datastream_bpe128 = cast(LabelDatastream, train_data_bpe128.datastreams["labels"])
+    vocab_size_without_blank = label_datastream_bpe128.vocab_size
+
+    dev_dataset_tuples = {}
+    for testset in ["dev-clean", "dev-other"]:
+        dev_dataset_tuples[testset] = build_test_dataset(
+            dataset_key=testset,
+            settings=train_settings,
+        )
+
+    test_dataset_tuples = {}
+    for testset in ["test-clean", "test-other"]:
+        test_dataset_tuples[testset] = build_test_dataset(
+            dataset_key=testset,
+            settings=train_settings,
+        )
+
+    default_returnn = {
+        "returnn_exe": RETURNN_EXE,
+        "returnn_root": MINI_RETURNN_ROOT,
+    }
+
+    from ...pytorch_networks.ctc.decoder.rasr_ctc_v1 import DecoderConfig as RasrDecoderConfig
+    from ...rasr_recog_config import get_tree_timesync_recog_config, get_no_op_label_scorer_config
+
+    recog_rasr_config, recog_rasr_post_config = get_tree_timesync_recog_config(
+        lexicon_file=get_bpe_bliss_lexicon(bpe_size=128, add_blank=True, librispeech_key="train-other-960"),
+        collapse_repeated_labels=True,
+        label_scorer_config=get_no_op_label_scorer_config(),
+        blank_index=vocab_size_without_blank,
+        max_beam_size=2048,
+        score_threshold=18.0,
+        logfile_suffix="recog",
+        lm_config=get_arpa_lm_config("4gram", lexicon_file=get_bpe_bliss_lexicon(bpe_size=128, add_blank=True, librispeech_key="train-other-960"), scale=0.0),
+    )
+
+    as_training_rasr_config = RasrDecoderConfig(
+        rasr_config_file=recog_rasr_config,
+        rasr_post_config=recog_rasr_post_config,
+        blank_log_penalty=None,
+        prior_scale=0.0,  # this will be overwritten internally
+        prior_file=None,
+        turn_off_quant="leave_as_is",
+    )
+    rasr_config_memristor = copy.deepcopy(as_training_rasr_config)
+    rasr_config_memristor.turn_off_quant = False
+    # 2026-09-30: same decoder without per-frame search stats (small rasr logs), used by the new ideal runs
+    from ...rasr_recog_config import get_tree_timesync_recog_config_no_stepstats
+    recog_rasr_config_nostats, recog_rasr_post_config_nostats = get_tree_timesync_recog_config_no_stepstats(
+        lexicon_file=get_bpe_bliss_lexicon(bpe_size=128, add_blank=True, librispeech_key="train-other-960"),
+        collapse_repeated_labels=True,
+        label_scorer_config=get_no_op_label_scorer_config(),
+        blank_index=vocab_size_without_blank,
+        max_beam_size=2048,
+        score_threshold=18.0,
+        logfile_suffix="recog",
+        lm_config=get_arpa_lm_config("4gram", lexicon_file=get_bpe_bliss_lexicon(bpe_size=128, add_blank=True, librispeech_key="train-other-960"), scale=0.0),
+    )
+    rasr_config_memristor_nostats = copy.deepcopy(rasr_config_memristor)
+    rasr_config_memristor_nostats.rasr_config_file = recog_rasr_config_nostats
+    rasr_config_memristor_nostats.rasr_post_config = recog_rasr_post_config_nostats
+
+    rasr_prior_scales = [0.2, 0.3, 0.4, 0.5]
+    rasr_lm_scales = [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2]
+
+    rasr_noise_prior_scales = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+    rasr_noise_lm_scales = [0.7, 0.8, 0.9, 1.0, 1.1]
+
+    from ...pytorch_networks.ctc.decoder.greedy_bpe_ctc_quant_v1 import DecoderConfig as GreedyDecoderConfig
+    as_training_greedy_decoder_config = GreedyDecoderConfig(
+        returnn_vocab=label_datastream_bpe128.vocab,
+        turn_off_quant="leave_as_is",
+    )
+    greedy_decoder_memristor = copy.deepcopy(as_training_greedy_decoder_config)
+    greedy_decoder_memristor.turn_off_quant = False
+
+    network_module_mem_v10 = "ctc.qat_0711.memristor_v10"
+    network_module_mem_v11 = "ctc.qat_0711.memristor_v11"
+    network_module_mem_v15 = "ctc.qat_0711.memristor_v15"
+
+    from ...pytorch_networks.ctc.qat_0711.memristor_v8_cfg import QuantModelTrainConfigV8 as MemristorModelTrainConfigV8
+    from ...pytorch_networks.ctc.qat_0711.memristor_v11_cfg import QuantModelTrainConfigV11 as MemristorModelTrainConfigV11
+    from ...pytorch_networks.ctc.qat_0711.memristor_v15_cfg import (
+        QuantModelTrainConfigV15 as MemristorModelTrainConfigV15,
+        GaussianWeightNoiseConfig,
+        BitFlipWeightNoiseConfig,
+        GaussianWeightLevelNoiseConfig,
+        UniformBitNoiseConfig,
+        UniformWeightLevelNoiseConfig,
+        RelativeGaussianWeightNoiseConfig,
+        SynaptogenPoolNoiseConfig,
+        AsymmetricBitNoiseConfig,
+        StudentTWeightNoiseConfig,
+        BitMixingWeightNoiseConfig,
+        BitFlipSTEWeightNoiseConfig,
+        HeldGaussianNoiseConfig,
+        RampGaussianNoiseConfig,
+        RandomAmplitudeGaussianNoiseConfig,
+        ColumnGainNoiseConfig,
+        StuckAtNoiseConfig,
+        MixtureNoiseConfig,
+        TruncatedCauchyNoiseConfig,
+        TileGainNoiseConfig,
+        RowGainDistNoiseConfig,
+        DecoupledGaussianNoiseConfig,
+        SumNoiseConfig,
+        AsymmetricBitFlipSTENoiseConfig,
+    )
+    from torch_memristor.memristor_modules import DacAdcHardwareSettings
+
+    from ...pytorch_networks.ctc.conformer_1023.i6modelsV1_VGG4LayerActFrontendV1_v6_cfg import (
+        SpecaugConfig, VGG4LayerActFrontendV1Config_mod, LogMelFeatureExtractionV1Config,
+    )
+    from ...pytorch_networks.ctc.conformer_distill_1007.i6modelsRelPosEncV1_VGG4LayerActFrontendV1_v1_cfg import (
+        ConformerPosEmbConfig,
+    )
+
+    fe_config = LogMelFeatureExtractionV1Config(
+        sample_rate=16000,
+        win_size=0.025,
+        hop_size=0.01,
+        f_min=60,
+        f_max=7600,
+        min_amp=1e-10,
+        num_filters=80,
+        center=False,
+    )
+
+    specaug_config_full = SpecaugConfig(
+        repeat_per_n_frames=25,
+        max_dim_time=20,
+        max_dim_feat=16,
+        num_repeat_feat=5,
+    )
+
+    pos_emb_cfg = ConformerPosEmbConfig(
+        learnable_pos_emb=False,
+        rel_pos_clip=16,
+        with_linear_pos=True,
+        with_pos_bias=True,
+        separate_pos_emb_per_head=True,
+        pos_emb_dropout=0.0,
+    )
+
+    prior_train_dac_settings = DacAdcHardwareSettings(
+        input_bits=0,
+        output_precision_bits=0,
+        output_range_bits=0,
+        hardware_input_vmax=0.6,
+        hardware_output_current_scaling=8020.0,
+    )
+
+    memristor_report = {}
+    activation_bits = [8]
+    dims = [384, 512, 1024]
+    weight_bits = [4, 8]
+    memristor_runs = 5
+
+    def _make_frontend_config(dim):
+        return VGG4LayerActFrontendV1Config_mod(
+            in_features=80,
+            conv1_channels=32,
+            conv2_channels=64,
+            conv3_channels=64,
+            conv4_channels=32,
+            conv_kernel_size=(3, 3),
+            conv_padding=None,
+            pool1_kernel_size=(2, 1),
+            pool1_stride=(2, 1),
+            pool1_padding=None,
+            pool2_kernel_size=(2, 1),
+            pool2_stride=(2, 1),
+            pool2_padding=None,
+            activation_str="ReLU",
+            out_features=dim,
+            activation=None,
+        )
+
+    _NO_WEIGHT_NOISE = object()  # sentinel: distinguish "not passed" from an explicit None (no-noise control)
+
+    def _make_model_config_kwargs(dim, weight_noise=_NO_WEIGHT_NOISE):
+        d = dict(
+            feature_extraction_config=fe_config,
+            frontend_config=_make_frontend_config(dim),
+            specaug_config=specaug_config_full,
+            label_target_size=vocab_size_without_blank,
+            conformer_size=dim,
+            num_layers=12,
+            num_heads=8,
+            ff_dim=dim * 4,
+            att_weights_dropout=0.1,
+            conv_dropout=0.1,
+            ff_dropout=0.1,
+            mhsa_dropout=0.1,
+            conv_kernel_size=31,
+            final_dropout=0.1,
+            specauc_start_epoch=11,
+            weight_quant_dtype="qint8",
+            weight_quant_method="per_tensor_symmetric",
+            activation_quant_dtype="qint8",
+            activation_quant_method="per_tensor_symmetric",
+            dot_quant_dtype="qint8",
+            dot_quant_method="per_tensor_symmetric",
+            Av_quant_dtype="qint8",
+            Av_quant_method="per_tensor_symmetric",
+            moving_average=None,
+            quantize_output=False,
+            converter_hardware_settings=prior_train_dac_settings,
+            quant_in_linear=True,
+            num_cycles=0,
+            correction_settings=None,
+            pos_emb_config=pos_emb_cfg,
+            module_list=["ff", "conv", "mhsa", "ff"],
+            module_scales=[0.5, 1.0, 1.0, 0.5],
+            aux_ctc_loss_layers=None,
+            aux_ctc_loss_scales=None,
+            dropout_broadcast_axes=None,
+        )
+        if weight_noise is not _NO_WEIGHT_NOISE:
+            d["weight_noise"] = weight_noise
+        return d
+
+
+    # 2026-09-30: ideal-programming evals (settings verbatim from bpe_ls960_0426_noise)
+    from synaptogen_ml.memristor_modules.config import CycleCorrectionSettings
+    train_dac_settings_ideal = DacAdcHardwareSettings(
+        input_bits=8,
+        output_precision_bits=4,
+        output_range_bits=4,
+        hardware_input_vmax=0.6,
+        hardware_output_current_scaling=5476.0,
+    )
+    posenc_dac_settings_ideal = DacAdcHardwareSettings(
+        input_bits=8,
+        output_precision_bits=1,
+        output_range_bits=7,
+        hardware_input_vmax=0.6,
+        hardware_output_current_scaling=5476.0,
+    )
+
+    def _ideal_config(cfg):
+        cfg_ideal = copy.deepcopy(cfg)
+        cfg_ideal.correction_settings = CycleCorrectionSettings(
+            num_cycles=None,
+            test_input_value=None,
+            relative_deviation=None,
+            ideal_programming=True
+        )
+        return cfg_ideal
+
+    # --- noisefix mirror of the paper LBS sweeps (tab:baseline + tab:general) ---
+    # "_newsynap_noisefix_" routes the searches to the v4 pin (corrected readout-noise constants);
+    # trainings/conversions/priors dedup with bpe_ls960_0426_noise (verbatim copies below).
+    eval_prefix = prefix_name + "/noisefix"
+    FINETUNE_MODELS = {}
+    for epochs in [1000]:
+        for activation_bit in activation_bits:
+            for dim in [512]:
+                for weight_bit in weight_bits:
+                    model_config = MemristorModelTrainConfigV8(
+                        **_make_model_config_kwargs(dim),
+                        weight_bit_prec=weight_bit,
+                        activation_bit_prec=activation_bit,
+                        weight_noise_func=None,
+                        weight_noise_values=None,
+                        weight_noise_start_epoch=None,
+                    )
+                    for seed in [0]:
+                        train_config_24gbgpu = {
+                            "optimizer": {
+                                "class": "radam",
+                                "epsilon": 1e-12,
+                                "weight_decay": 1e-2,
+                                "decoupled_weight_decay": True,
+                            },
+                            "learning_rates": list(np.linspace(7e-6, 5e-4, (epochs // 2 - 20)))
+                                              + list(np.linspace(5e-4, 5e-5, (epochs // 2 - 20)))
+                                              + list(np.linspace(5e-5, 1e-7, 40)),
+                            "batch_size": 360 * 16000,
+                            "max_seq_length": {"audio_features": 35 * 16000},
+                            "accum_grad_multiple_step": 1,
+                            "gradient_clip_norm": 1.0,
+                            "seed": seed,
+                            "torch_amp_options": {"dtype": "bfloat16"},
+                        }
+                        train_args = {
+                            "config": train_config_24gbgpu,
+                            "network_module": network_module_mem_v10,
+                            "net_args": {"model_config_dict": asdict(model_config)},
+                            "debug": False,
+                            "post_config": {"num_workers_per_gpu": 8},
+                            "use_speed_perturbation": True,
+                        }
+                        training_name = prefix_name + "/" + network_module_mem_v10 + f"_{epochs // 10}eps_{dim}dim_w{weight_bit}_a{activation_bit}_seed_{seed}"
+                        train_job = training(training_name, train_data_bpe128, train_args, num_epochs=epochs, **default_returnn)
+                        FINETUNE_MODELS[training_name] = train_job.out_checkpoints[epochs]
+                        if not os.path.exists(f"{train_job._sis_path()}/finished.run.1"):
+                            # hash guard: every training here must already exist; never train from this config
+                            train_job.hold()
+
+                        for no_outq in [False, True]:
+                            # BL row, grid as in the paper BL sweep
+                            run_memristor_cycle_eval(
+                                train_job=train_job,
+                                train_data=train_data_bpe128,
+                                train_config=train_config_24gbgpu,
+                                model_config=model_config,
+                                recog_name_prefix=eval_prefix + "/" + network_module_mem_v11 + f"_newsynap_noisefix_{epochs // 10}eps_{dim}dim_w{weight_bit}_a{activation_bit}_fixed_multi_sweep_seed_{seed}",
+                                rasr_config=rasr_config_memristor,
+                                # greedy_config=None,  # before 2026-09-30
+                                greedy_config=greedy_decoder_memristor,  # 2026-09-30: HW greedy, reuses the sweep conversions
+                                dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                                prior_scales=[0.3, 0.4, 0.5, 0.6, 0.7],
+                                lm_scales=[0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2],
+                                batch_size=3500000,
+                                max_runs=memristor_runs,
+                                report_dict=memristor_report,
+                                prior_network_module=network_module_mem_v10,
+                                recog_network_module=network_module_mem_v11,
+                                recog_model_config_class=MemristorModelTrainConfigV11,
+                                search_gpu=48,
+                                run_rasr_multi=True,
+                                num_search_workers=9,
+                                fast_inference=True,
+                                no_outq=no_outq,
+                            )
+                            # 2026-09-30: ideal programming, LM + greedy (mirrors the main noise BL ideal run)
+                            run_memristor_cycle_eval(
+                                train_job=train_job,
+                                train_data=train_data_bpe128,
+                                train_config=train_config_24gbgpu,
+                                model_config=_ideal_config(model_config),
+                                recog_name_prefix=eval_prefix + "/" + network_module_mem_v11 + f"_newsynap_noisefix_{epochs // 10}eps_{dim}dim_w{weight_bit}_a{activation_bit}_ideal_seed_{seed}",
+                                rasr_config=rasr_config_memristor_nostats,
+                                greedy_config=greedy_decoder_memristor,
+                                dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                                prior_scales=[0.5],
+                                lm_scales=[0.8],
+                                batch_size=3500000 if weight_bit not in [8] else 2500000,
+                                max_runs=2,
+                                report_dict=memristor_report,
+                                prior_network_module=network_module_mem_v10,
+                                recog_network_module=network_module_mem_v11,
+                                recog_model_config_class=MemristorModelTrainConfigV11,
+                                final_name=eval_prefix + "/" + network_module_mem_v11 + f"_newsynap_noisefix_{epochs // 10}eps_{dim}dim_w{weight_bit}_a{activation_bit}_seed_{seed}_fixed_ideal",
+                                recog_dac_settings=train_dac_settings_ideal,
+                                posenc_dac_settings=posenc_dac_settings_ideal,
+                                fast_inference=True,
+                                no_outq=no_outq,
+                            )
+
+    # paper tab:general rows (FT, WD, Uni., Gau., Stud., Bit Flip, Dev.); constructors verbatim from
+    # bpe_ls960_0426_noise (noise_configs_finetune(_new)) so the finetune hashes match
+    paper_noise_configs = [
+        (None, "nonoise"),
+        (None, "wdrop0.05"),
+        (None, "wdrop0.1"),
+        (None, "wdrop0.2"),
+        (UniformBitNoiseConfig(bit_amplitude=0.05, start_epoch=1), "unifbit0.05_ep1"),
+        (UniformBitNoiseConfig(bit_amplitude=0.1, start_epoch=1), "unifbit0.1_ep1"),
+        (UniformBitNoiseConfig(bit_amplitude=0.15, start_epoch=1), "unifbit0.15_ep1"),
+        (GaussianWeightNoiseConfig(dev=0.04, start_epoch=1), "gauss0.04_ep1"),
+        (GaussianWeightNoiseConfig(dev=0.05, start_epoch=1), "gauss0.05_ep1"),
+        (GaussianWeightNoiseConfig(dev=0.06, start_epoch=1), "gauss0.06_ep1"),
+        (StudentTWeightNoiseConfig(dev=0.02, nu=5.9, start_epoch=1), "studentt0.02_nu5.9_ep1"),
+        (StudentTWeightNoiseConfig(dev=0.035, nu=5.9, start_epoch=1), "studentt0.035_nu5.9_ep1"),
+        (StudentTWeightNoiseConfig(dev=0.05, nu=5.9, start_epoch=1), "studentt0.05_nu5.9_ep1"),
+        (BitFlipSTEWeightNoiseConfig(flip_p=0.0003, start_epoch=1), "bitflipste0.0003_ep1"),
+        (BitFlipSTEWeightNoiseConfig(flip_p=0.001, start_epoch=1), "bitflipste0.001_ep1"),
+        (BitFlipSTEWeightNoiseConfig(flip_p=0.003, start_epoch=1), "bitflipste0.003_ep1"),
+        (
+            SynaptogenPoolNoiseConfig(
+                pool_size=1000000,
+                num_cycles=1,
+                read_noise="none",
+                strength=1.0,
+                parametric=False,
+                pool_seed=0,
+                refresh_per_epoch=False,
+                start_epoch=1,
+            ),
+            "synpool1.0_ep1",
+        ),
+    ]
+    FINETUNE_WEIGHT_DROPOUT = {"wdrop0.05": 0.05, "wdrop0.1": 0.1, "wdrop0.2": 0.2}
+    for finetune_epochs in [250]:
+        for activation_bit in activation_bits:
+            for dim in [512]:
+                for weight_bit in [8, 4]:
+                    for dropout in [0.1]:
+                        for noise_cfg, noise_name in paper_noise_configs:
+                            memristor_runs = 5 if dim <= 512 else 3
+                            cfg_kwargs = _make_model_config_kwargs(dim, weight_noise=noise_cfg)
+                            model_config = MemristorModelTrainConfigV15(
+                                **cfg_kwargs,
+                                weight_bit_prec=weight_bit,
+                                activation_bit_prec=activation_bit,
+                                pos_enc_converter_hardware_settings=prior_train_dac_settings,
+                                weight_pruning=None,
+                                weight_dropout=FINETUNE_WEIGHT_DROPOUT.get(noise_name, 0.0),
+                            )
+                            model_config.module_list =["ff", "mhsa","conv", "ff"]
+                            for seed in [0]:
+                                baseline_prefix = "experiments/librispeech/ctc_rnnt_standalone_2024/bpe_ls960_memristor/noise"
+                                base_checkpoint_name = baseline_prefix + "/" + network_module_mem_v10 + f"_{1000 // 10}eps_{dim}dim_w{weight_bit}_a{activation_bit}_seed_{seed}"
+                                train_config_24gbgpu = {
+                                    "optimizer": {
+                                        "class": "radam",
+                                        "epsilon": 1e-12,
+                                        "weight_decay": 1e-2,
+                                        "decoupled_weight_decay": True,
+                                    },
+                                    "learning_rates": list(np.linspace(7e-6, 1e-4, finetune_epochs // 2)) + list(np.linspace(1e-4, 1e-7, finetune_epochs // 2)),
+                                    "batch_size": 360 * 16000,
+                                    "max_seq_length": {"audio_features": 35 * 16000},
+                                    "accum_grad_multiple_step": 1,
+                                    "gradient_clip_norm": 1.0,
+                                    "seed": seed,
+                                    "torch_amp_options": {"dtype": "bfloat16"},
+                                    "preload_from_files": {
+                                        "model": {
+                                            "filename": FINETUNE_MODELS[base_checkpoint_name],
+                                            "init_for_train": True,
+                                            "ignore_missing": False,
+                                        }
+                                    },
+                                }
+                                train_args = {
+                                    "config": train_config_24gbgpu,
+                                    "network_module": network_module_mem_v15,
+                                    "net_args": {"model_config_dict": asdict(model_config)},
+                                    "debug": False,
+                                    "post_config": {"num_workers_per_gpu": 8},
+                                    "use_speed_perturbation": True,
+                                }
+                                training_name = prefix_name + "/" + network_module_mem_v15 + f"_{finetune_epochs // 10}eps_from{1000 // 10}eps_{dim}dim_w{weight_bit}_a{activation_bit}_noise_{noise_name}_drop{dropout}_seed_{seed}"
+                                train_args_training = train_args
+                                if isinstance(noise_cfg, SynaptogenPoolNoiseConfig):
+                                    # same training-only pin as in bpe_ls960_0426_noise
+                                    train_args_training = {**train_args, "import_memristor": "new_v3"}
+                                train_job = training(training_name, train_data_bpe128, train_args_training,
+                                                     num_epochs=finetune_epochs, **default_returnn)
+                                if not os.path.exists(f"{train_job._sis_path()}/finished.run.1"):
+                                    # hash guard: every training here must already exist; never train from this config
+                                    train_job.hold()
+
+                                prior_config = copy.deepcopy(model_config)
+                                prior_config.weight_noise = None
+                                for no_outq in [False, True]:
+                                    run_memristor_cycle_eval(
+                                        train_job=train_job,
+                                        train_data=train_data_bpe128,
+                                        train_config=train_config_24gbgpu,
+                                        model_config=prior_config,
+                                        recog_name_prefix=eval_prefix + "/" + network_module_mem_v15 + f"_newsynap_noisefix_{finetune_epochs // 10}eps_from{1000 // 10}eps_{dim}dim_w{weight_bit}_a{activation_bit}_noise_{noise_name}_drop{dropout}_multi_sweep_seed_{seed}",
+                                        rasr_config=rasr_config_memristor,
+                                        # greedy_config=None,  # before 2026-09-30
+                                        greedy_config=greedy_decoder_memristor,  # 2026-09-30: HW greedy, reuses the sweep conversions
+                                        dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                                        prior_scales=[0.2, 0.3, 0.4, 0.5, 0.6],
+                                        lm_scales=[0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2],
+                                        batch_size=3500000,
+                                        max_runs=memristor_runs,
+                                        report_dict=memristor_report,
+                                        prior_network_module=network_module_mem_v15,
+                                        recog_network_module=network_module_mem_v15,
+                                        recog_model_config_class=MemristorModelTrainConfigV15,
+                                        search_gpu=48,
+                                        run_rasr_multi=True,
+                                        num_search_workers=9,
+                                        fast_inference=True,
+                                        no_outq=no_outq,
+                                    )
+                                    # 2026-09-30: ideal programming, LM + greedy (mirrors the main noise ideal run)
+                                    run_memristor_cycle_eval(
+                                        train_job=train_job,
+                                        train_data=train_data_bpe128,
+                                        train_config=train_config_24gbgpu,
+                                        model_config=_ideal_config(prior_config),
+                                        recog_name_prefix=eval_prefix + "/" + network_module_mem_v15 + f"_newsynap_noisefix_{finetune_epochs // 10}eps_from{1000 // 10}eps_{dim}dim_w{weight_bit}_a{activation_bit}_noise_{noise_name}_drop{dropout}_ideal_seed_{seed}",
+                                        rasr_config=rasr_config_memristor_nostats,
+                                        greedy_config=greedy_decoder_memristor,
+                                        dev_dataset_tuples={"dev-other": dev_dataset_tuples["dev-other"]},
+                                        prior_scales=[0.5],
+                                        lm_scales=[0.8],
+                                        batch_size=3500000 if weight_bit not in [8] else 2500000,
+                                        max_runs=2,
+                                        report_dict=memristor_report,
+                                        prior_network_module=network_module_mem_v15,
+                                        recog_network_module=network_module_mem_v15,
+                                        recog_model_config_class=MemristorModelTrainConfigV15,
+                                        final_name=eval_prefix + "/" + network_module_mem_v15 + f"_newsynap_noisefix_{finetune_epochs // 10}eps_from{1000 // 10}eps_{dim}dim_w{weight_bit}_a{activation_bit}_noise_{noise_name}_drop{dropout}_seed_{seed}_ideal_fixed_cycle",
+                                        recog_dac_settings=train_dac_settings_ideal,
+                                        posenc_dac_settings=posenc_dac_settings_ideal,
+                                        fast_inference=True,
+                                        no_outq=no_outq,
+                                    )
+
+    tk.register_report("reports/lbs/v2/memristor_noise_bpe_noisefix", partial(build_qat_report_v2, memristor_report),
                        required=memristor_report, update_frequency=400)

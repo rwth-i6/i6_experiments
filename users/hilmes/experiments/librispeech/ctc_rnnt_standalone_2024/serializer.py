@@ -8,7 +8,7 @@ from i6_experiments.common.setups.returnn_pytorch.serialization import Collectio
 from i6_experiments.common.setups.serialization import ExternalImport, Import, PartialImport
 
 from . import PACKAGE
-from .default_tools import I6_MODELS_REPO_PATH, I6_NATIVE_OPS_REPO_PATH, TORCH_MEMRISTOR_PATH, rasr_binary_path, I6_CORE_REPO_PATH, TORCH_MEMRISTOR_PATH_v2, TORCH_MEMRISTOR_PATH_v3, TORCH_MEMRISTOR_PATH_v4, TORCH_MEMRISTOR_PATH_v5, TORCH_MEMRISTOR_PATH_ENERGY
+from .default_tools import I6_MODELS_REPO_PATH, I6_NATIVE_OPS_REPO_PATH, TORCH_MEMRISTOR_PATH, rasr_binary_path, I6_CORE_REPO_PATH, TORCH_MEMRISTOR_PATH_v2, TORCH_MEMRISTOR_PATH_v3, TORCH_MEMRISTOR_PATH_v4, TORCH_MEMRISTOR_PATH_v5, TORCH_MEMRISTOR_PATH_v6, TORCH_MEMRISTOR_PATH_v7, TORCH_MEMRISTOR_PATH_v8, TORCH_MEMRISTOR_PATH_v9, TORCH_MEMRISTOR_PATH_v10, TORCH_MEMRISTOR_PATH_ENERGY
 
 
 def serialize_training(
@@ -67,6 +67,25 @@ def serialize_training(
         serializer_objects.insert(1, memristor_modules)
     elif import_memristor == "new_v5":
         memristor_modules = ExternalImport(import_path=TORCH_MEMRISTOR_PATH_v5)
+        serializer_objects.insert(1, memristor_modules)
+    elif import_memristor == "new_v6":
+        memristor_modules = ExternalImport(import_path=TORCH_MEMRISTOR_PATH_v6)
+        serializer_objects.insert(1, memristor_modules)
+    elif import_memristor == "new_v7":
+        assert TORCH_MEMRISTOR_PATH_v7 is not None, "fill TORCH_MEMRISTOR_PATH_v7_COMMIT in default_tools.py"
+        memristor_modules = ExternalImport(import_path=TORCH_MEMRISTOR_PATH_v7)
+        serializer_objects.insert(1, memristor_modules)
+    elif import_memristor == "new_v8":
+        assert TORCH_MEMRISTOR_PATH_v8 is not None, "fill TORCH_MEMRISTOR_PATH_v8_COMMIT in default_tools.py"
+        memristor_modules = ExternalImport(import_path=TORCH_MEMRISTOR_PATH_v8)
+        serializer_objects.insert(1, memristor_modules)
+    elif import_memristor == "new_v9":
+        assert TORCH_MEMRISTOR_PATH_v9 is not None, "fill TORCH_MEMRISTOR_PATH_v9_COMMIT in default_tools.py"
+        memristor_modules = ExternalImport(import_path=TORCH_MEMRISTOR_PATH_v9)
+        serializer_objects.insert(1, memristor_modules)
+    elif import_memristor == "new_v10":
+        assert TORCH_MEMRISTOR_PATH_v10 is not None, "fill TORCH_MEMRISTOR_PATH_v10_COMMIT in default_tools.py"
+        memristor_modules = ExternalImport(import_path=TORCH_MEMRISTOR_PATH_v10)
         serializer_objects.insert(1, memristor_modules)
     elif import_memristor == "energy":
         memristor_modules = ExternalImport(import_path=TORCH_MEMRISTOR_PATH_ENERGY)
@@ -159,6 +178,25 @@ def serialize_forward(
         serializer_objects.insert(1, memristor_modules)
     elif import_memristor == "new_v5":
         memristor_modules = ExternalImport(import_path=TORCH_MEMRISTOR_PATH_v5)
+        serializer_objects.insert(1, memristor_modules)
+    elif import_memristor == "new_v6":
+        memristor_modules = ExternalImport(import_path=TORCH_MEMRISTOR_PATH_v6)
+        serializer_objects.insert(1, memristor_modules)
+    elif import_memristor == "new_v7":
+        assert TORCH_MEMRISTOR_PATH_v7 is not None, "fill TORCH_MEMRISTOR_PATH_v7_COMMIT in default_tools.py"
+        memristor_modules = ExternalImport(import_path=TORCH_MEMRISTOR_PATH_v7)
+        serializer_objects.insert(1, memristor_modules)
+    elif import_memristor == "new_v8":
+        assert TORCH_MEMRISTOR_PATH_v8 is not None, "fill TORCH_MEMRISTOR_PATH_v8_COMMIT in default_tools.py"
+        memristor_modules = ExternalImport(import_path=TORCH_MEMRISTOR_PATH_v8)
+        serializer_objects.insert(1, memristor_modules)
+    elif import_memristor == "new_v9":
+        assert TORCH_MEMRISTOR_PATH_v9 is not None, "fill TORCH_MEMRISTOR_PATH_v9_COMMIT in default_tools.py"
+        memristor_modules = ExternalImport(import_path=TORCH_MEMRISTOR_PATH_v9)
+        serializer_objects.insert(1, memristor_modules)
+    elif import_memristor == "new_v10":
+        assert TORCH_MEMRISTOR_PATH_v10 is not None, "fill TORCH_MEMRISTOR_PATH_v10_COMMIT in default_tools.py"
+        memristor_modules = ExternalImport(import_path=TORCH_MEMRISTOR_PATH_v10)
         serializer_objects.insert(1, memristor_modules)
     elif import_memristor == "energy":
         memristor_modules = ExternalImport(import_path=TORCH_MEMRISTOR_PATH_ENERGY)

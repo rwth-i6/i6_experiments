@@ -46,6 +46,7 @@ def eval_model(
     split_mem_init: bool = False,
     search_gpu: Optional[int] = None,
     search_gpu_type: Optional[str] = None,
+    search_gpu_strict: bool = False,
     split_args: Optional = None,
     with_prior: bool = True,
     prune_weights: bool = False,
@@ -55,10 +56,13 @@ def eval_model(
     extra_decoder_args: Optional[Dict[str, Any]] = None,
     additional_search_output_files: Optional[List[str]] = None,
     search_output_collector: Optional[Dict[str, Any]] = None,
+    search_job_collector: Optional[Dict[str, Any]] = None,
 ):
     """
     :param search_output_collector: if given, filled with {filename: tk.Path} for the
         additional_search_output_files of the search jobs (last search wins per file)
+    :param search_job_collector: if given, filled with {<search name>/<dataset>: search job}
+        (same keys as the WER dict) and {<training_name>/<epoch>/prior: prior file}; not hashed
     :param recog_network_module: overrides the network module for the recognition only
         (prior/conversion jobs keep the train_args/prior_args module and stay cached);
         "_mem_inited" is appended like for the regular module when split_mem_init is set
@@ -92,7 +96,9 @@ def eval_model(
             # default-pin conversion would silently bypass the fast programming).
             prior_config={
                 "import_memristor": import_memristor
-                if import_memristor == "new_v5"
+                # if import_memristor in ("new_v5", "new_v7")  # new_v7: tiled conv2d class needed at conversion
+                # if import_memristor in ("new_v5", "new_v7", "new_v9")  # new_v9: device backends program the cells
+                if import_memristor in ("new_v5", "new_v7", "new_v9", "new_v10")  # v9 / v10: device backends program the cells
                 else True
             }
             if import_memristor
@@ -108,6 +114,8 @@ def eval_model(
             asr_model.network_module += "_mem_inited"
         if recog_network_module is not None:
             asr_model.network_module = recog_network_module + ("_mem_inited" if split_mem_init is True else "")
+        if search_job_collector is not None and asr_model.prior_file is not None:
+            search_job_collector[training_name + f"/{epoch}/prior"] = asr_model.prior_file
         res, best_params = tune_and_evaluate_helper(
             training_name + f"/{epoch}",
             asr_model,
@@ -127,11 +135,13 @@ def eval_model(
             run_rasr=run_rasr,
             search_gpu=search_gpu,
             search_gpu_type=search_gpu_type,
+            search_gpu_strict=search_gpu_strict,
             run_rasr_multi=run_rasr_multi,
             num_search_workers=num_search_workers,
             extra_decoder_args=extra_decoder_args,
             additional_search_output_files=additional_search_output_files,
             search_output_collector=search_output_collector,
+            search_job_collector=search_job_collector,
         )
         result_dict.update(res)
     if run_best_4 is True:
@@ -149,7 +159,9 @@ def eval_model(
             # default-pin conversion would silently bypass the fast programming).
             prior_config={
                 "import_memristor": import_memristor
-                if import_memristor == "new_v5"
+                # if import_memristor in ("new_v5", "new_v7")  # new_v7: tiled conv2d class needed at conversion
+                # if import_memristor in ("new_v5", "new_v7", "new_v9")  # new_v9: device backends program the cells
+                if import_memristor in ("new_v5", "new_v7", "new_v9", "new_v10")  # v9 / v10: device backends program the cells
                 else True
             }
             if import_memristor
@@ -178,6 +190,7 @@ def eval_model(
             run_rasr=run_rasr,
             search_gpu=search_gpu,
             search_gpu_type=search_gpu_type,
+            search_gpu_strict=search_gpu_strict,
             extra_decoder_args=extra_decoder_args,
             additional_search_output_files=additional_search_output_files,
             search_output_collector=search_output_collector,
@@ -198,7 +211,9 @@ def eval_model(
             # default-pin conversion would silently bypass the fast programming).
             prior_config={
                 "import_memristor": import_memristor
-                if import_memristor == "new_v5"
+                # if import_memristor in ("new_v5", "new_v7")  # new_v7: tiled conv2d class needed at conversion
+                # if import_memristor in ("new_v5", "new_v7", "new_v9")  # new_v9: device backends program the cells
+                if import_memristor in ("new_v5", "new_v7", "new_v9", "new_v10")  # v9 / v10: device backends program the cells
                 else True
             }
             if import_memristor
@@ -227,6 +242,7 @@ def eval_model(
             run_rasr=run_rasr,
             search_gpu=search_gpu,
             search_gpu_type=search_gpu_type,
+            search_gpu_strict=search_gpu_strict,
             extra_decoder_args=extra_decoder_args,
             additional_search_output_files=additional_search_output_files,
             search_output_collector=search_output_collector,
@@ -257,11 +273,13 @@ def tune_and_evaluate_helper(
     run_rasr: bool = False,
     search_gpu: Optional[int] = None,
     search_gpu_type: Optional[str] = None,
+    search_gpu_strict: bool = False,
     run_rasr_multi: bool = False,
     num_search_workers: int = 8,
     extra_decoder_args: Optional[Dict[str, Any]] = None,
     additional_search_output_files: Optional[List[str]] = None,
     search_output_collector: Optional[Dict[str, Any]] = None,
+    search_job_collector: Optional[Dict[str, Any]] = None,
 ):
     """
     Example helper to execute tuning over lm_scales and prior scales.
@@ -311,12 +329,15 @@ def tune_and_evaluate_helper(
             turn_off_quant=base_decoder_config.turn_off_quant,
         )
 
+        multi_decoder_args = {"config": asdict(multi_decoder_config)}
+        if extra_decoder_args:  # key absent by default -> unchanged hashes
+            multi_decoder_args.update(extra_decoder_args)
         search_jobs, wers = search_multi(
             training_name,
             forward_config=extra_forward_config or {},
             asr_model=asr_model,
             decoder_module=decoder_module,
-            decoder_args={"config": asdict(multi_decoder_config)},
+            decoder_args=multi_decoder_args,
             test_dataset_tuples=dev_dataset_tuples,
             lm_scales=list(lm_values),
             prior_scales=list(prior_scales),
@@ -326,6 +347,9 @@ def tune_and_evaluate_helper(
             debug=debug,
             **default_returnn,
         )
+        if search_job_collector is not None:
+            for key, job in zip(dev_dataset_tuples.keys(), search_jobs):
+                search_job_collector[training_name + "/" + key] = job
         if run_search_on_hpc is True:
             for job in search_jobs:
                 if not os.path.exists(f"{job._sis_path()}/finished.run.1"):
@@ -346,6 +370,10 @@ def tune_and_evaluate_helper(
             # read by settings.py; plain attribute like move_to_hpc, not hashed
             for job in search_jobs:
                 job.pin_gpu_type = search_gpu_type
+        if search_gpu_strict:
+            # unhashed marker for gpu_queue_balance.py: never move below gpu_mem
+            for job in search_jobs:
+                job.rqmt["gpu_mem_strict"] = True
         results.update(wers)
         return results, None
 
@@ -395,6 +423,9 @@ def tune_and_evaluate_helper(
                 for f in additional_search_output_files or []:
                     for job in search_jobs:
                         search_output_collector[f] = job.out_files[f]
+            if search_job_collector is not None:
+                for key, job in zip(dev_dataset_tuples.keys(), search_jobs):
+                    search_job_collector[search_name + "/" + key] = job
             if run_search_on_hpc is True:
                 for job in search_jobs:
                     if not os.path.exists(
@@ -412,6 +443,9 @@ def tune_and_evaluate_helper(
             if search_gpu_type is not None:
                 for job in search_jobs:
                     job.pin_gpu_type = search_gpu_type
+            if search_gpu_strict:
+                for job in search_jobs:
+                    job.rqmt["gpu_mem_strict"] = True
             tune_parameters.append((lm_weight, prior_scale))
             # tune_values_clean.append((wers[search_name + "/dev-clean"]))
             if search_name + "/dev-other" in wers:
