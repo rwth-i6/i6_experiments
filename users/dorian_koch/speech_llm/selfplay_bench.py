@@ -4307,9 +4307,10 @@ class SelfPlayPoolMerge(Job):
 #: sense that is no instance (WordNet's first; capitalised or not: "nazi" is first the party member; individuals such
 #: as Menachem Begin for "begin" are skipped) neither is nor lies below a ``hypernyms`` synset. Only the first sense:
 #: every sense would also drop "order", "service", "mother" or "office" for a rare church sense. The corpora's zips
-#: are read from ``NLTK_DATA_DIR`` (the project's shared data, not a home dir) and pinned by sha256 (another WordNet or
-#: names list is refused, never silently used). Known misses: "trump" (WordNet 3.0 has only the card), "china",
-#: "turkey" (their common senses); a proper-vs-common lemma-count rule fixes neither and drops "south", "earth", "moon".
+#: are read from ``$SPEECH_LLM_NLTK_DATA`` (the project's shared data, not a home dir) and pinned by sha256 (another
+#: WordNet or names list is refused, never silently used). Known misses: "trump" (WordNet 3.0 has only the card),
+#: "china", "turkey" (their common senses); a proper-vs-common lemma-count rule fixes neither and drops "south",
+#: "earth", "moon".
 VOCAB_FILTERS = {
     "common_words_v1": {
         "wordfreq": "3.1.1",  # the raw list's release: another one is refused (the list may change with it)
@@ -4337,17 +4338,18 @@ def vocab_filter_digest(name: str) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
 
 
-#: where the vocab filters' NLTK corpora live (``nltk.download(..., download_dir=)``; group-readable project data,
-#: beside ``common_hf_home``; environments.md "Storage & caches"). Not hashed: the files are pinned by sha256.
-NLTK_DATA_DIR = "/hpcwork/p0023999/common_nltk_data"
+#: the env var naming where the vocab filters' NLTK corpora live (``nltk.download(..., download_dir=)``; group-readable
+#: project data, set in settings.py). Not hashed: the files are pinned by sha256.
+NLTK_DATA_ENV = "SPEECH_LLM_NLTK_DATA"
 
 
 def _pinned_nltk_zip(rel: str, sha256: str) -> str:
-    """``NLTK_DATA_DIR``/``rel``; raises unless it exists with sha256 ``sha256``."""
-    path = os.path.join(NLTK_DATA_DIR, rel)
+    """``$SPEECH_LLM_NLTK_DATA``/``rel``; raises unless it exists with sha256 ``sha256``."""
+    nltk_dir = os.environ[NLTK_DATA_ENV]
+    path = os.path.join(nltk_dir, rel)
     if not os.path.isfile(path):
         raise RuntimeError(
-            f"{path} missing: nltk.download({rel.split('/')[-1][:-4]!r}, download_dir={NLTK_DATA_DIR!r})"
+            f"{path} missing: nltk.download({rel.split('/')[-1][:-4]!r}, download_dir={nltk_dir!r})"
         )
     with open(path, "rb") as f:
         got = hashlib.sha256(f.read()).hexdigest()

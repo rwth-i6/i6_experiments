@@ -61,11 +61,19 @@ def check(name, ok, detail=""):
         FAILS.append(name)
 
 
-def required_dirs():
-    """env var -> who reads it; each must name a writable directory."""
+def required_paths():
+    """env var set by settings.py -> (who reads it, what it must name: "writable_dir" | "dir" | "executable")."""
     from speech_llm.prefix_lm.sis_recipe.data import raw_download
 
-    return {raw_download.ENV_VAR: "prefix_lm raw_download (EuroParl-ST, CoVoST2, GigaST, LibriSQA data jobs)"}
+    return {
+        raw_download.ENV_VAR: ("prefix_lm raw_download (EuroParl-ST, CoVoST2, GigaST, LibriSQA data jobs)",
+                               "writable_dir"),
+        "SPEECH_LLM_HF_HOME": ("common.HF_HOME_DIR / HF_CACHE_DIR", "dir"),
+        "SPEECH_LLM_NLTK_DATA": ("selfplay_bench vocab filters", "dir"),
+        "SPEECH_LLM_VOICE_BANK": ("live server, haru offline, personaplex live", "dir"),
+        "SPEECH_LLM_FISHER_ROOT": ("training_corpora.fisher_path", "dir"),
+        "SPEECH_LLM_FFMPEG": ("track_mcif.use_cluster_ffmpeg", "executable"),
+    }  # fmt: skip
 
 
 def job_env(names, settings):
@@ -86,16 +94,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--settings", help="settings file to check instead of the setup's settings.py")
     a = ap.parse_args()
-    need = required_dirs()
+    need = required_paths()
     got = job_env(list(need), a.settings)
-    for var, who in need.items():
+    for var, (who, kind) in need.items():
         val = got.get(var)
         check(f"{var} reaches the job ({who})", bool(val), "unset in the worker after the job env is applied")
         if not val:
             continue
-        ok = os.path.isdir(val)
-        check(f"{var} dir exists", ok, val)
-        if ok:
+        ok = os.access(val, os.X_OK) if kind == "executable" else os.path.isdir(val)
+        check(f"{var} exists ({kind})", ok, val)
+        if ok and kind == "writable_dir":
             try:
                 with tempfile.NamedTemporaryFile(dir=val):
                     pass

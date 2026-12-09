@@ -16,7 +16,7 @@ from .workers.worker_io import write_progress  # the workers' marker writer (no 
 
 #: The HF **hub** cache -- the directory that holds ``models--*`` / ``datasets--*``. This is the
 #: value for ``HF_HUB_CACHE``, NOT for ``HF_HOME``.
-HF_CACHE_DIR = tk.Path("/hpcwork/p0023999/common_hf_home/hub", hash_overwrite="HF_CACHE_DIR")
+HF_CACHE_DIR = tk.Path(os.environ["SPEECH_LLM_HF_HOME"] + "/hub", hash_overwrite="HF_CACHE_DIR")
 
 #: The HF **home** root, one level up. ``huggingface_hub`` derives its hub cache as
 #: ``$HF_HOME/hub``, so assigning the *hub* path to ``HF_HOME`` makes it append ``/hub`` a second
@@ -24,7 +24,7 @@ HF_CACHE_DIR = tk.Path("/hpcwork/p0023999/common_hf_home/hub", hash_overwrite="H
 #: happened: 14 repos / 50 GB were re-downloaded there because ``run_worker_script`` set only
 #: ``HF_HOME``. ``finetune.py`` escaped it by also setting ``HF_HUB_CACHE``, which wins. Both are set
 #: together everywhere now, so neither variable alone can move the cache. Run()-side, not hashed.
-HF_HOME_DIR = tk.Path("/hpcwork/p0023999/common_hf_home", hash_overwrite="HF_HOME_DIR")
+HF_HOME_DIR = tk.Path(os.environ["SPEECH_LLM_HF_HOME"], hash_overwrite="HF_HOME_DIR")
 
 
 # ---------------------------------------------------------------------------

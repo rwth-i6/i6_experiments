@@ -175,8 +175,10 @@ def checks(tmp) -> None:
     nltk.data.path[:] = [empty]
     try:
         kept_off, _ = b.filter_vocab(["water", "london", "church"], FILTER)
-        check(kept_off == ["water"] and b.NLTK_DATA_DIR.startswith("/hpcwork/"),
-              f"filter independent of NLTK's search path, reads {b.NLTK_DATA_DIR}")  # fmt: skip
+        nltk_dir = os.path.realpath(os.environ[b.NLTK_DATA_ENV])
+        home = os.path.realpath(os.path.expanduser("~"))
+        check(kept_off == ["water"] and os.path.isdir(nltk_dir) and not nltk_dir.startswith(home + os.sep),
+              f"filter independent of NLTK's search path, reads {os.environ[b.NLTK_DATA_ENV]}")  # fmt: skip
     finally:
         nltk.data.path[:] = saved_path
 
