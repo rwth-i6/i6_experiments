@@ -335,6 +335,46 @@ assert _n_same == 1, f"30 routings of one job with the same outcome logged {_n_s
 assert _n_changed == 2 and len(_lines) == 3, f"a changed outcome / a new job must log again: {_lines}"
 print(f"[ok] {'routing logged once per outcome':38s} -> 30 identical routings: 1 line; change / new job: +1 each")
 
+# A partition that cannot run anything is logged once, when that starts, and once when it ends: not once per request
+# shape every cache period (2026-12-09: c25g in a month-long maintenance reservation repeated the warning every 5 min
+# per job shape, which read like a submit failure).
+_plines = []
+
+
+class _GrabPartition(_logging.Handler):
+    def emit(self, record):
+        if "[routing]" in record.getMessage() and "c25g" in record.getMessage():
+            _plines.append(record.getMessage())
+
+
+_hp = _GrabPartition()
+_logging.getLogger().addHandler(_hp)
+_lvl = _logging.getLogger().level
+_logging.getLogger().setLevel(_logging.INFO)
+ns["_partition_state_logged"].clear()
+_sp.run = _fake_run
+try:
+    for _i in range(40):  # 40 probes: 4 shapes x 10 cache expiries
+        ns["_start_cache"].clear()
+        assert _real_probe("c25g", dict(_r8, time=1 + _i % 4)) == float("inf")
+    _n_dead = len(_plines)
+
+    def _alive(cmd, **kw):
+        return _sp.CompletedProcess(cmd, 0, stdout="", stderr="sbatch: Job 1 to start at 2026-11-15T02:58:00 using 8 x")
+
+    _sp.run = _alive
+    for _i in range(5):
+        ns["_start_cache"].clear()
+        assert _real_probe("c25g", _r8) < float("inf")
+finally:
+    _sp.run = _real_run
+    ns["_start_cache"].clear()
+    _logging.getLogger().removeHandler(_hp)
+    _logging.getLogger().setLevel(_lvl)
+assert _n_dead == 1 and "cannot run any job now" in _plines[0], f"dead partition logged {_n_dead}x, want 1: {_plines}"
+assert len(_plines) == 2 and "can run jobs again" in _plines[1], f"recovery must log once: {_plines}"
+print(f"[ok] {'dead partition logged once':38s} -> 40 probes over 4 shapes: 1 line; recovery: +1")
+
 ns["_estimated_start"] = _real_probe
 _t = _real_probe("c23g", _r8)
 assert _t is None or isinstance(_t, float), _t
