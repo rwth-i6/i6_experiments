@@ -1,6 +1,6 @@
 """Sisyphus job: benchmark a speaker separator against dual-channel ground truth.
 
-Runs ``separation.benchmark_main`` in the ``separation_venv`` over the durable Seamless audio
+Runs ``separation.benchmark_main`` in ``moshi_family_venv`` over the durable Seamless audio
 (``seamless_jobs.seamless_audio_dir`` -> ``audio/<fid>.flac`` + ``manifest.jsonl``): each interaction's two
 per-speaker channels are summed to a mono mixture, separated, and the recovered channels scored against the
 references with permutation-invariant SI-SDR / SI-SDRi (full-file + overlap-only).

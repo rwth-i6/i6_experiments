@@ -26,7 +26,6 @@ PINNED = (
     "voicebench_venv",
     "mtr_eval_venv",
     "moshi_family_venv",
-    "faster_whisper_addon_venv",
     "duplexchat_venv",
     "npp_venv",
     "chatterbox_venv",
