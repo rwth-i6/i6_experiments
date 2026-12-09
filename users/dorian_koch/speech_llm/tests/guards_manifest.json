@@ -852,6 +852,7 @@
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/asr/test_asr_worker.py": {
   "env": "venv:moshi_family_venv_v1",
   "gpu": true,
+  "gpus": 2,
   "timeout": 1800
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/asr/test_audio_quality.py": {
@@ -878,6 +879,7 @@
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/asr/test_fw_asr.py": {
   "env": "venv:moshi_family_venv_v1",
   "gpu": true,
+  "gpus": 2,
   "timeout": 1800
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/test_grpo_oom.py": {
