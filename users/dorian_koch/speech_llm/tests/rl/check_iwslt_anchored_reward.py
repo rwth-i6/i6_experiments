@@ -24,7 +24,7 @@ source audio's (no span).
   6. POLICY. ``track_rl_iwslt.register_iwslt_if_rl`` at MT v8's policy (the finished Haru arm) builds the mean
      reward, no anchors, nothing new hashed (its hash unchanged: ``steward.py diff`` 0/0/0); at the latest policy
      the S2TT task is anchored with the anchored reward; ``RLFinetuneV2``'s ``check_iwslt_anchors`` refuses an
-     unanchored S2TT task at the latest policy only; the anchored arm's judge takes ``ANCHOR_TTS_JUDGE_GPU_MEM`` of
+     unanchored S2TT task at the latest policy only; the anchored arm's judge takes 0.75 (ASR + TTS reserve) of
      the ASR card (the TTS ran a 15 s-clip smoke out of memory at 0.85), the old arm's 0.85. Mutants
      ``old_policy_anchored``, ``no_check``, ``no_tts_share``.
 
@@ -293,9 +293,7 @@ def check_policy(mutant: str | None) -> None:
     gate = mutant_if(mutant == "old_policy_anchored", tr, "iwslt_s2tt_anchored",
                      "return _known(policy) >= RL2_POLICY_2026_12_07", "return True")  # fmt: skip
     built, judge_mem = {}, {}
-    share = mutant_if(mutant == "no_tts_share", placement_lib, "plan",
-                      "shared = ANCHOR_TTS_JUDGE_GPU_MEM if tts else SHARED_JUDGE_GPU_MEM",
-                      "shared = SHARED_JUDGE_GPU_MEM")  # fmt: skip
+    share = mutant_if(mutant == "no_tts_share", placement_lib, "plan", '"tts": int(tts),', '"tts": 0,')
     with patched(tr, "RLFinetuneV2", capture), patched(tr, "iwslt_if_train", lambda *a, **k: None), gate, share:
         for pol in (OLD, P.RL2_POLICY_LATEST):
             with contextlib.suppress(_Stop):
@@ -326,7 +324,7 @@ def check_policy(mutant: str | None) -> None:
                 refused[pol] = True
     check(refused == {OLD: False, P.RL2_POLICY_LATEST: True},
           f"6 policy: an unanchored S2TT task is refused at the latest policy only ({refused})")  # fmt: skip
-    want = {OLD: placement_lib.SHARED_JUDGE_GPU_MEM, P.RL2_POLICY_LATEST: placement_lib.ANCHOR_TTS_JUDGE_GPU_MEM}
+    want = {OLD: 0.85, P.RL2_POLICY_LATEST: 0.75}  # on the smallest card: V1's share, the anchored smoke's fix
     check(judge_mem == want,
           f"6 placement: the judge beside the ASR leaves room for the anchors' TTS at the latest policy only "
           f"({judge_mem})")  # fmt: skip

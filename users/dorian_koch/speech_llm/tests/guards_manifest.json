@@ -1935,5 +1935,14 @@
  },
  "recipe/speech_llm/full_duplex/rl_spec/tests/check_rlv2_frozen_configs.py": {
   "env": "setup"
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_rlv2_judge_share.py": {
+  "env": "setup",
+  "timeout": 300,
+  "mutants": [
+   "no_detect",
+   "no_share",
+   "static_share"
+  ]
  }
 }
