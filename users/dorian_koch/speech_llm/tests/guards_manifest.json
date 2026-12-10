@@ -876,6 +876,16 @@
   "env": "module",
   "sisyphus": true
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/test_deadline_save.py": {
+  "env": "module",
+  "mutants": [
+   "no_step_factor",
+   "no_probe_time",
+   "no_deadline_save",
+   "no_end_job",
+   "no_scontrol_catch"
+  ]
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/asr/test_fw_asr.py": {
   "env": "venv:moshi_family_venv_v1",
   "gpu": true,
