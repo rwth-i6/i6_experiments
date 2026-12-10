@@ -407,11 +407,12 @@ def _i6_namespace(judge_src=None, bench_src=None):
     ns = {"json": json, "hashlib": __import__("hashlib"), **bench}
     ns["EMPTY_TRANSCRIPT"] = judge["EMPTY_TRANSCRIPT"]  # KeyError = selfplay_judge no longer provides it
     ns["two_sided_transcript"] = judge["two_sided_transcript"]
-    for fname, names in (
-        ("selfplay_bench.py", ("SPJ2_METRICS", "SPJ2_REASON_CHARS", "SPJ2_RUBRICS", "_ITEM_SCHEMA", "SPJ2_JSON_SCHEMA",
-                               "render_judge_message", "parse_judge_reply")),
+    for fdir, fname, names in (
+        (FD, "spj2_stats.py", ("SPJ2_METRICS",)),  # the pure spj2 statistics module owns the metric names
+        (I6, "selfplay_bench.py", ("SPJ2_REASON_CHARS", "SPJ2_RUBRICS", "_ITEM_SCHEMA", "SPJ2_JSON_SCHEMA",
+                                   "render_judge_message", "parse_judge_reply")),
     ):  # fmt: skip
-        src = _read(os.path.join(I6, fname))
+        src = _read(os.path.join(fdir, fname))
         tree = ast.parse(src)
         for node in tree.body:
             tgt = (

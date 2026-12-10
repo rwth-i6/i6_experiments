@@ -51,6 +51,13 @@ from .selfplay_judge import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT, two_sided_tran
 # module level: a Sisyphus worker cannot import a recipe package lazily after its chdir (check_worker_lazy_imports)
 from speech_llm.full_duplex.comprehension_tasks import KINDS as COMPREHENSION_KINDS
 from speech_llm.full_duplex.dialogue_text import parse_judge_reply as parse_reply
+from speech_llm.full_duplex.spj2_stats import (  # the pure spj2 statistics, shared with analysis/evalstats.py
+    SPJ2_METRICS as SPJ2_METRICS,
+    by_prompt_scores as by_prompt_scores,
+    derived_scores as derived_scores,
+    nested_bootstrap as nested_bootstrap,
+    paired_nested_bootstrap as paired_nested_bootstrap,
+)
 
 #: Scenario sets, versioned. The CONTENT is hashed into every job (``scenario_digest``): editing one re-runs.
 #: ``(category, name, prompt A, prompt B)``; the Minimal line is prepended by ``SelfPlayScenarioSet``.
@@ -685,7 +692,6 @@ class SelfPlayScenarioSet(Job):
 # ---------------------------------------------------------------------------------------------------------------
 # judge
 # ---------------------------------------------------------------------------------------------------------------
-SPJ2_METRICS = ("adherence_a", "adherence_b", "coherence", "responsiveness")
 #: Reported per conversation besides the four: mean adherence and the headline ``overall``.
 SPJ2_DERIVED = ("adherence", "overall")
 #: Reason cap (characters; ~30 words) -- the schema's ``maxLength`` and the parser's truncation.
@@ -1244,13 +1250,6 @@ def parse_judge_reply(raw: str) -> dict:
     return parse_reply(raw, SPJ2_METRICS, SPJ2_REASON_CHARS)
 
 
-def derived_scores(scores: dict) -> dict:
-    """The four scores + ``adherence`` (mean of both sides) + ``overall`` (mean of adherence, coherence,
-    responsiveness)."""
-    adh = (scores["adherence_a"] + scores["adherence_b"]) / 2.0
-    return {**scores, "adherence": adh, "overall": (adh + scores["coherence"] + scores["responsiveness"]) / 3.0}
-
-
 #: Statistics versions of the spj2 summaries and tables (``stats_version`` of ``SelfPlayJudgeV2`` /
 #: ``SelfPlayJudgeV2Table``; recorded in the output only when != 1, hashed only when != 1):
 #:   1 -- every drawn prompt contributes K = max(replicate count) draws, so the bootstrap CIs (and the paired delta)
@@ -1260,86 +1259,6 @@ def derived_scores(scores: dict) -> dict:
 #:        estimate the replicate-weighted ``mean``. Equal counts take the v1 code path (bit-identical). New judges and
 #:        tables pass ``stats_version=SPJ2_STATS_VERSION``; the default stays 1 so existing jobs keep their hash.
 SPJ2_STATS_VERSION = 2
-
-
-def _draw_means(mat, cnt, ip, K, rng, replicate_weighted: bool):
-    """Means of one bootstrap block: ``ip`` drawn prompts, K replicate draws each (v1), or only each drawn prompt's
-    own count of them (``replicate_weighted``, v2). The same random numbers in both cases."""
-    import numpy as np
-
-    ik = (rng.random((ip.shape[0], ip.shape[1], K)) * cnt[ip][:, :, None]).astype(int)
-    vals = mat[ip[:, :, None], ik]
-    if not replicate_weighted:
-        return vals.mean(axis=(1, 2))
-    keep = np.arange(K)[None, None, :] < cnt[ip][:, :, None]
-    return np.where(keep, vals, 0.0).sum(axis=(1, 2)) / keep.sum(axis=(1, 2))
-
-
-def nested_bootstrap(
-    by_prompt: dict, n_boot: int = 10000, seed: int = 0, stats_version: int = 1
-) -> tuple[float, float] | None:
-    """95% interval of the grand mean under a two-stage bootstrap: resample PROMPTS with replacement, then each
-    drawn prompt's replicates with replacement (``by_prompt``: ``{prompt: [scores]}``, >= 1 each).
-    ``stats_version``: see ``SPJ2_STATS_VERSION``."""
-    import numpy as np
-
-    keys = sorted(by_prompt)
-    if len(keys) < 2:
-        return None
-    rng = np.random.default_rng(seed)
-    K = max(len(by_prompt[k]) for k in keys)
-    mat = np.full((len(keys), K), np.nan)
-    cnt = np.zeros(len(keys), int)
-    for i, k in enumerate(keys):
-        v = by_prompt[k]
-        mat[i, : len(v)] = v
-        cnt[i] = len(v)
-    P = len(keys)
-    weighted = stats_version >= 2 and len(set(cnt.tolist())) > 1  # equal counts: v1 == v2, keep v1's exact path
-    means = np.empty(n_boot)
-    for b0 in range(0, n_boot, 1000):
-        nb = min(1000, n_boot - b0)
-        ip = rng.integers(0, P, size=(nb, P))
-        means[b0 : b0 + nb] = _draw_means(mat, cnt, ip, K, rng, weighted)
-    return float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))
-
-
-def paired_nested_bootstrap(a: dict, b: dict, n_boot: int = 10000, seed: int = 0, stats_version: int = 1):
-    """Mean(a) - mean(b) over the prompts both have, with its 95% two-stage bootstrap interval (the same prompts
-    drawn for both; replicates drawn independently per model). ``stats_version`` 1: means of prompt means; 2: of
-    replicates (see ``SPJ2_STATS_VERSION``)."""
-    import numpy as np
-
-    keys = sorted(set(a) & set(b))
-    if len(keys) < 2:
-        return None, None
-    rng = np.random.default_rng(seed)
-    P = len(keys)
-
-    def pack(d):
-        K = max(len(d[k]) for k in keys)
-        mat = np.full((P, K), np.nan)
-        cnt = np.zeros(P, int)
-        for i, k in enumerate(keys):
-            mat[i, : len(d[k])] = d[k]
-            cnt[i] = len(d[k])
-        return mat, cnt, K
-
-    (ma, ca, ka), (mb, cb, kb) = pack(a), pack(b)
-    # equal counts on each side: v1 == v2, keep v1's exact path
-    wa = stats_version >= 2 and len(set(ca.tolist())) > 1
-    wb = stats_version >= 2 and len(set(cb.tolist())) > 1
-    if wa or wb:
-        point = float(np.mean([x for k in keys for x in a[k]]) - np.mean([x for k in keys for x in b[k]]))
-    else:
-        point = float(np.mean([np.mean(a[k]) for k in keys]) - np.mean([np.mean(b[k]) for k in keys]))
-    deltas = np.empty(n_boot)
-    for b0 in range(0, n_boot, 1000):
-        nb = min(1000, n_boot - b0)
-        ip = rng.integers(0, P, size=(nb, P))
-        da = _draw_means(ma, ca, ip, ka, rng, wa)
-        deltas[b0 : b0 + nb] = da - _draw_means(mb, cb, ip, kb, rng, wb)
-    return point, (float(np.percentile(deltas, 2.5)), float(np.percentile(deltas, 97.5)))
 
 
 def score_stats(by_prompt: dict, stats_version: int = 1) -> dict:
@@ -1545,16 +1464,6 @@ class SelfPlayJudgeV2(Job):
         Path(self.out_summary.get_path()).write_text(json.dumps(summary, indent=2))
         for label, s in summary["labels"].items():
             print(f"[spj2-judge] {label}: " + fmt_label(s), flush=True)
-
-
-def by_prompt_scores(rows: list[dict], metric: str) -> dict:
-    """``{scenario: [scores over replicates]}`` of one label's judged rows (failed rows skipped)."""
-    out = {}
-    for r in rows:
-        if r.get("judged"):
-            s = derived_scores({m: r["judged"][m]["score"] for m in SPJ2_METRICS})[metric]
-            out.setdefault(r["scenario"], []).append(float(s))
-    return out
 
 
 def summarize_rows(rows: list[dict], stats_version: int = 1) -> dict:

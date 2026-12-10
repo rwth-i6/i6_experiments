@@ -1925,6 +1925,22 @@
    "three_tries"
   ]
  },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_evalstats_cli.py": {
+  "env": "setup",
+  "mutants": [
+   "bc_swap",
+   "delta_sign",
+   "failed_rows_counted",
+   "mcnemar_one_sided",
+   "own_overall",
+   "released_spj2",
+   "selfplay_import",
+   "spj2_sign",
+   "unweighted_means",
+   "common_rekey",
+   "repeated_question"
+  ]
+ },
  "recipe/speech_llm/full_duplex/interaction_bench/tests/test_asr_timeout.py": {
   "env": "module",
   "timeout": 120
