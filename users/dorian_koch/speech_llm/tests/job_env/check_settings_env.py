@@ -13,6 +13,10 @@ What would go wrong without this guard:
     ``DEFAULT_ENVIRONMENT_SET``, which the first version of this guard read and wrongly passed)
   * the variable set but its directory missing or unwritable -> the same jobs fail at ``makedirs``
 
+Guards run by hand (``run_guards.py``) get ``settings.py``'s ``CLUSTER_PATHS`` from ``run_guards.command``: checked
+too, with the variables removed from this process (2026-12-11: every guard reading ``SPEECH_LLM_VOICE_BANK`` failed
+with a KeyError outside Sisyphus).
+
 The variable names are imported from the modules that read them, so a rename there is followed here.
 ``--settings PATH`` loads another settings file (e.g. a backup) to show this guard can fail.
 
@@ -90,6 +94,18 @@ def job_env(names, settings):
     return json.loads(line[len("PROBE_ENV ") :])
 
 
+def run_guards_env(names) -> dict:
+    """The env ``run_guards.py`` gives a job-venv guard, with ``names`` absent from this process."""
+    sys.path.insert(0, str(SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/tests"))
+    import run_guards
+
+    keep = {k: os.environ.pop(k) for k in names if k in os.environ}
+    try:
+        return run_guards.command("x.py", {"env": "venv:moshi_family_venv_v1"}, str(SETUP))[1]
+    finally:
+        os.environ.update(keep)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--settings", help="settings file to check instead of the setup's settings.py")
@@ -110,6 +126,10 @@ def main():
                 check(f"{var} dir writable", True)
             except OSError as e:
                 check(f"{var} dir writable", False, e)
+    guard_env = run_guards_env(list(need))
+    for var in need:
+        if var != "SPEECH_LLM_RAW_SCRATCH_DIR":  # set by settings.py outside CLUSTER_PATHS: jobs only
+            check(f"{var} reaches a guard run by run_guards.py", bool(guard_env.get(var)), "unset in its env")
     print("FAILED: " + ", ".join(FAILS) if FAILS else "all checks passed")
     sys.exit(1 if FAILS else 0)
 

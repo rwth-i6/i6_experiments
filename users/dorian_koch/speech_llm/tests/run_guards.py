@@ -35,6 +35,7 @@ Standard library only (the login node's python3, 3.9).
 from __future__ import annotations
 
 import argparse
+import ast
 import concurrent.futures as cf
 import datetime as dt
 import glob
@@ -85,9 +86,21 @@ def load_manifest() -> dict:
         return json.load(f)
 
 
+def cluster_paths(root: str) -> dict:
+    """``settings.py``'s ``CLUSTER_PATHS``: the cluster's locations the code reads from the environment. Sisyphus jobs
+    get them from ``settings.py`` itself; a guard run here would not (``KeyError: 'SPEECH_LLM_VOICE_BANK'``)."""
+    with open(os.path.join(root, "settings.py")) as f:
+        tree = ast.parse(f.read())
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "CLUSTER_PATHS" for t in node.targets):
+            return ast.literal_eval(node.value)
+    raise SystemExit("run_guards: no CLUSTER_PATHS in settings.py")
+
+
 def command(path: str, spec: dict, root: str):
     """(argv, env) of one guard."""
-    env = dict(os.environ, CUDA_HOME="/usr", HF_HUB_OFFLINE="1")
+    env = dict(cluster_paths(root), **os.environ)  # a value already in the environment wins, as in settings.py
+    env.update(CUDA_HOME="/usr", HF_HUB_OFFLINE="1")
     # Torch starts one thread per core in every guard; 16 guards at once then thrash. Share the cores out.
     threads = str(THREADS_PER_GUARD)
     env.update(OMP_NUM_THREADS=threads, MKL_NUM_THREADS=threads, OPENBLAS_NUM_THREADS=threads)
