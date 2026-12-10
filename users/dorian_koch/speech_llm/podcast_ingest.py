@@ -737,7 +737,7 @@ class PodcastEpisodeIngest(Job):
     way in every episode.
 
     ⚠ **Two venvs, one job.** DialogueSidon's environment is torch 2.11.0+cu128 and the moshi stack
-    is 2.12.1+cu126, so they cannot share a process. The worker runs in the DuplexChat venv and
+    is 2.12.1+cu130, so they cannot share a process. The worker runs in the DuplexChat venv and
     shells out per episode to ``podcast_mimi_encode.py`` in the moshi venv. Separated audio lives
     only in ``$TMPDIR`` and is unlinked immediately -- never stored durably.
 

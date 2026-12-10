@@ -188,7 +188,7 @@ def moshi_family_backend_spec(
     Runs the offline driver ``python -m moshi_family.offline_inference`` (no external moshi
     fork). Used to validate base-Moshi fidelity through the unified library before retiring
     ``moshi_venv``. ``inference_venv`` is the one-venv
-    ``moshi_family_venv`` (torch 2.12.1+cu126), resolved lazily to dodge an import cycle.
+    ``moshi_family_venv`` (torch 2.12.1+cu130), resolved lazily to dodge an import cycle.
 
     ``lora_rank``: when evaluating a Moshi LoRA finetune (``MOSHI_LIB_ADAPTER``), pass the trained
     rank so the driver wraps the linears with ``LoraConfig(rank, scaling)`` BEFORE loading the
@@ -260,7 +260,7 @@ def personaplex_family_backend_spec(
     Runs ``python -m moshi_family.personaplex.offline_inference`` through the same ``offline_module``
     seam as base-Moshi (no external personaplex fork). Used to validate PersonaPlex fidelity
     (21.2%/1.66 + FDB 4.42) through the unified library before retiring ``personaplex_venv``.
-    ``inference_venv`` is the one-venv ``moshi_family_venv`` (torch 2.12.1+cu126),
+    ``inference_venv`` is the one-venv ``moshi_family_venv`` (torch 2.12.1+cu130),
     resolved lazily to dodge an import cycle.
     """
 
@@ -318,7 +318,7 @@ def moshirag_family_backend_spec(
     (no external moshi-rag fork). The driver co-launches the ARC reference-encoder server; the job
     brings up our vLLM ``retrieval_llm`` (2 GPUs). Fidelity confirmed (50.5%/2.715 vs fork
     48.0%/2.645) and the moshirag fork venv is retired. ``inference_venv``
-    is the one-venv ``moshi_family_venv`` (torch 2.12.1+cu126 + xformers), resolved lazily to dodge
+    is the one-venv ``moshi_family_venv`` (torch 2.12.1+cu130 + xformers), resolved lazily to dodge
     an import cycle.
     """
 
