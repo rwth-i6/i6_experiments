@@ -1419,6 +1419,13 @@
   "env": "venv:moshi_family_venv_v1",
   "timeout": 900
  },
+ "recipe/speech_llm/full_duplex/moshi_family/haru/tests/rl/check_haru_init_stacked.py": {
+  "env": "venv:moshi_family_venv_v1",
+  "timeout": 900,
+  "mutants": [
+   "merge"
+  ]
+ },
  "recipe/speech_llm/full_duplex/moshi_family/haru/tests/rl/check_haru_rl_knobs.py": {
   "env": "venv:moshi_family_venv_v1",
   "timeout": 900
