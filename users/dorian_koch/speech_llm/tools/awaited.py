@@ -10,10 +10,15 @@ and what they were for:
     python3 .../awaited.py              # every open item: READY (all its results landed, numbers shown) or waiting
     python3 .../awaited.py done 3 --note "read out 10-29: v3 = v2 within noise"
     python3 .../awaited.py list --all   # also the closed ones
+    python3 .../awaited.py --brief      # one line per item (id, state, landed/expected, age, why), no result lines
+    python3 .../awaited.py show 3       # one item in full, open or closed
+    python3 .../awaited.py claim 3 --by "<your name>"   # "I am reading this": others see it for 2 h; done clears it
 
 A ``--tag`` is a result tag as ``read_results.py`` prints it (the output name; ``fnmatch`` patterns allowed);
 ``--expect N`` = how many tags the patterns must match in total (default: one per ``--tag``). An item is READY once that
-many have landed. ``AWAITED.jsonl`` (setup root) is an append-only event log: ``add`` / ``done`` lines.
+many have landed. ``AWAITED.jsonl`` (setup root) is an append-only event log:
+``add`` / ``done`` / ``claim`` lines (an older reader ignores ``claim``).
+A claim refuses a second reader while one is under ``CLAIM_TTL_S`` old (``--force`` overrides).
 ``add`` checks the patterns against ``RESULTS_SINKED.json`` (every sink tag in the graph, written at each manager
 start): a pattern no sink can produce is refused (``--unsinked`` to override: declared but the manager not restarted
 yet), and sinked results of the same arm that no pattern covers are listed, so an item does not miss part of the arm's
@@ -28,6 +33,7 @@ import getpass
 import json
 import os
 import re
+import shutil
 import sys
 import time
 
@@ -36,6 +42,7 @@ import read_results
 
 DEFAULT_FILE = "AWAITED.jsonl"
 DEFAULT_SINKED = "RESULTS_SINKED.json"
+CLAIM_TTL_S = 2 * 3600
 
 
 def events(path: str) -> list[dict]:
@@ -52,23 +59,43 @@ def events(path: str) -> list[dict]:
     return out
 
 
+def dup_key(out: dict, item_id: int) -> str:
+    """The first unused ``<id>.<n>`` key for another add with an id already in ``out``."""
+    n = 1
+    while f"{item_id}.{n}" in out:
+        n += 1
+    return f"{item_id}.{n}"
+
+
 def items(path: str) -> dict[int, dict]:
     out: dict[int, dict] = {}
     for e in events(path):
         if e["event"] == "add":
             if e["id"] in out:  # two concurrent adds before the lock existed: keep both, never drop one
-                print(f"awaited: duplicate id {e['id']} ({e['why'][:40]!r}); shown as {e['id']}.1", file=sys.stderr)
-                out[f"{e['id']}.1"] = {**e, "id": f"{e['id']}.1", "closed": None}
+                key = dup_key(out, e["id"])
+                print(f"awaited: duplicate id {e['id']} ({e['why'][:40]!r}); shown as {key}", file=sys.stderr)
+                out[key] = {**e, "id": key, "closed": None}
                 continue
             out[e["id"]] = {**e, "closed": None}
         elif e["event"] == "done" and e["id"] in out:
             out[e["id"]]["closed"] = e
+        elif e["event"] == "claim" and e["id"] in out:
+            out[e["id"]]["claim"] = e
     return out
 
 
 def append(path: str, rec: dict) -> None:
-    with open(path, "a") as f:
-        f.write(json.dumps(rec) + "\n")
+    """Append one event line; a file whose last line is torn (no trailing newline) gets one first, so the record is
+    not glued onto the fragment and skipped as unparsable."""
+    with open(path, "a+b") as f:
+        end = f.tell()
+        if end:
+            f.seek(end - 1)
+            torn = f.read(1) != b"\n"
+            f.seek(end)
+            if torn:
+                f.write(b"\n")
+        f.write((json.dumps(rec) + "\n").encode())
 
 
 def landed(item: dict, records: dict) -> list[str]:
@@ -116,6 +143,23 @@ def near_tags(pattern: str, known, n: int = 3) -> list[str]:
     return sorted(k for k in known if piece and piece in k)[:n]
 
 
+def manifest_age(written: str, now: float | None = None) -> str:
+    """The sink manifest's age as text, e.g. ``45 s ago``; ``""`` if ``written`` is not ``YYYY-MM-DD HH:MM:SS``."""
+    try:
+        age = (now or time.time()) - time.mktime(time.strptime(written, "%Y-%m-%d %H:%M:%S"))
+    except ValueError:
+        return ""
+    return f"{age:.0f} s ago" if age < 120 else f"{age / 60:.0f} min ago" if age < 7200 else f"{age / 3600:.1f} h ago"
+
+
+def claim_text(item: dict, now: float | None = None) -> str:
+    """``being read by X since HH:MM`` for an open item with a claim younger than ``CLAIM_TTL_S``, else ``""``."""
+    c = item.get("claim")
+    if item["closed"] or not c or (now or time.time()) - c["at_unix"] >= CLAIM_TTL_S:
+        return ""
+    return f"being read by {c['by']} since {c['at'][11:16]}"
+
+
 def refusal(dead: list[str], known: set, written: str) -> str:
     """The refusal for patterns that match no known tag: per pattern, either the likely typo (a piece of a tag given as
     if it were the whole tag) with the corrected ``--tag``, or the causes when nothing known even contains it."""
@@ -132,7 +176,14 @@ def refusal(dead: list[str], known: set, written: str) -> str:
             out += [f"      {k}" for k in near[:3]]
             out.append(f"    did you mean  --tag '{fix}'  (matches {n_fix} tag(s); narrow it if that is too many)")
         else:
-            out.append(f"\n  --tag {p!r}: no known tag contains it (sink manifest of {written}). Either")
+            age = manifest_age(written)
+            out.append(
+                f"\n  --tag {p!r}: no known tag contains it (sink manifest written {written}"
+                f"{f', {age}' if age else ''}). Either"
+            )
+            out.append(
+                "    - the manager restarted just now: the manifest is rewritten about a minute later, retry then;"
+            )
             out.append(
                 "    - the eval is declared but the manager has not restarted since: restart it, or add --unsinked;"
             )
@@ -152,6 +203,8 @@ def show(item: dict, records: dict) -> bool:
     if item["closed"]:
         state = f"closed {item['closed']['at'][:10]}: {item['closed'].get('note', '')}"
     print(f"[{item['id']}] {state}  (marked {item['at'][:16]}, {age:.1f} d ago)")
+    if claim_text(item):
+        print(f"    {claim_text(item)}")
     print(f"    why:  {item['why']}")
     if item.get("next"):
         print(f"    next: {item['next']}")
@@ -166,6 +219,31 @@ def show(item: dict, records: dict) -> bool:
     return ready
 
 
+def fit(line: str, width: int) -> str:
+    """``line`` cut to ``width`` columns with a trailing ``...`` (the claim part too, when the header alone is long)."""
+    if len(line) <= width:
+        return line
+    return line[:width] if width < 4 else line[: width - 3] + "..."
+
+
+def brief(item: dict, records: dict, width: int) -> bool:
+    """Print one line for an item: id, state, landed/expected, age, claim, then ``why`` cut to ``width`` columns.
+
+    :param item: an entry of :func:`items`.
+    :param records: the results log.
+    :param width: the terminal width.
+    :return: True when the item is READY.
+    """
+    got = len(landed(item, records))
+    ready = got >= item["expect"]
+    state = f"closed {item['closed']['at'][:10]}" if item["closed"] else "READY" if ready else "waiting"
+    head = f"[{item['id']}] {state} {got}/{item['expect']} {(time.time() - item['at_unix']) / 86400:.1f}d"
+    if claim_text(item):
+        head += f" ({claim_text(item)})"
+    print(fit(f"{head}  {' '.join(item['why'].split())}", width))
+    return ready
+
+
 def since_arg(text: str) -> str:
     """``--since`` as the sink's ``YYYY-MM-DD HH:MM:SS`` (compared as text: "2026-11-7" would sort after
     "2026-11-10")."""
@@ -177,11 +255,46 @@ def since_arg(text: str) -> str:
     raise argparse.ArgumentTypeError(f"not YYYY-MM-DD[ HH:MM[:SS]]: {text!r}")
 
 
+def item_id(text: str) -> int | str:
+    """An item id as typed: ``N``, or ``N.1`` for a duplicate."""
+    return int(text) if text.isdigit() else text
+
+
+def open_item(path: str, iid: int | str) -> dict | None:
+    """The item with this id as the log says now, or None when it is missing or closed."""
+    cur = items(path).get(iid)
+    return None if cur is None or cur["closed"] else cur
+
+
+def claim(path: str, its: dict, iid: int | str, by: str, force: bool) -> int:
+    """Record that ``by`` is reading an item; refuse (3) when another reader's claim is fresh, unless ``force``."""
+    import fcntl
+
+    if iid not in its or its[iid]["closed"]:
+        print(f"no open item {iid}", file=sys.stderr)
+        return 2
+    with open(path, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        cur = open_item(path, iid)  # re-read under the lock: a racing reader or a `done` is seen
+        if cur is None:
+            print(f"awaited [{iid}] was closed meanwhile (not claimed)", file=sys.stderr)
+            return 2
+        if claim_text(cur) and cur["claim"]["by"] != by and not force:
+            print(f"awaited [{iid}] is already {claim_text(cur)}; wait, or --force", file=sys.stderr)
+            return 3
+        now = time.time()
+        append(path, {"event": "claim", "id": iid, "by": by, "at_unix": now,
+                      "at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now))})  # fmt: skip
+    print(f"awaited [{iid}] claimed by {by}")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--file", default=DEFAULT_FILE)
     ap.add_argument("--log", default=read_results.DEFAULT_LOG, help="the results log")
     ap.add_argument("--sinked", default=DEFAULT_SINKED, help="the sink manifest (written at each manager start)")
+    ap.add_argument("--brief", action="store_true", help="one line per item instead of the landed results")
     sub = ap.add_subparsers(dest="cmd")
     a = sub.add_parser("add", help="mark results as awaited")
     a.add_argument("--tag", action="append", required=True, help="result tag or fnmatch pattern (repeatable)")
@@ -195,11 +308,19 @@ def main(argv=None) -> int:
         "--unsinked", action="store_true", help="accept patterns no sink produces yet (manager not restarted)"
     )
     d = sub.add_parser("done", help="close an item (after its read-out)")
-    d.add_argument("id", type=lambda x: int(x) if x.isdigit() else x, help="item id (N, or N.1 for a duplicate)")
+    d.add_argument("id", type=item_id, help="item id (N, or N.1 for a duplicate)")
     d.add_argument("--note", default="")
     lst = sub.add_parser("list", help="show items")
     lst.add_argument("--all", action="store_true", help="include closed items")
-    sub.add_parser("check", help="open items (the default)")
+    lst.add_argument("--brief", action="store_true", default=argparse.SUPPRESS, help="as the global --brief")
+    sh = sub.add_parser("show", help="one item in full (open or closed)")
+    sh.add_argument("id", type=item_id)
+    cl = sub.add_parser("claim", help="record that you are reading an item (visible for 2 h; done clears it)")
+    cl.add_argument("id", type=item_id)
+    cl.add_argument("--by", required=True, help="who is reading (your session name)")
+    cl.add_argument("--force", action="store_true", help="claim although another reader's claim is fresh")
+    chk = sub.add_parser("check", help="open items (the default)")
+    chk.add_argument("--brief", action="store_true", default=argparse.SUPPRESS, help="as the global --brief")
     args = ap.parse_args(argv)
 
     its = items(args.file)
@@ -238,6 +359,8 @@ def main(argv=None) -> int:
                                "at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now))})  # fmt: skip
         print(f"awaited [{new_id}] added")
         return 0
+    if args.cmd == "claim":
+        return claim(args.file, its, args.id, args.by, args.force)
     if args.cmd == "done":
         if args.id not in its or its[args.id]["closed"]:
             print(f"no open item {args.id}", file=sys.stderr)
@@ -248,12 +371,22 @@ def main(argv=None) -> int:
         return 0
 
     records = read_results.load(args.log) if os.path.exists(args.log) else {}
+    if args.cmd == "show":
+        if args.id not in its:
+            print(f"no item {args.id}", file=sys.stderr)
+            return 2
+        show(its[args.id], records)
+        return 0
     sel = [i for i in its.values() if (args.cmd == "list" and args.all) or not i["closed"]]
     if not sel:
         print("nothing awaited")
         return 0
-    ready = sum(show(i, records) for i in sorted(sel, key=lambda i: float(i["id"])))
-    print(f"{ready} of {len(sel)} ready")
+    width = shutil.get_terminal_size((120, 24)).columns
+    ready = sum(
+        brief(i, records, width) if args.brief else show(i, records) for i in sorted(sel, key=lambda i: float(i["id"]))
+    )
+    summary = f"{ready} of {len(sel)} ready"
+    print(fit(summary, width) if args.brief else summary)
     return 0
 
 

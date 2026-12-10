@@ -6,20 +6,65 @@ that are not all there. Both are checked on a temporary log, plus closing an ite
 tags than ``--expect`` (any of them would turn it READY). ``add`` against a sink manifest: a pattern no sink produces is
 refused (a Mimi probe item waited on a kind with no sink), and the same arm's sinked results no pattern covers are
 listed (a staleness item left out the arm's MFDB); a refused bare arm name (patterns match whole tags) is answered with
-the sinked tags containing it (MT v4's item, 2026-11-07).
+the sinked tags containing it (MT v4's item, 2026-11-07). ``--brief`` is one line per item cut to the terminal width
+(the default prints every landed result in full), ``show <id>`` one item in full, ``claim <id> --by X`` marks "being
+read by X" for ``CLAIM_TTL_S`` (a second reader is refused, ``--force`` overrides, ``done`` clears it); a refusal says
+how old the sink manifest is (it is rewritten about a minute after a manager restart).
+Mutants (``--mutant``): each must make this guard fail.
 
     python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_awaited.py
 """
 
+from __future__ import annotations
+
+import argparse
 import contextlib
 import io
 import json
 import os
 import sys
 import tempfile
+import time
+import types
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
 import awaited
+
+
+MUTANTS = (
+    "claim_ignores_closed",
+    "fit_tiny_ellipsis",
+    "torn_append",
+    "dup_key_collides",
+    "brief_header_overflow",
+    "claim_never_expires",
+    "done_keeps_claim",
+    "brief_not_truncated",
+    "refusal_no_age",
+)
+
+
+def apply_mutant(name: str) -> None:
+    """Break one behaviour of ``awaited`` in place (the guard must then fail)."""
+    if name == "claim_ignores_closed":
+        awaited.open_item = lambda path, iid: awaited.items(path)[iid]
+    elif name == "fit_tiny_ellipsis":
+        awaited.fit = lambda line, width: line if len(line) <= width else line[: max(width - 3, 0)] + "..."
+    elif name == "torn_append":
+        awaited.append = lambda path, rec: open(path, "a").write(json.dumps(rec) + "\n")  # noqa: SIM115
+    elif name == "dup_key_collides":
+        awaited.dup_key = lambda out, item_id: f"{item_id}.1"
+    elif name == "brief_header_overflow":  # only the reason is cut, as before
+        awaited.fit = lambda line, width: line[: max(width, 10)] if "being read" not in line else line
+    elif name == "claim_never_expires":
+        awaited.CLAIM_TTL_S = 10**12
+    elif name == "done_keeps_claim":
+        orig = awaited.claim_text
+        awaited.claim_text = lambda item, now=None: orig(dict(item, closed=None), now)
+    elif name == "brief_not_truncated":
+        awaited.shutil = types.SimpleNamespace(get_terminal_size=lambda fallback: os.terminal_size((10**6, 24)))
+    elif name == "refusal_no_age":
+        awaited.manifest_age = lambda *a, **k: ""
 
 
 def run(*argv, rc=0) -> str:
@@ -29,7 +74,8 @@ def run(*argv, rc=0) -> str:
     return buf.getvalue()
 
 
-def check_sinks(d):
+def check_sinks(d: str) -> None:
+    """``add`` against a sink manifest."""
     aw, log, man = (os.path.join(d, n) for n in ("A2.jsonl", "R2.jsonl", "S2.json"))
     arm = "ppx_ft_some_long_arm_name"
     with open(man, "w") as f:
@@ -51,7 +97,93 @@ def check_sinks(d):
     assert "match 2 known tags but --expect is 1" in out, f"an over-broad pattern was not flagged:\n{out}"
 
 
-def land(log, tag, acc, produced_at=None):
+def check_brief_claim(d: str) -> None:
+    """``--brief``, ``show``, ``claim``, and the refusal's manifest age."""
+    aw, log, man = (os.path.join(d, n) for n in ("A3.jsonl", "R3.jsonl", "S3.json"))
+    os.environ["COLUMNS"] = "80"
+    base = ["--file", aw, "--log", log, "--sinked", os.path.join(d, "none.json")]
+    long_why = "decides whether the long held-out loss table still matters " * 6
+    run(*base, "add", "--tag", "benchmark/b/n1000/*", "--why", long_why)
+    run(*base, "add", "--tag", "benchmark/c/n1000/arm", "--why", "short reason")
+    land(log, "benchmark/b/n1000/a", 0.2)
+    out = run(*base, "--brief")
+    lines = out.splitlines()
+    assert max(map(len, lines)) <= 80, f"a --brief line exceeds the terminal width:\n{out}"
+    assert "[1] READY 1/1" in lines[0] and lines[0].endswith("...") and "[2] waiting 0/1" in lines[1], out
+    assert "acc " not in out and "1 of 2 ready" in lines[-1], f"--brief printed result lines:\n{out}"
+    assert run(*base, "list", "--brief") == out, "list --brief differs from --brief"
+    assert "acc 20.0%" in run(*base), "the default output lost its landed result lines"
+    full = run(*base, "show", "1")
+    assert long_why.strip() in " ".join(full.split()) and "acc 20.0%" in full and "[2]" not in full, full
+    run(*base, "show", "7", rc=2)
+    # claims: shown by --brief and the default, refused for a second reader, --force, expiry, cleared by done
+    run(*base, "claim", "1", "--by", "session A")
+    for out in (run(*base, "--brief"), run(*base)):
+        assert "being read by session A since" in out and out.count("being read") == 1, out
+    out = run(*base, "claim", "1", "--by", "session B", rc=3)
+    assert "already being read by session A" in out and "--force" in out, out
+    run(*base, "claim", "1", "--by", "session A")  # the same reader renews
+    run(*base, "claim", "1", "--by", "session B", "--force")
+    assert "being read by session B" in run(*base, "--brief") and "session A" not in run(*base, "--brief")
+    run(*base, "claim", "9", "--by", "x", rc=2)
+    with open(aw, "a") as f:  # a claim older than the TTL does not show and does not block
+        old = time.time() - 3 * 3600  # not CLAIM_TTL_S: a mutant changes that
+        f.write(
+            json.dumps({"event": "claim", "id": 2, "by": "old", "at_unix": old, "at": "2026-01-01 10:00:00"}) + "\n"
+        )
+    assert "being read" in run(*base, "--brief") and "by old" not in run(*base, "--brief"), "a stale claim shows"
+    run(*base, "claim", "2", "--by", "fresh")  # not refused by the stale one
+    run(*base, "done", "1", "--note", "read")
+    assert "being read by session B" not in run(*base, "list", "--all"), "done did not clear the claim"
+    assert "closed" in run(*base, "show", "1")
+    # an older reader (only add/done) loads a file with claim lines: the events are skipped
+    assert sorted(awaited.items(aw)) == [1, 2]
+    # the refusal says how old the sink manifest is
+    base = ["--file", aw, "--log", log, "--sinked", man]
+    for written, want in ((time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 30)), " s ago"),
+                          ("2026-10-30 10:00:00", " h ago")):  # fmt: skip
+        with open(man, "w") as f:
+            json.dump({"written": written, "tags": ["benchmark/other/n1000/arm_x"]}, f)
+        out = run(*base, "add", "--tag", "nothing_like_it/*", "--why", "w", rc=2)
+        assert f"manifest written {written}, " in out and want in out and "retry" in out, out
+
+
+def check_log_robustness(d: str) -> None:
+    """Events appended after a torn last line survive; any number of same-id adds are all kept; a long claimer
+    name does not push a ``--brief`` line past the terminal width."""
+    aw, log = os.path.join(d, "A4.jsonl"), os.path.join(d, "R4.jsonl")
+    base = ["--file", aw, "--log", log, "--sinked", os.path.join(d, "none.json")]
+    add = {"event": "add", "tags": ["t/x"], "expect": 1, "why": "w", "at": "2026-10-29 10:00:00", "at_unix": 0}
+    with open(aw, "w") as f:
+        f.write(json.dumps({**add, "id": 1}) + "\n" + '{"event": "add", "id": 5, "ta')  # torn, no newline
+    run(*base, "add", "--tag", "t/y", "--why", "after the torn line")
+    out = run(*base)
+    assert "after the torn line" in out and "[2]" in out, f"an add after a torn last line was lost:\n{out}"
+    with open(aw, "a") as f:
+        for n in range(3):
+            f.write(json.dumps({**add, "id": 7, "why": f"same id {n}"}) + "\n")
+    out = run(*base, "list")
+    assert all(f"same id {n}" in out for n in range(3)), f"a third add with one id overwrote another:\n{out}"
+    assert {"7", "7.1", "7.2"} <= {str(i) for i in awaited.items(aw)}, sorted(map(str, awaited.items(aw)))
+    os.environ["COLUMNS"] = "80"
+    run(*base, "claim", "1", "--by", "a session with a very long descriptive name " * 3)
+    out = run(*base, "--brief")
+    assert max(map(len, out.splitlines())) <= 80, f"a long claimer name overflowed --brief:\n{out}"
+    os.environ["COLUMNS"] = "2"
+    tiny = [x for x in run(*base, "--brief").splitlines() if not x.startswith("awaited:")]  # not stderr warnings
+    assert tiny and max(map(len, tiny)) <= 2, f"--brief exceeds a 2-column terminal: {tiny}"
+    os.environ["COLUMNS"] = "80"
+    # a `done` between the caller reading the items and taking the lock: the claim is refused, nothing appended
+    stale = awaited.items(aw)
+    run(*base, "done", "2")
+    before = open(aw).read()  # noqa: SIM115
+    with contextlib.redirect_stderr(io.StringIO()) as err:
+        assert awaited.claim(aw, stale, 2, "late reader", False) == 2, "a claim on an item closed meanwhile succeeded"
+    assert "closed meanwhile" in err.getvalue() and open(aw).read() == before, err.getvalue()  # noqa: SIM115
+
+
+def land(log: str, tag: str, acc: float, produced_at: str | None = None) -> None:
+    """Append one result record to the results log."""
     rec = {"tag": tag, "summary": {"overall": {"accuracy": acc, "n": 1000}}}
     if produced_at:
         rec["produced_at"] = produced_at
@@ -59,7 +191,10 @@ def land(log, tag, acc, produced_at=None):
         f.write(json.dumps(rec) + "\n")
 
 
-def main():
+def main(mutant: str | None = None) -> None:
+    """Run every case (with ``mutant`` applied first, when given)."""
+    if mutant:
+        apply_mutant(mutant)
     with tempfile.TemporaryDirectory() as d:
         aw, log = os.path.join(d, "AWAITED.jsonl"), os.path.join(d, "RESULTS.jsonl")
         # no manifest here (the default RESULTS_SINKED.json of a setup root would refuse these made-up tags)
@@ -109,8 +244,12 @@ def main():
         out = run(*base)
         assert "decides Z" in out and "dup" in out, f"a duplicate id replaced an item:\n{out}"
         check_sinks(d)
+        check_brief_claim(d)
+        check_log_robustness(d)
     print("check_awaited: ALL PASS")
 
 
 if __name__ == "__main__":
-    main()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mutant", choices=MUTANTS)
+    main(ap.parse_args().mutant)
