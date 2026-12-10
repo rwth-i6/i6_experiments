@@ -21,6 +21,22 @@ adds the bias. The two paths that rebuild the layer from a merged weight used to
   5. LOAD HOOK. A base checkpoint (``weight`` and ``bias`` of a Linear) loaded into the wrapped model (non-strict)
      lands in ``frozen_W``, bias included, with no unexpected key. CAN FAIL: mutant ``hook_weight_only`` (the old
      hook). No model we load reaches it (biased wrapped layers, Lychee / Audex, load their base before wrapping).
+  6. DECODE BUFFER. ``decode_weight`` is a non-persistent buffer: a merged decode, then ``.to(float64)``, then a
+     merged decode again equals the plain float64 forward (the buffer cast with the model and re-merged); the state
+     dict holds no ``decode_weight`` key before or after. CAN FAIL: mutant ``decode_plain_attr`` (the old plain
+     attribute, left in float32: dtype mismatch).
+  7. STALE CACHE. W = -1, A = B = 1.0003 (plain ~6e-4): merged, then ``.half().float()`` (A, B round to 1, every
+     tensor version unchanged): plain and merged both 0. CAN FAIL: mutant ``decode_key_versions_only`` (no
+     ``LoRALinear._apply`` reset, no storage in the key: the merged path kept 6e-4).
+  8. ``.data`` SWAP. ``lora_B.weight.data = 2`` after a merge re-merges. CAN FAIL: mutant ``decode_key_no_storage``.
+  9. PER-MODEL SCOPE. Inside ``decode_merged(a)`` a model b with a stale cache runs plain. CAN FAIL: mutant
+     ``decode_scope_global`` (the old module-wide flag; here: any enabled layer merged, scope or not).
+ 10. NESTED SCOPES restore each layer's flag. CAN FAIL: mutant ``decode_scope_no_restore``.
+  8b. In-place ``.data`` edits bypass versions and storage: ``invalidate_decode_merge`` re-merges. CAN FAIL: mutant
+     ``invalidate_noop``.
+ 11. ROW GATE DEVICE. ``install_row_gate`` on CPU, then ``.to("meta")``: the gated forward runs (the gate dict is no
+     buffer; the forward moves the gate). CAN FAIL: mutant ``row_gate_stays`` (the old forward: device mismatch).
+     No run reaches it: self-play installs gates after the model is on its device.
 
 No model we run reaches either path with a biased layer today (2026-12-10): the export runs only for a Moshi-family
 checkpoint whose config sets ``lora``, and Moshi / PersonaPlex / Kame LMs hold no biased Linear; decode merge is
@@ -52,6 +68,13 @@ MUTANTS = (
     "export_no_init",
     "decode_ignores_scaling",
     "hook_weight_only",
+    "decode_plain_attr",
+    "decode_key_versions_only",
+    "decode_key_no_storage",
+    "decode_scope_global",
+    "decode_scope_no_restore",
+    "invalidate_noop",
+    "row_gate_stays",
 )
 FAILS: list[str] = []
 
@@ -183,6 +206,113 @@ def load_hook_checks() -> None:
           f"5 a base checkpoint's bias lands in frozen_W (unexpected {res.unexpected_keys})")  # fmt: skip
 
 
+def decode_buffer_checks() -> None:
+    from moshi_family.modules import lora as lora_mod
+
+    net = tiny(7)
+    lora_mod.replace_all_linear_with_lora(net, 2, 2.0)
+    net.load_state_dict(adapter(2), strict=False)
+    keys = set(net.state_dict())
+    lora_mod.enable_decode_merge(net)
+    x = torch.randn(3, 6)
+    with torch.no_grad(), lora_mod.decode_merged(net):
+        net(x)
+    net.to(torch.float64)
+    x = x.double()
+    try:
+        with torch.no_grad():
+            want = net(x)
+            with lora_mod.decode_merged(net):
+                got = net(x)
+        ok, what = torch.allclose(got, want, atol=1e-10), f"max diff {float((got - want).abs().max()):.1e}"
+    except RuntimeError as e:
+        ok, what = False, str(e)[:80]
+    clean = set(net.state_dict()) == keys and net[0].decode_weight.dtype == torch.float64
+    check(ok and clean, f"6 decode buffer follows .to(float64), no state-dict key ({what})")
+
+
+def one_layer(w: float, ab: float) -> nn.Module:
+    """One wrapped Linear 1 -> 1 with W = ``w``, A = B = ``ab``, scaling 1, decode merge on (float32)."""
+    from moshi_family.modules import lora as lora_mod
+
+    net = nn.Sequential(nn.Linear(1, 1, bias=False))
+    lora_mod.replace_all_linear_with_lora(net, 1, 1.0)
+    with torch.no_grad():
+        net[0].frozen_W.weight.fill_(w)
+        net[0].lora_A.weight.fill_(ab)
+        net[0].lora_B.weight.fill_(ab)
+    lora_mod.enable_decode_merge(net)
+    return net
+
+
+def plain_and_merged(net: nn.Module, *scope: nn.Module) -> tuple[float, float]:
+    """``net``'s output on 1 outside any scope and inside ``decode_merged(*scope)`` (default: ``net``)."""
+    from moshi_family.modules import lora as lora_mod
+
+    one = torch.ones(1, 1)
+    with torch.no_grad():
+        plain = float(net(one))
+        with lora_mod.decode_merged(*(scope or (net,))):
+            merged = float(net(one))
+    return plain, merged
+
+
+def stale_cache_checks() -> None:
+    """A cached merge survives no dtype round trip or ``.data`` swap; plain 1.0003 ** 2 - 1 ~ 6e-4, half rounds A, B
+    to 1 (output 0)."""
+    net = one_layer(-1.0, 1.0003)
+    before = plain_and_merged(net)
+    net.half().float()
+    after = plain_and_merged(net)
+    check(before[0] > 5e-4 and after == (0.0, 0.0), f"7 half().float() re-merges (before {before}, after {after})")
+    net = one_layer(-1.0, 1.0)
+    plain_and_merged(net)
+    net[0].lora_B.weight.data = torch.full((1, 1), 2.0)
+    got = plain_and_merged(net)
+    check(got == (1.0, 1.0), f"8 lora_B.weight.data = ... re-merges (plain, merged: {got})")
+    from moshi_family.modules import lora as lora_mod
+
+    net[0].lora_B.weight.data.fill_(3.0)  # no version or storage change: the documented explicit invalidate
+    lora_mod.invalidate_decode_merge(net)
+    got = plain_and_merged(net)
+    check(got == (2.0, 2.0), f"8b .data.fill_ + invalidate_decode_merge re-merges (plain, merged: {got})")
+
+
+def row_gate_device_checks() -> None:
+    """A row gate installed on CPU, then the model moved (to ``meta``: a second device on a CPU-only node)."""
+    from moshi_family.modules import lora as lora_mod
+
+    net = one_layer(1.0, 1.0)
+    lora_mod.install_row_gate(net, 2)
+    net.to("meta")
+    try:
+        with torch.no_grad():
+            out = net(torch.ones(2, 1, device="meta"))
+        ok, what = out.device.type == "meta", str(out.device)
+    except RuntimeError as e:
+        ok, what = False, str(e)[:80]
+    check(ok, f"11 a row-gated forward after the model moved runs on its device ({what})")
+
+
+def per_model_scope_checks() -> None:
+    """decode_merged(a) leaves model b's layers plain (b's cache stale on purpose); nested scopes restore."""
+    from moshi_family.modules import lora as lora_mod
+
+    a, b = one_layer(1.0, 1.0), one_layer(1.0, 1.0)
+    plain_and_merged(b)
+    with torch.no_grad():
+        b[0].lora_B.weight.fill_(2.0)  # b's merged cache now stale: 2, the plain forward 3
+    got = plain_and_merged(b, a)
+    with lora_mod.decode_merged(a):
+        with lora_mod.decode_merged(a, b):
+            pass
+        nested = (a[0]._decode_active, b[0]._decode_active)
+    out = (a[0]._decode_active, b[0]._decode_active)
+    check(got == (3.0, 3.0), f"9 decode_merged(a) runs model b plain (plain, in a's scope: {got})")
+    check(nested == (True, False) and out == (False, False),
+          f"10 nested scopes restore per layer (a, b active after inner {nested}, after outer {out})")  # fmt: skip
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mutant", choices=MUTANTS)
@@ -211,12 +341,36 @@ def main() -> int:
             stack.enter_context(source_mutant(lora_mod.LoRALinear, "_forward", old, ""))
         if args.mutant == "hook_weight_only":
             stack.enter_context(source_mutant(lora_mod.LoRALinear, "_load_hook", '("weight", "bias")', '("weight",)'))
+        if args.mutant == "decode_plain_attr":
+            reg = 'self.register_buffer("decode_weight", None, persistent=False)'
+            stack.enter_context(source_mutant(lora_mod.LoRALinear, "__init__", reg, "self.decode_weight = None"))
+        if args.mutant == "decode_key_versions_only":  # the review's stale case: neither _apply nor storage
+            stack.enter_context(source_mutant(lora_mod.LoRALinear, "_apply", "self._decode_version = None", "pass"))
+            stack.enter_context(source_mutant(lora_mod, "refresh_decode_merge",
+                                              "a.data_ptr(), b.data_ptr(), w.data_ptr()", ""))  # fmt: skip
+        if args.mutant == "decode_key_no_storage":
+            stack.enter_context(source_mutant(lora_mod, "refresh_decode_merge",
+                                              "a.data_ptr(), b.data_ptr(), w.data_ptr()", ""))  # fmt: skip
+        if args.mutant == "decode_scope_global":
+            old = "merged and self._decode_active and"
+            stack.enter_context(source_mutant(lora_mod.LoRALinear, "_forward", old, "merged and"))
+        if args.mutant == "invalidate_noop":
+            stack.enter_context(source_mutant(lora_mod, "invalidate_decode_merge", "m._decode_version = None", "pass"))
+        if args.mutant == "row_gate_stays":
+            stack.enter_context(source_mutant(lora_mod.LoRALinear, "forward", "g = g.to(x.device)", "pass"))
+        if args.mutant == "decode_scope_no_restore":
+            stack.enter_context(source_mutant(lora_mod, "decode_merged", "m._decode_active = prev",
+                                              "m._decode_active = False"))  # fmt: skip
         td = stack.enter_context(tempfile.TemporaryDirectory())
         export_checks(td)
         decode_checks()
         stacked_export_checks()
         disabled_in_decode_checks()
         load_hook_checks()
+        decode_buffer_checks()
+        stale_cache_checks()
+        per_model_scope_checks()
+        row_gate_device_checks()
     print("ALL PASS" if not FAILS else f"FAILED: {FAILS}", flush=True)
     return 1 if FAILS else 0
 

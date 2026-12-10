@@ -1629,7 +1629,14 @@
    "meta_assert",
    "export_no_init",
    "decode_ignores_scaling",
-   "hook_weight_only"
+   "hook_weight_only",
+   "decode_plain_attr",
+   "decode_key_versions_only",
+   "decode_key_no_storage",
+   "decode_scope_global",
+   "decode_scope_no_restore",
+   "invalidate_noop",
+   "row_gate_stays"
   ]
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_lora_overlay.py": {
