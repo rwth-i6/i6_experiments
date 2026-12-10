@@ -1991,5 +1991,10 @@
    "no_share",
    "static_share"
   ]
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/haru/tests/check_haru_step_sdpa.py": {
+  "env": "venv:moshi_family_venv_v1",
+  "gpu": true,
+  "timeout": 600
  }
 }
