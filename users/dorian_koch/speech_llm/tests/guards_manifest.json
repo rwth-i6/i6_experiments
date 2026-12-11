@@ -2040,5 +2040,14 @@
   "env": "venv:moshi_family_venv_v1",
   "gpu": true,
   "timeout": 600
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/check_grpo_logratio_clamp.py": {
+  "env": "venv:moshi_family_venv_v1",
+  "timeout": 900,
+  "mutants": [
+   "no_clamp",
+   "no_kld_clamp",
+   "unsafe_ok"
+  ]
  }
 }
