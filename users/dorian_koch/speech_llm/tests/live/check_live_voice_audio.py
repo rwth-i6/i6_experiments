@@ -135,7 +135,7 @@ def run_checks(mutant=None) -> dict:
     out = {}
     ctx = contextlib.ExitStack()
     if mutant == "pt_default":
-        ctx.enter_context(patched(pl, "DEFAULT_VOICE", "NATF2.pt"))
+        ctx.enter_context(patched(pl, "default_voice", lambda: "NATF2.pt"))
     if mutant == "chunked_encode":  # the whole clip in ONE streaming encode call (the trap)
         def chunked(mimi, path, voice_sec=4.0):
             import soundfile as sf
@@ -221,7 +221,7 @@ def main() -> int:
         if not k.startswith("_"):
             check(v, k)
     print("   ", res["_detail"])
-    path = pl.DEFAULT_VOICE[4:]
+    path = pl.default_voice()[4:]
     with open(path, "rb") as f:
         data = f.read()
     hit = pool_clips("heldout").get(data)
