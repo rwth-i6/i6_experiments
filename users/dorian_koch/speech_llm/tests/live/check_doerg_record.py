@@ -17,6 +17,22 @@ a manifest line pointing at missing files would silently shrink it. Checks, on t
   5. (2026-09-28) a scripted client's ``POST /api/client_info`` lands in ITS conversation's record as
      ``client`` and its ``via`` replaces the session's in the manifest line; a report posted during an
      earlier conversation does not leak into the next one.
+  6. (2026-12-11) a client that hangs up while a model step is in flight: that frame is recorded whole (frames ==
+     the core's steps == per-frame kind / compute_ms == text pieces), no error. The server cancelled the step and
+     recorded its input but not its output: 33 of the 55 Doerg recordings to then had ``kind`` one longer than
+     ``frames`` (a GPU step fills most of a frame), and under load (a slow first step) this guard failed 1h.
+     CAN FAIL: ``_Chat.step_grace_s = 0`` (the step cancelled at once, the pre-fix behaviour) loses that frame.
+  7. (2026-12-11) the handler cancelled while a step is in flight (aiohttp's shutdown): when it has ended no
+     conversation loop is alive and the core takes no step after the record. CAN FAIL: the pre-fix ``_Chat.run``
+     (its clean-up only on a normal return): its stepper outlives the record, the step in flight is not in it, and
+     the stepper then dies writing to the closed socket (``Task exception was never retrieved``).
+  8. (2026-12-11) the handler cancelled AGAIN while ``run`` waits for the step in flight (the client hung up, then
+     aiohttp's shutdown): no conversation loop is alive when the record is saved (the lock is released right
+     after). CAN FAIL: the grace wait without its own clean-up (the first version of this fix) let the
+     CancelledError out with the stepper still running.
+
+The client and the core are synchronised by events (the core blocks in step ``block_at`` until released; the
+release waits for the server to have seen the end), so 6 and 7 do not depend on machine load.
 
 moshi_family venv (torch, sphn, aiohttp, soundfile), CPU, a few seconds::
 
@@ -26,10 +42,14 @@ moshi_family venv (torch, sphn, aiohttp, soundfile), CPU, a few seconds::
 """
 
 import asyncio
+import glob
+import inspect
 import json
 import os
 import sys
 import tempfile
+import textwrap
+import threading
 
 import numpy as np
 
@@ -46,12 +66,22 @@ def check(ok: bool, what: str) -> None:
 
 
 class FakeCore:
+    """Counts its steps; step ``block_at`` signals ``started`` and blocks until ``release`` (a step in flight)."""
+
     frame_size = 1920
+
+    def __init__(self, block_at: int | None = None):
+        self.steps, self.block_at = 0, block_at
+        self.started, self.release = threading.Event(), threading.Event()
 
     def begin_sync(self, voice, text_prompt):
         pass
 
     def step_pcm(self, chunk):
+        self.steps += 1
+        if self.steps == self.block_at:
+            self.started.set()
+            self.release.wait(30)
         return [(np.full(1920, 0.1, np.float32), "hi")]
 
 
@@ -128,6 +158,171 @@ async def conversation(
     return server, recorded
 
 
+async def end_mid_step(td: str, how: str) -> dict:
+    """A conversation that ends while the core's step 10 is in flight: ``how`` = "client" (the client closes),
+    "cancel" (the handler task is cancelled) or "client+cancel" (the client closes, then the handler is cancelled in
+    the grace wait). Returns the record, the core's steps 0.5 s after it, the conversation loops still alive then and
+    at the moment the record was saved."""
+    import sphn
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+
+    core = FakeCore(block_at=10)
+    server = ls.LiveServer(core, idle_min=5, max_hours=1, label="fake@1", record_dir=td, ffmpeg=None)
+    handlers, at_save = [], []
+    save = server._save_recording
+
+    def save_seen(chat, rec, t_start):  # the loops alive when the record is saved (the lock goes right after)
+        at_save.extend(chat_loops())
+        save(chat, rec, t_start)
+
+    server._save_recording = save_seen  # this test's own server instance
+
+    async def chat_route(request):
+        handlers.append(asyncio.current_task())
+        return await server.handle_chat(request)
+
+    app = web.Application()
+    app.router.add_get("/api/chat", chat_route)
+    async with TestClient(TestServer(app)) as cl:
+        ws = await cl.ws_connect("/api/chat?voice_prompt=NATF2.pt&text_prompt=hello")
+        assert (await ws.receive()).data == b"\x00"
+
+        async def drain():
+            async for _ in ws:
+                pass
+
+        reader = asyncio.create_task(drain())
+        w, pcm = sphn.OpusStreamWriter(SR), tone(3.0)
+        for i in range(0, pcm.size, 480):
+            pkt = w.append_pcm(pcm[i : i + 480])
+            if pkt:
+                await ws.send_bytes(b"\x01" + pkt)
+            await asyncio.sleep(0.004)
+        for _ in range(3000):  # the step is in flight
+            if core.started.is_set():
+                break
+            await asyncio.sleep(0.01)
+        chat = next(iter(server.stop_hooks)).__self__
+        if how.startswith("client"):
+            await ws.close()
+        else:
+            handlers[0].cancel()
+        for _ in range(300):  # the server has seen the end (the pre-fix run never sets it on "cancel": 3 s, then on)
+            if chat.close:
+                break
+            await asyncio.sleep(0.01)
+        if how == "client+cancel":  # run() is in its grace wait, the step still blocked: cancel the handler there
+            await asyncio.sleep(0.1)
+            handlers[0].cancel()
+            for _ in range(300):  # the record is saved (the first-version fix: at once, the stepper still running)
+                if server.sessions:
+                    break
+                await asyncio.sleep(0.01)
+        core.release.set()
+        for _ in range(100):
+            if server.sessions:
+                break
+            await asyncio.sleep(0.1)
+        await asyncio.sleep(0.5)  # a loop that outlived the conversation steps on meanwhile
+        steps = core.steps
+        alive = chat_loops()
+        chat.close = True  # stops a pre-fix orphan before the test server goes
+        if not ws.closed:
+            await ws.close()
+        reader.cancel()
+    recs = sorted(glob.glob(os.path.join(td, "*.json")))
+    if not recs:
+        return {"doc": {"session": {}, "per_frame": {}, "text": []}, "steps": steps, "alive": alive, "at_save": at_save}
+    with open(recs[-1]) as f:
+        doc = json.load(f)
+    return {"doc": doc, "steps": steps, "alive": alive, "at_save": at_save}
+
+
+def chat_loops() -> list[str]:
+    """The conversation loops (``_Chat.*`` tasks) not yet done."""
+    return [
+        t.get_coro().__qualname__
+        for t in asyncio.all_tasks()
+        if not t.done() and getattr(t.get_coro(), "__qualname__", "").startswith("_Chat.")
+    ]
+
+
+def whole(r: dict) -> tuple[bool, str]:
+    """The record has the frame in flight whole: frames == core steps == kind == compute_ms == text, no error."""
+    doc = r["doc"]
+    n, pf = doc["session"].get("frames"), doc.get("per_frame", {})
+    lens = (n, r["steps"], len(pf.get("kind", "")), len(pf.get("compute_ms", [])), len(doc.get("text", [])))
+    ended = doc["session"].get("ended_by", "")
+    ok = len(set(lens)) == 1 and not str(ended).startswith("error")
+    return ok, f"frames, core steps, kind, compute_ms, text = {lens}; ended_by {ended!r}"
+
+
+def mutant_run(old: str, new: str, name: str):
+    """``_Chat.run`` with ``old`` (once in its source) replaced by ``new``."""
+    src = textwrap.dedent(inspect.getsource(ls._Chat.run))
+    assert src.count(old) == 1, f"run() changed: update the {name} mutant"
+    ns = dict(ls.__dict__)
+    exec(compile(src.replace(old, new), f"<{name} run>", "exec"), ns)
+    return ns["run"]
+
+
+def pre_fix_run():
+    """``_Chat.run`` with its clean-up only on a normal return (the code before 2026-12-11)."""
+    old = "    try:\n        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)\n    finally:"
+    new = "    await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)\n    if True:"
+    return mutant_run(old, new, "pre-fix")
+
+
+def unguarded_grace_run():
+    """``_Chat.run`` whose grace wait has no clean-up of its own (the first version of the 2026-12-11 fix)."""
+    old = (
+        "        try:\n            if not stepper.done():\n"
+        "                await asyncio.wait([stepper], timeout=self.step_grace_s)\n        finally:"
+    )
+    new = (
+        "        if not stepper.done():\n"
+        "            await asyncio.wait([stepper], timeout=self.step_grace_s)\n        if True:"
+    )
+    return mutant_run(old, new, "unguarded-grace")
+
+
+def check_end_mid_step(td: str) -> None:
+    ok, what = whole(asyncio.run(end_mid_step(os.path.join(td, "6"), "client")))
+    check(ok, f"6a a hang-up during a step: that frame is recorded whole ({what})")
+    grace = ls._Chat.step_grace_s
+    ls._Chat.step_grace_s = 0
+    try:
+        ok, what = whole(asyncio.run(end_mid_step(os.path.join(td, "6m"), "client")))
+    finally:
+        ls._Chat.step_grace_s = grace
+    check(not ok, f"6b CAN FAIL: the step cancelled at once loses that frame ({what})")
+
+    r = asyncio.run(end_mid_step(os.path.join(td, "7"), "cancel"))
+    ok, what = whole(r)
+    check(ok and not r["alive"], f"7a the handler cancelled mid-step: no loop outlives it ({what}; alive {r['alive']})")
+    run = ls._Chat.run
+    ls._Chat.run = pre_fix_run()
+    try:
+        r = asyncio.run(end_mid_step(os.path.join(td, "7m"), "cancel"))
+    finally:
+        ls._Chat.run = run
+    ok, what = whole(r)
+    check(not ok, f"7b CAN FAIL: the pre-fix run steps the model past its record ({what})")
+
+    r = asyncio.run(end_mid_step(os.path.join(td, "8"), "client+cancel"))
+    check(
+        bool(r["doc"]["session"]) and not r["at_save"] and not r["alive"],
+        f"8a cancelled again in the grace wait: no loop alive when the record is saved (alive {r['at_save']})",
+    )
+    ls._Chat.run = unguarded_grace_run()
+    try:
+        r = asyncio.run(end_mid_step(os.path.join(td, "8m"), "client+cancel"))
+    finally:
+        ls._Chat.run = run
+    check(bool(r["at_save"]), f"8b CAN FAIL: the grace wait without its own clean-up (alive {r['at_save']})")
+
+
 def lines(path: str) -> list[dict]:
     return [json.loads(x) for x in open(path)] if os.path.exists(path) else []
 
@@ -169,8 +364,10 @@ def main() -> int:
                     n > 0
                     and len(pf.get("kind", "")) == n
                     and len(pf.get("compute_ms", [])) == n
-                    and set(pf.get("kind", "")) <= {"r", "u"},
-                    f"1h per-frame arrays have one entry per frame ({n})",
+                    and set(pf.get("kind", "")) <= {"r", "u"}
+                    and server.core.steps == n,
+                    f"1h per-frame arrays have one entry per frame ({n} frames, {len(pf.get('kind', ''))} kind, "
+                    f"{len(pf.get('compute_ms', []))} compute_ms, {server.core.steps} core steps)",
                 )
                 check(len(doc.get("recv_log", {}).get("rows", [])) > 10, "1i packet arrival log present")
                 check(len(doc.get("text", [])) == n, "1j text pieces by frame")
@@ -201,6 +398,7 @@ def main() -> int:
                 "client" not in L[1]["record"] and L[1].get("via") == "check",
                 "5d the next conversation carries no stale client_info",
             )
+        check_end_mid_step(td)
     print("\nALL PASS" if not FAILS else f"\n{len(FAILS)} FAILED: {FAILS}")
     return 1 if FAILS else 0
 
