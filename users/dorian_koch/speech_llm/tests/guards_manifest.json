@@ -1729,7 +1729,16 @@
  },
  "recipe/speech_llm/full_duplex/moshi_family/bayling/tests/check_bayling_real.py": {
   "env": "venv:moshi_family_venv_v1",
-  "gpu": true
+  "gpu": true,
+  "args": [
+   "--clips",
+   "output/benchmark/tts_output/*.wav",
+   "--n",
+   "6",
+   "--addon_python",
+   "work/i6_experiments/users/dorian_koch/jobs/venv/CreateVenv.duplex_vocoder_addon_v1/output/venv/bin/python"
+  ],
+  "timeout": 1800
  },
  "recipe/speech_llm/full_duplex/moshi_family/lychee/tests/check_lychee_duplex.py": {
   "env": "venv:moshi_family_venv_v1"
@@ -1739,7 +1748,16 @@
  },
  "recipe/speech_llm/full_duplex/moshi_family/lychee/tests/check_lychee_real.py": {
   "env": "venv:moshi_family_venv_v1",
-  "gpu": true
+  "gpu": true,
+  "args": [
+   "--clips",
+   "output/benchmark/tts_output/*.wav",
+   "--n",
+   "4",
+   "--addon_python",
+   "work/i6_experiments/users/dorian_koch/jobs/venv/CreateVenv.duplex_vocoder_addon_v1/output/venv/bin/python"
+  ],
+  "timeout": 1800
  },
  "recipe/speech_llm/full_duplex/moshi_family/minicpm_o/tests/check_minicpm_o_duplex.py": {
   "env": "setup",

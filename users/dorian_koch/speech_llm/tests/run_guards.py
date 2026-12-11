@@ -210,7 +210,9 @@ def run_one(path: str, spec: dict, root: str) -> dict:
         tail = (p.stdout + p.stderr)[-3000:]
     except subprocess.TimeoutExpired as e:
         status = "timeout"
-        tail = ((e.stdout or "") if isinstance(e.stdout, str) else "")[-3000:]
+        # TimeoutExpired carries bytes even under text=True: decode, or a timed-out guard's output is lost
+        out = [x.decode("utf8", "replace") if isinstance(x, bytes) else (x or "") for x in (e.stdout, e.stderr)]
+        tail = "".join(out)[-3000:]
     except OSError as e:  # e.g. a venv that was never built
         status, tail = "error", repr(e)
     label = " ".join([path, *spec.get("args", [])])
