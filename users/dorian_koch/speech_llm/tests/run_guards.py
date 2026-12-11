@@ -25,9 +25,16 @@ Run from the setup root, never for long on the login node: ``--sbatch`` submits 
 
     python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/run_guards.py --list
     python3 .../run_guards.py --sbatch [--jobs 16]          # all CPU guards in one SLURM job, report in OUT_ROOT
+    python3 .../run_guards.py --testnode --only haru lychee  # detached on a GPU test node, with --gpu 1 (log printed)
     python3 .../run_guards.py --only legacy_pins awaited     # name substrings, run here (short ones only)
     python3 .../run_guards.py --report                       # the newest report
     python3 .../run_guards.py --mutants --sbatch             # every declared mutant must make its guard fail
+
+On a shared node (the GPU test nodes) a plain run sizes itself: workers and threads per guard from the cores this
+process may really use (its cgroup's CPU quota, 4 cores on login25-g-1, not the 128 it sees; sized by the 128,
+three guards at once starved and 19 of 113 timed out, 2026-12-11), and with ``--gpu N`` and no
+``CUDA_VISIBLE_DEVICES`` the first N cards nobody uses. ``--testnode [HOST]`` starts that run on a test node
+(``TEST_NODES``, the first that answers) detached from this shell, so it survives the SSH call.
 
 Standard library only (the login node's python3, 3.9).
 """
@@ -41,6 +48,7 @@ import datetime as dt
 import glob
 import json
 import os
+import shlex
 import subprocess
 import time
 
@@ -57,12 +65,54 @@ ROOTS = (
     "recipe/speech_llm/full_duplex/humdial/tests/test_*.py",
 )
 OUT_ROOT = os.path.join("/hpcwork", os.environ.get("USER", "tt201262"), "guard_runs")
+#: The RZ GPU test nodes, tried in this order by ``--testnode``.
+TEST_NODES = ("login23-g-1.hpc.itc.rwth-aachen.de", "login25-g-1.hpc.itc.rwth-aachen.de")
 VENV_GLOB = "work/i6_experiments/users/dorian_koch/jobs/venv/CreateVenv.{name}/output/venv/bin/python"
 DEFAULT_TIMEOUT = 900
 #: Graph guards load the whole config (~9 s, a few GB each): at most this many at once.
 MAX_GRAPH_PARALLEL = 4
 #: Set by ``run`` from the CPUs this process may use and ``--jobs``.
 THREADS_PER_GUARD = 1
+
+
+def usable_cpus() -> int:
+    """Cores this process may use: its CPU affinity, capped by the CPU quota (``cpu.max``) of its cgroup and every
+    cgroup above it."""
+    n = len(os.sched_getaffinity(0))
+    try:
+        with open("/proc/self/cgroup") as f:
+            rel = next(ln.split(":", 2)[2].strip() for ln in f if ln.startswith("0::"))
+    except (OSError, StopIteration):
+        return n
+    d = os.path.normpath("/sys/fs/cgroup/" + rel)
+    while True:
+        try:
+            with open(os.path.join(d, "cpu.max")) as f:
+                quota, period = f.read().split()
+            if quota != "max":
+                n = min(n, max(1, int(quota) // int(period)))
+        except (OSError, ValueError):
+            pass
+        if d == "/sys/fs/cgroup":
+            return n
+        d = os.path.dirname(d)
+
+
+def free_gpus() -> list:
+    """Indices of the cards no process uses (< 1 GB used, compute mode Default, a readable utilisation: a card
+    reporting ``[N/A]`` is unavailable)."""
+    q = "--query-gpu=index,memory.used,compute_mode,utilization.gpu"
+    try:
+        out = subprocess.run(["nvidia-smi", q, "--format=csv,noheader,nounits"], capture_output=True, text=True,
+                             check=False).stdout  # fmt: skip
+    except OSError:
+        return []
+    free = []
+    for line in out.strip().splitlines():
+        idx, mem, mode, util = (x.strip() for x in line.split(","))
+        if mode == "Default" and util.isdigit() and mem.isdigit() and int(mem) < 1000:
+            free.append(idx)
+    return free
 
 
 def setup_root() -> str:
@@ -195,7 +245,15 @@ def select(root: str, manifest: dict, only, gpu: int):
 
 def run(root: str, args) -> int:
     global THREADS_PER_GUARD
-    THREADS_PER_GUARD = max(1, len(os.sched_getaffinity(0)) // args.jobs)
+    cpus = usable_cpus()
+    if args.jobs is None:
+        args.jobs = min(16, cpus)
+    THREADS_PER_GUARD = max(1, cpus // args.jobs)
+    if args.gpu and "CUDA_VISIBLE_DEVICES" not in os.environ:  # a SLURM job sets it; a shared node: pick idle cards
+        free = free_gpus()
+        if len(free) < args.gpu:
+            raise SystemExit(f"run_guards: --gpu {args.gpu}, but the idle cards here are {free}")
+        os.environ["CUDA_VISIBLE_DEVICES"] = ",".join(free[: args.gpu])
     manifest = load_manifest()
     todo, skipped, unlisted, missing = select(root, manifest, args.only, args.gpu)
     if args.mutants:
@@ -203,7 +261,8 @@ def run(root: str, args) -> int:
     graph = [t for t in todo if t[1].get("graph")]
     rest = [t for t in todo if t not in graph]
     print(f"run_guards: {len(todo)} to run ({len(graph)} graph), {len(skipped)} GPU skipped, {len(unlisted)} unlisted, "
-          f"{len(missing)} missing; {args.jobs} workers", flush=True)  # fmt: skip
+          f"{len(missing)} missing; {args.jobs} workers x {THREADS_PER_GUARD} threads ({cpus} cores), "
+          f"CUDA_VISIBLE_DEVICES={os.environ.get('CUDA_VISIBLE_DEVICES', '')}", flush=True)  # fmt: skip
     results = []
     t0 = time.time()
     with cf.ThreadPoolExecutor(args.jobs) as pool, cf.ThreadPoolExecutor(MAX_GRAPH_PARALLEL) as gpool:
@@ -265,18 +324,42 @@ def sbatch(root: str, args) -> int:
     with open(script, "w") as f:
         f.write(f"""#!/bin/bash
 #SBATCH --job-name=run_guards
-#SBATCH --cpus-per-task={args.jobs}
+#SBATCH --cpus-per-task={args.jobs or 16}
 #SBATCH --mem={args.mem}G
 #SBATCH --time={args.time}
 #SBATCH --output={d}/guards_{stamp}.log
 set -u
 cd {root}
-python3 {me} --jobs {args.jobs} --out {args.out}{only}
+python3 {me} --jobs {args.jobs or 16} --out {args.out}{only}
 """)
     out = subprocess.run(["sbatch", script], capture_output=True, text=True, check=False)
     print(out.stdout.strip() or out.stderr.strip())
     print(f"log: {d}/guards_{stamp}.log; report: {args.out}/guards_<time>.json (--report)")
     return out.returncode
+
+
+def testnode(root: str, args) -> int:
+    """Start this run (``--gpu`` default 1) on a GPU test node, detached; print where its log goes."""
+    nodes = TEST_NODES if args.testnode == "auto" else (args.testnode,)
+    ok = lambda n: subprocess.run(["ssh", "-o", "ConnectTimeout=10", "-o", "BatchMode=yes", n, "true"],  # noqa: E731
+                                  capture_output=True, check=False).returncode == 0  # fmt: skip
+    node = next((n for n in nodes if ok(n)), None)
+    if node is None:
+        print(f"run_guards: no test node answers ({', '.join(nodes)})")
+        return 1
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    d = os.path.join("/hpcwork", os.environ.get("USER", "tt201262"), "sbatch", "guards")
+    os.makedirs(d, exist_ok=True)
+    log = os.path.join(d, f"guards_{stamp}_{node.split('.')[0]}.log")
+    argv = ["--gpu", str(args.gpu or 1), "--out", args.out]
+    argv += ["--jobs", str(args.jobs)] if args.jobs else []
+    argv += ["--only", *args.only] if args.only else []
+    argv += ["--mutants"] if args.mutants else []
+    me = os.path.relpath(os.path.abspath(__file__), root)
+    cmd = f"cd {shlex.quote(root)} && nohup python3 {me} {shlex.join(argv)} > {log} 2>&1 < /dev/null &"
+    res = subprocess.run(["ssh", node, cmd], check=False)
+    print(f"run_guards on {node}: log {log}; report: {args.out}/guards_<time>.json (--report)")
+    return res.returncode
 
 
 def main(argv=None) -> int:
@@ -288,10 +371,12 @@ def main(argv=None) -> int:
     ap.add_argument("--only", nargs="+", help="guards whose path contains any of these")
     ap.add_argument("--gpu", nargs="?", type=int, const=1, default=0, metavar="N",
                     help="also run gpu guards needing <= N cards (default 1; the host must have them)")  # fmt: skip
-    ap.add_argument("--jobs", type=int, default=16)
+    ap.add_argument("--jobs", type=int, default=None, help="workers (default: min(16, usable cores); --sbatch 16)")
     ap.add_argument("--mem", type=int, default=96, help="GB, --sbatch")
     ap.add_argument("--time", default="3:00:00", help="--sbatch")
     ap.add_argument("--out", default=OUT_ROOT)
+    ap.add_argument("--testnode", nargs="?", const="auto", metavar="HOST",
+                    help="run detached on a GPU test node (default: the first of TEST_NODES that answers)")  # fmt: skip
     args = ap.parse_args(argv)
     root = setup_root()
     if args.list:
@@ -315,6 +400,8 @@ def main(argv=None) -> int:
         return 0
     if args.sbatch:
         return sbatch(root, args)
+    if args.testnode:
+        return testnode(root, args)
     return run(root, args)
 
 
