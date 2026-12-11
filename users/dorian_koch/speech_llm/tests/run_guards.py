@@ -312,7 +312,7 @@ def print_report(report: dict, path: str = "") -> None:
     for p in report["missing"]:
         print(f"  MISSING  {p}: in the manifest, no such file")
     slow = sorted(res, key=lambda r: -r["seconds"])[:5]
-    print("  slowest: " + ", ".join(f"{os.path.basename(r['guard'])} {r['seconds']:.0f}s" for r in slow))
+    print("  slowest: " + ", ".join(f"{os.path.basename(r['guard'].split()[0])} {r['seconds']:.0f}s" for r in slow))
 
 
 def sbatch(root: str, args) -> int:
