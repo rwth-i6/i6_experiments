@@ -20,13 +20,15 @@ above was a no-op on the pilot. Driven through ``apply_loudness_norm``, the func
   7. No mode key = the old per_channel record and audio, bit for bit; per_chunk without the separator
      grid in the provenance raises; a chunk below min_lufs is left at 0 dB, a silent chunk too; a tail
      chunk inside the previous cross-fade inherits the previous gain.
-  8. The real ``main()`` on that episode (mimi on CPU, offline encode, one gain-only user variant):
-     its clean codes AND its variant codes equal encoding ``apply_loudness_norm``'s output, and the
-     recorded per-chunk output loudness is -24 +-1 LU.
+  8. The real ``main()`` on that episode (offline encode, one gain-only user variant): its clean codes
+     AND its variant codes equal encoding ``apply_loudness_norm``'s output, and the recorded per-chunk
+     output loudness is -24 +-1 LU. The reference encode runs on main()'s device (CUDA when visible):
+     Mimi codes are exact run to run on one device but CPU vs CUDA differ on ~0.6-0.9% of tokens
+     (2026-12-11, the deeper codebooks most), which failed [8] whenever a GPU was visible.
 Shown able to fail (2026-09-23): with ``apply_loudness_norm``'s per_chunk branch replaced by the
 per_channel one in a copy of the module, [6] and [8] fail.
 
-moshi_family venv (pyloudnorm), CPU, seconds:
+moshi_family venv (pyloudnorm); CPU or GPU, seconds:
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && python \
         recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_loudness_norm.py'
 """
@@ -218,7 +220,7 @@ from moshi.models import loaders as ml  # noqa: E402
 from moshi_family.ingest.podcast_ingest_main import encode_pair  # noqa: E402
 
 torch.manual_seed(0)
-SC, SO = 12.0, 1.0  # a short grid (read from the provenance, like the real one), so mimi on CPU is quick
+SC, SO = 12.0, 1.0  # a short grid (read from the provenance, like the real one), so mimi is quick on CPU too
 ea, eb = two_chunk_episode(SC, SO), two_chunk_episode(SC, SO, lufs=(-20.0, -31.0))
 tmp = tempfile.mkdtemp(prefix="check_loudness_")
 wav = os.path.join(tmp, "ep.wav")
@@ -255,13 +257,14 @@ sys.argv = [
 pme.main()
 (out,) = load_from_disk(os.path.join(tmp, "part"))
 k, f = int(out["n_codebooks"]), int(out["n_frames"])
-mimi = ml.CheckpointInfo.from_hf_repo("kyutai/moshiko-pytorch-bf16").get_mimi(device="cpu")
+DEV = "cuda" if torch.cuda.is_available() else "cpu"  # main()'s device: codes differ across devices
+mimi = ml.CheckpointInfo.from_hf_repo("kyutai/moshiko-pytorch-bf16").get_mimi(device=DEV)
 mimi.eval()
 na, nb, _ = apply_loudness_norm(ea, eb, PER_CHUNK, prov)
 
 
 def enc(p, q):
-    return encode_pair(mimi, p, q, device="cpu", chunk_sec=30.0, mode="offline")
+    return encode_pair(mimi, p, q, device=DEV, chunk_sec=30.0, mode="offline")
 
 
 want = enc(na, nb)
@@ -283,7 +286,7 @@ assert loud["mode"] == "per_chunk" and (loud["chunk_sec"], loud["overlap_sec"]) 
 for c in "ab":
     assert all(abs(v - T) <= 1.0 for v in loud[c]["chunk_lufs_out"]), (c, loud[c])
 print(
-    f"[8] real main(): clean + variant codes = encode(apply_loudness_norm(...)); recorded chunk LUFS out "
+    f"[8] real main() on {DEV}: clean + variant codes = encode(apply_loudness_norm(...)); recorded chunk LUFS out "
     f"a {loud['a']['chunk_lufs_out']} b {loud['b']['chunk_lufs_out']} (in a {loud['a']['chunk_lufs_in']} b "
     f"{loud['b']['chunk_lufs_in']})"
 )
