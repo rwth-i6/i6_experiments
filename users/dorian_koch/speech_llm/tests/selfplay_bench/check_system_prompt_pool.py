@@ -20,8 +20,12 @@ Each item drives the real code without an LLM:
      base, are dropped as near duplicates, so no text sits in two groups (it could land in both splits).
   5. HASH. editing the generator text (``PoolSpec.styles``) moves the job id; the seed moves it; the same arguments
      keep it.
+  6. LABELS. ``apply_labels``: a base labelled a user request drops its whole group, a rewrite labelled one drops
+     alone, the forbids label is copied, a group whose check failed is kept unlabelled; the check schema asks both
+     labels.
   CAN FAIL: ``--mutant`` runs item 4 with ``reject_reason`` returning None (no filter); ``--mutant dedup`` with
-  ``ngrams`` returning an empty set (no deduplication): each must fail.
+  ``ngrams`` returning an empty set (no deduplication); ``--mutant requests`` runs item 6 with the user-request label
+  ignored: each must fail.
 
 Setup venv, login node, seconds:
     CUDA_HOME=/usr .venv/bin/python
@@ -71,7 +75,7 @@ def check_reject(reject) -> None:
 
 
 def job(names_path: str, **kw) -> sp.SystemPromptPool:
-    return sp.SystemPromptPool(names=tk.Path(names_path), **{"spec": sp.POOL_V1, **kw})
+    return sp.SystemPromptPool(names=tk.Path(names_path), **{"spec": sp.POOL_V2, **kw})
 
 
 def check_calls(j: sp.SystemPromptPool) -> None:
@@ -153,9 +157,28 @@ def check_hash(names_path: str) -> None:
 
     base = jid()
     assert jid() == base and jid(seed=1) != base
-    other = dataclasses.replace(sp.POOL_V1, styles=(*sp.POOL_V1.styles[:-1], "a different style"))
+    other = dataclasses.replace(sp.POOL_V2, styles=(*sp.POOL_V2.styles[:-1], "a different style"))
     assert jid(spec=other) != base, "editing the styles did not move the job id"
     print("[5] hash: generator text and seed move the id, same arguments keep it")
+
+
+def check_labels(apply_labels) -> None:
+    def group(b: str, n: int) -> list:
+        common = {"base_id": b, "kind": "assistant", "level": "short", "topic": "t", "identity": sp.Identity("none"),
+                  "form": "f", "split": "train"}  # fmt: skip
+        return [sp.Variant(id=f"{b}-{i}", variant=i, style=None if i == 0 else "s", text=f"{b} text {i}", **common)
+                for i in range(n)]  # fmt: skip
+
+    groups = [group("a", 4), group("b", 4), group("c", 3)]
+    labels = [{"forbids": [False, True, False, False], "user_request": [False, False, True, False]},
+              {"forbids": [False] * 4, "user_request": [True, False, False, False]}, None]  # fmt: skip
+    kept, dropped = apply_labels(groups, labels)
+    assert [v.id for v in kept] == ["a-0", "a-1", "a-3", "c-0", "c-1", "c-2"], [v.id for v in kept]
+    assert sorted(v.id for v in dropped) == ["a-2", "b-0", "b-1", "b-2", "b-3"], [v.id for v in dropped]
+    assert kept[1].forbids_questions is True and kept[0].user_request is False
+    assert kept[3].forbids_questions is None and kept[3].user_request is None
+    assert set(sp.check_schema(3)["required"]) == {"forbids", "user_request"}
+    print("[6] labels: a request base drops its group, a request rewrite drops alone, unlabelled kept")
 
 
 def main() -> None:
@@ -164,6 +187,21 @@ def main() -> None:
         with open(names_path, "w") as f:
             json.dump({"countries": NAMES}, f)
         j = job(names_path, calls_per_cell=1, per_call=6)
+        if MUTANT == "requests":
+            import inspect
+
+            # apply_labels with the request label ignored, built in its own namespace (the module stays as it is)
+            src = inspect.getsource(sp.apply_labels)
+            src = src.replace("if rows[0].user_request:", "if False:").replace("if not r.user_request]", "]")
+            src = src.replace("if r.user_request]", "if False]")
+            ns = dict(vars(sp))
+            exec(src, ns)
+            try:
+                check_labels(ns["apply_labels"])
+            except AssertionError as e:
+                print(f"CAN FAIL: ignoring the request label fails item 6 ({str(e)[:80]})")
+                return
+            raise SystemExit("MUTANT PASSED: item 6 does not see the request label")
         if MUTANT:
             if MUTANT == "dedup":
                 sp.ngrams = lambda *a, **k: set()
@@ -181,6 +219,7 @@ def main() -> None:
         check_calls(j)
         check_filter(j)
         check_hash(names_path)
+        check_labels(sp.apply_labels)
     print("ALL PASS")
 
 

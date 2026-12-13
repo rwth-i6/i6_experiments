@@ -1,18 +1,19 @@
 """``SystemPromptPool``: LLM-written system prompts for a spoken assistant, each with restyled rewrites.
 
 What defines the output is one ``PoolSpec`` (kinds, detail levels, base forms, rewrite styles, topics, the generator
-and check instructions, the split), passed to the Job (``POOL_V1``). Each call gets one (kind, level) cell and, per
+and check instructions, the split), passed to the Job (``POOL_V2``). Each call gets one (kind, level) cell and, per
 prompt, a topic, a base form and an identity (an invented assistant name and operator in the shape
 ``sft.identity.draw_name_shape`` draws, or a person's first name from ``FirstNamePool``), and returns ``per_call``
 prompts, each with ``spec.rewrites`` restyled variants written in the same turn, so the LLM sees its own variants and
 keeps them apart. Kept: ASCII after folding, inside the level's word range, no written-medium asks, and no text (base
 or rewrite) sharing a ``spec.dedup_ngram``-gram with another base's texts, so no prompt reaches both splits. A second
-LLM pass labels whether each variant would make an assistant refuse a general-knowledge question
-(``forbids_questions``). ``spec.held_out_share`` of the base prompts (by a hash of their id) form the ``heldout``
+LLM pass labels each variant: would it make an assistant refuse a general-knowledge question (``forbids_questions``),
+and is it a user's request to an AI rather than a system prompt (``user_request``: dropped, a base with its whole
+group; ``apply_labels``). ``spec.held_out_share`` of the base prompts (by a hash of their id) form the ``heldout``
 split, all their variants with them.
 
 Output ``prompts.jsonl``: one ``Variant`` per line; ``stats.json``; ``examples.txt`` (seeded base prompts with their
-rewrites)."""
+rewrites, then seeded dropped user requests)."""
 
 from __future__ import annotations
 
@@ -76,17 +77,22 @@ class PoolSpec:
     held_out_share: float = 0.05
 
 
-POOL_V1 = PoolSpec(
+#: v2: v1's prompts were often user requests ("Tell me tomorrow's forecast", "I need X to give me ..."): the
+#: instructions say what a system prompt is, the styles and kinds that invited requests are reworded, and the check
+#: labels requests (dropped)
+POOL_V2 = PoolSpec(
     kinds=(
         Kind("assistant", "a general voice assistant, possibly with a rule on tone, length or pace", 0.5, "assistant"),
-        Kind("assistant_task", "an assistant with one concrete goal for this call (tutor a language, help decide "
-             "something, practise an interview, plan a trip, coach a habit)", 0.5, "assistant"),
+        Kind("assistant_task", "an assistant given one concrete role for the call (a language tutor, a decision "
+             "helper, an interview practice partner, a trip planner, a habit coach): the role, not the caller's "
+             "request", 0.5, "assistant"),
         Kind("expert", "a professional who answers questions in their field", 0.6, "person"),
         Kind("service", "a business's phone or front-desk assistant with a few concrete facts (hours, prices, "
              "policies)", 1.0, "assistant", with_operator=True),
         Kind("companion", "a casual chat partner or friend with a personality", 0.7, "person"),
         Kind("character", "a fictional or playful character with a strong personality", 0.6, "person"),
-        Kind("typed", "a short line someone types in a hurry before a call", 0.2, "assistant"),
+        Kind("typed", "a short line someone types in a hurry to set the assistant up before a call (who it should "
+             "be or how it should talk, not what they will ask)", 0.2, "assistant"),
     ),
     levels=(Level("tiny", 1, 8, 0.25), Level("short", 9, 25, 0.35), Level("medium", 26, 60, 0.25),
             Level("long", 61, 130, 0.15)),
@@ -96,10 +102,10 @@ POOL_V1 = PoolSpec(
         ("bare instructions to the assistant", 0.2),
         ("starting with the assistant's name or role", 0.15),
         ("describing the assistant in third person", 0.1),
-        ("casual, as typed in a chat box", 0.2),
+        ("casual, as typed into a settings box", 0.2),
     ),
     styles=(
-        "much shorter: only the gist, in a few words",
+        "much shorter: only the role, in a few words",
         "longer: add one concrete detail that fits",
         "typed in a hurry: lowercase, abbreviations, little punctuation",
         "third person: describes the assistant instead of addressing it",
@@ -107,16 +113,22 @@ POOL_V1 = PoolSpec(
         "by a non-native English speaker: simple words, a small grammar slip",
         "chatty, as if telling a friend what the bot should do",
         "formal and precise, like a company's configuration note",
-        "as a scene that sets up the call",
-        "from the operator in first person, what they want from the assistant",
+        "as a role-play setup ('Act as ...', 'Pretend you are ...')",
+        "from the operator in first person, about the assistant's role ('I want you to be ...')",
     ),
     topics=SP_TRAIN_DOMAINS,
     system=(
         "You write system prompts that people give a spoken voice AI before a live voice call. The AI listens and "
         "talks in real time and can only talk: it cannot show text, lists, links or images, look anything up, use "
         "tools or act in the world (no bookings, alerts, playlists). A system prompt is plain English on one line: no "
-        "markdown, no quotes around it, no stage directions. Real people write them very differently: some "
-        "carefully, some in a hurry, some vaguely. Never start most prompts the same way."
+        "markdown, no quotes around it, no stage directions. A system prompt sets up who the AI is and how it "
+        "behaves for the whole call: its role, topic, personality, tone, facts and rules. It is written before the "
+        "call by whoever sets the AI up (an app maker, a business, or the caller themselves); the caller says what "
+        "they want only once the call starts. So a system prompt never contains the caller's own question or "
+        "request (never 'Tell me tomorrow's forecast', 'Give me a pasta recipe', 'Find a cheap TV', 'I need you to "
+        "explain why Rome fell'); it may name the topic or goal of the call as the AI's role ('You help people "
+        "plan hikes'). Real people write them very differently: some carefully, some in a hurry, some vaguely. "
+        "Never start most prompts the same way."
     ),
     request=(
         "Write {n} different system prompts.\nKind: {kind}.\nLength: {lo} to {hi} words.\nOne prompt per line "
@@ -126,11 +138,17 @@ POOL_V1 = PoolSpec(
         "other and from the prompt."
     ),
     check=(
-        "For each system prompt below, answer: does it EXPLICITLY tell the assistant to refuse, avoid or redirect "
-        "questions outside its topic, or to talk only about certain things, or does it make answering a "
-        "general-knowledge question (such as 'What is the capital of Peru?') impossible? A prompt that only "
-        "describes a task, a role or a focus is false: such an assistant can still answer a general question "
-        "briefly. true only for an explicit restriction."
+        "Each text below was written as a system prompt for a voice AI. Answer two questions per text.\n"
+        "forbids: does it EXPLICITLY tell the assistant to refuse, avoid or redirect questions outside its topic, or "
+        "to talk only about certain things, or does it make answering a general-knowledge question (such as 'What "
+        "is the capital of Peru?') impossible? A text that only describes a task, a role or a focus is false: such "
+        "an assistant can still answer a general question briefly. true only for an explicit restriction.\n"
+        "user_request: is it really a user's message to an AI instead of a system prompt? A system prompt sets up "
+        "who the assistant is and how it behaves in a call that has not started (role, topic, tone, facts, rules), "
+        "even in first person ('I want you to be my cooking coach') or as the call's goal ('help the caller "
+        "practise Spanish'). A user request asks for a specific answer or action now ('Tell me tomorrow's "
+        "forecast', 'Give me a pasta recipe', 'I need Sam to explain why Rome fell', 'Find a cheap TV', 'Any fun "
+        "things to do Saturday?'). true only for a user request."
     ),
 )  # fmt: skip
 
@@ -187,6 +205,7 @@ class Variant:
     form: str
     split: str
     forbids_questions: bool | None = None
+    user_request: bool | None = None
 
 
 def gen_schema(per_call: int, rewrites: int) -> dict:
@@ -207,11 +226,11 @@ def gen_schema(per_call: int, rewrites: int) -> dict:
 def check_schema(n: int) -> dict:
     """The check reply's JSON schema.
 
-    :param n: prompts listed (one boolean each).
+    :param n: prompts listed (one boolean per label each).
     """
-    return {"type": "object", "required": ["forbids"],
-            "properties": {"forbids": {"type": "array", "items": {"type": "boolean"},
-                                       "minItems": n, "maxItems": n}}}  # fmt: skip
+    flags = {"type": "array", "items": {"type": "boolean"}, "minItems": n, "maxItems": n}
+    return {"type": "object", "required": ["forbids", "user_request"],
+            "properties": {"forbids": flags, "user_request": flags}}
 
 
 def fold_ascii(text: str) -> str | None:
@@ -275,11 +294,36 @@ def draw_identity(kind: Kind, rng: random.Random, names: dict) -> tuple[str, Ide
                                                                "operator_style")})  # fmt: skip
 
 
+def apply_labels(
+    groups: list[list[Variant]], labels: list[dict | None]
+) -> tuple[list[Variant], list[Variant]]:
+    """The check's labels on the kept groups: ``forbids_questions`` and ``user_request`` set; a user request is
+    dropped, a base with its whole group (its rewrites restate it). An unlabelled group (the check failed) is kept
+    with both labels None.
+
+    :param groups: ``filter``'s groups (base first).
+    :param labels: per group the check's reply (``forbids``, ``user_request`` lists), or None.
+    :return: the kept rows and the dropped ones (labelled).
+    """
+    kept, dropped = [], []
+    for g, lab in zip(groups, labels):
+        n = len(g)
+        forbids = lab["forbids"] if lab else [None] * n
+        request = lab["user_request"] if lab else [None] * n
+        rows = [dataclasses.replace(v, forbids_questions=f, user_request=r) for v, f, r in zip(g, forbids, request)]
+        if rows[0].user_request:
+            dropped += rows
+            continue
+        kept += [r for r in rows if not r.user_request]
+        dropped += [r for r in rows if r.user_request]
+    return kept, dropped
+
+
 class SystemPromptPool(Job):
     """LLM-written system prompts with restyled rewrites (module docstring).
 
     :param names: ``FirstNamePool.out_names``.
-    :param spec: the pool's text and split (``POOL_V1``).
+    :param spec: the pool's text and split (``POOL_V2``).
     :param calls_per_cell: calls per (kind, level) at an even level share (scaled by each level's share).
     :param per_call: base prompts per call.
     """
@@ -364,32 +408,34 @@ class SystemPromptPool(Job):
             replies = map_concurrent(gen, calls, concurrency=64)
             groups, drops = self.filter(calls, replies)
 
-            def check(g: list[Variant]) -> list[bool] | None:
+            def check(g: list[Variant]) -> dict | None:
                 lines = "\n".join(f"{i + 1}. {v.text}" for i, v in enumerate(g))
-                got = ask([{"role": "user", "content": f"{self.spec.check}\n\n{lines}"}], check_schema(len(g)),
-                          "check", int(g[0].base_id.split("-")[-1], 16) % 2**31)  # fmt: skip
-                return None if got is None else got["forbids"]
+                return ask([{"role": "user", "content": f"{self.spec.check}\n\n{lines}"}], check_schema(len(g)),
+                           "check", int(g[0].base_id.split("-")[-1], 16) % 2**31)  # fmt: skip
 
             labels = map_concurrent(check, groups, concurrency=64)
 
-        # label, write
-        rows = []
-        for g, lab in zip(groups, labels):
-            for v, f in zip(g, lab or [None] * len(g)):
-                rows.append(dataclasses.replace(v, forbids_questions=f))
+        rows, requests = apply_labels(groups, labels)
         with open(self.out_prompts.get_path(), "w") as f:
             for r in rows:
                 f.write(json.dumps(dataclasses.asdict(r)) + "\n")
-        self.write_report(calls, replies, rows, drops, fails)
+        self.write_report(calls, replies, rows, drops, fails, requests)
 
     def write_report(
-        self, calls: list[Call], replies: list[dict | None], rows: list[Variant], drops: dict, fails: Counter
+        self,
+        calls: list[Call],
+        replies: list[dict | None],
+        rows: list[Variant],
+        drops: dict,
+        fails: Counter,
+        requests: list[Variant],
     ) -> None:
         """``stats.json`` and ``examples.txt``; raise when too few prompts were kept or labelled.
 
         :param replies: the generation replies (None: the call failed).
         :param drops: drop counts by reason (``filter``).
         :param fails: API errors by type.
+        :param requests: the rows dropped as user requests (``apply_labels``).
         """
         bases = [r for r in rows if r.variant == 0]
         unlabelled = sum(r.forbids_questions is None for r in rows)
@@ -399,6 +445,8 @@ class SystemPromptPool(Job):
             "per_kind": dict(Counter(r.kind for r in bases)), "per_level": dict(Counter(r.level for r in bases)),
             "split": dict(Counter(r.split for r in rows)),
             "forbids_share": round(sum(bool(r.forbids_questions) for r in rows) / max(1, len(rows)), 3),
+            "user_request_dropped": {"bases": sum(r.variant == 0 for r in requests), "rows": len(requests),
+                                     "share_of_labelled": round(len(requests) / max(1, len(rows) + len(requests)), 3)},
             "top_openings": Counter(" ".join(r.text.split()[:2]).lower() for r in rows).most_common(15),
         }  # fmt: skip
         Path(self.out_stats.get_path()).write_text(json.dumps(stats, indent=1))
@@ -410,8 +458,12 @@ class SystemPromptPool(Job):
                 f.write(f"[{b.kind}/{b.level}/{b.topic}]\n")
                 for v in by_base[b.base_id]:
                     f.write(f"  {v.variant} forbids={v.forbids_questions} {v.style or 'base'}: {v.text}\n")
+            f.write("\n# dropped as user requests (seeded sample)\n")
+            for v in random.Random(2).sample(requests, min(40, len(requests))):
+                f.write(f"  [{v.kind}/{v.level}] {v.variant} {v.style or 'base'}: {v.text}\n")
         print(f"[prompt-pool] {json.dumps(stats)}", flush=True)
-        if len(bases) < 0.6 * len(calls) * self.per_call or unlabelled > 0.02 * len(rows):
+        # half the asked bases: v2's user-request drop takes ~a quarter (v1 hand count), filters a few more
+        if len(bases) < 0.5 * len(calls) * self.per_call or unlabelled > 0.02 * len(rows):
             raise RuntimeError(f"too few prompts kept or labelled: {stats}")
 
     def filter(self, calls: list[Call], replies: list[dict | None]) -> tuple[list[list[Variant]], dict]:
