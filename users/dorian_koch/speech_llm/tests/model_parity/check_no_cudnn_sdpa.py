@@ -1,0 +1,99 @@
+"""Guard: no cuDNN attention in the moshi_family framework (``moshi_family/__init__.py``).
+
+In moshi_family_venv on CUDA 13 (cuDNN 9.20) torch's SDPA picks cuDNN attention, which builds a new graph per KV length
+in step-by-step decoding (~230 ms per new length, Haru live 10x slower) and whose backward returned NaN gradients (Haru
+IWSLT RL, 2026-12-13). Importing ``moshi_family`` switches it off process-wide. On a GPU, through the real
+``StreamingTransformer`` (bf16, head dim 128):
+
+  1. Importing ``moshi_family`` leaves ``torch.backends.cuda.cudnn_sdp_enabled()`` False.
+  2. A training forward + backward (fused causal path, ``fused_causal_training``) and the masked causal path run no
+     cuDNN attention op.
+  3. Streaming decode steps (growing KV) run no cuDNN attention op.
+  4. CAN FAIL: with cuDNN SDPA switched back on after the import, the same calls run cuDNN attention (if this torch
+     picks it for these shapes at all; otherwise SKIP: nothing to guard in this venv).
+
+moshi_family venv, one GPU, seconds::
+
+    ./hpc-run.py python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/run_guards.py --testnode \\
+        --only check_no_cudnn_sdpa
+"""
+
+import sys
+from collections.abc import Callable
+
+import torch
+from torch.profiler import ProfilerActivity, profile
+
+FAILS: list[str] = []
+
+
+def check(ok: bool, what: str) -> None:
+    print(("PASS " if ok else "FAIL ") + what, flush=True)
+    if not ok:
+        FAILS.append(what)
+
+
+def cudnn_ops(fn: Callable[[], None]) -> int:
+    """How many cuDNN-attention ops ``fn()`` runs."""
+    with profile(activities=[ProfilerActivity.CPU]) as prof:
+        fn()
+        torch.cuda.synchronize()
+    return sum(e.count for e in prof.key_averages() if "cudnn_attention" in e.key)
+
+
+def calls(fused: bool) -> tuple[Callable[[], None], Callable[[], None]]:
+    """(train, decode) closures on a small real StreamingTransformer."""
+    from moshi_family.modules.transformer import StreamingMultiheadAttention, StreamingTransformer
+
+    torch.manual_seed(0)
+    tr = StreamingTransformer(d_model=256, num_heads=2, num_layers=2, dim_feedforward=512, causal=True, context=64,
+                              positional_embedding="rope", device="cuda", dtype=torch.bfloat16)  # fmt: skip
+    for m in tr.modules():
+        if isinstance(m, StreamingMultiheadAttention):
+            m.fused_causal_training = fused
+    x = torch.randn(2, 48, 256, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+
+    def train() -> None:
+        tr(x).float().pow(2).mean().backward()
+
+    def decode() -> None:
+        with torch.no_grad(), tr.streaming(2):
+            for t in range(6):
+                tr(x[:, t : t + 1].detach())
+
+    return train, decode
+
+
+def main() -> int:
+    if not torch.cuda.is_available():
+        print("FAIL needs a GPU")
+        return 1
+    import moshi_family  # noqa: F401  (the import is what is checked)
+
+    check(not torch.backends.cuda.cudnn_sdp_enabled(), "1 importing moshi_family switches cuDNN SDPA off")
+    counts = {}
+    for allowed in (False, True):  # False: as the import left it; True: the mutant, the switch undone
+        if allowed:
+            torch.backends.cuda.enable_cudnn_sdp(True)
+        for fused in (True, False):
+            train, decode = calls(fused)
+            counts[allowed, fused, "train"] = cudnn_ops(train)
+            counts[allowed, fused, "decode"] = cudnn_ops(decode)
+    torch.backends.cuda.enable_cudnn_sdp(False)
+    print(f"cuDNN attention ops (cuDNN allowed, fused, call): {counts} (torch {torch.__version__}, "
+          f"cuDNN {torch.backends.cudnn.version()})", flush=True)  # fmt: skip
+    for fused in (True, False):
+        path = "fused causal" if fused else "masked causal"
+        check(counts[False, fused, "train"] == 0, f"2 {path} training forward + backward: no cuDNN attention")
+        check(counts[False, fused, "decode"] == 0, f"3 {path} model, streaming decode: no cuDNN attention")
+    caught = [k for k, v in counts.items() if k[0] and v > 0]
+    if caught:
+        check(True, f"4 CAN FAIL: with cuDNN SDPA on, {len(caught)} of 4 calls run it {caught}")
+    else:
+        print("SKIP 4: this torch picks no cuDNN attention for these calls even when allowed")
+    print("FAILED: " + "; ".join(FAILS) if FAILS else "ALL CHECKS PASSED")
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

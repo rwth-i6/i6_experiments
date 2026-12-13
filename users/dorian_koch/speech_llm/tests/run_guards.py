@@ -93,7 +93,7 @@ def usable_cpus() -> int:
                 n = min(n, max(1, int(quota) // int(period)))
         except (OSError, ValueError):
             pass
-        if d == "/sys/fs/cgroup":
+        if d in ("/sys/fs/cgroup", "/") or not d.startswith("/sys/fs/cgroup"):  # also a path with '..' in it
             return n
         d = os.path.dirname(d)
 
@@ -286,7 +286,7 @@ def run(root: str, args) -> int:
         "missing": missing,
     }
     os.makedirs(args.out, exist_ok=True)
-    path = os.path.join(args.out, f"guards_{report['at'].replace(':', '')}.json")
+    path = os.path.join(args.out, f"guards_{report['at'].replace(':', '')}-{os.getpid()}.json")
     with open(path, "w") as f:
         json.dump(report, f, indent=1)
     print_report(report, path)
@@ -316,7 +316,7 @@ def print_report(report: dict, path: str = "") -> None:
 
 
 def sbatch(root: str, args) -> int:
-    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}"  # two calls in one second: two logs
     d = os.path.join("/hpcwork", os.environ.get("USER", "tt201262"), "sbatch", "guards")
     os.makedirs(d, exist_ok=True)
     me = os.path.relpath(os.path.abspath(__file__), root)
@@ -349,7 +349,7 @@ def testnode(root: str, args) -> int:
     if node is None:
         print(f"run_guards: no test node answers ({', '.join(nodes)})")
         return 1
-    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}"  # two calls in one second: two logs
     d = os.path.join("/hpcwork", os.environ.get("USER", "tt201262"), "sbatch", "guards")
     os.makedirs(d, exist_ok=True)
     log = os.path.join(d, f"guards_{stamp}_{node.split('.')[0]}.log")
@@ -393,7 +393,7 @@ def main(argv=None) -> int:
             print(f"{'MISSING':30s}     {'':10s} {p}")
         return 0
     if args.report:
-        runs = sorted(glob.glob(os.path.join(args.out, "guards_*.json")))
+        runs = sorted(glob.glob(os.path.join(args.out, "guards_*.json")), key=os.path.getmtime)  # pid in the name
         if not runs:
             print("no guard run yet")
             return 1
