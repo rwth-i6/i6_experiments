@@ -64,7 +64,7 @@ sys.path[:0] = ["recipe", "recipe/sisyphus"]
 os.environ.setdefault("CUDA_HOME", "/usr")
 W = f"{SETUP}/work/i6_experiments/users/dorian_koch/speech_llm"
 JRE = f"{W}/persona_prompts/AttachPersonaPrompts.DHvnX2ifpvad/output/dataset"
-OUT = "/hpcwork/p0023999/tt201262/guards/check_row_filters"
+OUT = os.environ["SPEECH_LLM_PROJECT_DATA"] + "/guards/check_row_filters"
 FAILED = []
 
 

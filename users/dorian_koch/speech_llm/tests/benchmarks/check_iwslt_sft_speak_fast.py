@@ -31,7 +31,8 @@ from pathlib import Path
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 sys.path.insert(0, str(SETUP / "recipe/speech_llm/full_duplex"))  # as the job runs the worker
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))  # the tests/ root: _guardlib
-os.environ.setdefault("HF_HOME", "/hpcwork/p0023999/common_hf_home")
+if "HF_HOME" not in os.environ:  # settings.py's shared HF home unless the caller set one
+    os.environ["HF_HOME"] = os.environ["SPEECH_LLM_HF_HOME"]
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 import numpy as np  # noqa: E402

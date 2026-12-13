@@ -317,7 +317,8 @@ def main():
     env["PYTHONPATH"] = LIB + os.pathsep + os.path.join(ROOT, "recipe")
     env["PATH"] = f"{FFMPEG[0]}/bin:" + env.get("PATH", "")
     env["LD_LIBRARY_PATH"] = f"{FFMPEG[0]}/lib:" + env.get("LD_LIBRARY_PATH", "")
-    env.setdefault("HF_HOME", "/hpcwork/p0023999/common_hf_home")
+    if "HF_HOME" not in env:  # settings.py's shared HF home unless the caller set one
+        env["HF_HOME"] = os.environ["SPEECH_LLM_HF_HOME"]
     env.setdefault("HF_HUB_CACHE", os.path.join(env["HF_HOME"], "hub"))
     env["HF_HUB_OFFLINE"] = "1"
     aug = {

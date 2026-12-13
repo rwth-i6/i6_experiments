@@ -52,13 +52,13 @@ import sys
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _launcher_readers import factory_defaults, function_named, ppx_loss_names
 
-OUT = "/hpcwork/p0023999/tt201262/guards/check_word_spans"
-W = "/home/tt201262/setups/2026-01-speech-llm/work/i6_experiments/users/dorian_koch/speech_llm"
+OUT = os.environ["SPEECH_LLM_PROJECT_DATA"] + "/guards/check_word_spans"
+W = os.path.join(os.getcwd(), "work/i6_experiments/users/dorian_koch/speech_llm")
 JRE = f"{W}/persona_prompts/AttachPersonaPrompts.DHvnX2ifpvad/output/dataset"
 KNOW = f"{W}/persona_knowledge/KnowledgeDialogueCodes.DMgw9Srb4bmg/output/dataset"
 META = f"{W}/persona_knowledge/KnowledgeConcatMeta.Jq5Gwzdr2Ray/output/meta.npz"
-RF_OUT = "/hpcwork/p0023999/tt201262/guards/check_row_filters"
-EDGE_KEEP = "/hpcwork/p0023999/tt201262/guards/check_episode_edge_rows/keep.npy"
+RF_OUT = os.environ["SPEECH_LLM_PROJECT_DATA"] + "/guards/check_row_filters"
+EDGE_KEEP = os.environ["SPEECH_LLM_PROJECT_DATA"] + "/guards/check_episode_edge_rows/keep.npy"
 PRE_CHANGE = "b5ef816d"  # full_duplex: the last train_data_common.py before the flagged-word weights
 fails = []
 

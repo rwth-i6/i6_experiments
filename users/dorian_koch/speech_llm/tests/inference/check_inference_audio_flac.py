@@ -58,7 +58,7 @@ from i6_experiments.users.dorian_koch.speech_llm.workers import worker_io as WIO
 datasets.disable_progress_bars()
 SR = 24000
 FTS_SCRIPT = f"{SETUP}/recipe/i6_experiments/users/dorian_koch/speech_llm/lib/file_tree_store.py"
-FDB_DATA = "/home/tt201262/setups/2026-01-speech-llm/projects/Full-Duplex-Bench/v1_v1.5/dataset/v1.0"
+FDB_DATA = f"{SETUP}/projects/Full-Duplex-Bench/v1_v1.5/dataset/v1.0"
 # Copies each input wav to its output (PCM_16, as the real drivers write) plus a monologue <i>.txt.
 STUB_DRIVER = r"""
 import argparse, json, os, shutil
@@ -434,7 +434,7 @@ def check_mtr(root: Path, fails: list) -> None:
     print(f"mtr: {len(res['new'])} FLAC submission files read like their WAVs")
 
 
-_MTR_WORK = "/home/tt201262/setups/2026-01-speech-llm/work/i6_experiments/users/dorian_koch/speech_llm/mtr_duplexbench"
+_MTR_WORK = f"{SETUP}/work/i6_experiments/users/dorian_koch/speech_llm/mtr_duplexbench"
 MTR_DATA = f"{_MTR_WORK}/MTRDownload.BHmhtm2is0eK/output/mtr_duplexbench"
 MTR_CODE = f"{_MTR_WORK}/MTRCodeDownload.YewWNMmZZq82/output/mtr_code"
 

@@ -5,6 +5,9 @@ FDB dataset and ``moshi_client``'s server cwd (``/home/tt201262/setups/2026-01-s
 venv's base interpreter (``/home/tt201262/.local/...``), ``dryrun_loader``'s ``sys.path``; also ``unmute_backend`` /
 ``audex_audioqa``'s own copies of the HF cache. Each worked on i6-rz only and breaks on a setup move or another user.
 None is hashed by its path (``tk.Path(hash_overwrite=...)``, ``CreateVenv(hash_overwrite=...)``, run-side strings).
+Since 2026-12-13 also a string that STARTS with an i6-rz data root (``/hpcwork/``, ``/rwthfs/``, ``/cvmfs/``): such a
+location comes from settings.py's ``CLUSTER_PATHS`` at run time (``unmute_backend.unmute_dir``, the JUPITER port),
+except the hashed strings in :data:`PINNED`, read at ``legacy_path_hash.real_location``.
 
   [1] SCAN. No string constant (docstrings aside) under ``speech_llm/`` (i6_experiments) or ``full_duplex/`` (our
       code: ``moshi_family``, ``sis_recipe/doriank``, ``analysis_tools``, ...; tests and vendored ``upstream/`` aside)
@@ -16,8 +19,8 @@ None is hashed by its path (``tk.Path(hash_overwrite=...)``, ``CreateVenv(hash_o
       the ``HF_HUB_CACHE`` of its env; ``dryrun_loader.py`` run from another directory gets past its imports (it
       stops on the missing config argument, not a ``ModuleNotFoundError``).
 
-CAN FAIL: [1] on an in-memory copy of ``moshi_client.py`` with its old literal put back; [1] and [2] failed on the code
-before the fix (2026-12-07).
+CAN FAIL: [1] on in-memory copies of ``moshi_client.py`` and ``unmute_backend.py`` with their old literals put back;
+[1] and [2] failed on the code before the fix (2026-12-07).
 
 Setup venv, CPU, ~20 s::
 
@@ -43,8 +46,18 @@ from i6_experiments.users.dorian_koch.speech_llm import common, moshi_client  # 
 
 SPEECH_LLM = SETUP / "recipe" / "i6_experiments" / "users" / "dorian_koch" / "speech_llm"
 FULL_DUPLEX = SETUP / "recipe" / "speech_llm" / "full_duplex"
-#: the path forms that name one cluster / user / setup
-FORMS = re.compile(r"/home/tt201262\b|common_hf_home")
+#: the path forms that name one cluster / user / setup: anywhere in a string, or at its start
+FORMS = re.compile(r"/home/tt201262\b|common_hf_home|^(/hpcwork|/rwthfs|/cvmfs)/")
+#: hashed i6-rz strings that must stay byte-identical (the job hashes keep them; the file is read at
+#: ``legacy_path_hash.real_location``, a job output through its creator); a key ending in "/" is a prefix
+PINNED = {
+    "/hpcwork/p0023999/tt201262/talk/voice_bank/previews/jre00.wav": "HARU_EVAL_VOICE, VOICE_WAVS_JOB['jre00']",
+    "/hpcwork/tt201262/podcast_feeds/jre_GLT1412515089_2026-09-19.xml": "track_podcast.JRE_FEED",
+    "/hpcwork/p0023999/tt201262/user_text_probe/head_eval_ctc/per_unit.jsonl": "track_persona_depth.CTC_QCTX_HYPS",
+    "/hpcwork/tt201262/corpora/fisher": "training_corpora._FISHER_HASH_ROOT",
+    "/hpcwork/p0023999/tt201262/setups/2026-01-speech-llm/work/": "job-output hash_overwrite (VOICE_WAVS_JOB['know'])",
+    "/rwthfs/rz/cluster/hpcwork/p0023999/tt201262/setups/2026-01-speech-llm/work/": "TEXT_PROBE_QUESTIONS hash",
+}
 #: (file name, why) allowed to spell one
 ALLOWED = {
     "common.py": "THE place: HF_HOME_DIR / HF_CACHE_DIR",
@@ -82,7 +95,7 @@ def scan(texts: dict[str, str]) -> list[str]:
         for n in ast.walk(tree):
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs:
                 m = FORMS.search(n.value)
-                if m:
+                if m and not any(n.value == k or (k.endswith("/") and n.value.startswith(k)) for k in PINNED):
                     bad.append(f"{name}:{n.lineno}: {m.group(0)!r} in {n.value[:70]!r}")
     return bad
 
@@ -114,6 +127,13 @@ def check_scan():
         check(bool(got), f"CAN FAIL: moshi_client.py with its old literal back -> {(got or ['NOT flagged'])[0][:90]}")
     else:
         check(False, "CAN FAIL: moshi_client.py no longer resolves through projects_dir -- update the mutation")
+    key = "speech_llm/unmute_backend.py"
+    new = 'sif = sif or f"{unmute_dir()}/moshi-server.sif"'
+    if new in src.get(key, ""):
+        got = scan({key: src[key].replace(new, 'sif = sif or "/hpcwork/tt201262/unmute/moshi-server.sif"', 1)})
+        check(bool(got), f"CAN FAIL: unmute_backend.py with its old literal back -> {(got or ['NOT flagged'])[0][:90]}")
+    else:
+        check(False, "CAN FAIL: unmute_backend.py no longer resolves through unmute_dir -- update the mutation")
 
 
 def check_resolvers():

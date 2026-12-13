@@ -77,6 +77,9 @@ def required_paths():
         "SPEECH_LLM_VOICE_BANK": ("live server, haru offline, personaplex live", "dir"),
         "SPEECH_LLM_FISHER_ROOT": ("training_corpora.fisher_path", "dir"),
         "SPEECH_LLM_FFMPEG": ("track_mcif.use_cluster_ffmpeg", "executable"),
+        "SPEECH_LLM_UNMUTE": ("unmute_backend.unmute_dir (the Unmute cascade backend)", "dir"),
+        "SPEECH_LLM_USER_DATA": ("legacy_path_hash.real_location (pinned /hpcwork/tt201262 strings), guards", "dir"),
+        "SPEECH_LLM_PROJECT_DATA": ("legacy_path_hash.real_location (pinned project-space strings), guards", "dir"),
     }  # fmt: skip
 
 

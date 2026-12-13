@@ -7,7 +7,7 @@ splice offsets / gaps / barge-ins, the window crop, a swapped read, and the dela
 the fixture is 20 real v6 knowledge dialogues (10 seeded rows each of ``qa_direct`` and ``multi_turn_explanation``,
 seed 0) passed through the REAL builders -- ``moshi_annotate_inference.py --annotate_user`` (Whisper medium on the user
 channel, test node), ``knowledge_codes --user_words``, ``knowledge_concat`` meta -- under
-``/hpcwork/p0023999/tt201262/user_words/fixture/`` (``codes``, ``meta.npz``).
+``$SPEECH_LLM_PROJECT_DATA/user_words/fixture/`` (``codes``, ``meta.npz``).
 Every item is read through the REAL loader (``build_knowledge_mix_loader`` / ``build_data_loader``), its
 USER channel Mimi-DECODED from the item's own codes, and a frame-energy VAD run on that audio (frame RMS > ``VAD_DB``
 dBFS; speech runs bridged over < ``BRIDGE`` silent frames). For each target the audio frame it describes is
@@ -59,7 +59,7 @@ from moshi_family.personaplex import train_data as td  # noqa: E402
 #: the fixture (codes + meta.npz); CHECK_UTA_FIXTURE=<dir> runs the same checks on another build of the same 20 rows,
 #: e.g. ``.../fixture_ctc`` (2026-10-13: user words by CTC forced alignment, ``ctc_user_words`` +
 #: ``knowledge_user_words``)
-FX = os.environ.get("CHECK_UTA_FIXTURE", "/hpcwork/p0023999/tt201262/user_words/fixture")
+FX = os.environ.get("CHECK_UTA_FIXTURE") or os.environ["SPEECH_LLM_PROJECT_DATA"] + "/user_words/fixture"
 P4, V6, V6_META = (
     "output/persona_v4/p1_data",
     "output/persona_knowledge/v6_codes",

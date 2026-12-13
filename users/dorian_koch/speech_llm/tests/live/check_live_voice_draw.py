@@ -38,7 +38,7 @@ from moshi_family.live import voice_index as vx
 from moshi_family.personaplex.duplex import PersonaPlexDuplex
 
 FAILS: list[str] = []
-DIST = "/hpcwork/p0023999/common_hf_home/hub/models--nvidia--personaplex-7b-v1/snapshots/*/dist"
+DIST = os.environ["SPEECH_LLM_HF_HOME"] + "/hub/models--nvidia--personaplex-7b-v1/snapshots/*/dist"
 
 
 def check(ok: bool, what: str) -> None:

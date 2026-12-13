@@ -232,7 +232,7 @@ def check_session_info() -> None:
 def check_temp_client() -> None:
     import tarfile
 
-    hub = os.environ.get("HF_HUB_CACHE", "/hpcwork/p0023999/common_hf_home/hub")
+    hub = os.environ.get("HF_HUB_CACHE") or os.environ["SPEECH_LLM_HF_HOME"] + "/hub"
     tgz = sorted(glob.glob(f"{hub}/models--nvidia--personaplex-7b-v1/snapshots/*/dist.tgz"))
     check(bool(tgz), f"5a NVIDIA dist.tgz in the HF cache ({hub})")
     if not tgz:

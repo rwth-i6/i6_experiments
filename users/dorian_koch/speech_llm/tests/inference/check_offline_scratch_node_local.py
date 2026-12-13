@@ -170,7 +170,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         "fdb",
         fdb_task="candor_pause_handling",
         fdb_data=tk.Path(
-            "/home/tt201262/setups/2026-01-speech-llm/projects/Full-Duplex-Bench/v1_v1.5/dataset/v1.0",
+            f"{SETUP}/projects/Full-Duplex-Bench/v1_v1.5/dataset/v1.0",
             hash_overwrite="FullDuplexBench-datasets",
         ),
         asr_venv_python=_Var(asr),

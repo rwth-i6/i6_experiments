@@ -23,7 +23,16 @@ import os
 import socket
 import time
 
-ROOT = os.environ.get("STEWARD_ROOT", "/home/tt201262/setups/2026-01-speech-llm")
+
+def _setup_root() -> str:
+    """The setup whose ``settings.py`` this process loaded, resolved (a worktree view's ``settings.py`` is a symlink to
+    the main one)."""
+    from sisyphus import global_settings as gs
+
+    return os.path.dirname(os.path.realpath(os.path.join(gs.BASE_DIR, gs.GLOBAL_SETTINGS_FILE.split(":")[0])))
+
+
+ROOT = os.environ.get("STEWARD_ROOT") or _setup_root()
 #: state entries older than this are dropped at the next write (a job errored and was never touched again)
 STATE_MAX_AGE_S = 30 * 86400
 

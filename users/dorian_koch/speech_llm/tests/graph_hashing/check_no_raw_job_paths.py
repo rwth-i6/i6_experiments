@@ -53,7 +53,7 @@ for _s, _want in (
     _m = JOB_DIR.search(_s)
     assert (_m.group(1) if _m else None) == _want, (_s, _m and _m.group(1))
 #: a string under these roots is a filesystem path (a str elsewhere, e.g. ``/usr/bin/…`` or a URL, is not checked)
-PATH_ROOTS = ("/rwthfs/", "/home/", "/hpcwork/", "/work/", "/p/", "/net/")
+PATH_ROOTS = ("/rwthfs/", "/home/", "/hpcwork/", "/work/", "/p/", "/net/", "/e/")  # /e/: JUPITER
 #: target job (Class.hash) -> where the raw path is built. Convert these; never add to this list.
 KNOWN = {
     "CreateVenv.vllm_venv_v030": "common.py _VLLM_VENV_JOB (deliberate: hash_overwrite-fixed id, documented)",

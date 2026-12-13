@@ -27,7 +27,7 @@ import sys
 import tempfile
 
 FAILURES = []
-HF = "/hpcwork/p0023999/common_hf_home/hub/models--nvidia--personaplex-7b-v1/snapshots"
+HF = os.environ["SPEECH_LLM_HF_HOME"] + "/hub/models--nvidia--personaplex-7b-v1/snapshots"
 
 
 def check(ok, what):

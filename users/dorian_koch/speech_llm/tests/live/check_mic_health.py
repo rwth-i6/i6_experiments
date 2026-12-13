@@ -247,7 +247,7 @@ def server_checks() -> None:
 
 # ---------------------------------------------------------------- 4: the client patch on NVIDIA's real dist
 def patch_checks() -> None:
-    hub = os.environ.get("HF_HUB_CACHE", "/hpcwork/p0023999/common_hf_home/hub")
+    hub = os.environ.get("HF_HUB_CACHE") or os.environ["SPEECH_LLM_HF_HOME"] + "/hub"
     tgz = sorted(glob.glob(f"{hub}/models--nvidia--personaplex-7b-v1/snapshots/*/dist.tgz"))
     check(bool(tgz), f"NVIDIA dist.tgz in the HF cache ({hub})")
     if not tgz:

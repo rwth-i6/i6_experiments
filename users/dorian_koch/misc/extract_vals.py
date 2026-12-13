@@ -1,4 +1,4 @@
-#!/work/smt4/dorian.koch/.conda/envs/myenv2/bin/python
+#!/usr/bin/env python3
 
 import os
 import json
@@ -115,7 +115,8 @@ def find_intermediary_wer(directory, fout=None):
         )
         return
     # list directory
-    entries = sorted(os.listdir(directory))
+    # numeric parts compare as numbers (epoch 10 after 9)
+    entries = sorted(os.listdir(directory), key=lambda e: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", e)])
     if not entries:
         print("  |", "recog results directory is empty: no epoch scored yet", directory, file=fout)
         return

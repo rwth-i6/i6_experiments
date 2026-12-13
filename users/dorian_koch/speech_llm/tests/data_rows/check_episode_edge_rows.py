@@ -57,7 +57,7 @@ W = f"{SETUP}/work/i6_experiments/users/dorian_koch/speech_llm"
 JRE = f"{W}/persona_prompts/AttachPersonaPrompts.DHvnX2ifpvad/output/dataset"
 KNOW = f"{W}/persona_knowledge/KnowledgeDialogueCodes.DMgw9Srb4bmg/output/dataset"
 META = f"{W}/persona_knowledge/KnowledgeConcatMeta.Jq5Gwzdr2Ray/output/meta.npz"
-OUT = "/hpcwork/p0023999/tt201262/guards/check_episode_edge_rows"
+OUT = os.environ["SPEECH_LLM_PROJECT_DATA"] + "/guards/check_episode_edge_rows"
 FAILED = []
 
 

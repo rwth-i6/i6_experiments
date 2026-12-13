@@ -96,11 +96,14 @@ def main():
             bad_id.append(j._sis_id())
         for where, a in found:
             flags[where] = flags.get(where, 0) + 1
-            want = a.path if a.creator is None else f"{lph.LEGACY_BASE_DIR}/{a.rel_path()}"
+            # a creator-less file: its pinned string, read at real_location(string) (the string itself on i6-rz)
+            want = a.legacy_str if a.creator is None else f"{lph.LEGACY_BASE_DIR}/{a.rel_path()}"
+            if a.creator is None and a.path != lph.real_location(a.legacy_str):
+                bad_str.append((j._sis_id(), where, a.path))
             if a.legacy_str != want and not (where == "--question_context" and "/hpcwork/" in a.legacy_str):
                 bad_str.append((j._sis_id(), where, a.legacy_str))
             # [2] rebuilt with the graph loaded from another root
-            plain = tk.Path(a.path, creator=a.creator)
+            plain = tk.Path(a.legacy_str if a.creator is None else a.path, creator=a.creator)
             gs.BASE_DIR = "/somewhere/else/setup"
             try:
                 rebuilt = lph.legacy_str_hashed(plain, None if a.legacy_str == want else a.legacy_str).legacy_str
@@ -110,7 +113,7 @@ def main():
                 bad_root.append((j._sis_id(), rebuilt))
             # [3] the file the job is given
             got = resolve_args((a,))[0]
-            if os.path.realpath(got) != os.path.realpath(a.legacy_str):
+            if os.path.realpath(got) != os.path.realpath(lph.real_location(a.legacy_str)):
                 bad_run.append((j._sis_id(), got, a.legacy_str))
     check(f"[1] job id == id with the legacy strings ({jobs} jobs)", jobs and not bad_id, bad_id[:3])
     check("[1] legacy string = fixed root + rel path, the site literal or the file's path", not bad_str, bad_str[:2])

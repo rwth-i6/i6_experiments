@@ -34,7 +34,7 @@ def check(ok, what):
         FAILS.append(what)
 
 
-OWN = "/hpcwork/p0023999/tt201262/check_hf_cache_dir/hub"
+OWN = os.environ["SPEECH_LLM_PROJECT_DATA"] + "/check_hf_cache_dir/hub"
 
 
 class _Job:

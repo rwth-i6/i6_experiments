@@ -24,7 +24,7 @@ from moshi_family.training.train_data_common import (
 )
 
 CORPUS = sys.argv[1] if len(sys.argv) > 1 else (
-    "/rwthfs/rz/cluster/home/tt201262/setups/2026-01-speech-llm/work/i6_experiments/users/"
+    os.path.abspath(__file__).rsplit("/recipe/", 1)[0] + "/work/i6_experiments/users/"
     "dorian_koch/jobs/hf/HfMergeShards.UPwNJSN79ag0/output/merged_dataset")
 N = int(sys.argv[2]) if len(sys.argv) > 2 else 200
 #: in-word RMS must exceed out-of-word RMS by at least this much. Fisher runs far above it; this is

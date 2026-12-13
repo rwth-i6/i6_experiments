@@ -20,7 +20,8 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-os.environ.setdefault("HF_HOME", "/hpcwork/p0023999/common_hf_home")
+if "HF_HOME" not in os.environ:  # settings.py's shared HF home unless the caller set one
+    os.environ["HF_HOME"] = os.environ["SPEECH_LLM_HF_HOME"]
 os.environ["HF_HUB_OFFLINE"] = "1"
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 sys.path.insert(0, str(SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/workers/tts"))

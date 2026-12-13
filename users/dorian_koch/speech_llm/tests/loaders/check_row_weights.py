@@ -58,12 +58,12 @@ from moshi_family.training.train_data_common import TEXT_EPAD_ID, read_arrow_tab
 
 LIB = os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex")
 LAUNCHER = os.path.join(LIB, "moshi_family", "personaplex", "finetune_launcher.py")
-W = "/home/tt201262/setups/2026-01-speech-llm/work/i6_experiments/users/dorian_koch/speech_llm"
+W = os.path.join(os.getcwd(), "work/i6_experiments/users/dorian_koch/speech_llm")
 JRE = f"{W}/persona_prompts/AttachPersonaPrompts.DHvnX2ifpvad/output/dataset"
 KNOW = f"{W}/persona_knowledge/KnowledgeDialogueCodes.DMgw9Srb4bmg/output/dataset"
 META = f"{W}/persona_knowledge/KnowledgeConcatMeta.Jq5Gwzdr2Ray/output/meta.npz"
-RF_OUT = "/hpcwork/p0023999/tt201262/guards/check_row_filters"
-EDGE_KEEP = "/hpcwork/p0023999/tt201262/guards/check_episode_edge_rows/keep.npy"
+RF_OUT = os.environ["SPEECH_LLM_PROJECT_DATA"] + "/guards/check_row_filters"
+EDGE_KEEP = os.environ["SPEECH_LLM_PROJECT_DATA"] + "/guards/check_episode_edge_rows/keep.npy"
 PRE_CHANGE = "fc1b4cff"  # full_duplex HEAD before the per-row weight
 WT = 0.3
 fails = []

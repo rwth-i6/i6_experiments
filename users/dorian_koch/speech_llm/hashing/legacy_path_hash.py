@@ -17,6 +17,8 @@ argument passes a plain ``tk.Path`` (new hash).
 
 from __future__ import annotations
 
+import os
+
 from sisyphus import tk
 from sisyphus.hash import sis_hash_helper
 
@@ -34,6 +36,23 @@ LEGACY_SITES = (
     "track_podcast.JRE_FEED (PodcastWorkIndex rss_urls)",
 )
 
+#: pinned path prefix -> the settings.py env var naming where that tree lives on this cluster (:func:`real_location`)
+PINNED_LOCATIONS = {
+    "/hpcwork/p0023999/tt201262/talk/voice_bank": "SPEECH_LLM_VOICE_BANK",
+    "/hpcwork/p0023999/tt201262": "SPEECH_LLM_PROJECT_DATA",
+    "/hpcwork/tt201262": "SPEECH_LLM_USER_DATA",
+}
+
+
+def real_location(pinned: str) -> str:
+    """Where the file a pinned path string names lies on this cluster. A string under no :data:`PINNED_LOCATIONS`
+    prefix, or under one whose variable is unset (a settings.py from before the variable), is its own location."""
+    for prefix in sorted(PINNED_LOCATIONS, key=len, reverse=True):
+        if pinned == prefix or pinned.startswith(prefix + "/"):
+            root = os.environ.get(PINNED_LOCATIONS[prefix])
+            return root + pinned[len(prefix) :] if root else pinned
+    return pinned
+
 
 class LegacyStrHashedPath(tk.Path):
     """A path that hashes as the absolute path string the legacy code passed (``legacy_str``). LEGACY ONLY."""
@@ -49,11 +68,11 @@ class LegacyStrHashedPath(tk.Path):
 
 def legacy_str_hashed(p: tk.AbstractPath, legacy_str: str | None = None) -> LegacyStrHashedPath:
     """``p`` hashing as the string the legacy site passed. A job's output: ``legacy_str`` if that was a literal, else
-    ``p.get_path()`` as it was under ``LEGACY_BASE_DIR``. A creator-less file (``tk.Path("/abs/file")``): its absolute
-    path."""
+    ``p.get_path()`` as it was under ``LEGACY_BASE_DIR``. A creator-less file (``tk.Path("/abs/file")``, the pinned
+    string): its absolute path, read at ``real_location`` of it."""
     if p.creator is None:
         assert p.path.startswith("/") and legacy_str in (None, p.path), (p.path, legacy_str)
-        return LegacyStrHashedPath(p.path, None, p.path)
+        return LegacyStrHashedPath(real_location(p.path), None, p.path)
     s = legacy_str if legacy_str is not None else f"{LEGACY_BASE_DIR}/{p.rel_path()}"
     return LegacyStrHashedPath(p.path, p.creator, s)
 

@@ -62,7 +62,7 @@ def legacy_decode(tok, ids):
 
 
 def moshi_tokenizer():
-    hub = os.environ.get("HF_HUB_CACHE", "/hpcwork/p0023999/common_hf_home/hub")
+    hub = os.environ.get("HF_HUB_CACHE") or os.environ["SPEECH_LLM_HF_HOME"] + "/hub"
     paths = sorted(glob.glob(f"{hub}/models--kyutai--moshiko-pytorch-bf16/snapshots/*/tokenizer_spm_32k_3.model"))
     assert paths, f"moshiko tokenizer not in {hub}"
     return spm.SentencePieceProcessor(model_file=paths[0])

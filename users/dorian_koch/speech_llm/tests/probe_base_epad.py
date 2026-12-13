@@ -23,7 +23,7 @@ sys.path.insert(0, f"{SETUP}/recipe")
 from moshi_family.moshi_engine import MoshiModel  # noqa: E402
 
 PAD_ID, EPAD_ID = 3, 0          # run_inference.py skips exactly {0, 3} when printing
-CLIPS = "/home/tt201262/setups/2026-01-speech-llm/output/rehearsal_v1/user_audio"
+CLIPS = f"{SETUP}/output/rehearsal_v1/user_audio"
 N_CLIPS = 4
 LEAD_S, CAPTURE_S = 2.0, 25.0
 

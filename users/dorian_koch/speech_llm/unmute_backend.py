@@ -52,22 +52,24 @@ from .moshi_client import (
 # Unmute's upstream default brain; surfaced as a swappable benchmark parameter.
 DEFAULT_UNMUTE_LLM = "google/gemma-3-1b-it"
 
-# Prebuilt Rust moshi-server (STT + TTS workers) Apptainer image. One inode; baked
-# from kyutai-labs/unmute's public.Dockerfile.
-MOSHI_SERVER_SIF = "/hpcwork/tt201262/unmute/moshi-server.sif"
+#: env var (settings.py) naming the dir with ``moshi-server.sif``, ``unmute-repo`` and ``venvs/vllm``
+UNMUTE_ENV = "SPEECH_LLM_UNMUTE"
+
+
+def unmute_dir() -> str:
+    """``$SPEECH_LLM_UNMUTE``; raises if unset (read at run time, never into a job argument)."""
+    d = os.environ.get(UNMUTE_ENV)
+    if not d:
+        raise RuntimeError(f"{UNMUTE_ENV} is unset: settings.py's CLUSTER_PATHS names the Unmute stack's directory")
+    return d
+
+
 # Configs baked into the SIF at /opt/unmute/configs (override per-instance below).
 SIF_STT_CONFIG = "/opt/unmute/configs/stt.toml"
 SIF_TTS_CONFIG = "/opt/unmute/configs/tts.toml"
 
 # Shared HF cache the workers/vLLM pull model weights from (compute nodes have net).
 HF_HOME = HF_HOME_DIR.get()
-
-# Unmute FastAPI backend checkout (uv-synced from its lockfile); its .venv python runs
-# `uvicorn unmute.main_websocket:app`, and the dir is the backend's cwd.
-UNMUTE_REPO = "/hpcwork/tt201262/unmute/unmute-repo"
-UNMUTE_BACKEND_PYTHON = f"{UNMUTE_REPO}/.venv/bin/python"
-# Dedicated venv with vLLM (matches unmute's pinned vllm/vllm-openai:v0.11.0).
-UNMUTE_VLLM_PYTHON = "/hpcwork/tt201262/unmute/venvs/vllm/bin/python"
 
 
 def unmute_ws_url(addr: str) -> str:
@@ -109,7 +111,7 @@ def _pipe_output(proc: subprocess.Popen, name: str):
     threading.Thread(target=reader, daemon=True).start()
 
 
-def _moshi_worker(config: str, port: int, env: dict) -> subprocess.Popen:
+def _moshi_worker(sif: str, config: str, port: int, env: dict) -> subprocess.Popen:
     """Launch one Rust moshi-server worker (STT or TTS) from the SIF on ``port``.
 
     moshi-server's ``worker`` subcommand takes ``--addr``/``--port``/``--config`` (verified
@@ -122,7 +124,7 @@ def _moshi_worker(config: str, port: int, env: dict) -> subprocess.Popen:
         "--nv",
         "--bind",
         f"{HF_HOME}:{HF_HOME}",
-        MOSHI_SERVER_SIF,
+        sif,
         "worker",
         "--config",
         str(config),
@@ -159,14 +161,12 @@ def unmute_servers(
     Uniform backend signature (see speech_backends.py): ``lora_*`` are Moshi-only and
     ignored here. ``unmute_llm`` selects the served text LLM (default Gemma-3-1B).
     ``sif`` / ``llm_python`` / ``backend_python`` override the moshi-server image and
-    the vLLM / Unmute-backend interpreters (defaults: the module SIF + ``python_exe``).
+    the vLLM / Unmute-backend interpreters (defaults: under ``unmute_dir()``).
     """
-    global MOSHI_SERVER_SIF
-    if sif:
-        MOSHI_SERVER_SIF = sif
+    sif = sif or f"{unmute_dir()}/moshi-server.sif"
     llm = unmute_llm or DEFAULT_UNMUTE_LLM
-    llm_py = llm_python or UNMUTE_VLLM_PYTHON
-    backend_py = backend_python or UNMUTE_BACKEND_PYTHON
+    llm_py = llm_python or f"{unmute_dir()}/venvs/vllm/bin/python"
+    backend_py = backend_python or f"{unmute_dir()}/unmute-repo/.venv/bin/python"
 
     base_env = {
         **job_worker_env(offline=False, pythonpath=None),  # + PYTHONUNBUFFERED, HF_HOME, HF_HUB_CACHE
@@ -189,10 +189,10 @@ def unmute_servers(
     with ExitStack() as stack:
         # 1. STT + TTS Rust workers (from the SIF), each on its own port, using the
         #    configs baked into the SIF (port overridden on the CLI).
-        stt = _moshi_worker(SIF_STT_CONFIG, stt_port, worker_env)
+        stt = _moshi_worker(sif, SIF_STT_CONFIG, stt_port, worker_env)
         stack.callback(_terminate_process_group, stt, "moshi-server STT")
         _pipe_output(stt, "stt")
-        tts = _moshi_worker(SIF_TTS_CONFIG, tts_port, worker_env)
+        tts = _moshi_worker(sif, SIF_TTS_CONFIG, tts_port, worker_env)
         stack.callback(_terminate_process_group, tts, "moshi-server TTS")
         _pipe_output(tts, "tts")
 
@@ -256,7 +256,7 @@ def unmute_servers(
                 log_prefix="Unmute backend",
                 env=backend_env,
                 # Run from the unmute repo so the backend finds its relative resources.
-                cwd=backend_cwd or UNMUTE_REPO,
+                cwd=backend_cwd or f"{unmute_dir()}/unmute-repo",
             )
         )
 

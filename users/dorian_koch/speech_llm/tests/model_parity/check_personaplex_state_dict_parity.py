@@ -33,7 +33,7 @@ from moshi_family.personaplex.models.lm import LMModel
 
 #: The shared hub cache; the checkpoint is resolved as the engines resolve it (the current snapshot), so an upstream
 #: re-upload is the file this reads.
-HF_HUB_CACHE = "/hpcwork/p0023999/common_hf_home/hub"
+HF_HUB_CACHE = os.environ["SPEECH_LLM_HF_HOME"] + "/hub"
 #: Frozen so an upstream re-upload is caught rather than silently absorbed.
 EXPECTED_CKPT_KEYS = 475
 #: Groups the deleted Patch 2 used to back-fill for depformer steps 8..15.

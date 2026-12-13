@@ -132,8 +132,8 @@ def c2():
 
     import sentencepiece as spm
 
-    model = glob.glob("/hpcwork/p0023999/common_hf_home/hub/models--kyutai--moshiko-pytorch-bf16/snapshots/*/"
-                      "tokenizer_spm_32k_3.model")  # fmt: skip
+    hub = os.environ["SPEECH_LLM_HF_HOME"] + "/hub"
+    model = glob.glob(f"{hub}/models--kyutai--moshiko-pytorch-bf16/snapshots/*/tokenizer_spm_32k_3.model")
     tok = spm.SentencePieceProcessor(model_file=model[0])
     rng = random.Random(1)
     bad = 0
