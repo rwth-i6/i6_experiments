@@ -2077,7 +2077,11 @@
    "generic_list",
    "no_row_fn",
    "no_strip",
-   "empty_bare_always"
+   "empty_bare_always",
+   "duration_always",
+   "duration_sides_tied",
+   "duration_scenario_unkeyed",
+   "duration_recorded_untied"
   ]
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_selfplay_mix_no_minimal.py": {
