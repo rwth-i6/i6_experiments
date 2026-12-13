@@ -2064,5 +2064,28 @@
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_system_prompt_pool.py": {
   "env": "setup"
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/knowledge/test_system_prompts.py": {
+  "env": "module",
+  "mutants": [
+   "probe_stamped",
+   "question_keyed",
+   "no_empty",
+   "forbidding_kept",
+   "aug_after_duration",
+   "aug_on_probe",
+   "generic_list",
+   "no_row_fn",
+   "no_strip",
+   "empty_bare_always"
+  ]
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_selfplay_mix_no_minimal.py": {
+  "env": "setup",
+  "mutants": [
+   "pool_prefix",
+   "base_kept",
+   "hashed"
+  ]
  }
 }

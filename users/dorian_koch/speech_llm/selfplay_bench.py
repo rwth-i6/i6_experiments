@@ -4425,6 +4425,11 @@ def pool_minimal_prefix(d: str) -> bool:
     return bool(json.load(open(meta)).get("minimal_prefix", True)) if os.path.exists(meta) else True
 
 
+def without_minimal_line(prompt: str, minimal: str) -> str:
+    """``prompt`` without a leading ``minimal`` line and the space after it (unchanged when it does not start so)."""
+    return prompt[len(minimal) + 1 :] if prompt.startswith(minimal + " ") else prompt
+
+
 def mix_counts(sizes: dict, weights: dict, n_rows: int) -> dict:
     """Rows per pool: ``n_rows`` split by ``weights`` (largest remainder, ties by name); raises if a pool is too small
     or a weight has no pool."""
@@ -4457,17 +4462,30 @@ class SelfPlayTrainScenarioMix(Job):
     (the count is known only when the pools have run; the run checks its budget at start).
 
     ``base``: a finished training input (``SelfPlayTrainScenarioSet`` / mix ``out_dir``) whose rows come first,
-    copied as they are (prompts, ids, voices); columns it lacks are ``""``, which the RL source reads as absent."""
+    copied as they are (prompts, ids, voices); columns it lacks are ``""``, which the RL source reads as absent.
 
-    __sis_hash_exclude__: ClassVar[dict] = {"base": None}
+    ``minimal_prefix=False``: no prompt carries the Minimal line: never prepended to pool rows (whatever ``pool.json``
+    says), and removed (with its space) from the start of the ``base`` rows' prompts. True (default, hashes nothing):
+    as above."""
+
+    __sis_hash_exclude__: ClassVar[dict] = {"base": None, "minimal_prefix": True}
 
     def __init__(
-        self, *, pools: dict, weights: dict, voices: tk.Path, n_rows: int | None, seed: int = 0, base: tk.Path = None
+        self,
+        *,
+        pools: dict,
+        weights: dict,
+        voices: tk.Path,
+        n_rows: int | None,
+        seed: int = 0,
+        base: tk.Path = None,
+        minimal_prefix: bool = True,
     ):
         assert set(weights) <= set(pools), set(weights) - set(pools)
         self.pools, self.weights, self.voices = dict(pools), dict(weights), voices
         self.n_rows, self.seed = None if n_rows is None else int(n_rows), int(seed)
         self.base = base
+        self.minimal_prefix = bool(minimal_prefix)
         self.out_dir = self.output_path("dataset", directory=True)
         self.out_stats = self.output_path("stats.json")
 
@@ -4485,7 +4503,7 @@ class SelfPlayTrainScenarioMix(Job):
         scen, sides, grader, prefix, task = {}, {}, {}, {}, {}
         for cat in sorted(self.pools):
             d = self.pools[cat].get_path()
-            prefix[cat] = pool_minimal_prefix(d)
+            prefix[cat] = self.minimal_prefix and pool_minimal_prefix(d)
             tp = os.path.join(d, "tasks.json")  # ComprehensionScenarioPool: verifiable task specs
             if os.path.exists(tp):
                 task[cat] = json.loads(Path(tp).read_text())
@@ -4537,10 +4555,15 @@ class SelfPlayTrainScenarioMix(Job):
                 base.append({k: r.get(k, "") for k in rows[0]})
                 for k in ("voice_codes", "voice_codes_other"):
                     base[-1][k] = np.asarray(r[k], np.int16)
+                if not self.minimal_prefix:
+                    for k in ("context", "context_other"):
+                        assert isinstance(base[-1][k], list), f"base {k}: a list of prompts"
+                        base[-1][k] = [without_minimal_line(p, PERSONA_MINIMAL) for p in base[-1][k]]
         rows = base + rows
         assert len({r["id"] for r in rows}) == len(rows), "duplicate scenario ids"
         Dataset.from_list(rows).save_to_disk(self.out_dir.get_path())
         stats = {"rows": len(rows), "base_rows": len(base), "per_category": counts, "weights": self.weights,
-                 "voices": len(voices), "no_minimal_prefix": sorted(c for c in counts if not prefix[c])}  # fmt: skip
+                 "voices": len(voices), "no_minimal_prefix": sorted(c for c in counts if not prefix[c]),
+                 **({} if self.minimal_prefix else {"minimal_line": "none (minimal_prefix=False)"})}  # fmt: skip
         Path(self.out_stats.get_path()).write_text(json.dumps(stats, indent=1))
         print(f"[sp-train-mix] {stats}", flush=True)
