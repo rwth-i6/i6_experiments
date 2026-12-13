@@ -79,7 +79,9 @@
    "claim_never_expires",
    "done_keeps_claim",
    "brief_not_truncated",
-   "refusal_no_age"
+   "refusal_no_age",
+   "claim_reader_by_name",
+   "claim_label_over_session"
   ]
  },
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_rl_progress.py": {

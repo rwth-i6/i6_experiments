@@ -12,13 +12,16 @@ and what they were for:
     python3 .../awaited.py list --all   # also the closed ones
     python3 .../awaited.py --brief      # one line per item (id, state, landed/expected, age, why), no result lines
     python3 .../awaited.py show 3       # one item in full, open or closed
-    python3 .../awaited.py claim 3 --by "<your name>"   # "I am reading this": others see it for 2 h; done clears it
+    python3 .../awaited.py claim 3 --session <your session id> [--by "<label>"]   # "I am reading this": others see it
+                                        # for 2 h; done clears it. The reader is the session id (a name changes)
 
 A ``--tag`` is a result tag as ``read_results.py`` prints it (the output name; ``fnmatch`` patterns allowed);
 ``--expect N`` = how many tags the patterns must match in total (default: one per ``--tag``). An item is READY once that
 many have landed. ``AWAITED.jsonl`` (setup root) is an append-only event log:
 ``add`` / ``done`` / ``claim`` lines (an older reader ignores ``claim``).
-A claim refuses a second reader while one is under ``CLAIM_TTL_S`` old (``--force`` overrides).
+A claim refuses a second reader while one is under ``CLAIM_TTL_S`` old (``--force`` overrides). Readers are told
+apart by session id (``--session``; session names are titles that change, and two sessions can share one); ``--by``
+is the label shown, and decides only for a claim without an id.
 ``add`` checks the patterns against ``RESULTS_SINKED.json`` (every sink tag in the graph, written at each manager
 start): a pattern no sink can produce is refused (``--unsinked`` to override: declared but the manager not restarted
 yet), and sinked results of the same arm that no pattern covers are listed, so an item does not miss part of the arm's
@@ -157,7 +160,15 @@ def claim_text(item: dict, now: float | None = None) -> str:
     c = item.get("claim")
     if item["closed"] or not c or (now or time.time()) - c["at_unix"] >= CLAIM_TTL_S:
         return ""
-    return f"being read by {c['by']} since {c['at'][11:16]}"
+    return f"being read by {c.get('by') or c.get('session', '?')[:8]} since {c['at'][11:16]}"
+
+
+def same_reader(c: dict, by: str, session: str) -> bool:
+    """Whether claim ``c`` is the caller's own. A claim with a session id is only the same session's (a caller without
+    ``--session`` never matches it, whatever its label); the label decides only for a claim without an id."""
+    if c.get("session"):
+        return session == c["session"]
+    return bool(by) and by == c.get("by")
 
 
 def refusal(dead: list[str], known: set, written: str) -> str:
@@ -266,8 +277,9 @@ def open_item(path: str, iid: int | str) -> dict | None:
     return None if cur is None or cur["closed"] else cur
 
 
-def claim(path: str, its: dict, iid: int | str, by: str, force: bool) -> int:
-    """Record that ``by`` is reading an item; refuse (3) when another reader's claim is fresh, unless ``force``."""
+def claim(path: str, its: dict, iid: int | str, by: str, force: bool, session: str = "") -> int:
+    """Record that session ``session`` (label ``by``) is reading an item; refuse (3) when another reader's claim is
+    fresh, unless ``force``."""
     import fcntl
 
     if iid not in its or its[iid]["closed"]:
@@ -279,13 +291,14 @@ def claim(path: str, its: dict, iid: int | str, by: str, force: bool) -> int:
         if cur is None:
             print(f"awaited [{iid}] was closed meanwhile (not claimed)", file=sys.stderr)
             return 2
-        if claim_text(cur) and cur["claim"]["by"] != by and not force:
+        if claim_text(cur) and not same_reader(cur["claim"], by, session) and not force:
             print(f"awaited [{iid}] is already {claim_text(cur)}; wait, or --force", file=sys.stderr)
             return 3
         now = time.time()
-        append(path, {"event": "claim", "id": iid, "by": by, "at_unix": now,
+        who = {"by": by, **({"session": session} if session else {})}
+        append(path, {"event": "claim", "id": iid, **who, "at_unix": now,
                       "at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now))})  # fmt: skip
-    print(f"awaited [{iid}] claimed by {by}")
+    print(f"awaited [{iid}] claimed by {by or session}")
     return 0
 
 
@@ -317,7 +330,12 @@ def main(argv=None) -> int:
     sh.add_argument("id", type=item_id)
     cl = sub.add_parser("claim", help="record that you are reading an item (visible for 2 h; done clears it)")
     cl.add_argument("id", type=item_id)
-    cl.add_argument("--by", required=True, help="who is reading (your session name)")
+    cl.add_argument(
+        "--session",
+        default=os.environ.get("CLAUDE_CODE_SESSION_ID", ""),
+        help="who is reading: your session id (default $CLAUDE_CODE_SESSION_ID; not set on the cluster, pass it)",
+    )
+    cl.add_argument("--by", default="", help="a label shown to others (your current session name)")
     cl.add_argument("--force", action="store_true", help="claim although another reader's claim is fresh")
     chk = sub.add_parser("check", help="open items (the default)")
     chk.add_argument("--brief", action="store_true", default=argparse.SUPPRESS, help="as the global --brief")
@@ -360,7 +378,10 @@ def main(argv=None) -> int:
         print(f"awaited [{new_id}] added")
         return 0
     if args.cmd == "claim":
-        return claim(args.file, its, args.id, args.by, args.force)
+        if not (args.session or args.by):
+            print("claim needs --session <your session id> (and optionally --by <label>)", file=sys.stderr)
+            return 2
+        return claim(args.file, its, args.id, args.by, args.force, args.session)
     if args.cmd == "done":
         if args.id not in its or its[args.id]["closed"]:
             print(f"no open item {args.id}", file=sys.stderr)

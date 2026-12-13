@@ -8,8 +8,10 @@ refused (a Mimi probe item waited on a kind with no sink), and the same arm's si
 listed (a staleness item left out the arm's MFDB); a refused bare arm name (patterns match whole tags) is answered with
 the sinked tags containing it (MT v4's item, 2026-11-07). ``--brief`` is one line per item cut to the terminal width
 (the default prints every landed result in full), ``show <id>`` one item in full, ``claim <id> --by X`` marks "being
-read by X" for ``CLAIM_TTL_S`` (a second reader is refused, ``--force`` overrides, ``done`` clears it); a refusal says
-how old the sink manifest is (it is rewritten about a minute after a manager restart).
+read by X" for ``CLAIM_TTL_S`` (a second reader is refused, ``--force`` overrides, ``done`` clears it); readers are told
+apart by ``--session`` id, not by the label (session names are titles that get renamed: a renamed session renews its
+own claim, another session under the same title is refused); a refusal says how old the sink manifest is (it is
+rewritten about a minute after a manager restart).
 Mutants (``--mutant``): each must make this guard fail.
 
     python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_awaited.py
@@ -41,6 +43,8 @@ MUTANTS = (
     "done_keeps_claim",
     "brief_not_truncated",
     "refusal_no_age",
+    "claim_reader_by_name",
+    "claim_label_over_session",
 )
 
 
@@ -65,6 +69,12 @@ def apply_mutant(name: str) -> None:
         awaited.shutil = types.SimpleNamespace(get_terminal_size=lambda fallback: os.terminal_size((10**6, 24)))
     elif name == "refusal_no_age":
         awaited.manifest_age = lambda *a, **k: ""
+    elif name == "claim_reader_by_name":
+        awaited.same_reader = lambda c, by, session: by == c.get("by")
+    elif name == "claim_label_over_session":  # the label fallback also for a session-bound claim
+        awaited.same_reader = lambda c, by, session: (
+            session == c["session"] if session and c.get("session") else bool(by) and by == c.get("by")
+        )
 
 
 def run(*argv, rc=0) -> str:
@@ -138,6 +148,19 @@ def check_brief_claim(d: str) -> None:
     assert "closed" in run(*base, "show", "1")
     # an older reader (only add/done) loads a file with claim lines: the events are skipped
     assert sorted(awaited.items(aw)) == [1, 2]
+    # identity = session id: the label (a session's title) is renamed, or another session takes it over
+    b2 = ["--file", os.path.join(d, "A3s.jsonl"), "--log", log, "--sinked", os.path.join(d, "none.json")]
+    run(*b2, "add", "--tag", "benchmark/s/n1000/arm", "--why", "w")
+    run(*b2, "claim", "1", "--session", "sid-A", "--by", "Fixing the probe")
+    run(*b2, "claim", "1", "--session", "sid-A", "--by", "Renamed title")  # renamed since: the same reader renews
+    assert "being read by Renamed title" in run(*b2, "--brief")
+    out = run(*b2, "claim", "1", "--session", "sid-B", "--by", "Renamed title", rc=3)  # same title, other session
+    assert "already being read by Renamed title" in out, out
+    run(*b2, "claim", "1", "--session", "sid-B", rc=3)
+    out = run(*b2, "claim", "1", "--by", "Renamed title", rc=3)  # no --session, the same title: refused
+    assert "already being read by Renamed title" in out, out
+    assert awaited.items(b2[1])[1]["claim"].get("session") == "sid-A", "a label-only claim replaced the session's"
+    assert "--session" in run(*b2, "claim", "1", rc=2), "a claim without --session or --by was accepted"
     # the refusal says how old the sink manifest is
     base = ["--file", aw, "--log", log, "--sinked", man]
     for written, want in ((time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 30)), " s ago"),
@@ -195,6 +218,7 @@ def main(mutant: str | None = None) -> None:
     """Run every case (with ``mutant`` applied first, when given)."""
     if mutant:
         apply_mutant(mutant)
+    os.environ.pop("CLAUDE_CODE_SESSION_ID", None)  # --session's default: the cases pass it explicitly
     with tempfile.TemporaryDirectory() as d:
         aw, log = os.path.join(d, "AWAITED.jsonl"), os.path.join(d, "RESULTS.jsonl")
         # no manifest here (the default RESULTS_SINKED.json of a setup root would refuse these made-up tags)
