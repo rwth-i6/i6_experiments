@@ -15,6 +15,8 @@ source audio's (no span).
   2. REFERENCE HIGH. Reference text + the reference's TTS transcript scores 1.
   3. MIN, NOT MEAN. Reference text + the source audio's transcript scores 0 (the mean of the rescaled channels would
      be 0.5); mutant ``mean_fuse``. The per-rollout log carries raw scores, floors, ceilings and rescaled scores.
+     ``fuse="anchored_mean"`` (2026-12-14): the same rollout scores 0.5, English source 0, reference 1; mutant
+     ``mean_as_min`` (the mean fusion takes the minimum).
   4. REDRAW. Twelve draws (two passes over the rows): no floor-1.0 or no-span row is drawn, the source counts both
      skip reasons (logged every 50 draws and at a seek), the probe keeps its row whatever the rule says; mutant
      ``no_redraw`` (a failing row is drawn).
@@ -191,11 +193,11 @@ def clip_of(seg) -> int:
     return int(seg.meta["iwslt"]["row_id"].split("/")[1][4:])
 
 
-def _reward(texts, asr_texts):
+def _reward(texts, asr_texts, fuse: str = "anchored_min"):
     import numpy as np
     from moshi_family.rl.rewards.iwslt_reward import IwsltReward
 
-    r = IwsltReward("s2tt", asr=ListAsr(asr_texts), judge=_judge(), fuse="anchored_min")
+    r = IwsltReward("s2tt", asr=ListAsr(asr_texts), judge=_judge(), fuse=fuse)
     ro = [types.SimpleNamespace(model_pcm=np.zeros(10, np.float32), sample_rate=SR, info={"monologue": t})
           for t in texts]  # fmt: skip
     return r, ro
@@ -249,11 +251,18 @@ def check_reward_source(mutant: str | None) -> None:
                          "return sum(scaled.values()) / len(scaled), scaled")  # fmt: skip
     floor_mut = mutant_if(mutant == "no_floor", T, "fuse_anchored", 'rescale(raw[c], anchors.channel(c).floor,',
                           "rescale(raw[c], 0.0,")  # fmt: skip
-    with patched(IwsltReward, "judge", stub_judge), fuse_mut, floor_mut:
+    mean_mut = mutant_if(mutant == "mean_as_min", T, "fuse_anchored", 'if how == "mean":', "if False:")
+    got_mean = {}
+    with patched(IwsltReward, "judge", stub_judge), fuse_mut, floor_mut, mean_mut:
         for name, (texts, asr) in cases.items():
             r, ro = _reward(texts, asr)
             got[name] = r(seg, ro)[0]["correct"]
             info[name] = ro[0].info
+            try:
+                r, ro = _reward(texts, asr, "anchored_mean")
+                got_mean[name] = r(seg, ro)[0]["correct"]
+            except ValueError as e:
+                got_mean[name] = str(e)
         old = IwsltReward("s2tt", asr=ListAsr([sea]), judge=_judge())
         old_reward = old(seg, _reward([en], [sea])[1])[0]["correct"]
     a = seg.meta["iwslt"]["anchors"]
@@ -263,6 +272,8 @@ def check_reward_source(mutant: str | None) -> None:
     check(got["reference"] == 1.0, f"2 reference: {got['reference']:.3f}")
     mixed = got["ref_text_en_speech"]
     check(mixed == 0.0, f"3 min, not mean: reference text + English speech {mixed:.3f}")
+    check(got_mean == {"english": 0.0, "reference": 1.0, "ref_text_en_speech": 0.5},
+          f"3 anchored_mean: English source / reference / reference text + English speech {got_mean}")  # fmt: skip
     keys = ("score_text", "score_speech", "floor_text", "floor_speech", "ceiling_text", "ceiling_speech",
             "scaled_text", "scaled_speech")  # fmt: skip
     i3 = info["ref_text_en_speech"]
@@ -396,7 +407,7 @@ def check_failed_batch(mutant: str | None) -> None:
 
 
 CASES = {
-    check_reward_source: ("no_floor", "mean_fuse", "no_redraw", "no_cache"),
+    check_reward_source: ("no_floor", "mean_fuse", "mean_as_min", "no_redraw", "no_cache"),
     check_policy: ("old_policy_anchored", "no_check", "no_tts_share"),
     check_cache_repair: ("no_newline",),
     check_failed_batch: ("keep_failed_batch",),
