@@ -31,6 +31,10 @@ a manifest line pointing at missing files would silently shrink it. Checks, on t
      after). CAN FAIL: the grace wait without its own clean-up (the first version of this fix) let the
      CancelledError out with the stepper still running.
 
+  9. (2026-12-13) two conversations that start in the same second (one shorter than 1 s then the next, or two
+     servers on one ``record_dir``) keep BOTH recordings (``<stamp>``, ``<stamp>-2``: wav, raw input, json). CAN FAIL:
+     the pre-fix name (``<stamp>`` only) makes the second overwrite the first.
+
 The client and the core are synchronised by events (the core blocks in step ``block_at`` until released; the
 release waits for the server to have seen the end), so 6 and 7 do not depend on machine load.
 
@@ -327,6 +331,49 @@ def lines(path: str) -> list[dict]:
     return [json.loads(x) for x in open(path)] if os.path.exists(path) else []
 
 
+def check_same_second(td: str) -> None:
+    """Check 9: two sequential conversations on one server, both saved with the SAME start time."""
+    server = ls.LiveServer(
+        FakeCore(), idle_min=5, max_hours=1, label="fake@1", record_dir=os.path.join(td, "same"), ffmpeg=None
+    )
+    save = server._save_recording
+    server._save_recording = lambda chat, rec, t_start: save(chat, rec, 1_700_000_000.0)
+    for _ in range(2):
+        asyncio.run(conversation(td, None, None, server=server))
+    rec = os.path.join(td, "same")
+    files = sorted(os.listdir(rec))
+    jsons = [f for f in files if f.endswith(".json")]
+    check(len(jsons) == 2 and len(files) == 6, f"9a both same-second conversations keep their files ({files})")
+    paths = [s.get("recording") for s in server.sessions]
+    check(
+        len(set(paths)) == 2 and all(p and os.path.exists(p) for p in paths),
+        f"9b the two records name distinct existing files ({paths})",
+    )
+    check(all(os.path.getsize(os.path.join(rec, j)) != 0 for j in jsons), "9c no claim file is left empty")
+
+    # 10: the audio write fails after the claim: no empty .json / partial file stays, recording_error is recorded
+    bad = ls.LiveServer(
+        FakeCore(), idle_min=5, max_hours=1, label="fake@1", record_dir=os.path.join(td, "bad"), ffmpeg=None
+    )
+    real = ls._write_audio
+
+    def failing(base, pcm, sr, ffmpeg):
+        real(base, pcm, sr, ffmpeg)  # a partial file exists, then the disk is "full"
+        raise OSError("disk full")
+
+    ls._write_audio = failing
+    try:
+        asyncio.run(conversation(td, None, None, server=bad))
+    finally:
+        ls._write_audio = real
+    left = os.listdir(os.path.join(td, "bad"))
+    check(not left, f"10a a failed write leaves no empty .json or partial file ({left})")
+    check(
+        bool(bad.sessions) and "disk full" in bad.sessions[-1].get("recording_error", ""),
+        "10b recording_error is recorded",
+    )
+
+
 def main() -> int:
     import soundfile as sf
 
@@ -399,6 +446,7 @@ def main() -> int:
                 "5d the next conversation carries no stale client_info",
             )
         check_end_mid_step(td)
+        check_same_second(td)
     print("\nALL PASS" if not FAILS else f"\n{len(FAILS)} FAILED: {FAILS}")
     return 1 if FAILS else 0
 
