@@ -69,7 +69,7 @@ graph_ids = {id(j) for j in GRAPH_RL}
 # equals a declared one (e.g. asr_b04 + t1 + greedy = the 09-29 T1 ablation) returns that object and re-stamps it
 DECLARED = [(j, getattr(j, "declared_policy", None)) for j in GRAPH_RL]
 # the real TrainingArtifacts' two fields the builders read, recovered from a declared arm's TTS job
-asr_b04 = dict(tpr.RL_KNOW_ARMS_SPEC["ppx_rl_know_asr_b04"])
+asr_b04 = {k: v for k, v in tpr.RL_KNOW_ARMS_SPEC["ppx_rl_know_asr_b04"].items() if k != "short"}
 tts = next(
     j for j in GRAPH_RL if j.reward_transcript == "asr" and j.knowledge_audio is not None
 ).knowledge_audio.creator
@@ -82,8 +82,10 @@ def builders(policy_kw):
     """name -> (job at the given policy, the declared arm's spec it was built from)."""
     know = {k: v for k, v in asr_b04.items() if k != "policy"}
     tr = know.pop("transcript")
-    instr = {k: v for k, v in tpr.RL_INSTR_SPEC["ppx_rl_instr_asr_b04"].items() if k != "policy"}
-    imt = {k: v for k, v in tpr.RL_INSTR_MT_SPEC["ppx_rl_instr_mt_asr_b04"].items() if k not in ("policy", "card")}
+    instr = {k: v for k, v in tpr.RL_INSTR_SPEC["ppx_rl_instr_asr_b04"].items() if k not in ("policy", "short")}
+    imt = {
+        k: v for k, v in tpr.RL_INSTR_MT_SPEC["ppx_rl_instr_mt_asr_b04"].items() if k not in ("policy", "card", "short")
+    }
     sp = {k: v for k, v in tsp.RL_SP_ARMS_SPEC["ppx_rl_sp_mono"].items() if k != "policy"}
     mt = {k: v for k, v in tsp.RL_MT_SPEC["ppx_rl_mt_know_sp_b04"].items() if k != "policy"}
     return {
