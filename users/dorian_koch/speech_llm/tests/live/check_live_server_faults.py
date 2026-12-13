@@ -300,7 +300,7 @@ def check_out_cap() -> None:
         check(n_out == n_fed, f"6b CAN FAIL: output and input recordings are equally long ({n_out} vs {n_fed} samples)")
         check(len(chat.out_text) == 3, f"6c CAN FAIL: no text piece past the recorded audio ({len(chat.out_text)} of "
                                        "10 kept, cap 3)")
-        paths = ls._write_recording(td, time.time(), chat.fed, chat.out_pcm, chat.out_text, {}, SR, None)
+        paths = ls._write_recording(td, time.time(), chat.fed, chat.out_pcm, chat.out_text, {}, SR)
         import soundfile as sf
 
         st, _sr = sf.read(paths["stereo"], dtype="int16")

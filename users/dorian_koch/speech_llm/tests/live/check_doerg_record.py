@@ -30,10 +30,17 @@ a manifest line pointing at missing files would silently shrink it. Checks, on t
      aiohttp's shutdown): no conversation loop is alive when the record is saved (the lock is released right
      after). CAN FAIL: the grace wait without its own clean-up (the first version of this fix) let the
      CancelledError out with the stepper still running.
-
   9. (2026-12-13) two conversations that start in the same second (one shorter than 1 s then the next, or two
      servers on one ``record_dir``) keep BOTH recordings (``<stamp>``, ``<stamp>-2``: wav, raw input, json). CAN FAIL:
      the pre-fix name (``<stamp>`` only) makes the second overwrite the first.
+ 10. (2026-12-13) the audio write fails after the name is claimed: no empty ``.json`` or partial file stays and
+     ``recording_error`` is in the session record.
+ 11. (2026-12-13) the recording as ``hpc-talk.py --record`` starts the server (its command line through the real
+     ``_parse_args`` / ``_live_server``): stereo and raw input are 16-bit PCM WAV, lossless, the format of every Doerg
+     recording (the input-chain analysis reads them). CAN FAIL: the server must refuse ``--ffmpeg``. hpc-talk.py
+     passed our InstallFFmpeg binary, which has no rpath to its ``lib/``: every recording printed ``libavdevice.so.62:
+     cannot open shared object file`` twice and kept the WAV (41 of the session logs, 2026-09-28 to 12-10); with a
+     working FFmpeg the old path would have replaced the WAV with lossy AAC ``.mp4``.
 
 The client and the core are synchronised by events (the core blocks in step ``block_at`` until released; the
 release waits for the server to have seen the end), so 6 and 7 do not depend on machine load.
@@ -46,6 +53,7 @@ moshi_family venv (torch, sphn, aiohttp, soundfile), CPU, a few seconds::
 """
 
 import asyncio
+import contextlib
 import glob
 import inspect
 import json
@@ -54,6 +62,7 @@ import sys
 import tempfile
 import textwrap
 import threading
+from collections.abc import Iterator
 
 import numpy as np
 
@@ -109,7 +118,6 @@ async def conversation(
         max_hours=1,
         label="fake@1",
         record_dir=os.path.join(td, "rec"),
-        ffmpeg=None,
         doerg_manifest=manifest,
         session_meta={"run": "fake", "step": 1, "via": "check"},
     )
@@ -172,7 +180,7 @@ async def end_mid_step(td: str, how: str) -> dict:
     from aiohttp.test_utils import TestClient, TestServer
 
     core = FakeCore(block_at=10)
-    server = ls.LiveServer(core, idle_min=5, max_hours=1, label="fake@1", record_dir=td, ffmpeg=None)
+    server = ls.LiveServer(core, idle_min=5, max_hours=1, label="fake@1", record_dir=td)
     handlers, at_save = [], []
     save = server._save_recording
 
@@ -327,15 +335,61 @@ def check_end_mid_step(td: str) -> None:
     check(bool(r["at_save"]), f"8b CAN FAIL: the grace wait without its own clean-up (alive {r['at_save']})")
 
 
+@contextlib.contextmanager
+def fd2_text() -> Iterator[list[str]]:
+    """What is written to fd 2 inside the block, child processes included: ``out[0]`` after it."""
+    out = [""]
+    sys.stderr.flush()
+    saved = os.dup(2)
+    with tempfile.TemporaryFile("w+") as f:
+        os.dup2(f.fileno(), 2)
+        try:
+            yield out
+        finally:
+            sys.stderr.flush()
+            os.dup2(saved, 2)
+            os.close(saved)
+            f.seek(0)
+            out[0] = f.read()
+
+
+def check_record_wav(td: str) -> None:
+    """11: the recording of a server started with ``hpc-talk.py --record``'s command line."""
+    import soundfile as sf
+
+    man = os.path.join(td, "11", "sessions.jsonl")
+    meta = json.dumps({"run": "fake", "step": 1, "via": "check"})
+    argv = ["--record_dir", os.path.join(td, "11", "rec"), "--doerg_manifest", man, "--session_meta", meta]
+    family, _, args = ls._parse_args(argv)
+    with fd2_text() as err:
+        _, rec_ok = asyncio.run(conversation(td, None, None, server=ls._live_server(FakeCore(), args, family, "f@1")))
+    e = (lines(man) or [{}])[-1]
+    files = [e.get("recording"), e.get("recording_raw_input")]
+    kinds = [sf.info(p).subtype if p and p.endswith(".wav") and os.path.exists(p) else p for p in files]
+    check(
+        rec_ok and kinds == ["PCM_16", "PCM_16"] and "shared libraries" not in err[0],
+        f"11a hpc-talk's command line: stereo and raw input are PCM_16 WAV ({kinds}; stderr {err[0][-300:]!r})",
+    )
+    ffmpeg = os.path.join(os.path.realpath("output/ffmpeg"), "bin", "ffmpeg")  # the InstallFFmpeg build it passed
+    try:
+        with fd2_text():  # argparse's usage error
+            family, _, args = ls._parse_args([*argv, "--ffmpeg", ffmpeg])
+    except SystemExit:
+        check(True, "11b CAN FAIL: --ffmpeg (hpc-talk.py's FFmpeg until 2026-12-13) is refused")
+        return
+    with fd2_text() as err:
+        asyncio.run(conversation(td, None, None, server=ls._live_server(FakeCore(), args, family, "f@1")))
+    e = (lines(man) or [{}])[-1]
+    check(False, f"11b CAN FAIL: the server takes --ffmpeg {ffmpeg}: {e.get('recording')}; stderr {err[0][-300:]!r}")
+
+
 def lines(path: str) -> list[dict]:
     return [json.loads(x) for x in open(path)] if os.path.exists(path) else []
 
 
 def check_same_second(td: str) -> None:
     """Check 9: two sequential conversations on one server, both saved with the SAME start time."""
-    server = ls.LiveServer(
-        FakeCore(), idle_min=5, max_hours=1, label="fake@1", record_dir=os.path.join(td, "same"), ffmpeg=None
-    )
+    server = ls.LiveServer(FakeCore(), idle_min=5, max_hours=1, label="fake@1", record_dir=os.path.join(td, "same"))
     save = server._save_recording
     server._save_recording = lambda chat, rec, t_start: save(chat, rec, 1_700_000_000.0)
     for _ in range(2):
@@ -352,13 +406,11 @@ def check_same_second(td: str) -> None:
     check(all(os.path.getsize(os.path.join(rec, j)) != 0 for j in jsons), "9c no claim file is left empty")
 
     # 10: the audio write fails after the claim: no empty .json / partial file stays, recording_error is recorded
-    bad = ls.LiveServer(
-        FakeCore(), idle_min=5, max_hours=1, label="fake@1", record_dir=os.path.join(td, "bad"), ffmpeg=None
-    )
+    bad = ls.LiveServer(FakeCore(), idle_min=5, max_hours=1, label="fake@1", record_dir=os.path.join(td, "bad"))
     real = ls._write_audio
 
-    def failing(base, pcm, sr, ffmpeg):
-        real(base, pcm, sr, ffmpeg)  # a partial file exists, then the disk is "full"
+    def failing(base, pcm, sr):
+        real(base, pcm, sr)  # a partial file exists, then the disk is "full"
         raise OSError("disk full")
 
     ls._write_audio = failing
@@ -447,6 +499,7 @@ def main() -> int:
             )
         check_end_mid_step(td)
         check_same_second(td)
+        check_record_wav(td)
     print("\nALL PASS" if not FAILS else f"\n{len(FAILS)} FAILED: {FAILS}")
     return 1 if FAILS else 0
 
