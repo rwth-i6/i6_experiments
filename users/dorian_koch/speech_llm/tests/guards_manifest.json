@@ -2110,5 +2110,21 @@
     "forgot_name"
    ]
   }
+ ],
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_rl_init_evals.py": [
+  {
+   "args": [
+    "--graph"
+   ],
+   "env": "setup",
+   "graph": true,
+   "timeout": 900,
+   "mutants": [
+    "base_for_aligned",
+    "released_for_sft",
+    "no_t1_baseline",
+    "missing_knowledge_tag"
+   ]
+  }
  ]
 }

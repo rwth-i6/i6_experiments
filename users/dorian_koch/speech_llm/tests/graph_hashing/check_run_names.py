@@ -12,7 +12,8 @@ Asserted:
       excepted; ``split_short`` splits an arm spec's name off its builder keywords;
   [3] with ``--graph`` (run first; one config load, ~1 min): the real graph has no training run without a name
       (the config's own ``run_names.check_graph`` and ``unnamed_runs`` agree), more than 100 named runs, every
-      category used, and the report the manager writes is that map as JSON.
+      category used, and the report the manager writes is that map as JSON, each RL run with its ``init``
+      (``rl_init.init_evals``; what the tags are: ``tests/rl/check_rl_init_evals.py``), every other run with None.
 
 CAN FAIL: ``--mutant long_name`` (the length check dropped: [1] fails), ``--mutant forgot_name`` (with ``--graph``: the
 MT v8 arm registered without its short name; the config load refuses it).
@@ -118,10 +119,17 @@ def check_graph() -> None:
     assert len(set(shorts)) == len(shorts) and max(map(len, shorts)) <= rn.SHORT_MAX
     unused = set(rn.CATEGORIES) - {r["category"] for r in names.values()}
     assert not unused, f"categories no run uses: {sorted(unused)}"
+    from speech_llm.full_duplex.sis_recipe.doriank import rl_init
+
     (report,) = [t for t in tk.sis_graph.targets if getattr(t, "_output_path", None) == "run_names.json"]
-    assert json.loads(report._report_values()) == names, "the report must be the registry as JSON"
+    written = json.loads(report._report_values())
+    assert written == json.loads(json.dumps(rn.run_names(rl_init.init_evals))), "the report must be the registry"
+    assert {k: {f: v for f, v in r.items() if f != "init"} for k, r in written.items()} == names
+    rl = {k for k, r in written.items() if type(rn._JOBS[k]).__name__ in rl_init.RL_CLASSES}
+    assert rl and all(written[k]["init"]["knowledge"] for k in rl), "an RL run without its init's knowledge tag"
+    assert all(written[k]["init"] is None for k in set(written) - rl), "init on a run that is not RL"
     per = {c: sum(r["category"] == c for r in names.values()) for c in rn.CATEGORIES}
-    print(f"[3] ok real graph: {len(names)} named runs, none unnamed; per category {per}")
+    print(f"[3] ok real graph: {len(names)} named runs, none unnamed; per category {per}; {len(rl)} RL runs with init")
 
 
 if __name__ == "__main__":
