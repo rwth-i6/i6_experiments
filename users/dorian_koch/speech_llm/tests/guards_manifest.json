@@ -2036,10 +2036,15 @@
    "static_share"
   ]
  },
- "recipe/speech_llm/full_duplex/moshi_family/haru/tests/check_haru_step_sdpa.py": {
+ "recipe/speech_llm/full_duplex/moshi_family/haru/tests/check_haru_sdpa.py": {
   "env": "venv:moshi_family_venv_v1",
   "gpu": true,
-  "timeout": 600
+  "timeout": 600,
+  "mutants": [
+   "forced_unguarded",
+   "prefill_unguarded",
+   "sft_unguarded"
+  ]
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/check_grpo_logratio_clamp.py": {
   "env": "venv:moshi_family_venv_v1",
