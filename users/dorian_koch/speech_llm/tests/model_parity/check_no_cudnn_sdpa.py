@@ -2,8 +2,10 @@
 
 In moshi_family_venv on CUDA 13 (cuDNN 9.20) torch's SDPA picks cuDNN attention, which builds a new graph per KV length
 in step-by-step decoding (~230 ms per new length, Haru live 10x slower) and whose backward returned NaN gradients (Haru
-IWSLT RL, 2026-12-13). Importing ``moshi_family`` switches it off process-wide. On a GPU, through the real
-``StreamingTransformer`` (bf16, head dim 128):
+IWSLT RL, 2026-12-13). The NaN: cuDNN < 9.26 on sm90, a non-causal call (any mask, or none) with KV length % 128 == 64
+and a query row whose logsumexp is below -88.7 (-ln FLT_MAX) gets NaN dq; forward, dk, dv finite (pytorch#196678).
+Importing ``moshi_family`` switches it off process-wide. On a GPU, through the real ``StreamingTransformer`` (bf16,
+head dim 128):
 
   1. Importing ``moshi_family`` leaves ``torch.backends.cuda.cudnn_sdp_enabled()`` False.
   2. A training forward + backward (fused causal path, ``fused_causal_training``) and the masked causal path run no
@@ -11,6 +13,9 @@ IWSLT RL, 2026-12-13). Importing ``moshi_family`` switches it off process-wide. 
   3. Streaming decode steps (growing KV) run no cuDNN attention op.
   4. CAN FAIL: with cuDNN SDPA switched back on after the import, the same calls run cuDNN attention (if this torch
      picks it for these shapes at all; otherwise SKIP: nothing to guard in this venv).
+  5. The reason still holds: pytorch#196678's case (T 320, one row's logits ~-200, causal bool mask) gives NaN dq
+     with cuDNN and finite dq with the efficient backend. A cuDNN without the bug (>= 9.26) prints a NOTE, not a
+     FAIL: the switch then rests on the decode graph rebuilds alone (environments.md).
 
 moshi_family venv, one GPU, seconds::
 
@@ -22,6 +27,7 @@ import sys
 from collections.abc import Callable
 
 import torch
+from torch.nn.attention import SDPBackend
 from torch.profiler import ProfilerActivity, profile
 
 FAILS: list[str] = []
@@ -64,6 +70,27 @@ def calls(fused: bool) -> tuple[Callable[[], None], Callable[[], None]]:
     return train, decode
 
 
+def low_lse_nan(backend: SDPBackend) -> bool | None:
+    """pytorch#196678's case on ``backend``: does dq go non-finite (None: no kernel for it)?"""
+    from torch.nn.attention import sdpa_kernel
+
+    t, d = 320, 256  # t % 128 == 64
+    g = torch.Generator(device="cuda").manual_seed(0)
+    q, k, v = (torch.randn(1, 2, t, d, device="cuda", generator=g) for _ in range(3))
+    u = torch.nn.functional.normalize(torch.randn(d, device="cuda", generator=g), dim=0)
+    k = k / d**0.25 + 8.0 * u  # a shared key direction
+    q = q / d**0.25
+    q[0, 0, 100] = u * (-200.0 * d**0.5 / 8.0)  # every logit of row 100 ~ -200: logsumexp << -88.7
+    q, k, v = (x.bfloat16().requires_grad_(True) for x in (q, k, v))
+    mask = torch.ones(t, t, dtype=torch.bool, device="cuda").tril()
+    try:
+        with sdpa_kernel([backend]):
+            torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=mask).float().sum().backward()
+    except RuntimeError:
+        return None
+    return not bool(torch.isfinite(q.grad).all())
+
+
 def main() -> int:
     if not torch.cuda.is_available():
         print("FAIL needs a GPU")
@@ -91,6 +118,14 @@ def main() -> int:
         check(True, f"4 CAN FAIL: with cuDNN SDPA on, {len(caught)} of 4 calls run it {caught}")
     else:
         print("SKIP 4: this torch picks no cuDNN attention for these calls even when allowed")
+
+    bad = {b.name: low_lse_nan(b) for b in (SDPBackend.CUDNN_ATTENTION, SDPBackend.EFFICIENT_ATTENTION)}
+    check(bad["EFFICIENT_ATTENTION"] is False, f"5 pytorch#196678 case: efficient backend dq finite ({bad})")
+    if bad["CUDNN_ATTENTION"]:
+        check(True, f"5 the reason holds: cuDNN {torch.backends.cudnn.version()} backward gives NaN dq on it")
+    else:
+        print(f"NOTE 5: cuDNN {torch.backends.cudnn.version()} gives no NaN dq on pytorch#196678's case ({bad}): the "
+              "off switch rests on the decode graph rebuilds alone (environments.md)")  # fmt: skip
     print("FAILED: " + "; ".join(FAILS) if FAILS else "ALL CHECKS PASSED")
     return 1 if FAILS else 0
 
