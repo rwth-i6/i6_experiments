@@ -221,7 +221,7 @@ def check_pinned_semantics() -> None:
     )
 
 
-def m_plain(m, x):
+def m_plain(m: tr.StreamingTransformer, x: torch.Tensor) -> torch.Tensor:
     """A forward of ``m`` outside its streaming state (positions 0..T-1)."""
     saved = {}
     for name, mod in m.named_modules():
@@ -236,7 +236,7 @@ def m_plain(m, x):
                 mod._streaming_state = saved[name]
 
 
-def unrotated_keys(m, x):
+def unrotated_keys(m: tr.StreamingTransformer, x: torch.Tensor) -> torch.Tensor:
     layer = m.layers[0]
     h = layer.norm1(x)
     proj = layer.self_attn.in_projs[0](h)
@@ -281,7 +281,7 @@ def make_gen(B: int, cache: pc.PromptCache | None) -> ppx_lm.LMGen:
     return gen
 
 
-def snapshot(gen) -> dict:
+def snapshot(gen: ppx_lm.LMGen) -> dict:
     out = {}
     st = gen._streaming_state
     out["lmgen.cache"], out["lmgen.provided"], out["offset_cpu"] = st.cache.clone(), st.provided.clone(), st.offset_cpu
@@ -297,7 +297,7 @@ def snapshot(gen) -> dict:
     return out
 
 
-def run(gen, B: int, frames: int, voice: str) -> tuple[dict, torch.Tensor]:
+def run(gen: ppx_lm.LMGen, B: int, frames: int, voice: str) -> tuple[dict, torch.Tensor]:
     gen.reset_streaming()
     if voice == "codes":
         sp.prime_from_codes(gen, None, VOICE, TEXT)
@@ -318,7 +318,7 @@ def run(gen, B: int, frames: int, voice: str) -> tuple[dict, torch.Tensor]:
     return snap, torch.stack(toks, -1)
 
 
-def _pt_voice():
+def _pt_voice() -> tuple[torch.Tensor, torch.Tensor]:
     gen = make_gen(1, None)
     with torch.no_grad():
         gen.reset_streaming()
@@ -410,7 +410,7 @@ def check_per_row_pinned() -> None:
     g = torch.Generator().manual_seed(7)
     user = torch.randint(0, 2048, (2, 8, T), generator=g)
 
-    def steps(gen, u):
+    def steps(gen: ppx_lm.LMGen, u: torch.Tensor) -> torch.Tensor:
         out = [gen.step(u[:, :, t : t + 1]) for t in range(T)]
         return torch.stack([o[:, :, 0] for o in out if o is not None], -1)
 

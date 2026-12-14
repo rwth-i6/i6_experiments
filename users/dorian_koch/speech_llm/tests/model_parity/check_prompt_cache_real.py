@@ -24,6 +24,8 @@ import os
 import statistics
 import sys
 import time
+from collections.abc import Callable
+from typing import NamedTuple
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/: _guardlib
@@ -58,11 +60,11 @@ MUTANTS = {
 }
 
 
-def attentions(model):
+def attentions(model: engine.PersonaPlexModel) -> list[tr.StreamingMultiheadAttention]:
     return [m for m in model.lm_gen.lm_model.transformer.modules() if isinstance(m, tr.StreamingMultiheadAttention)]
 
 
-def set_pinning(model, on: bool) -> None:
+def set_pinning(model: engine.PersonaPlexModel, on: bool) -> None:
     """Pinned caches (``kv_pin_max``) or plain ``RingKVCache`` from the next streaming scope on (re-opened here)."""
     for m in attentions(model):
         m.kv_pin_max = PIN_MAX if on else 0
@@ -80,7 +82,7 @@ def user_audio(frames: int, fs: int) -> np.ndarray:
     return np.resize(pcm.astype(np.float32), frames * fs).reshape(frames, fs)  # looped
 
 
-def snapshot(model) -> dict:
+def snapshot(model: engine.PersonaPlexModel) -> dict:
     st = model.lm_gen._streaming_state
     out = {"lmgen.cache": st.cache.clone(), "lmgen.provided": st.provided.clone(), "offset_cpu": st.offset_cpu}
     for i, m in enumerate(attentions(model)):
@@ -91,14 +93,26 @@ def snapshot(model) -> dict:
     return out
 
 
-def session(adapter, cache, pcm, role=DEFAULT_TEXT_PROMPT, on_start=None):
-    """One conversation: the prompt, then ``len(pcm)`` user frames. -> (seconds in ``step_system_prompts``, text
-    ids, audio)."""
+class Conversation(NamedTuple):
+    prompt_s: float  # seconds in step_system_prompts
+    text_ids: np.ndarray  # [frames]
+    audio: np.ndarray  # [samples]
+
+
+def session(
+    adapter: PersonaPlexDuplex,
+    cache: PromptCache | None,
+    pcm: np.ndarray,
+    role: str = DEFAULT_TEXT_PROMPT,
+    on_start: Callable[[], object] | None = None,
+) -> Conversation:
+    """One conversation: the prompt, then ``len(pcm)`` user frames (``pcm`` ``[frames, frame_samples]``);
+    ``on_start`` runs right after the prompt."""
     gen = adapter.model.lm_gen
     gen.prompt_cache = cache
     took = []
 
-    def timed(mimi):
+    def timed(mimi: object) -> None:
         torch.cuda.synchronize()
         t0 = time.perf_counter()
         type(gen).step_system_prompts(gen, mimi)
@@ -119,10 +133,10 @@ def session(adapter, cache, pcm, role=DEFAULT_TEXT_PROMPT, on_start=None):
         f = s.step(frame[None])
         ids.append(f.text_ids[0])
         audio.append(f.audio[0])
-    return dt, np.concatenate(ids), np.concatenate(audio)
+    return Conversation(dt, np.concatenate(ids), np.concatenate(audio))
 
 
-def check_prefill(adapter, pcm) -> np.ndarray:
+def check_prefill(adapter: PersonaPlexDuplex, pcm: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     model = adapter.model
     set_pinning(model, False)
     stepped = PromptCache(prefill=False)  # not None: still records system_prompt_frames
@@ -163,7 +177,7 @@ def check_prefill(adapter, pcm) -> np.ndarray:
     return ids_p, aud_p
 
 
-def check_pinning(adapter, pcm, ref_ids, ref_audio) -> None:
+def check_pinning(adapter: PersonaPlexDuplex, pcm: np.ndarray, ref_ids: np.ndarray, ref_audio: np.ndarray) -> None:
     model = adapter.model
     set_pinning(model, True)
     cache = PromptCache(prefill=True, pin=True, max_pinned_frames=PIN_MAX)
