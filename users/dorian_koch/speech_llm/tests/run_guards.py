@@ -20,7 +20,8 @@ this file) says for each guard how it runs:
 
 A guard with several modes (unit tests in a job venv, ``--graph`` in the setup venv) has a list of such specs.
 
-A guard missing from the manifest is reported as ``unlisted`` (add it); a manifest entry without a file as ``missing``.
+A guard missing from the manifest is reported as ``unlisted`` (add it); a manifest entry without a file as ``missing``;
+a ``venv:<name>`` guard whose venv is not built on this cluster as ``skip`` (with the reason; does not fail the run).
 Run from the setup root, never for long on the login node: ``--sbatch`` submits the same command as a CPU job.
 
     python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/run_guards.py --list
@@ -197,7 +198,24 @@ def mutant_runs(todo: list) -> list:
     return runs
 
 
+def unbuilt_venv(spec: dict, root: str):
+    """The name of the job venv a ``venv:<name>`` guard needs when it is not built here (another cluster builds only
+    the venvs its jobs need, e.g. JSC's aarch64 ones), else None."""
+    if not spec["env"].startswith("venv:"):
+        return None
+    name = spec["env"].split(":", 1)[1]
+    py = os.path.join(root, VENV_GLOB.format(name=name))
+    job = py.split("/output/")[0]  # a cleaned-up finished job keeps finished.tar.gz instead of finished
+    done = any(os.path.exists(os.path.join(job, f)) for f in ("finished", "finished.tar.gz"))
+    return None if os.path.exists(py) and done else name
+
+
 def run_one(path: str, spec: dict, root: str) -> dict:
+    label = " ".join([path, *spec.get("args", [])])
+    venv = unbuilt_venv(spec, root)
+    if venv:
+        return {"guard": label, "status": "skip", "seconds": 0.0, "env": spec["env"],
+                "tail": f"venv {venv} is not built on this cluster (no finished CreateVenv.{venv})"}  # fmt: skip
     argv, env = command(path, spec, root)
     t0 = time.time()
     try:
@@ -213,9 +231,8 @@ def run_one(path: str, spec: dict, root: str) -> dict:
         # TimeoutExpired carries bytes even under text=True: decode, or a timed-out guard's output is lost
         out = [x.decode("utf8", "replace") if isinstance(x, bytes) else (x or "") for x in (e.stdout, e.stderr)]
         tail = "".join(out)[-3000:]
-    except OSError as e:  # e.g. a venv that was never built
+    except OSError as e:  # e.g. a missing interpreter
         status, tail = "error", repr(e)
-    label = " ".join([path, *spec.get("args", [])])
     return {"guard": label, "status": status, "seconds": round(time.time() - t0, 1), "env": spec["env"], "tail": tail}
 
 
@@ -290,7 +307,7 @@ def run(root: str, args) -> int:
     with open(path, "w") as f:
         json.dump(report, f, indent=1)
     print_report(report, path)
-    return 0 if all(r["status"] in ("pass", "caught") for r in results) and not unlisted and not missing else 1
+    return 0 if all(r["status"] in ("pass", "caught", "skip") for r in results) and not unlisted and not missing else 1
 
 
 def print_report(report: dict, path: str = "") -> None:
@@ -303,7 +320,7 @@ def print_report(report: dict, path: str = "") -> None:
     print("  " + ", ".join(f"{k} {len(v)}" for k, v in sorted(by.items())) +
           f", GPU skipped {len(report['skipped_gpu'])}, unlisted {len(report['unlisted'])}, missing "
           f"{len(report['missing'])}")  # fmt: skip
-    for k in ("fail", "survived", "timeout", "error"):
+    for k in ("fail", "survived", "timeout", "error", "skip"):
         for r in by.get(k, []):
             last = [ln for ln in r["tail"].strip().splitlines() if ln.strip()][-1:] or [""]
             print(f"  {k.upper():7s} {r['guard']} ({r['env']}, {r['seconds']:.0f}s): {last[0][:160]}")
