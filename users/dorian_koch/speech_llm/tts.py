@@ -91,11 +91,9 @@ class InstallFFmpeg(Job):
     ``hpc-rerun.py <this job dir> --finished`` then restart the manager.
     """
 
-    #: FFmpeg release built by default. NOTE 8.x has bitten us twice: its nistsphere demuxer rejects
-    #: Fisher's `ulaw,embedded-shorten-v2.00` (hence InstallSph2pipe), and `torchcodec` supports only
-    #: FFmpeg 4-7 -- it dlopen's `libtorchcodec_core{4..7}.so` against libavcodec 58-61, whereas 8.1
-    #: ships libavcodec.so.62, so torchcodec cannot load against it. Build `version="7.1"` for any
-    #: consumer that needs torchcodec.
+    #: FFmpeg release built by default. NOTE 8.x's nistsphere demuxer rejects Fisher's
+    #: `ulaw,embedded-shorten-v2.00` (hence InstallSph2pipe). torchcodec >= 0.11 loads against 8.1 (it ships
+    #: `libtorchcodec_core8.so` -> libavcodec.so.62; older torchcodec stopped at core7 / FFmpeg 7).
     DEFAULT_VERSION = "8.1"
 
     def __init__(self, additional_options: list[str] | None = None, version: str = DEFAULT_VERSION):
