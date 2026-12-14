@@ -291,6 +291,7 @@ def _render_personaplex_lora_config(
         _ppx_word_spans_yaml(hp, who),
         _ppx_eval_yaml(job, hp, who),
         _ppx_distill_yaml(hp, who, full=full),
+        _ppx_speech_branch_yaml(hp, who, full=full),
     ]
     perf = "".join(reversed(blocks))
     scope_block = (
@@ -476,6 +477,18 @@ def _ppx_distill_yaml(hp: dict, who: str, *, full: bool) -> str:
     if weighted:
         raise ValueError(f"{who}: distill_alpha with per-frame loss weights {weighted}: not built")
     return f"distill_alpha: {_yaml_float(alpha)}\n"
+
+
+def _ppx_speech_branch_yaml(hp: dict, who: str, *, full: bool) -> str:
+    """``speech_branch_layers`` (Lychee-FD-style speech branch over the top k temporal layers,
+    ``moshi_family.modules.speech_branch``) as YAML, "" when unset or 0; LoRA only (the branch shares the frozen base
+    weights and trains its own adapters)."""
+    k = int(hp.get("speech_branch_layers") or 0)
+    if not k:
+        return ""
+    if full or hp.get("user_text_loss_weight") is not None or hp.get("user_text_input_stream"):
+        raise ValueError(f"{who}: speech_branch_layers needs LoRA and no user-text head / input stream")
+    return f"speech_branch_layers: {k}\n"
 
 
 def _ppx_turn_tail_yaml(hp: dict, who: str) -> str:
