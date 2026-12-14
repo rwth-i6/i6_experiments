@@ -1,10 +1,67 @@
 from sisyphus import Job, Task, gs
 import os
+import platform
 import shutil
 import subprocess
 import tempfile
 
 from i6_experiments.users.dorian_koch.jobs import sqsh_venv
+
+#: JUPITER (JSC) is aarch64, RZ x86_64. Read at graph time: only for ``hash_overwrite``-pinned venvs, whose hash
+#: ignores the package list, so the same job (same dir) gets each cluster's variant.
+AARCH64 = platform.machine() == "aarch64"
+#: Directory of wheels built from source for aarch64 (no wheel on PyPI, or a CPU-only one), named by settings.py
+#: (``CLUSTER_PATHS``); ``run`` puts the value in, so no cluster path enters a job's arguments.
+WHEELHOUSE_ENV = "SPEECH_LLM_WHEELHOUSE"
+
+
+def arch_packages(
+    packages: list[list[str]], aarch64_constraints: str, replace: dict[str, str] | None = None, exact: bool = False
+) -> list[list[str]]:
+    """A venv's pip groups for this machine. Only for a venv with ``hash_overwrite``: the variant must not change the
+    job's hash.
+
+    :param packages: the x86_64 (RZ) pip groups, returned unchanged on x86_64.
+    :param aarch64_constraints: RZ's built venv's freeze with the versions aarch64 has (e.g. the source builds'
+        ``+cu130``). On aarch64 it replaces every group's ``-c <file>``; each group also gets ``--find-links`` to the
+        wheelhouse, and a group with ``--index-url`` gets PyPI as an extra index (the constraints pin versions a LATER
+        group installed from PyPI, e.g. fdb_asr's setuptools 81.0.0; every package is pinned, so no version moves).
+    :param replace: single arguments to swap on aarch64 (a spec with no aarch64 build).
+    :param exact: the RZ build is reachable only group by group (a later group overrides an earlier one's pins:
+        chatterbox-tts pins torch 2.6.0, the next group installs 2.11.0+cu128), which no single constraints set
+        resolves: one group installs ``aarch64_constraints`` itself, ``--no-deps``, plus the groups' VCS specs and
+        index URLs, i.e. exactly RZ's package set.
+    :return: the pip groups to install.
+    """
+    if not AARCH64:
+        return packages
+    if exact:
+        vcs = [a for g in packages for a in g if a.startswith("git+")]
+        urls = [a for g in packages for i, a in enumerate(g) if i and g[i - 1] in ("--index-url", "--extra-index-url")]
+        indexes = [x for u in urls for x in ("--extra-index-url", u)]
+        return [[*vcs, "-r", aarch64_constraints, "--no-deps", *indexes, "--find-links", "$" + WHEELHOUSE_ENV]]
+    replace = replace or {}
+    out: list[list[str]] = []
+    for group in packages:
+        args: list[str] = []
+        i = 0
+        while i < len(group):
+            if group[i] == "-c":
+                i += 2
+                continue
+            args.append(replace.get(group[i], group[i]))
+            i += 1
+        pypi = ["--extra-index-url", "https://pypi.org/simple"] if "--index-url" in args else []
+        out.append([*args, *pypi, "-c", aarch64_constraints, "--find-links", "$" + WHEELHOUSE_ENV])
+    return out
+
+
+def _expand_wheelhouse(args: list[str]) -> list[str]:
+    if "$" + WHEELHOUSE_ENV not in args:
+        return args
+    if not os.environ.get(WHEELHOUSE_ENV):
+        raise RuntimeError(f"{WHEELHOUSE_ENV} is not set: settings.py's CLUSTER_PATHS must name the aarch64 wheelhouse")
+    return [os.environ[WHEELHOUSE_ENV] if a == "$" + WHEELHOUSE_ENV else a for a in args]
 
 
 class CreateVenv(Job):
@@ -75,7 +132,7 @@ class CreateVenv(Job):
         try:
             venv_python = sqsh_venv.create_venv(env, staging, base_python=self.base_python)
             for pkgs in self.packages:
-                subprocess.check_call([venv_python, "-m", "pip", "install", *pkgs])
+                subprocess.check_call([venv_python, "-m", "pip", "install", *_expand_wheelhouse(pkgs)])
             for cmd in self.post_install:
                 subprocess.check_call([venv_python, *cmd])
             if base is not None:

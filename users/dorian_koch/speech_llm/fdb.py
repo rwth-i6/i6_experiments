@@ -9,7 +9,7 @@ from .common import run_task, vllm_gpu_mem_gb, vllm_server, worker_env
 from .lib.file_tree_store import tree_root
 from .speech_inference import SpeechInference
 from .lib.inference_harness import FDB_TASK_MAP
-from i6_experiments.users.dorian_koch.jobs.venv import CreateVenv
+from i6_experiments.users.dorian_koch.jobs.venv import CreateVenv, arch_packages
 from functools import lru_cache
 
 from .speech_backends import MOSHI_BACKEND
@@ -117,6 +117,11 @@ def _origin_map(labels):
     return {lab: FDB_MODEL_ORIGIN[lab][0] for lab in labels}
 
 
+def _aarch64_constraints(name: str) -> str:
+    """``<name>.aarch64.constraints.txt`` beside this module: the aarch64 (JUPITER) variant for ``arch_packages``."""
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}.aarch64.constraints.txt")
+
+
 @lru_cache
 def fdb_asr_venv():
     """Dedicated venv for the Full-Duplex-Bench NeMo ASR scoring (asr.py).
@@ -126,15 +131,18 @@ def fdb_asr_venv():
     runs unmodified (upstream-style), invoked as a subprocess.
     """
     venv = CreateVenv(
-        packages=[
+        packages=arch_packages(
             [
-                "torch",
-                "torchaudio",
-                "--index-url",
-                "https://download.pytorch.org/whl/cu128",
+                [
+                    "torch",
+                    "torchaudio",
+                    "--index-url",
+                    "https://download.pytorch.org/whl/cu128",
+                ],
+                ["nemo_toolkit[asr]>=2.2", "soundfile"],
             ],
-            ["nemo_toolkit[asr]>=2.2", "soundfile"],
-        ],
+            _aarch64_constraints("fdb_asr_venv"),
+        ),
         hash_overwrite="fdb_asr_venv_v1",
     )
     tk.register_output("venv/fdb_asr", venv.out_env_path)
@@ -153,15 +161,18 @@ def fdb_eval_venv():
     eval runs as a login-node mini_task. Invoked as a subprocess via out_python_path.
     """
     venv = CreateVenv(
-        packages=[
+        packages=arch_packages(
             [
-                "torch==2.11.0",
-                "torchaudio==2.11.0",
-                "--index-url",
-                "https://download.pytorch.org/whl/cpu",
+                [
+                    "torch==2.11.0",
+                    "torchaudio==2.11.0",
+                    "--index-url",
+                    "https://download.pytorch.org/whl/cpu",
+                ],
+                ["silero-vad==6.2.1", "scipy==1.17.1", "numpy==2.2.6", "tqdm==4.67.3", "soundfile"],
             ],
-            ["silero-vad==6.2.1", "scipy==1.17.1", "numpy==2.2.6", "tqdm==4.67.3", "soundfile"],
-        ],
+            _aarch64_constraints("fdb_eval_venv"),
+        ),
         hash_overwrite="fdb_eval_venv_v1",
     )
     tk.register_output("venv/fdb_eval", venv.out_env_path)
@@ -284,14 +295,16 @@ class FullDuplexBenchEval_Evaluation(Job):
         with open(self.out_log, "w", encoding="utf-8") as f:
             tee = Tee(sys.stdout, f)
             sys.stdout = tee
-            sys.path.append(str(Path(moshified_fdb_v1_v15_evaluate.__file__).parent))
-            with vllm_server(self.hf_model) as llm_url:
-                sys.argv += ["--llm-api-url", llm_url, "--llm-model", self.hf_model]
-                os.environ["OPENAI_API_KEY"] = "fake_key_for_vllm"
-                res = evaluate_main()
-            with open(self.out_eval, "w", encoding="utf-8") as f_eval:
-                json.dump(res, f_eval, indent=4)
-            sys.stdout = sys.__stdout__
+            try:
+                sys.path.append(str(Path(moshified_fdb_v1_v15_evaluate.__file__).parent))
+                with vllm_server(self.hf_model) as llm_url:
+                    sys.argv += ["--llm-api-url", llm_url, "--llm-model", self.hf_model]
+                    os.environ["OPENAI_API_KEY"] = "fake_key_for_vllm"
+                    res = evaluate_main()
+                with open(self.out_eval, "w", encoding="utf-8") as f_eval:
+                    json.dump(res, f_eval, indent=4)
+            finally:
+                sys.stdout = sys.__stdout__  # a raise must not leave stdout on the closed log file
 
 
 class FDBTurnTakingRescore(Job):
@@ -528,7 +541,7 @@ class FDBLatencyHistogram(Job):
     def _parse(self, path: str):
         import re
 
-        pat = re.compile(r"the latency is (None|-?\d+(?:\.\d+)?(?:[eE]-?\d+)?)")
+        pat = re.compile(r"the latency is (None|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)")
         lat: list = []
         n_none = 0
         with open(path, encoding="utf-8") as f:
