@@ -1477,6 +1477,18 @@
    "strided"
   ]
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/test_skip_user_depformer.py": {
+  "env": "module",
+  "timeout": 1200,
+  "mutants": [
+   "skip_agent",
+   "sampled_fill",
+   "no_refusal",
+   "off_changed",
+   "ignore_flag",
+   "nan_agent"
+  ]
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/rollouts/test_merged_rows.py": {
   "env": "module",
   "mutants": [
