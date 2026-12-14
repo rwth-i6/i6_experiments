@@ -588,10 +588,19 @@
   "env": "venv:moshi_family_venv_v1",
   "timeout": 900
  },
- "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_ppx_selfplay_rl.py": {
-  "env": "venv:moshi_family_venv_v1",
-  "timeout": 1800
- },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_ppx_selfplay_rl.py": [
+  {
+   "env": "venv:moshi_family_venv_v1",
+   "timeout": 1800
+  },
+  {
+   "env": "venv:moshi_family_venv_v1",
+   "timeout": 1800,
+   "args": [
+    "--prompt-prefill"
+   ]
+  }
+ ],
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_ppx_usersem_default.py": {
   "env": "setup",
   "graph": true
@@ -1806,9 +1815,17 @@
   "env": "setup",
   "pythonpath": true
  },
- "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/check_ppx_rollout_parity.py": {
-  "env": "module"
- },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/check_ppx_rollout_parity.py": [
+  {
+   "env": "module"
+  },
+  {
+   "env": "module",
+   "args": [
+    "--prompt-prefill"
+   ]
+  }
+ ],
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/knowledge/check_text_sampler.py": {
   "env": "module"
  },
@@ -2189,5 +2206,23 @@
    "no_shift",
    "provided_kept"
   ]
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_rollout_prompt_prefill_real.py": {
+  "env": "venv:moshi_family_venv_v1",
+  "gpu": true,
+  "timeout": 1500,
+  "mutants": [
+   "no_discard",
+   "discard_short",
+   "no_kv"
+  ]
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_rl2_2026_12_14.py": {
+  "env": "setup",
+  "timeout": 600
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_rl2_2026_12_14b.py": {
+  "env": "setup",
+  "timeout": 600
  }
 }

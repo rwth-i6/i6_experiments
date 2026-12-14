@@ -38,9 +38,17 @@ lengths (and different lengths across rows):
      recorded rows and samples, the stored speaker audio (at the step it was produced) and the web stats; the probe
      hears the plain channel. CAN FAIL: the audio stored at the step it was heard.
 
+  9. TWO-LANE PREFILL (2026-12-14). Two players, sampling, prompt prefill vs stepped: random state after the call and
+     every row's live outputs equal. CAN FAIL: each lane flushing its deferred draws right before its own first
+     stepped frame.
+
+``--prompt-prefill`` (2026-12-14, ``FastTrainPerf.rollout_prompt_prefill``): every check with the generator prefilling
+the steps all rows of both sides spend in their prefixes (``ppx_rollout`` "Prompt prefill"); the ``no_force`` mutant is
+then refused (an unforced prompt frame cannot be prefilled).
+
 moshi_family venv, CPU, ~1 min:
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_ppx_selfplay_rl.py'
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_ppx_selfplay_rl.py [--prompt-prefill]'
 """
 
 import ast
@@ -61,6 +69,7 @@ from moshi_family.personaplex import selfplay as sp
 from moshi_family.personaplex.components import encode_system_prompt
 from moshi_family.personaplex.models import loaders
 from moshi_family.personaplex.models.lm import LMGen, LMModel
+from moshi_family.rl.rollouts import ppx_rollout as pr
 from moshi_family.rl.rollouts import ppx_selfplay as ps
 from moshi_family.rl.rollouts import selfplay_rollouts as spr
 from moshi_family.rl.rollouts.ppx_policy import TARGET_ROW
@@ -85,6 +94,8 @@ KW.update(
 I6 = os.path.join(os.getcwd(), "recipe", "i6_experiments", "users", "dorian_koch", "speech_llm")
 FD = os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex")
 FAIL: list = []
+#: ``--prompt-prefill``: every generator here prefills its prompt steps (module docstring)
+PREFILL = "--prompt-prefill" in sys.argv
 
 
 def check(name, ok, detail=""):
@@ -164,6 +175,13 @@ def scenario_pairs():
     return out
 
 
+def selfplay_gen(*a, prefill: bool | None = None, **k) -> ps.PpxSelfPlayGenerator:
+    """A ``PpxSelfPlayGenerator``; ``prefill`` (default: ``--prompt-prefill``) sets its prompt prefill."""
+    gen = ps.PpxSelfPlayGenerator(*a, **k)
+    gen.prompt_prefill = PREFILL if prefill is None else prefill
+    return gen
+
+
 def quiet():
     return contextlib.redirect_stdout(open(os.devnull, "w"))
 
@@ -187,7 +205,7 @@ def reference(models_ab, convs, n_frames):
 
 def gen_outputs(players, segs, mutant=None):
     G, C = 2, 6
-    gen = ps.PpxSelfPlayGenerator(players, num_samples=G, convs_per_call=C, conversation_s=CONV_S)
+    gen = selfplay_gen(players, num_samples=G, convs_per_call=C, conversation_s=CONV_S)
     pairs = gen._pairs(segs)
     convs = [{"prompts": a.meta["prompts"], "voices": a.meta["voices"]} for a, _ in pairs for _ in range(G)]
     saved = sp._force_rows
@@ -243,8 +261,14 @@ def check_parity():
         check(f"reference parity ({label}): audio", a)
         check(f"reference parity ({label}): text (shifted by max_delay)", t)
     for mutant in ("no_force", "self_hear"):
-        a, t = parity(shared, "shared", mutant)
-        check(f"reference parity can fail: mutant {mutant}", not (a and t), f"(audio {a}, text {t})")
+        try:
+            a, t = parity(shared, "shared", mutant)
+            got = f"(audio {a}, text {t})"
+        except RuntimeError as e:  # prompt prefill: an unforced prompt frame is refused
+            if not PREFILL:
+                raise
+            a, t, got = False, False, f"({type(e).__name__}: {e})"
+        check(f"reference parity can fail: mutant {mutant}", not (a and t), got)
 
 
 # ---- 2. log-prob parity --------------------------------------------------------------------------------------------
@@ -258,7 +282,7 @@ def check_logprob():
     segs = scenario_pairs()
     torch.manual_seed(11)
     with quiet():
-        gen = ps.PpxSelfPlayGenerator(
+        gen = selfplay_gen(
             [make_model(sampling=True)], num_samples=2, convs_per_call=6, conversation_s=CONV_S
         )
         import moshi_family.rl.rollouts.ppx_selfplay as mod
@@ -325,7 +349,7 @@ def check_routing():
     results = {}
     for mutant in (None, "route_all_to_a"):
         with quiet():
-            gen = ps.PpxSelfPlayGenerator([pa, pb], num_samples=2, convs_per_call=2, conversation_s=CONV_S)
+            gen = selfplay_gen([pa, pb], num_samples=2, convs_per_call=2, conversation_s=CONV_S)
             if mutant:
                 gen.side_player = {0: (0, 0), 1: (0, 0)}
             batches = list(gen.iter_generate(scenario_pairs()[:2]))
@@ -649,7 +673,7 @@ def check_early_stop():
     def run(stop_s, all_silent, stops_fn=None, segs=segs, min_s=0.0):
         torch.manual_seed(3)
         with quiet():
-            gen = ps.PpxSelfPlayGenerator(
+            gen = selfplay_gen(
                 [make_model(sampling=True)], num_samples=2, convs_per_call=6, conversation_s=slot, stop_silent_s=stop_s,
                 stop_min_s=min_s,
             )  # fmt: skip
@@ -808,7 +832,7 @@ def check_web():
     def run(partner, mask_enabled=True, drop_codes=False):
         torch.manual_seed(5)
         with quiet():
-            gen = ps.PpxSelfPlayGenerator([make_model(sampling=True)], num_samples=2, convs_per_call=6,
+            gen = selfplay_gen([make_model(sampling=True)], num_samples=2, convs_per_call=6,
                                           conversation_s=CONV_S, partner=partner)  # fmt: skip
         if drop_codes:
             gen.web_codes = None
@@ -822,6 +846,13 @@ def check_web():
             return _orig(heard)
 
         p.lm_gen.step = step
+        deferred = p.lm_gen.step_forced_deferred
+
+        def step_deferred(*a, _orig=deferred):  # prompt prefill: a prompt step hears its prefix's frame (not read)
+            fed.append(None)
+            return _orig(*a)
+
+        p.lm_gen.step_forced_deferred = step_deferred
         convs = [
             {"prompts": a.meta["prompts"], "voices": a.meta["voices"]} for a, _ in gen._pairs(segs) for _ in range(2)
         ]
@@ -872,7 +903,7 @@ def check_overlap():
         m = make_model(sampling=True)
         m.mimi = RoundMimi()
         with quiet():
-            gen = ps.PpxSelfPlayGenerator(
+            gen = selfplay_gen(
                 [m],
                 num_samples=2,
                 convs_per_call=6,
@@ -950,7 +981,46 @@ def check_overlap():
     check("overlap can fail: mutant audio stored at the step it was heard", not bad)
 
 
+# ---- 9. prompt prefill, two players, sampling ---------------------------------------------------------------------
+def check_two_lane_prefill():
+    """Two players (two_lora: one ``LMGen`` lane each), sampling: with the prompt prefill the random state after the
+    call and every row's live outputs (samples from its prompt end, audio from its start) equal the stepped run's.
+    CAN FAIL: each lane's deferred draws flushed right before ITS first stepped frame (lane A samples before lane B's
+    prompt draws are taken)."""
+    segs = scenario_pairs()
+
+    def run(prefill):
+        torch.manual_seed(5)
+        with quiet():
+            gen = selfplay_gen([make_model(sampling=True), make_model(sampling=True)], num_samples=2, convs_per_call=6,
+                               conversation_s=CONV_S, prefill=prefill)  # fmt: skip
+        pairs = gen._pairs(segs)
+        convs = [{"prompts": a.meta["prompts"], "voices": a.meta["voices"]} for a, _ in pairs for _ in range(2)]
+        torch.manual_seed(6)
+        o = gen._run(convs, round(CONV_S * FR))
+        return o, torch.get_rng_state()
+
+    def same():
+        (a, ra), (b, rb) = run(False), run(True)
+        live = True
+        for s in (0, 1):
+            for c in range(a["audio"][s].shape[0]):
+                st, e, L = int(a["start"][c]), int(a["end"][c]), int(a["lens"][s][c])
+                live &= torch.equal(a["sampled"][s][c, L:], b["sampled"][s][c, L:])
+                live &= torch.equal(a["audio"][s][c, :, st:e], b["audio"][s][c, :, st:e])
+        return bool(live), torch.equal(ra, rb)
+
+    live, rng = same()
+    check("prompt prefill, two players, sampling: live outputs == stepped", live)
+    check("prompt prefill, two players, sampling: random state after the call == stepped", rng)
+    with source_mutant(pr, "run_frames", "if t == n_pre:  # every lane", "if False:  # every lane"):
+        live, rng = same()
+    check("two-lane prefill can fail: mutant per-lane flush", not (live and rng), f"(live {live}, rng {rng})")
+
+
 def main():
+    if PREFILL:
+        print("[prompt prefill] every generator prefills its prompt steps", flush=True)
     check_parity()
     gen, batches = check_logprob()
     check_routing()
@@ -959,6 +1029,7 @@ def main():
     check_early_stop()
     check_web()
     check_overlap()
+    check_two_lane_prefill()
     if FAIL:
         print("\nFAILED:\n  " + "\n  ".join(FAIL))
         sys.exit(1)
