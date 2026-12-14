@@ -58,6 +58,7 @@ class Rec:
 
 for name in (
     "step_system_prompts",
+    "_prefills",
     "_step_voice_prompt",
     "_step_voice_prompt_core",
     "_step_voice_prompt_frame",
@@ -73,6 +74,7 @@ for name in (
 rec = Rec()
 rec.lm_model = types.SimpleNamespace(device="cpu")
 rec.zero_text_code = 3
+rec.prompt_cache = None  # stepped, the default
 rec.audio_silence_frame_cnt = SIL
 rec.text_prompt_tokens = text_ids
 rec.voice_prompt = "x.wav"

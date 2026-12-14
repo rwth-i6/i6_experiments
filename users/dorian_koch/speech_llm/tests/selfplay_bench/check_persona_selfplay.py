@@ -60,6 +60,7 @@ def rec_lmgen():
 
     for name in (
         "step_system_prompts",
+        "_prefills",
         "_step_voice_prompt",
         "_step_voice_prompt_core",
         "_step_voice_prompt_frame",
@@ -74,6 +75,7 @@ def rec_lmgen():
     r = Rec()
     r.lm_model = types.SimpleNamespace(device="cpu")
     r.zero_text_code = 3
+    r.prompt_cache = None  # stepped, the default
     r.audio_silence_frame_cnt = SIL
     r.save_voice_prompt_embeddings = False
     r.frames = []
