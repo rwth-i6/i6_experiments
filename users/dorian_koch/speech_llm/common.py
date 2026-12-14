@@ -320,6 +320,12 @@ def vllm_python(hf_model: str | None = None) -> str:
     raise RuntimeError(f"vLLM image {_VLLM_VENV_JOB} not built under any of {roots}")
 
 
+def _hf_model_cached(hf_model: str) -> bool:
+    """True when ``hf_model`` (a hub id) has a snapshot in the shared HF cache; False for a local path."""
+    snapshots = os.path.join(HF_CACHE_DIR.get(), "models--" + hf_model.replace("/", "--"), "snapshots")
+    return os.path.isdir(snapshots) and bool(os.listdir(snapshots))
+
+
 @contextmanager
 def vllm_server(
     hf_model: str,
@@ -351,6 +357,10 @@ def vllm_server(
         or f"/tmp/tiktoken-rs-cache-{getpass.getuser()}"
     }
     os.makedirs(server_env["TIKTOKEN_RS_CACHE_DIR"], exist_ok=True)
+    # A model already in the shared cache loads offline: online, every vLLM start lists the repo on the hub, and ~20
+    # judges starting together hit HF's 1000-requests-per-5-min limit (429; two LLMGrading jobs died, 2026-12-14).
+    if _hf_model_cached(hf_model):
+        server_env["HF_HUB_OFFLINE"] = os.environ.get("HF_HUB_OFFLINE", "1")
     # Tensor-parallel over every GPU the job was handed. On a 1-GPU allocation this is
     # exactly the old command; on a 4-GPU one the weights are split 4 ways, which is both faster
     # and what makes the big judges fit a 80 GB card WITHOUT the max_model_len workaround (kept as
