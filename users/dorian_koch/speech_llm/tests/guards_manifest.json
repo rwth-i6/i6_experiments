@@ -2170,6 +2170,7 @@
   "mutants": [
    "angle_f32",
    "no_shift",
+   "per_row_unpinned",
    "prompt_no_sine",
    "provided_kept",
    "ring_evicts_prefix",

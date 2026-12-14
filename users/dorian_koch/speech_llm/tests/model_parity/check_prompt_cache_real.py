@@ -42,7 +42,6 @@ from moshi_family.personaplex.models import lm as ppx_lm  # noqa: E402
 
 assert torch.cuda.is_available(), "check_prompt_cache_real needs a GPU"
 CTX, PIN_MAX, SHORT = 2048, 512, 300
-ROLE2 = "You are a helpful assistant. Keep your answers short."
 MUTANTS = {
     "no_shift": (
         tr.PinnedRingKVCache,
@@ -145,7 +144,7 @@ def check_prefill(adapter, pcm) -> np.ndarray:
             worst = max(worst, ((x.float() - y.float()).abs().max() / x.float().abs().max()).item())
     # bf16: one rounding is 2^-8 relative; a batched GEMM rounds differently from per-frame ones in every layer
     assert worst < 0.05, f"prefill KV != stepped KV: rel max {worst:.3f}"
-    n = model.lm_gen.system_prompt_frames
+    (n,) = model.lm_gen.system_prompt_frames
     ts, tp = statistics.median(times["stepped"]), statistics.median(times["prefill"])
     print(f"[a] {n} prompt frames: KV rel max err {worst:.2e}, offsets + token buffers equal")
     print(
@@ -172,7 +171,7 @@ def check_pinning(adapter, pcm, ref_ids, ref_audio) -> None:
     t0 = time.perf_counter()
     _, ids, audio = session(adapter, cache, pcm[:SHORT])
     t_pin = time.perf_counter() - t0
-    n = model.lm_gen.system_prompt_frames
+    (n,) = model.lm_gen.system_prompt_frames
     assert np.array_equal(ids, ref_ids) and np.array_equal(audio, ref_audio), (
         f"pinned != plain ring inside the context: text {(ids == ref_ids).mean():.1%} equal"
     )
@@ -216,8 +215,8 @@ def check_pinning(adapter, pcm, ref_ids, ref_audio) -> None:
         f"ms/frame); every layer's prefix keys == post-pin keys rotated (rel max {worst:.1e} <= one bf16 rounding)"
     )
 
-    session(adapter, cache, pcm[:5], role=ROLE2)
-    n2 = model.lm_gen.system_prompt_frames
+    session(adapter, cache, pcm[:5], role="You are a helpful assistant. Keep your answers short.")
+    (n2,) = model.lm_gen.system_prompt_frames
     pinned = {int(m._streaming_state.kv_cache.pinned_n[0]) for m in attentions(model)}
     assert n2 != n and pinned == {n2}, (n, n2, pinned)
     print(f"[b] second session, another role: re-pinned {n2} frames (was {n})")

@@ -16,6 +16,8 @@ step or an evicted prefix still gives fluent audio; only a direct comparison can
       the same greedy tokens for 40 frames.
   [5] PersonaPlex ``LMGen`` pinned vs not, greedy: a conversation inside the context gives the same tokens; one
       past it runs, and each layer's prefix keys == the snapshot rotated by the shift.
+  [6] per-lane roles (``engine.step_system_prompts_per_row``, B = 2): each lane pins its own prompt; 2 contexts
+      long, each lane's tokens == a B=1 pinned run with its role.
   --mutant NAME (``MUTANTS``): a one-line change of the live code; the guard must FAIL (exit 1).
 
 moshi_family venv, CPU, ~1 min:
@@ -43,6 +45,7 @@ from moshi_family.modules import transformer as tr  # noqa: E402
 from moshi_family.personaplex.models import loaders  # noqa: E402
 from moshi_family.personaplex.models import lm as ppx_lm  # noqa: E402
 import moshi_family.personaplex.selfplay as sp  # noqa: E402
+from moshi_family.personaplex import engine  # noqa: E402
 from _guardlib import source_mutant  # noqa: E402
 
 torch.set_default_dtype(torch.float64)
@@ -77,6 +80,12 @@ MUTANTS = {
         ppx_lm.LMGen,
         "_advance_forced_frame",
         "state.provided[:, :, model_input_position] = False",
+        "pass",
+    ),
+    "per_row_unpinned": (
+        engine,
+        "step_system_prompts_per_row",
+        "lm_gen._finish_system_prompts(prompt_cache.kv_frames(lm_model))",
         "pass",
     ),
     "prompt_no_sine": (
@@ -188,7 +197,7 @@ def check_pinned_semantics() -> None:
     worst, worst_k = 0.0, 0.0
     with torch.no_grad(), m.streaming(B):
         m(xs[:, :n])  # the prefix in one call, like a prefill
-        pc.pin(m, n)  # a bare transformer is its own (only) temporal stack
+        pc.pin(m, [n] * B)  # a bare transformer is its own (only) temporal stack
         for t in range(steps):
             E = n + t + 1
             y = m(xs[:, E - 1 : E])
@@ -360,7 +369,7 @@ def check_pinned_lmgen() -> None:
         _, a = run(make_gen(1, None), 1, 60, "codes")
         pinned = make_gen(1, pc.PromptCache(pin=True, max_pinned_frames=40))
         b_snap, b = run(pinned, 1, 60, "codes")
-        n = pinned.system_prompt_frames
+        (n,) = pinned.system_prompt_frames
         assert 0 < n <= 40 and n == b_snap["offset_cpu"] - 1, (n, b_snap["offset_cpu"])
         assert torch.equal(a, b), "pinned != unpinned inside the context"
         print(f"[5] pinned ({n} prompt frames) == unpinned inside context {ctx}: 60 greedy frames equal")
@@ -393,6 +402,35 @@ def check_pinned_lmgen() -> None:
         )
 
 
+def check_per_row_pinned() -> None:
+    """Per-lane roles (``engine.step_system_prompts_per_row``): each lane pins its own prompt and, past the context,
+    gives the tokens of a B=1 pinned run with that role."""
+    ctx, roles, T = KW["context"], [TEXT, TEXT[:3]], 2 * KW["context"] + 9
+    cache = pc.PromptCache(pin=True, max_pinned_frames=40)
+    g = torch.Generator().manual_seed(7)
+    user = torch.randint(0, 2048, (2, 8, T), generator=g)
+
+    def steps(gen, u):
+        out = [gen.step(u[:, :, t : t + 1]) for t in range(T)]
+        return torch.stack([o[:, :, 0] for o in out if o is not None], -1)
+
+    with torch.no_grad():
+        gen = make_gen(2, cache)
+        gen.reset_streaming()
+        sp.set_voice_codes(gen, VOICE)
+        engine.step_system_prompts_per_row(gen, None, roles, 2)
+        frames = gen.system_prompt_frames
+        assert frames[0] - frames[1] == len(roles[0]) - len(roles[1]) > 0, frames
+        lanes = steps(gen, user)
+        for b, role in enumerate(roles):
+            one = make_gen(1, cache)
+            one.reset_streaming()
+            sp.prime_from_codes(one, None, VOICE, role)
+            assert one.system_prompt_frames == [frames[b]], (one.system_prompt_frames, frames)
+            assert torch.equal(steps(one, user[b : b + 1])[0], lanes[b]), f"lane {b} != its B=1 pinned run"
+    print(f"[6] per-lane roles: lanes pin {frames} frames; {T} frames (past context {ctx}) == each lane's B=1 run")
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--mutant", choices=sorted(MUTANTS))
@@ -406,6 +444,7 @@ def main() -> None:
         check_pinned_semantics()
         check_prefill()
         check_pinned_lmgen()
+        check_per_row_pinned()
     print("PASS")
 
 
