@@ -311,7 +311,7 @@ def check_policy(mutant: str | None) -> None:
         raise _Stop
 
     data = {t: (tk.Path(f"/dev/null/{t}"),) for t in INSTRUCTIONS}
-    train = types.SimpleNamespace(replace=lambda **_: None, lr=1e-5)
+    train = types.SimpleNamespace(replace=lambda **_: None, lr=1e-5, kl_beta=0.04)  # the card reads both
     prompts, cards = {}, {}
     with patched(tr, "RLFinetuneV2", capture), patched(tr, "iwslt_if_train", lambda *a, **k: None):
         for pol in (OLD, P.RL2_POLICY_LATEST):

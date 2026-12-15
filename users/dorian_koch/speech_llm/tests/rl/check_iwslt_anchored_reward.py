@@ -24,9 +24,9 @@ source audio's (no span).
      (so a recomputed row would pass the rule), seeks to draw 6 and draws on: the same rows as the first run, and the
      judge is not asked about a cached row; mutant ``no_cache`` (the cache is not read back).
   6. POLICY. ``track_rl_iwslt.register_iwslt_if_rl`` at MT v8's policy (the finished Haru arm) builds the mean
-     reward, no anchors, nothing new hashed (its hash unchanged: ``steward.py diff`` 0/0/0); at the latest policy
-     the S2TT task is anchored with the anchored reward; ``RLFinetuneV2``'s ``check_iwslt_anchors`` refuses an
-     unanchored S2TT task at the latest policy only; the anchored arm's judge takes 0.75 (ASR + TTS reserve) of
+     reward, no anchors, nothing new hashed (its hash unchanged: ``steward.py diff`` 0/0/0); at the last anchored
+     policy (12-14b) the S2TT task is anchored with the anchored reward; ``RLFinetuneV2``'s ``check_iwslt_anchors``
+     refuses an unanchored S2TT task at that policy only; the anchored arm's judge takes 0.75 (ASR + TTS reserve) of
      the ASR card (the TTS ran a 15 s-clip smoke out of memory at 0.85), the old arm's 0.85. Mutants
      ``old_policy_anchored``, ``no_check``, ``no_tts_share``.
 
@@ -59,6 +59,9 @@ from _guardlib import patched, raises, source_mutant  # noqa: E402
 FAILS: list[str] = []
 #: MT v8's policy: the finished Haru IWSLT arm's (``track_rl_v2``: ``register_iwslt_if_arms(r8["policy"], ...)``)
 OLD = "rl2-2026-11-06"
+#: the last epoch with the anchored S2TT reward (``RL2_POLICY_2026_12_15`` gates it instead:
+#: ``check_iwslt_s2tt_lang_gate.py``)
+ANCHORED = "rl2-2026-12-14b"
 #: (English source, reference, Seamless's German of the English audio, Seamless's transcript of the reference TTS)
 ROWS = [
     ("The museum is closed on Mondays.", "Das Museum ist montags geschlossen.", "Das Museum hat montags zu.", None),
@@ -286,7 +289,6 @@ def check_policy(mutant: str | None) -> None:
     from sisyphus import tk
     from speech_llm.full_duplex.rl_spec import job as J
     from speech_llm.full_duplex.rl_spec import placement as placement_lib
-    from speech_llm.full_duplex.rl_spec import policy as P
     from speech_llm.full_duplex.rl_spec.iwslt import iwslt_if_tasks
     from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl import track_rl_iwslt as tr
 
@@ -300,13 +302,14 @@ def check_policy(mutant: str | None) -> None:
         raise _Stop
 
     data = {t: (tk.Path(f"/dev/null/{t}"),) for t in ("asr", "s2tt", "sqa", "qe")}
-    train = types.SimpleNamespace(replace=lambda **_: None, lr=1e-5)
+    train = types.SimpleNamespace(replace=lambda **_: None, lr=1e-5, kl_beta=0.04)  # the card reads both
     gate = mutant_if(mutant == "old_policy_anchored", tr, "iwslt_s2tt_anchored",
-                     "return _known(policy) >= RL2_POLICY_2026_12_07", "return True")  # fmt: skip
+                     "return RL2_POLICY_2026_12_07 <= _known(policy) < RL2_POLICY_2026_12_15",
+                     "return True")  # fmt: skip
     built, judge_mem = {}, {}
     share = mutant_if(mutant == "no_tts_share", placement_lib, "plan", '"tts": int(tts),', '"tts": 0,')
     with patched(tr, "RLFinetuneV2", capture), patched(tr, "iwslt_if_train", lambda *a, **k: None), gate, share:
-        for pol in (OLD, P.RL2_POLICY_LATEST):
+        for pol in (OLD, ANCHORED):
             with contextlib.suppress(_Stop):
                 tr.register_iwslt_if_rl("haru", None, pol=pol, train=train, name="guard", data=data)
             (s2tt,) = [t for t in got["tasks"] if t.source.task == "s2tt"]
@@ -315,29 +318,29 @@ def check_policy(mutant: str | None) -> None:
             judges = [j for t in got["tasks"] for j in placement_lib.judges_of(t)]
             slot = placement_lib.plan(judges, True, tts=J.uses_anchor_tts(got["tasks"])).judges[0]
             judge_mem[pol] = slot.gpu_memory_utilization
-    old, new = built[OLD], built[P.RL2_POLICY_LATEST]
+    old, new = built[OLD], built[ANCHORED]
     hashed = set(old.source.hash_dict()) | set(old.reward.terms[0].term.hash_dict())
     check(not old.source.anchored and old.reward.terms[0].term.fuse == "mean" and not hashed & {"anchored", "fuse"},
           "6 policy: MT v8's policy (the finished arm) keeps the mean reward, nothing new hashed")  # fmt: skip
     check(new.source.anchored and new.reward.terms[0].term.fuse == "anchored_min",
-          "6 policy: the latest policy draws anchored with the anchored reward")  # fmt: skip
+          "6 policy: the last anchored policy draws anchored with the anchored reward")  # fmt: skip
     ins = {"asr": {"en": ("a",)}, "sqa": {"en": ("a",)}, "s2tt": {f"{x}:en": ("a",) for x in ("de", "it", "zh")},
            "qe": {f"{x}:en": ("{a} {b}",) for x in ("de", "it", "zh")}}  # fmt: skip
     plain = iwslt_if_tasks({t: ("/dev/null/x",) for t in data}, ins, policy=OLD)  # unanchored S2TT
-    gate_src = "    if policy < RL2_POLICY_2026_12_07:\n        return\n"
+    gate_src = "    anchored, gated = iwslt_s2tt_anchored(policy), iwslt_s2tt_lang_gated(policy)\n"
     refused = {}
     with mutant_if(mutant == "no_check", J, "check_iwslt_anchors", gate_src, "    return\n"):
-        for pol in (OLD, P.RL2_POLICY_LATEST):
+        for pol in (OLD, ANCHORED):
             try:
                 J.check_iwslt_anchors(pol, plain)
                 refused[pol] = False
             except ValueError:
                 refused[pol] = True
-    check(refused == {OLD: False, P.RL2_POLICY_LATEST: True},
-          f"6 policy: an unanchored S2TT task is refused at the latest policy only ({refused})")  # fmt: skip
-    want = {OLD: 0.85, P.RL2_POLICY_LATEST: 0.75}  # on the smallest card: V1's share, the anchored smoke's fix
+    check(refused == {OLD: False, ANCHORED: True},
+          f"6 policy: an unanchored S2TT task is refused at the anchored policy only ({refused})")  # fmt: skip
+    want = {OLD: 0.85, ANCHORED: 0.75}  # on the smallest card: V1's share, the anchored smoke's fix
     check(judge_mem == want,
-          f"6 placement: the judge beside the ASR leaves room for the anchors' TTS at the latest policy only "
+          f"6 placement: the judge beside the ASR leaves room for the anchors' TTS at the anchored policy only "
           f"({judge_mem})")  # fmt: skip
 
 

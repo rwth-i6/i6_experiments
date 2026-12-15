@@ -2266,5 +2266,17 @@
    "capped_dropped",
    "asked_len"
   ]
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_iwslt_s2tt_lang_gate.py": {
+  "env": "setup",
+  "timeout": 300,
+  "mutants": [
+   "any_elision",
+   "fixed_accum",
+   "no_check",
+   "no_gate",
+   "no_gate_policy",
+   "tie_passes"
+  ]
  }
 }
