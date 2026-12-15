@@ -1335,7 +1335,8 @@
    "train_screen_rows",
    "continue_ahead",
    "pass_after_screen"
-  ]
+  ],
+  "timeout": 1800
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/check_rl_trainer_review.py": {
   "env": "module"
@@ -2277,6 +2278,17 @@
    "no_gate",
    "no_gate_policy",
    "tie_passes"
+  ]
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/test_role_runtime.py": {
+  "env": "module",
+  "mutants": [
+   "swap_items",
+   "dropped_draw",
+   "no_role_keys",
+   "future_in_message",
+   "no_lag_check",
+   "keep_future"
   ]
  }
 }
