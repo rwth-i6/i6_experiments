@@ -2253,5 +2253,18 @@
    "overlap_ok",
    "pool_single_only"
   ]
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/rollouts/test_episode_count.py": {
+  "env": "module",
+  "mutants": [
+   "fixed_count",
+   "seek_fixed",
+   "count_by_call",
+   "ragged_old",
+   "pad_share_end",
+   "probe_k",
+   "capped_dropped",
+   "asked_len"
+  ]
  }
 }
