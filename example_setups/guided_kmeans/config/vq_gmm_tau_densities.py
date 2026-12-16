@@ -70,6 +70,27 @@ search - RASR forward-backward on CPU workers, nothing on a GPU:
 A per-label diagonal (``covariance="diagonal"``) is implemented but not run:
 offline it recovers 7 of the 62 nats a full per-label covariance does.
 
+**Equal-volume arms (added 2026-10-30).** Free per-label covariances degrade
+(scale 1.0: 17.3 -> 51.0 PER over 20 epochs, likelihood rising throughout) by
+growing a catch-all label. EH's log det climbs +0.08 -> +0.42 nats per dimension
+over the pool, and what the model calls EH ends up 24% EH, 24% IH, 18% AH, 6% AE:
+a wide density outscores narrow ones on atypical segments, and taking them
+widens it further. Re-estimated from the true EH segments the same covariance is
+*tighter* than the pool (-0.15). The scoring was checked against an independent
+float64 Cholesky implementation on these trained models (costs to 0.0035 nats,
+same argmax everywhere; a doubled covariance pays D/2 log 2 more), so this is
+the update doing what EM does with a free volume, not arithmetic.
+
+Supervised - oracle labels, frozen k512, two EM iterations, AM-only accuracy on
+40k held-out segments - free volumes do not help either: tied 0.865, per-label
+0.872, per-label with *equal volume* 0.909, MLLT 0.598. So the gain of per-label
+covariances is in their shape, and ``cov-label-ev`` keeps the shape and ties the
+volume (``equal_volume``: each label's covariance rescaled to the common
+constrained-ML volume - Celeux & Govaert's equal-volume mixture). It trains at
+0.1, where the supervised contrast puts it (median gap 27.0 against tied 3.2),
+and at 1.0 as EM proper; ``cov-label-ev+means`` adds the means, as tied + means
+is the best arm so far (9.1).
+
 **The first covariance runs (2026-10-23..26) are void.** The model handed the
 recognizers a column-major score matrix, which librasr reads row-major, so every
 search - training and decoding - saw the scores scrambled across segments and
@@ -91,8 +112,8 @@ expense of the other condition, rather than giving up on the acoustics.
 decodes - is submitted ``--nice=1600``, above the full age weight, so anything
 else pending goes first however long these have waited. Nice only orders
 *pending* jobs, though, and ``cpu_modern`` caps one user at 1,100 CPUs, so the
-footprint is capped too: 8 new arms x ``NUM_CHUNKS`` x 10 CPUs = 640 CPUs at
-most, leaving 460 of the cap to the running configs' decodes.
+footprint is capped too: ``NUM_CHUNKS`` x 10 CPUs = 80 per arm. The first
+eight arms have finished, so the three equal-volume arms hold at most 240.
 
 Only finished jobs of other configs are built: ``vq_gmm_tau`` finished both its
 tau=4 arms (60 epochs each) and nothing drives them.
@@ -137,6 +158,7 @@ from i6_experiments.example_setups.guided_kmeans.setup.latex_report import (
     LatexTableReport,
     TextTableReport,
     clustering_statistics_per_epoch,
+    model_statistic,
     param,
     statistic,
 )
@@ -180,6 +202,11 @@ COV_ARMS = {
     "cov-label+means": dict(covariance="full", covariance_relevance=COV_RELEVANCE,
                             update_means=True),
     "cov-mllt": dict(covariance="semi_tied", covariance_relevance=COV_RELEVANCE),
+    # Per-label shape, one common volume - see the module docstring.
+    "cov-label-ev": dict(covariance="full", covariance_relevance=COV_RELEVANCE,
+                         equal_volume=True),
+    "cov-label-ev+means": dict(covariance="full", covariance_relevance=COV_RELEVANCE,
+                               equal_volume=True, update_means=True),
 }
 #: AM scale each covariance arm trains at: the one that keeps the branch point's
 #: median frame gap (2nd-best minus best label cost). Measured by one M-step
@@ -215,10 +242,29 @@ COV_TRAIN_SCALE = {
     "cov-label": 0.1,
     "cov-label+means": 0.1,
     "cov-mllt": 0.7,
+    # Not measured from the branch point like the rows above, but supervised: the
+    # equal-volume model's median gap was 8.4x the tied one's (27.0 against 3.2).
+    "cov-label-ev": 0.1,
+    "cov-label-ev+means": 0.1,
 }
 #: Arms trained a second time at AM scale 1.0, unbalanced: EM proper, with the
 #: search's posterior the model's own. Decoded over both scales' sweeps.
-COV_EM_ARMS = ["cov-label"]
+COV_EM_ARMS = ["cov-label", "cov-label-ev"]
+
+#: The presentation table (``tex/presentation_{version}.tex``): continuing the
+#: converged weights-only model. ``(arm, training AM scale)`` -> ``(means,
+#: covariance)`` as the table words them, in table order: means alone, a tied
+#: covariance with and without means, and a covariance per label at both its scales.
+#: The other arms (per label + means, equal volume, MLLT) stay in the full table.
+PRESENTATION_ARMS = {
+    ("means", 1.0): ("trained", f"fixed ${TAU:g}\\hat\\Sigma$"),
+    ("cov-tied", 1.0): ("fixed", "tied"),
+    ("cov-tied+means", 1.0): ("trained", "tied"),
+    ("cov-label", 1.0): ("fixed", "per label"),
+    ("cov-label", COV_TRAIN_SCALE["cov-label"]): ("fixed", "per label"),
+}
+#: Epochs after the branch; 0, the starting model, is added in front.
+PRESENTATION_EPOCHS = [1, 2, 5, 10, 20]
 
 DECODE_SCALE_FACTORS = [0.5, 0.7, 1.0, 1.4, 2.0, 3.0]
 #: Epochs decoded at every scale in DECODE_SCALE_FACTORS x the arm's training
@@ -499,6 +545,65 @@ def run():
                        COV_EPOCHS, COV_DECODE_EPOCHS, scale, SCALE_SWEEP_EPOCHS,
                        sweep_bases=[balanced] if scale != balanced else [])
 
+    # --- presentation table: continuing the converged model ------------------------
+    # Built from the report's rows once they are all in: the rows are relabelled and
+    # one is added (the starting model, epoch 0), so this is a table of its own, not a
+    # view. The log-likelihood is the decoded model's, see model_statistic.
+    ll_key = "mean_log_likelihood_per_frame"
+    # The mark in an \rlap, so that marked values stay aligned with the others.
+    ll_fmt, ll_fallback = "${:.1f}$", "${:.1f}\\rlap{{$^{{\\dagger}}$}}$"
+    presentation = LatexTableReport(
+        columns=[param("means", header=("Means",), raw=True, align="l"),
+                 param("cov", header=("Covariance",), raw=True, align="l"),
+                 param("train", header=("AM", "scale"), fmt="{:.1f}"),
+                 "epoch",
+                 Column("train_per", ("PER [\\%]", "train slice"),
+                        lambda row: row.values.get("train_per"), fmt="{:.1f}", block="score"),
+                 Column("ll", ("Log-lik.", "per seg."), lambda row: row.values.get("ll"),
+                        raw=True, block="score")],
+        sort_by=["order"],
+        drop_empty_rows=True,
+        group_rule=r"\hline",
+        row_rules=False,
+        label="tab:gmm-oracle-continued",
+        caption=(
+            f"Continuing the converged weights-only model (epoch {COV_BRANCH_EPOCH} of "
+            f"the weights-only run, epoch 0 here) with more of the Gaussian mixture, "
+            f"oracle segmentation. The weights are re-estimated throughout; the means "
+            f"start at the k-means codebook, the covariance at ${TAU:g}\\hat\\Sigma$ "
+            f"($\\hat\\Sigma$: corpus covariance) and is kept fixed, tied (one for all "
+            f"labels) or per label (smoothed towards the pooled one, $r = "
+            f"{COV_RELEVANCE:g}$). PER on the training data, a fixed 10\\% of the "
+            f"training sequences, segmentation given, decoded at the training AM scale. "
+            f"Log-likelihood per segment of the "
+            f"decoded model, at the training AM scale, so comparable within one AM scale "
+            f"only; $^\\dagger$: the last model, which no E-step measures, so the "
+            f"previous model's."
+        ),
+    )
+    rows = {(row.params["arm"], row.params["from"], row.params["train"], row.epoch): row
+            for row in report.rows}
+    assert gmm.MEANS_FROM_EPOCH == COV_BRANCH_EPOCH, "the means arm must share the branch point"
+    start = rows[("weights (reference)", 0, 1.0, COV_BRANCH_EPOCH)]
+    # The starting model's own E-step is the first one of every branch at AM 1.0.
+    first = rows[("cov-tied", COV_BRANCH_EPOCH, 1.0, PRESENTATION_EPOCHS[0])]
+    presentation.add_row(
+        epoch=0,
+        params={"order": 0, "means": "fixed", "cov": f"fixed ${TAU:g}\\hat\\Sigma$",
+                "train": 1.0},
+        values={"train_per": start.values["train_per"],
+                "ll": model_statistic(first.statistics, ll_key, 0, COV_EPOCHS, ll_fmt)})
+    for order, ((arm, train), (means, cov)) in enumerate(PRESENTATION_ARMS.items(), start=1):
+        last = gmm.MEANS_EPOCHS if arm == "means" else COV_EPOCHS
+        for e in PRESENTATION_EPOCHS:
+            row = rows[(arm, COV_BRANCH_EPOCH, train, e)]
+            presentation.add_row(
+                epoch=e,
+                params={"order": order, "means": means, "cov": cov, "train": train},
+                values={"train_per": row.values["train_per"],
+                        "ll": model_statistic(row.statistics, ll_key, e, last, ll_fmt,
+                                              ll_fallback)})
+
     recog_report = create_report(recog_results)
     tk.register_report(
         f"guided_kmeans/{exp_dir}/recognition/report_{version}.txt",
@@ -521,6 +626,10 @@ def run():
     progress_report.register(
         f"guided_kmeans/{exp_dir}/convergence_{version}.txt",
         required=progress_report, update_frequency=60,
+    )
+    presentation.register(
+        f"guided_kmeans/{exp_dir}/tex/presentation_{version}.tex",
+        required=presentation, register_dependencies=False, update_frequency=60,
     )
 
 

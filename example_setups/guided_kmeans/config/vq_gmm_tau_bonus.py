@@ -82,6 +82,15 @@ A second frame-codebook arm at bonus 0.5 (added 2026-10-14, when the zero-bonus
 frame arm led the segment control by 2.4 PER points at epoch 20 and 0.5 was the
 best bonus) asks whether the two effects add up. It is also the tied arm of
 ``vq_gmm_tau_untied``.
+
+**Decoded with the training topology** (added 2026-10-29). The free-segmentation
+decode has one state per phoneme at loop 0.5 and ts=1: no minimum duration and no
+boundary price, whatever the arm trained with. RASR's linear search now takes
+``num_hmm_states`` (lkleppel's rasr 17d7d9f7), so every decoded epoch is decoded a
+second time with the arm's own S and loop probability at ts=0.35 (``states_values``,
+the ``states_*`` columns). The configs branching from these arms do the same.
+*Since 2026-11-09* at AM 1.0 and at each arm's last decoded epoch only
+(``STATES_DECODE_AM``).
 """
 
 import math
@@ -324,6 +333,123 @@ def _recog_config(lm_scale, loop_prob, transition_scale, use_fb):
     )
 
 
+def free_seg_dataset():
+    """The free-segmentation decodes' data: cv frames with the alignment's silence
+    removed, not pooled, a fixed seeded ``FREE_SEG_FRACTION`` of cv."""
+    cv_frames = SegmentedFeaturesFromAlignmentJob(
+        features_hdf=input_data["cv"]["features"],
+        alignment=GMM_ALIGNMENT_CV,
+        exclude_labels=(0,),
+        pooling="none",
+    ).out_features
+    free_seg_segments = ShuffleAndSplitSegmentsJob(
+        silence_free_cv_features().out_segments,
+        split={"decode": FREE_SEG_FRACTION, "rest": 1.0 - FREE_SEG_FRACTION},
+    ).out_segments["decode"]
+    return DatasetConfig(
+        audio_hdf_path=cv_frames,
+        sampling_method=SegmentFile(free_seg_segments),
+        precomputed=True,
+    )
+
+
+def states_recog_config(num_states, loop_prob, tied=True, forbid_blank=True,
+                        blank_scores=None, lm_path=None):
+    """The free-segmentation decode with a training topology: ``num_states``
+    left-to-right states per phoneme, each looping with ``loop_prob`` at
+    ``TRANSITION_SCALE``, so the decode charges the minimum duration and the
+    boundary bonus the run trained with.
+
+    :param tied: False for a table with one row per state (``vq_gmm_tau_untied``)
+    :param forbid_blank: ``<SIL>`` off. RASR's blank keeps a single state where the
+        op gives it S, so a one-frame ``<SIL>`` would get around the minimum
+        duration - and the silence-free cv frames have no silence to find.
+    :param blank_scores: raw RASR scores for ``<SIL>`` (``create_recog_rasr_config``'s
+        ``transition_score_overrides``) that give it the run's own silence topology on
+        cv with silence kept (``vq_gmm_tau_silence.simulated_silence_scores``). Needs
+        ``forbid_blank=False``.
+    :param lm_path: an ARPA LM in place of ``phonetic_lm_dict[LM_ORDER]`` (e.g. the
+        re-silenced ``vq_gmm_tau_silence_lm.vad_silence_lm``); None keeps every hash.
+    """
+    if blank_scores is not None and forbid_blank:
+        raise ValueError("blank_scores score <SIL>, which forbid_blank switches off")
+    return create_recog_rasr_config(
+        lm_scale=MATCHED_DECODE_LM,
+        emission_scale=1.0,
+        transition_scale=TRANSITION_SCALE,
+        loop_probability=loop_prob,
+        silence_loop_probability=loop_prob,
+        lm_order=LM_ORDER,
+        use_eow_phonemes=False,
+        max_beam_size=BEAM_SIZE,
+        forbid_blank=forbid_blank,
+        num_hmm_states=num_states,
+        tie_hmm_states=tied,
+        transition_score_overrides=blank_scores,
+        lm_path=lm_path,
+    )
+
+
+#: The training-topology decode's AM scale. Decided for the 2026-11 group meeting:
+#: decode with the training parameters, but at AM 1.0, the best point of
+#: ``vq_gmm_tau_states_sweep`` (the bonus-0.5 arm's epoch 200: 12.6% against 15.5% at
+#: the training scale 0.35). The configs decode it at each run's last decode point
+#: only, as the number a run is read by; vq_gmm_tau_silence's from-scratch VAD arms,
+#: which never left the plateau, at every one.
+STATES_DECODE_AM = 1.0
+
+
+def states_decode(name, centroids, model_dir, dataset, num_states, loop_prob, tied=True,
+                  forbid_blank=True, am_scale=STATES_DECODE_AM, blank_scores=None,
+                  lm_path=None):
+    """``model_dir`` decoded on ``dataset`` (``free_seg_dataset()``) with
+    :func:`states_recog_config`. ``name`` is the run and epoch; the topology is
+    appended."""
+    dc = DecodeConfig(
+        centroids=centroids,
+        model_dir=model_dir,
+        recog_rasr_config=states_recog_config(num_states, loop_prob, tied, forbid_blank,
+                                              blank_scores, lm_path),
+        distance_scale=am_scale,
+        num_workers=DECODE_WORKERS,
+    )
+    decode_name = (f"{name}_states-{num_states}{'' if tied else '-untied'}"
+                   f"_loop-{round(loop_prob, 4)}_ts-{TRANSITION_SCALE}_am-{am_scale}"
+                   + ("" if forbid_blank else "_sil")
+                   + ("" if blank_scores is None else "-simulated"))
+    return decode_and_score(
+        decode_name, "cv", dc, dataset,
+        rasr_path=tools.RASR_PATH_HMM_STATES, device="cpu",
+        corpus_key="train-other-960",
+    )
+
+
+def states_columns(res):
+    """A :func:`states_decode` result as ``add_row`` values for the ``states_*``
+    columns."""
+    return {
+        "states_per": res.per,
+        "states_del": res.deletion,
+        "states_ins": res.insertion,
+        "states_sub": res.substitution,
+        "states_hyp_ref": 1 - res.deletion + res.insertion,
+    }
+
+
+def states_values(name, centroids, model_dir, dataset, num_states, loop_prob, tied=True,
+                  forbid_blank=True, blank_scores=None):
+    """The ``states_*`` columns for one model, decoded with the topology it trained
+    with at ``STATES_DECODE_AM``: what every config of this family adds next to its
+    ``matched_*`` ones, at a run's last decode point."""
+    return states_columns(
+        states_decode(name, centroids, model_dir, dataset, num_states, loop_prob, tied,
+                      forbid_blank=forbid_blank, blank_scores=blank_scores))
+
+
+#: The report columns :func:`states_values` fills.
+STATES_COLUMNS = ["states_per", "states_del", "states_ins", "states_sub", "states_hyp_ref"]
+
+
 def run():
     lexicon = create_lexicon(use_eow_phonemes=False, add_unknown_phoneme=False)
     fb_lexicon = create_fb_lexicon(use_eow_phonemes=False)
@@ -381,21 +507,7 @@ def run():
         backoff_fb_root=tools.BACKOFF_FB,
     ).out_cost
 
-    cv_frames = SegmentedFeaturesFromAlignmentJob(
-        features_hdf=input_data["cv"]["features"],
-        alignment=GMM_ALIGNMENT_CV,
-        exclude_labels=(0,),
-        pooling="none",
-    ).out_features
-    free_seg_segments = ShuffleAndSplitSegmentsJob(
-        cv.out_segments,
-        split={"decode": FREE_SEG_FRACTION, "rest": 1.0 - FREE_SEG_FRACTION},
-    ).out_segments["decode"]
-    cv_frames_dataset = DatasetConfig(
-        audio_hdf_path=cv_frames,
-        sampling_method=SegmentFile(free_seg_segments),
-        precomputed=True,
-    )
+    cv_frames_dataset = free_seg_dataset()
 
     def matched_values(centroids, model_dir, decode_name):
         dc = DecodeConfig(
@@ -435,7 +547,7 @@ def run():
     # column selection, so trimming the paper table takes nothing away here.
     report = LatexTableReport(
         columns=arm_columns + ["epoch", "per", "del", "ins", "sub"]
-                + matched_columns
+                + matched_columns + STATES_COLUMNS
                 + ["posterior_entropy", "segment_duration_argmax",
                    "boundary_rate"] + balance_columns,
         sort_by=["codebook", "bonus"],
@@ -453,7 +565,10 @@ def run():
             f"the model's covariance. Decoded on mean-pooled cv at LM scale 1.0; "
             f"the free-segmentation columns decode cv frames with no boundaries "
             f"given (loop {FREE_SEG_LOOP}, LM scale {MATCHED_DECODE_LM}, a fixed "
-            f"{int(100 * FREE_SEG_FRACTION)}\\% of cv)."
+            f"{int(100 * FREE_SEG_FRACTION)}\\% of cv); the training-topology columns "
+            f"decode the same frames with the arm's own S={NUM_STATES} states and loop "
+            f"probability at ts={TRANSITION_SCALE:g}, silence forbidden, at AM "
+            f"{STATES_DECODE_AM:g}, the arm's last decoded epoch only."
         ),
     )
     #: The paper table: the segment-codebook arms only - lambda alone identifies
@@ -605,9 +720,9 @@ def run():
                 values=dict(balance.get(epoch_key, {})),
             )
 
-        for e in WEIGHTS_DECODE_EPOCHS + EXTENDED_DECODE_EPOCHS + LONG_DECODE_EPOCHS:
-            if e not in result.out_models:
-                continue
+        decode_epochs = [e for e in WEIGHTS_DECODE_EPOCHS + EXTENDED_DECODE_EPOCHS
+                         + LONG_DECODE_EPOCHS if e in result.out_models]
+        for e in decode_epochs:
             dc = DecodeConfig(
                 centroids=centroids,
                 model_dir=result.out_models[e],
@@ -637,6 +752,14 @@ def run():
             values.update(matched_values(
                 centroids, result.out_models[e],
                 f"{name}_ep-{e}_freeseg-lm-{MATCHED_DECODE_LM}"))
+            if e == decode_epochs[-1]:
+                states = states_values(f"{name}_ep-{e}", centroids, result.out_models[e],
+                                       cv_frames_dataset, NUM_STATES, p)
+                tk.register_output(
+                    f"guided_kmeans/{exp_dir}/per/{name}_ep-{e}_states-{NUM_STATES}_per",
+                    states["states_per"],
+                )
+                values.update(states)
             if res.fer is not None:
                 values["fer"] = res.fer
             report.add_row(

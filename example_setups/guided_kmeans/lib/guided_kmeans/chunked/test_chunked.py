@@ -3417,7 +3417,9 @@ def main() -> int:
            and LabelLayout(3, 1, tie_states=False).num_labels == 3)
     # The reference package, which the op's checkout carries; the same root
     # tools.BACKOFF_FB points at.
-    fb_root = "/work/asr4/mann/tools/backoff_fb"
+    # GKM_BACKOFF_FB_ROOT points the checks at another checkout of the op, e.g.
+    # a development clone before it is merged.
+    fb_root = os.environ.get("GKM_BACKOFF_FB_ROOT", "/work/asr4/mann/tools/backoff_fb")
     topo = build_topology(["<SIL>", "A", "B"], loop_probability=0.5, num_states=2,
                           tie_states=False, backoff_fb_root=fb_root)
     _check("build_topology: untied emissions",
@@ -3972,6 +3974,12 @@ def main() -> int:
     _stationary_topology_checks(fb_root, fb_common, flavor_common, tr_common, plain_flavor,
                                 plain_run)
 
+    print("pruned mode")
+    _pruned_mode_checks(fb_root, fb_common, flavor_common, tr_common, plain_flavor, plain_run)
+
+    print("duration models")
+    _duration_model_checks(fb_root, fb_common, flavor_common, tr_common, plain_flavor, plain_run)
+
     print("arpa decompression")
     import gzip as _gzip
     import tempfile as _tempfile
@@ -4007,6 +4015,7 @@ def main() -> int:
             os.chdir(saved_cwd)
 
     _label_covariance_checks()
+    _tied_fast_path_checks()
 
     print("spec")
     from sisyphus.hash import sis_hash_helper
@@ -4034,6 +4043,182 @@ def main() -> int:
         return 1
     print("all checks passed")
     return 0
+
+
+def _pruned_mode_checks(fb_root, fb_common, flavor_common, tr_common, plain_flavor, plain_run):
+    """Pruned mode in training (the op's SPEC.md 7.10, M6d): the recognizer on
+    the op's CPU reference (and on the GPU where there is one), the flavor's
+    hashing, and the search statistics through run_chunk and merge_chunks."""
+    import os
+    import pickle
+    import tempfile
+
+    import torch
+    from sisyphus import tk
+
+    from backoff_fb_ref import random_lm
+
+    from i6_experiments.example_setups.guided_kmeans.setup.chunked_clustering import (
+        chunked_clustering,
+    )
+    from .flavors import BackoffFBSearch
+    from .recognizers import BackoffFBRecognizer
+    from .runner import ChunkResult, load_chunk, merge_chunks, run_chunk, save_chunk
+    from .transitions import OracleBoundaryTransitions
+
+    symbols = ["<SIL>", "A", "B"]
+    with tempfile.TemporaryDirectory() as tmp:
+        arpa = os.path.join(tmp, "lm.arpa")
+        random_lm(3, 3, density=0.7, seed=3).to_arpa(arpa, symbols)
+        lex = os.path.join(tmp, "lexicon.xml")
+        with open(lex, "w") as f:
+            f.write('<?xml version="1.0" encoding="utf-8"?>\n<lexicon>\n'
+                    '<lemma><orth>[SILENCE]</orth><synt><tok>&lt;SIL&gt;</tok></synt></lemma>\n'
+                    '<lemma><orth>A</orth></lemma>\n<lemma><orth>B</orth></lemma>\n'
+                    '<lemma special="sentence-begin"><orth>[b]</orth><synt><tok>&lt;s&gt;</tok></synt></lemma>\n'
+                    '<lemma special="sentence-end"><orth>[e]</orth><synt><tok>&lt;/s&gt;</tok></synt></lemma>\n'
+                    '</lexicon>\n')
+        op = dict(backoff_fb_root=fb_root, arpa_path=arpa, lexicon_path=lex, num_clusters=3,
+                  distance_scale=0.3, batch_size=2, num_states=2, loop_probability=0.6,
+                  silence_loop_probability=0.3, transition_scale=0.35)
+        rng = np.random.RandomState(21)
+        feats = {f"utt{i}": rng.randn(n, 4) for i, n in enumerate([6, 9, 4, 12, 7])}
+        model = EuclideanModel(rng.randn(3, 4) * 2.0)
+        scores = {t: model.scores(x) for t, x in feats.items()}
+
+        def collect(rec):
+            out = {}
+            rec.start(lambda r: out.__setitem__(r.seq_tag, r))
+            for tag in feats:
+                rec.submit(tag, scores[tag])
+            rec.drain()
+            stats = rec.search_stats()
+            rec.shutdown()
+            return out, stats
+
+        for device in ["cpu"] + (["cuda"] if torch.cuda.is_available() else []):
+            exact, exact_stats = collect(BackoffFBRecognizer(**op, device=device))
+            wide, wide_stats = collect(BackoffFBRecognizer(**op, device=device, prune_beam=1e9))
+            narrow, narrow_stats = collect(BackoffFBRecognizer(**op, device=device, prune_beam=1.5))
+            capped, _ = collect(BackoffFBRecognizer(**op, device=device, prune_beam=1e9,
+                                                    prune_max_active=3))
+            _check(f"pruned ({device}): exact mode reports no search stats",
+                   exact_stats is None)
+            _check(f"pruned ({device}): an unbounded beam reproduces exact mode",
+                   all(np.allclose(wide[t].posteriors, exact[t].posteriors, atol=1e-6)
+                       and abs(wide[t].sequence_score - exact[t].sequence_score)
+                       <= 1e-6 * max(1.0, abs(exact[t].sequence_score)) for t in feats))
+            _check(f"pruned ({device}): a narrow beam and a cap only lose mass",
+                   all(narrow[t].sequence_score <= exact[t].sequence_score + 1e-6
+                       and capped[t].sequence_score <= exact[t].sequence_score + 1e-6
+                       for t in feats)
+                   and any(narrow[t].sequence_score < exact[t].sequence_score - 1e-6
+                           for t in feats))
+            live = [t for t in feats if np.isfinite(narrow[t].sequence_score)]
+            _check(f"pruned ({device}): posteriors are distributions on live sequences",
+                   live and all(np.allclose(narrow[t].posteriors.sum(1), 1.0) for t in live))
+            batches = (len(feats) + 1) // 2
+            frames = sum(len(x) for x in feats.values())
+            _check(f"pruned ({device}): search stats count every batch and frame",
+                   narrow_stats["pruned_batches"] == batches
+                   and narrow_stats["pruned_frames"] == frames
+                   and narrow_stats["pruned_fallback_batches"] == 0
+                   and 0 < narrow_stats["pruned_survivors"] <= wide_stats["pruned_survivors"])
+            if device == "cuda":
+                tiny, tiny_stats = collect(BackoffFBRecognizer(**op, device=device, prune_beam=1e9,
+                                                               prune_store_gb=1e-9))
+                _check("pruned (cuda): a batch that does not fit the store runs in exact "
+                       "mode, bitwise, and is counted",
+                       all(np.array_equal(tiny[t].posteriors, exact[t].posteriors)
+                           and tiny[t].sequence_score == exact[t].sequence_score for t in feats)
+                       and tiny_stats["pruned_fallback_batches"] == batches
+                       and tiny_stats["pruned_batches"] == 0)
+
+        for what, kwargs in [("transition counts", dict(transition_counts=True)),
+                             ("the zero topology", dict(zero_topology=True, loop_probability=0.0,
+                                                        silence_loop_probability=None,
+                                                        transition_scale=1.0)),
+                             ("a negative beam", dict(prune_beam=-1.0)),
+                             ("a cap of 0", dict(prune_beam=None, prune_max_active=0)),
+                             ("an empty store", dict(prune_store_gb=0.0))]:
+            kw = {**op, "device": "cpu", "prune_beam": 5.0, **kwargs}
+            _check(f"pruned: the recognizer refuses {what}",
+                   _raises(lambda: BackoffFBRecognizer(**kw), ValueError))
+        rec = BackoffFBRecognizer(**op, device="cpu", prune_beam=5.0)
+        rec.start(lambda r: None)
+        rec.submit("utt0", scores["utt0"], transitions=np.zeros((len(scores["utt0"]), 3)))
+        _check("pruned: per-frame transition scores are refused",
+               _raises(lambda: rec.drain(), ValueError))
+
+        # run_chunk and merge_chunks carry the stats into the epoch statistics.
+        def chunk(recognizer, tags):
+            return run_chunk(features=_ListSource([(t, feats[t]) for t in tags]), model=model,
+                             recognizer=recognizer, accumulator=MeanAccumulator(3, 4),
+                             verbosity=0)
+
+        tags = sorted(feats)
+        paths, plain_paths = [], []
+        for i, part in enumerate((tags[:2], tags[2:])):
+            result = chunk(BackoffFBRecognizer(**op, device="cpu", prune_beam=1.5), part)
+            paths.append(os.path.join(tmp, f"pruned{i}.pkl"))
+            save_chunk(result, paths[-1])
+            plain = chunk(BackoffFBRecognizer(**op, device="cpu"), part)
+            plain_paths.append(os.path.join(tmp, f"plain{i}.pkl"))
+            save_chunk(plain, plain_paths[-1])
+        merged = merge_chunks(chunk_paths=paths, accumulator_factory=lambda: MeanAccumulator(3, 4))
+        plain_merged = merge_chunks(chunk_paths=plain_paths,
+                                    accumulator_factory=lambda: MeanAccumulator(3, 4))
+        st = merged.statistics
+        probe = BackoffFBRecognizer(**op, device="cpu")
+        probe.start(lambda r: None)
+        nq = probe._graph.NQ
+        probe.shutdown()
+        _check("pruned: the merged epoch statistics record the pruned batches, the frame "
+               "share, the fallbacks and the support",
+               st["pruned_batches"] == 3 and st["pruned_fallback_batches"] == 0
+               and st["pruned_frame_share"] == 1.0
+               and 0 < st["pruned_survivors_per_frame"] <= nq)
+        _check("pruned: exact-mode chunks add no pruned statistics",
+               not any(k.startswith("pruned_") for k in plain_merged.statistics)
+               and load_chunk(plain_paths[0]).search_stats is None)
+        old = ChunkResult(accumulator_state={}, counter=None, num_seqs=0, num_frames=0,
+                          num_recognized=0)
+        del old.__dict__["search_stats"]
+        _check("pruned: a chunk pickled before search_stats existed reads as None",
+               pickle.loads(pickle.dumps(old)).search_stats is None)
+
+    # The graph: flavors and chunked_clustering.
+    pruned = BackoffFBSearch(**fb_common, prune_beam=12.5)
+    pruned_flavor = euclidean_flavor(**flavor_common, backoff_fb=pruned)
+    bigger_store = euclidean_flavor(**flavor_common, backoff_fb=BackoffFBSearch(
+        **fb_common, prune_beam=12.5, prune_store_gb=8.0))
+    capped_flavor = euclidean_flavor(**flavor_common, backoff_fb=BackoffFBSearch(
+        **fb_common, prune_beam=12.5, prune_max_active=20_000))
+    _check("pruned flavor: nothing new enters an exact-mode recognizer spec",
+           not any(k.startswith("prune") for k in plain_flavor.recognizer.kwargs)
+           and not any(k.startswith("prune") for k in plain_flavor.recognizer.unhashed_kwargs))
+    _check("pruned flavor: the beam and the cap are hashed, only when set; the store is not",
+           pruned_flavor.recognizer.kwargs.get("prune_beam") == 12.5
+           and "prune_max_active" not in pruned_flavor.recognizer.kwargs
+           and capped_flavor.recognizer.kwargs.get("prune_max_active") == 20_000
+           and pruned_flavor.recognizer.unhashed_kwargs.get("prune_store_gb") == 4.0
+           and pruned_flavor.recognizer.hashed() == bigger_store.recognizer.hashed())
+    oracle = Spec(OracleBoundaryTransitions, {"frame_labels": tk.Path("/labels.pkl")})
+    for what, kwargs in [
+        ("next to frame_labels", dict(frame_labels=tk.Path("/x"))),
+        ("next to per-frame transition scores", dict(transitions=oracle)),
+        ("on the zero topology", dict(transitions=oracle, zero_topology=True)),
+        ("next to train_topology", dict(loop_probability=0.5, num_states=2,
+                                        train_topology="global")),
+    ]:
+        _check(f"pruned flavor: pruning {what} is refused",
+               _raises(lambda: euclidean_flavor(**flavor_common, backoff_fb=BackoffFBSearch(
+                   **fb_common, prune_beam=12.5, **kwargs)), ValueError))
+    pruned_run = chunked_clustering(num_epochs=2, flavor=pruned_flavor, **tr_common)
+    store_run = chunked_clustering(num_epochs=2, flavor=bigger_store, **tr_common)
+    _check("pruned: the beam enters the epoch job hash, the store size does not",
+           all(a._sis_id() != b._sis_id() for a, b in zip(plain_run.jobs, pruned_run.jobs))
+           and [j._sis_id() for j in pruned_run.jobs] == [j._sis_id() for j in store_run.jobs])
 
 
 def _stationary_topology_checks(fb_root, fb_common, flavor_common, tr_common, plain_flavor,
@@ -4481,13 +4666,39 @@ def _stationary_topology_checks(fb_root, fb_common, flavor_common, tr_common, pl
            [j._sis_id() for j in head.jobs + tail.jobs] == [j._sis_id() for j in run3.jobs]
            and tail.out_topologies[0] == head.out_topologies[2])
     segments = tk.Path("/segments.txt")
-    _check("chunked_clustering: a topology-training run refuses an EMA and batched updates",
+    _check("chunked_clustering: a topology-training run refuses damping (ema alpha > 0, "
+           "ema_alpha)",
            _raises(lambda: chunked_clustering(num_epochs=1, flavor=trained_flavor,
                                               ema=EMAConfig(0.5), batches_per_epoch=2,
                                               segments=segments, **tr_common), NotImplementedError)
            and _raises(lambda: chunked_clustering(num_epochs=1, flavor=trained_flavor,
-                                                  batches_per_epoch=2, segments=segments,
-                                                  **tr_common), NotImplementedError))
+                                                  ema_alpha=0.5, **tr_common),
+                       NotImplementedError))
+    _check("epoch job: a topology accumulator under a damping EMA is refused",
+           _raises(lambda: GuidedClusteringEpochJob(
+               features=Spec(_PickledFeatures, {"path": "/f.pkl"}),
+               model=Spec(EuclideanModel, {"centroids": tk.Path("/c.npy")}),
+               recognizer=trained_flavor.recognizer, accumulator=Spec(MeanAccumulator, {}),
+               num_clusters=3, ema=EMAConfig(0.5),
+               topology_accumulator=trained_flavor.topology_accumulator),
+               NotImplementedError))
+    for what, ema in [("no ema", None), ("EMAConfig(alpha=0.0)", EMAConfig(0.0))]:
+        online = chunked_clustering(num_epochs=2, flavor=trained_flavor, batches_per_epoch=2,
+                                    ema=ema, segments=segments, **tr_common)
+        _check(f"chunked_clustering: an online run ({what}) trains the topology at every "
+               f"step, each from the table the step before wrote",
+               len(online.jobs) == 4 and online.jobs[0].topology is None
+               and all(b.topology == a.out_topology
+                       for a, b in zip(online.jobs, online.jobs[1:]))
+               and all(j.topology_accumulator == trained_flavor.topology_accumulator
+                       for j in online.jobs)
+               and online.out_topologies == {1: online.jobs[1].out_topology,
+                                             2: online.jobs[3].out_topology})
+    online_held = chunked_clustering(num_epochs=2, flavor=held_flavor, batches_per_epoch=2,
+                                     segments=segments, **tr_common)
+    _check("chunked_clustering: an online run that holds the topology has none",
+           online_held.out_topologies is None
+           and all(j.out_topology is None and j.topology is None for j in online_held.jobs))
     _check("chunked_clustering: an initial topology needs a run that trains one",
            _raises(lambda: chunked_clustering(num_epochs=1, flavor=held_flavor,
                                               initial_topology=tk.Path("/t"), **tr_common),
@@ -4673,6 +4884,28 @@ def _label_covariance_checks():
     smoothed = accumulate(start, covariance="full", covariance_relevance=r).finalize(start)
     expected = (frozen_scatter + r * pooled) / (n.sum(1) + r)[:, np.newaxis, np.newaxis]
     _check("relevance r: (n_l W_l + r W) / (n_l + r)", np.abs(smoothed.covs - expected).max() < 1e-9)
+    ev = accumulate(start, covariance="full", covariance_relevance=r, equal_volume=True).finalize(start)
+    ev_logdets = np.linalg.slogdet(ev.covs)[1]
+    shape_kept = all(
+        np.abs(ev.covs[l] / ev.covs[l][0, 0] - expected[l] / expected[l][0, 0]).max() < 1e-9
+        for l in range(L))
+    _check("equal volume: one log det for every label, each label's own shape",
+           np.ptp(ev_logdets) < 1e-9 and shape_kept)
+
+    def label_objective(covs, scatter, mass):
+        """sum_l n_l (log det Sigma_l + tr(Sigma_l^-1 W_l)), to be minimized."""
+        return sum(m * (np.linalg.slogdet(c)[1] + np.trace(np.linalg.solve(c, w)))
+                   for c, w, m in zip(covs, scatter, mass))
+
+    W_frozen = frozen_scatter / n.sum(1)[:, np.newaxis, np.newaxis]
+    ev_ml = accumulate(start, covariance="full", equal_volume=True).finalize(start)
+    at_optimum = label_objective(ev_ml.covs, W_frozen, n.sum(1))
+    _check("equal volume: the common volume is the constrained optimum",
+           all(label_objective(ev_ml.covs * f, W_frozen, n.sum(1)) > at_optimum
+               for f in (0.99, 1.01)))
+    _check("equal volume is refused where it is not exact",
+           _raises(lambda: LabelCovarianceAccumulator(L, covariance="semi_tied", equal_volume=True),
+                   ValueError))
 
     # The auxiliary function every M-step maximizes, under the start model's
     # E-step. The start covariances are isotropic, so every mode - semi-tied and
@@ -4697,6 +4930,7 @@ def _label_covariance_checks():
         ("tied + means", dict(update_means=True, covariance="full", covariance_relevance=float("inf"))),
         ("semi-tied + means", dict(update_means=True, covariance="semi_tied", semi_tied_iterations=10)),
         ("diagonal", dict(covariance="diagonal")),
+        ("full, equal volume + means", dict(update_means=True, covariance="full", equal_volume=True)),
     ]:
         gains[name] = auxiliary(accumulate(start, **cfg).finalize(start)) - q_start
         _check(f"ECM does not lower the auxiliary function: {name}", gains[name] >= -1e-6,
@@ -4806,6 +5040,10 @@ def _label_covariance_checks():
     _check("an unknown covariance mode fails while the graph is built",
            _raises(lambda: label_covariance_flavor(**{**flavor_kwargs, "covariance": "spherical"}),
                    ValueError))
+    _check("equal_volume enters the spec only when set",
+           "equal_volume" not in flavor.accumulator.kwargs
+           and label_covariance_flavor(**{**flavor_kwargs, "equal_volume": True})
+           .accumulator.kwargs["equal_volume"] is True)
     _check("semi_tied_iterations enters the spec only where it is read",
            "semi_tied_iterations" not in flavor.accumulator.kwargs
            and label_covariance_flavor(**{**flavor_kwargs, "covariance": "semi_tied"})
@@ -4826,6 +5064,788 @@ def _label_covariance_checks():
     _check("r=inf hashes, and differently from a finite r",
            chunked_clustering(num_epochs=1, flavor=tied_flavor, **common).jobs[-1]._sis_id()
            != chunked_clustering(num_epochs=1, flavor=flavor, **common).jobs[-1]._sis_id())
+
+
+
+def _tied_fast_path_checks():
+    """LabelCovarianceMixtureModel/Accumulator with tied covariances: the [T, K]
+    shortcut and the pooled statistics against the general path they replace.
+    The reference is the same model with ``tied`` switched off, i.e. the code as
+    it was before the shortcut existed."""
+    import os
+    import tempfile
+
+    from .accumulators import LabelCovarianceAccumulator
+    from .ema import ema_statistics
+    from .models import LabelCovarianceMixtureModel
+
+    print("tied fast path")
+    rng = np.random.RandomState(11)
+    L, K, D = 4, 12, 7
+    a = rng.randn(D, D)
+    shared = a @ a.T / D + 0.5 * np.eye(D)
+    means = rng.randn(K, D) * 2.0
+    weights = rng.dirichlet(np.ones(K), size=L)
+    weights[1, :3] = 0.0                      # zero weights: +inf costs in the shortcut
+    weights /= weights.sum(axis=1, keepdims=True)
+    covs = np.repeat(shared[np.newaxis], L, 0)
+
+    def pair(m_means=means, m_weights=weights):
+        fast = LabelCovarianceMixtureModel(m_means, covs, m_weights, device="cpu")
+        slow = LabelCovarianceMixtureModel(m_means, covs, m_weights, device="cpu")
+        slow.tied = False                     # the general path, unchanged code
+        return fast, slow
+
+    fast, slow = pair()
+    x = rng.randn(60, D) * 2.0
+    _check("equal covariances are detected as tied", fast.tied)
+    nudged = covs.copy()
+    nudged[2, 0, 0] = np.nextafter(nudged[2, 0, 0], np.inf)
+    _check("... exactly: one ulp apart is not tied",
+           not LabelCovarianceMixtureModel(means, nudged, weights, device="cpu").tied)
+    full = fast.density_costs(x)
+    err = max(np.abs(fast.tied_costs(x) - full[:, l]).max() for l in range(L))
+    _check("tied_costs == every label's slice of density_costs", err == 0.0, f"max err {err:.1e}")
+    err = np.abs(fast.scores(x) - slow.scores(x)).max()
+    _check("scores: shortcut == general path", err < 1e-9, f"max err {err:.1e}")
+    _check("... row-major, as librasr reads them", fast.scores(x).flags["C_CONTIGUOUS"])
+    s_t, c_t = fast.scores_with_gaussian(x)
+    s_u, c_u = slow.scores_with_gaussian(x)
+    _check("scores_with_gaussian: tied hands over its [T, K] costs, untied None",
+           c_u is None and c_t.shape == (len(x), K) and np.array_equal(c_t, fast.tied_costs(x))
+           and np.abs(s_t - fast.scores(x)).max() == 0 and np.abs(s_u - slow.scores(x)).max() == 0)
+
+    # A label whose whole weight sits on a codeword far from every frame: the
+    # shared shift underflows, the shortcut has to fall back.
+    far_means = means.copy()
+    far_means[0] += 60.0
+    far_weights = np.full((L, K), 1.0 / K)
+    far_weights[3] = 0.0
+    far_weights[3, 0] = 1.0
+    far_fast, far_slow = pair(far_means, far_weights)
+    far_costs = far_fast.tied_costs(x)
+    underflows = np.exp(far_costs.min(axis=1) - far_costs[:, 0]).min() == 0.0
+    err = np.abs(far_fast.scores(x) - far_slow.scores(x)).max()
+    _check("underflowing shift: scores fall back to the general path",
+           underflows and np.isfinite(far_fast.scores(x)).all() and err < 1e-9,
+           f"(underflow constructed: {underflows}) max err {err:.1e}")
+
+    gam = rng.dirichlet(np.ones(L), size=len(x))
+    counts, dg, mass = fast.pooled_posteriors(x, gam)
+    joint = slow.joint_posteriors(x, gam)
+    err = max(np.abs(counts - joint.sum(0)).max(), np.abs(dg - joint.sum(1)).max(),
+              np.abs(mass - gam.sum(1)).max())
+    _check("pooled_posteriors == the label sums of the joint posterior", err < 1e-12, f"max err {err:.1e}")
+    g_far = gam.copy()
+    g_far[:, 3] += 0.5
+    counts, dg, _ = far_fast.pooled_posteriors(x, g_far)
+    joint = far_slow.joint_posteriors(x, g_far)
+    err = max(np.abs(counts - joint.sum(0)).max(), np.abs(dg - joint.sum(1)).max())
+    _check("... and falls back where a live label's sum underflows", err < 1e-12, f"max err {err:.1e}")
+    _check("pooled_posteriors refuses an untied model",
+           _raises(lambda: slow.pooled_posteriors(x, gam), ValueError))
+
+    # Accumulator: data from the model family, as in _label_covariance_checks.
+    seqs, gams = [], []
+    for _ in range(24):
+        T = rng.randint(15, 50)
+        labels = rng.randint(L, size=T)
+        seqs.append(np.stack([rng.multivariate_normal(means[rng.choice(K, p=weights[l])], shared * 0.7)
+                              for l in labels]))
+        g = np.full((T, L), 0.05)
+        g[np.arange(T), labels] = 0.85
+        gams.append(g / g.sum(axis=1, keepdims=True))
+    start_fast, start_slow = pair(means + 0.2 * rng.randn(K, D), np.full((L, K), 1.0 / K))
+
+    def accumulate(model_, idx=range(24), gs=None, **cfg):
+        acc = LabelCovarianceAccumulator(L, **cfg)
+        acc.bind_model(model_)
+        for i in idx:
+            acc.observe(seqs[i], (gs or gams)[i])
+        return acc
+
+    def max_diff(m1, m2):
+        return max(np.abs(np.asarray(m1.artifacts()[k], dtype=np.float64)
+                          - np.asarray(m2.artifacts()[k], dtype=np.float64)).max()
+                   for k in m1.ARTIFACT_NAMES)
+
+    poolable = {
+        "weights": dict(mixture_floor=1e-2),
+        "weights + means": dict(update_means=True),
+        "r=inf covariance": dict(covariance="full", covariance_relevance=float("inf")),
+        "means + r=inf covariance": dict(update_means=True, covariance="full",
+                                         covariance_relevance=float("inf"), mixture_floor=1e-2),
+    }
+    for name, cfg in poolable.items():
+        af, asl = accumulate(start_fast, **cfg), accumulate(start_slow, **cfg)
+        err = max_diff(af.finalize(start_fast), asl.finalize(start_fast))
+        shapes_ok = af.pooled and not asl.pooled and (
+            af.first is None or af.first.shape == (K, D)) and (
+            af.second is None or af.second.shape == (D, D))
+        _check(f"pooled == general M-step: {name}", shapes_ok and err < 1e-9, f"max err {err:.1e}")
+    for name, cfg in {
+        "finite relevance": dict(covariance="full", covariance_relevance=5.0),
+        "semi-tied": dict(covariance="semi_tied", covariance_relevance=float("inf")),
+        "diagonal": dict(covariance="diagonal", covariance_relevance=float("inf")),
+        "equal volume": dict(covariance="full", covariance_relevance=float("inf"), equal_volume=True),
+    }.items():
+        _check(f"not pooled where the M-step reads per-label statistics: {name}",
+               not accumulate(start_fast, range(2), **cfg).pooled)
+
+    cfg = poolable["means + r=inf covariance"]
+    whole = accumulate(start_fast, **cfg)
+    merged = LabelCovarianceAccumulator(L, **cfg)
+    for c in range(3):
+        part = accumulate(start_fast, range(c, 24, 3), **cfg)
+        merged.merge(LabelCovarianceAccumulator(L, **cfg).load_state_dict(
+            pickle.loads(pickle.dumps(part.state_dict()))))
+    _check("pooled merge through the state dict == one accumulator",
+           merged.pooled and max_diff(merged.finalize(start_fast), whole.finalize(start_fast)) < 1e-9)
+
+    # An older run's state: per label, no "pooled" key. It must merge exactly into
+    # pooled statistics, in either order, and through the EMA's scale + merge.
+    # (Each use gets its own copy: load_state_dict keeps the arrays it is given,
+    # as it always did, and merge adds in place.)
+    old_state = accumulate(start_slow, range(0, 12), **cfg).state_dict()
+    del old_state["pooled"]
+    new_part = accumulate(start_fast, range(12, 24), **cfg)
+    reference = whole.finalize(start_fast)
+    for label, build in (
+        ("old into pooled", lambda: accumulate(start_fast, range(12, 24), **cfg).merge(
+            LabelCovarianceAccumulator(L, **cfg).load_state_dict(pickle.loads(pickle.dumps(old_state))))),
+        ("pooled into old", lambda: LabelCovarianceAccumulator(L, **cfg).load_state_dict(
+            pickle.loads(pickle.dumps(old_state))).merge(accumulate(start_fast, range(12, 24), **cfg))),
+    ):
+        acc = build()
+        _check(f"full-format state merges into pooled statistics ({label})",
+               acc.pooled and max_diff(acc.finalize(start_fast), reference) < 1e-9)
+    ema_old = ema_statistics(LabelCovarianceAccumulator(L, **cfg).load_state_dict(pickle.loads(pickle.dumps(old_state))),
+                             accumulate(start_fast, range(12, 24), **cfg), 0.3)
+    ema_ref = ema_statistics(accumulate(start_fast, range(0, 12), **cfg),
+                             accumulate(start_fast, range(12, 24), **cfg), 0.3)
+    _check("EMA against an older run's state == against a pooled one",
+           max_diff(ema_old.finalize(start_fast), ema_ref.finalize(start_fast)) < 1e-9)
+    _check("a pooled state is refused where statistics are needed per label",
+           _raises(lambda: LabelCovarianceAccumulator(
+               L, covariance="full", covariance_relevance=5.0).load_state_dict(new_part.state_dict()),
+               ValueError))
+    untied = LabelCovarianceMixtureModel(start_fast.centroids, nudged, start_fast.mixtures, device="cpu")
+    _check("pooled statistics refuse to update an untied model",
+           _raises(lambda: accumulate(start_fast, range(3), **cfg).finalize(untied), ValueError))
+    _check("an untied model gets the general path",
+           not accumulate(untied, range(2), **cfg).pooled)
+
+    # A label below min_mass: the general path leaves it out of the pool, the
+    # pooled one cannot - reported, and small.
+    thin = [g.copy() for g in gams]
+    for g in thin:
+        g[:, 2] = 0.0
+    thin[0][0, 2] = 0.4
+    thin = [g / g.sum(axis=1, keepdims=True) for g in thin]
+    tf, ts = accumulate(start_fast, gs=thin, **cfg), accumulate(start_slow, gs=thin, **cfg)
+    mf, ms = tf.finalize(start_fast), ts.finalize(start_fast)
+    rel = np.abs(mf.covs[0] - ms.covs[0]).max() / np.abs(ms.covs[0]).max()
+    _check("a label below min_mass: its mass is reported and the pool barely moves",
+           tf.step_statistics.get("cov_pooled_dead_mass", 0) > 0 and rel < 5e-3, f"rel diff {rel:.1e}")
+
+    # run_chunk hands the scoring step's costs to the E-step: one tied_costs per
+    # sequence, and the same result as one accumulator over everything.
+    calls = []
+    original = start_fast.tied_costs
+    start_fast.tied_costs = lambda feats: (calls.append(1), original(feats))[1]
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for c in range(3):
+                idx = range(c, 24, 3)
+                result = run_chunk(
+                    features=_ListSource([(f"s{i}", seqs[i]) for i in idx]),
+                    model=start_fast,
+                    recognizer=_StubFBRecognizer({f"s{i}": gams[i] for i in idx}),
+                    accumulator=LabelCovarianceAccumulator(L, **cfg),
+                    counter=None,
+                    verbosity=0,
+                )
+                paths.append(os.path.join(tmp, f"chunk.{c}.pkl"))
+                save_chunk(result, paths[-1])
+            reduced, _s, totals, _h = reduce_chunks(
+                chunk_paths=paths,
+                accumulator_factory=lambda: LabelCovarianceAccumulator(L, **cfg),
+                previous_model=start_fast,
+            )
+    finally:
+        start_fast.tied_costs = original
+    _check("run_chunk: the costs are computed once per sequence and reused",
+           len(calls) == 24, f"{len(calls)} tied_costs calls for 24 sequences")
+    _check("run_chunk + reduce_chunks, pooled == one accumulator over everything",
+           max_diff(reduced, whole.finalize(start_fast)) < 1e-9 and totals["num_seqs"] == 24)
+
+
+# ------------------------------------------------------------ G5 (duration models)
+from typing import List, Optional  # noqa: E402  (the frozen function's annotations)
+
+
+def _build_topology_before_g5(
+    symbols: List[str],
+    *,
+    loop_probability: Optional[float] = None,
+    silence_loop_probability: Optional[float] = None,
+    transition_scale: float = 1.0,
+    silence_symbol: str = "<SIL>",
+    num_states: int = 1,
+    tie_states: bool = True,
+    zero_topology: bool = False,
+    loop_table=None,
+    exit_offset=None,
+    backoff_fb_root=None,
+):
+    """The build_topology of the pipeline before G5, verbatim (docstring dropped)."""
+    if backoff_fb_root is not None:
+        from ..backoff_fb_graph import ensure_importable
+
+        ensure_importable(backoff_fb_root)
+    import math
+
+    from backoff_fb_ref import HmmTopology
+
+    from ..backoff_fb_graph import LabelLayout
+
+    if num_states < 1:
+        raise ValueError(f"num_states must be >= 1, got {num_states}")
+
+    V = len(symbols)
+    S = num_states
+    if zero_topology:
+        if loop_probability not in (None, 0.0) or silence_loop_probability is not None or transition_scale != 1.0:
+            raise ValueError(
+                f"zero_topology=True sets every transition weight to 0, so "
+                f"loop_probability ({loop_probability}), silence_loop_probability "
+                f"({silence_loop_probability}) and transition_scale "
+                f"({transition_scale}) would be ignored; leave them at their "
+                f"defaults (0.0, None, 1.0)")
+        if loop_table is not None or exit_offset is not None:
+            raise ValueError(
+                "zero_topology=True sets every transition weight to 0; a loop table "
+                "or an exit offset would be ignored")
+        tau_fwd = np.zeros((V, S), dtype=np.float64)
+        tau_fwd[:, S - 1] = -math.inf
+        return HmmTopology(V=V, S=S, tau_loop=np.zeros((V, S), dtype=np.float64),
+                           tau_fwd=tau_fwd, tau_exit=np.zeros(V, dtype=np.float64),
+                           emis=LabelLayout(V, S, tie_states).emission_table())
+    if loop_table is not None:
+        if loop_probability is not None or silence_loop_probability is not None:
+            raise ValueError(
+                "a loop table replaces loop_probability and silence_loop_probability; "
+                "pass the table or the scalars, not both")
+        table = np.asarray(loop_table, dtype=np.float64)
+        if table.shape != (V, S):
+            raise ValueError(f"loop table has shape {table.shape}, expected ({V}, {S}): "
+                             f"one row per symbol, one column per state")
+    else:
+        if loop_probability is None:
+            raise TypeError("build_topology needs loop_probability or a loop_table")
+        if silence_loop_probability is None:
+            silence_loop_probability = loop_probability
+        table = np.array(
+            [[silence_loop_probability if sym == silence_symbol else loop_probability] * S
+             for sym in symbols], dtype=np.float64).reshape(V, S)
+    offset = np.zeros(V, dtype=np.float64)
+    if exit_offset is not None:
+        offset = np.broadcast_to(np.asarray(exit_offset, dtype=np.float64), (V,)).copy()
+        if not np.isfinite(offset).all():
+            raise ValueError("the exit offset must be finite; forbid a phoneme in the LM instead")
+
+    def log(p: float) -> float:
+        if not 0.0 <= p < 1.0:
+            raise ValueError(f"loop probability must be in [0, 1), got {p}")
+        return -math.inf if p == 0.0 else math.log(p)
+
+    def scaled(weight: float) -> float:
+        """``transition_scale`` applied to a finite weight, left alone otherwise.
+
+        ``transition_scale`` down-weights a *prior*; it is not a licence to
+        reopen a transition the topology forbids. Multiplying through would make
+        ``0.0 * -inf`` a NaN and put it in the graph, where it propagates
+        silently through the forward recursion -- the spec requires that no NaN
+        appear even for a dead utterance (section 4.4). The combination is
+        reachable: ``loop_probability=0`` is what every segment-level arm in
+        this family uses, and a transition-scale sweep that includes 0 would hit
+        it. A forbidden transition stays forbidden at any scale.
+        """
+        return weight if math.isinf(weight) else transition_scale * weight
+
+    tau_loop = np.empty((V, S), dtype=np.float64)
+    tau_fwd = np.empty((V, S), dtype=np.float64)
+    tau_exit = np.empty(V, dtype=np.float64)
+    for a in range(V):
+        for j in range(S):
+            p = float(table[a, j])
+            # log1p(-p) rather than log(1 - p): exact at the small-p end, and
+            # equal to 0.0 at p = 0 where leaving is certain.
+            leave = scaled(math.log1p(-p))
+            tau_loop[a, j] = scaled(log(p))
+            tau_fwd[a, j] = leave
+        # The last state leaves by exiting the phoneme, not by a forward arc;
+        # compile.py expects -inf in that column. The offset is added after
+        # the scale, and only when one is given, so that without one the
+        # weight is bitwise what it always was.
+        tau_fwd[a, S - 1] = -math.inf
+        tau_exit[a] = leave if exit_offset is None else leave + offset[a]
+
+    # Tied, label k is emitted by phoneme k in every state, which is what makes
+    # the score columns and the phonemes the same index; untied, by state
+    # k % S of phoneme k // S. LabelLayout owns the convention.
+    emis = LabelLayout(V, S, tie_states).emission_table()
+    return HmmTopology(V=V, S=S, tau_loop=tau_loop, tau_fwd=tau_fwd,
+                       tau_exit=tau_exit, emis=emis)
+
+
+def _duration_model_checks(fb_root, fb_common, flavor_common, tr_common, plain_flavor, plain_run):
+    """Duration models (the op's SPEC.md 16.11, milestone G5): the models, the
+    linear one bitwise the topology before it, the recognizer on the op's CPU
+    reference (and the GPU where there is one), the hard oracle at S = 3 with
+    one-frame segments, and the flavor's hashing and refusals."""
+    import os
+    import pickle
+    import tempfile
+
+    import torch
+    from sisyphus import tk
+
+    from backoff_fb_ref import random_lm
+
+    from i6_experiments.example_setups.guided_kmeans.setup.chunked_clustering import (
+        chunked_clustering,
+    )
+    from ..backoff_fb_graph import build_topology, ensure_importable
+    from ..duration import HeadTailDuration, LinearDuration, SavedDuration, load_duration_model
+    from .flavors import BackoffFBSearch
+    from .recognizers import BackoffFBRecognizer, OracleSegmentFBRecognizer
+    from .transitions import OracleBoundaryTransitions
+
+    ensure_importable(fb_root)
+    symbols = ["<SIL>", "A", "B"]
+
+    def same(a, b):
+        a, b = np.asarray(a), np.asarray(b)
+        return a.shape == b.shape and a.dtype == b.dtype and a.tobytes() == b.tobytes()
+
+    # ------------------------------------------- build_topology, bitwise as before
+    results, n = [], 0
+    for S in (1, 2, 3):
+        table = np.random.RandomState(S).uniform(0.0, 0.9, (3, S))
+        table[0, 0] = 0.0
+        for loops in (dict(loop_probability=0.6), dict(loop_probability=0.0),
+                      dict(loop_probability=0.6, silence_loop_probability=0.3),
+                      dict(loop_probability=0.0, silence_loop_probability=0.4),
+                      dict(loop_table=table)):
+            for scale in (1.0, 0.35, 0.0):
+                for offset in (None, -0.5, np.array([0.2, -0.4, 0.0])):
+                    for tie in ((True, False) if S > 1 else (True,)):
+                        kw = dict(loops, transition_scale=scale, num_states=S, tie_states=tie,
+                                  exit_offset=offset, backoff_fb_root=fb_root)
+                        new = build_topology(symbols, **kw)
+                        old = _build_topology_before_g5(symbols, **kw)
+                        results.append(all(same(getattr(new, f), getattr(old, f))
+                                            for f in ("tau_loop", "tau_fwd", "tau_exit", "emis")))
+                        n += 1
+    _check(f"duration: build_topology through LinearDuration is bitwise the code before, "
+           f"in all {n} combinations of S, loops, scale, offset and tying",
+           all(results), f"{sum(results)}/{n}")
+    for what, kw in [("a loop probability of 1", dict(loop_probability=1.0)),
+                     ("a negative loop probability", dict(loop_probability=-0.1)),
+                     ("a table of the wrong shape", dict(loop_table=np.zeros((2, 2)))),
+                     ("a table next to the scalars", dict(loop_table=np.zeros((3, 2)),
+                                                          loop_probability=0.5)),
+                     ("an infinite exit offset", dict(loop_probability=0.5, exit_offset=np.inf))]:
+        kw = dict(kw, num_states=2, backoff_fb_root=fb_root)
+        _check(f"duration: build_topology still refuses {what}",
+               _raises(lambda: build_topology(symbols, **kw), ValueError)
+               and _raises(lambda: _build_topology_before_g5(symbols, **kw), ValueError))
+    _check("duration: build_topology still needs loop probabilities",
+           _raises(lambda: build_topology(symbols, num_states=2), TypeError))
+
+    # ------------------------------------------------------------------ the models
+    lin = LinearDuration(num_states=2, loop_probability=0.6)
+    pmf = lin.pmf(symbols, 200)
+    d = np.arange(1, 201)
+    negbin = np.where(d >= 2, (d - 1) * 0.4 ** 2 * 0.6 ** np.maximum(d - 2, 0), 0.0)
+    _check("duration: LinearDuration's pmf is negative binomial, its mean S / (1 - p)",
+           np.allclose(pmf[1], negbin, atol=1e-15)
+           and np.allclose(lin.mean_duration(symbols), 5.0, rtol=1e-12))
+
+    ht = HeadTailDuration(num_states=3, hazards=(0.2, 0.5), tail_loop=0.6,
+                          per_symbol=(("<SIL>", (0.0, 0.1), 0.9),))
+    pmf = ht.pmf(symbols, 400)
+    expect_a = [0.2, 0.8 * 0.5] + [0.8 * 0.5 * 0.6 ** (k - 3) * 0.4 for k in range(3, 401)]
+    _check("duration: HeadTailDuration's pmf is explicit below S and geometric above",
+           np.allclose(pmf[1], expect_a, atol=1e-15) and pmf[0, 0] == 0.0
+           and np.allclose(pmf.sum(1), 1.0, atol=1e-12))
+    _check("duration: ... and its mean is the pmf's",
+           np.allclose(ht.mean_duration(symbols), (pmf * np.arange(1, 401)).sum(1), rtol=1e-9)
+           and abs(ht.mean_duration(symbols)[1] - 2.8) < 1e-12)
+    _check("duration: the models are hashable values",
+           hash(ht) == hash(HeadTailDuration(3, (0.2, 0.5), 0.6, (("<SIL>", (0.0, 0.1), 0.9),)))
+           and ht != HeadTailDuration(3, (0.2, 0.5), 0.6) and len({ht, lin, ht}) == 2)
+    one = HeadTailDuration(num_states=1, tail_loop=0.6).tables(symbols, 0.35, -0.2)
+    lin1 = LinearDuration(num_states=1, loop_probability=0.6).tables(symbols, 0.35, -0.2)
+    _check("duration: head-tail at S = 1 is the linear topology, bitwise",
+           all(same(one[k], lin1[k]) for k in one))
+    tabs = ht.tables(symbols, transition_scale=0.35, exit_offset=np.array([0.0, -1.0, 0.5]))
+    raw = ht.log_arc_probs(symbols)
+    zero = ht.tables(symbols, zero=True)
+    _check("duration: the scale multiplies the finite weights, the offset lands on the "
+           "finite exits only, and zero=True keeps the arcs at weight 0",
+           np.array_equal(np.isfinite(tabs["loop"]), np.isfinite(raw["loop"]))
+           and np.allclose(tabs["fwd"][np.isfinite(raw["fwd"])],
+                           0.35 * raw["fwd"][np.isfinite(raw["fwd"])])
+           and np.allclose(tabs["exit"][1][np.isfinite(raw["exit"][1])],
+                           0.35 * raw["exit"][1][np.isfinite(raw["exit"][1])] - 1.0)
+           and not np.isfinite(tabs["exit"][0, 0])  # h = 0 stays forbidden
+           and all(np.array_equal(np.where(np.isfinite(raw[k]), 0.0, -np.inf), zero[k])
+                   for k in raw))
+    for what, make in [("too few hazards", lambda: HeadTailDuration(3, (0.5,), 0.5)),
+                       ("a hazard above 1", lambda: HeadTailDuration(3, (0.5, 1.5), 0.5)),
+                       ("a tail loop of 1", lambda: HeadTailDuration(3, (0.5, 0.5), 1.0)),
+                       ("a symbol named twice", lambda: HeadTailDuration(
+                           2, (0.5,), 0.5, (("A", (0.1,), 0.2), ("A", (0.2,), 0.3)))),
+                       ("no states", lambda: HeadTailDuration(0)),
+                       ("a linear model with neither table nor scalars",
+                        lambda: LinearDuration(num_states=2))]:
+        _check(f"duration: {what} is refused", _raises(make, (ValueError, TypeError)))
+    _check("duration: per_symbol for a symbol the lexicon lacks is refused",
+           _raises(lambda: HeadTailDuration(2, (0.5,), 0.5, (("Z", (0.1,), 0.2),))
+                   .parameters(symbols), ValueError))
+
+    rng = np.random.RandomState(31)
+    durations = {"<SIL>": rng.geometric(0.1, 300), "A": rng.geometric(0.3, 500),
+                 "B": rng.geometric(0.4, 400)}
+    fit = HeadTailDuration.from_histogram(durations, num_states=3)
+    fpmf = fit.pmf(symbols, 3000)
+    ok = True
+    for a, sym in enumerate(symbols):
+        dd = durations[sym]
+        ok &= np.allclose(fpmf[a, :2], [(dd == 1).mean(), (dd == 2).mean()], rtol=1e-12)
+        tail = np.arange(3, 3001)
+        ok &= abs((fpmf[a, 2:] * tail).sum() / fpmf[a, 2:].sum() - dd[dd >= 3].mean()) < 1e-9
+    pooled = np.concatenate(list(durations.values()))
+    glob = HeadTailDuration.from_histogram(durations, num_states=3, tying="global")
+    _check("duration: from_histogram reproduces each phoneme's frequencies below S and its "
+           "tail mean", ok)
+    _check("duration: ... and tying='global' pools the symbols",
+           glob.per_symbol == () and np.allclose(glob.pmf(symbols, 2)[0],
+                                                 [(pooled == 1).mean(), (pooled == 2).mean()]))
+    sparse = HeadTailDuration.from_histogram({"A": [1, 1, 1], "B": [4, 5, 6, 2]}, num_states=3,
+                                             min_count=2)
+    pa = dict((s, (h, q)) for s, h, q in sparse.per_symbol)
+    _check("duration: ... and a symbol with too few durations at a state falls back to the "
+           "pooled estimate there",
+           pa["A"][0][0] == 1.0 and pa["A"][0][1] == sparse.hazards[1]
+           and pa["A"][1] == sparse.tail_loop)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ht.save(os.path.join(tmp, "ht"), symbols)
+        back, syms = load_duration_model(os.path.join(tmp, "ht"))
+        saved = SavedDuration(os.path.join(tmp, "ht"), num_states=3)
+        lin_t = LinearDuration(num_states=2, loop_table=((0.1, 0.2), (0.3, 0.4), (0.5, 0.6)))
+        lin_t.save(os.path.join(tmp, "lin"), symbols)
+        _check("duration: save and load give the same model back",
+               back == ht and syms == symbols
+               and load_duration_model(os.path.join(tmp, "lin"))[0] == lin_t)
+        _check("duration: SavedDuration reads the tables of the saved model",
+               all(same(saved.tables(symbols)[k], ht.tables(symbols)[k]) for k in raw)
+               and not saved.linear_shape)
+        _check("duration: SavedDuration refuses a file with another number of states",
+               _raises(lambda: SavedDuration(os.path.join(tmp, "ht"), num_states=2)
+                       .tables(symbols), ValueError))
+
+    # -------------------------------------------------------------- the recognizer
+    with tempfile.TemporaryDirectory() as tmp:
+        arpa = os.path.join(tmp, "lm.arpa")
+        random_lm(3, 3, density=0.7, seed=3).to_arpa(arpa, symbols)
+        lex = os.path.join(tmp, "lexicon.xml")
+        with open(lex, "w") as f:
+            f.write('<?xml version="1.0" encoding="utf-8"?>\n<lexicon>\n'
+                    '<lemma><orth>[SILENCE]</orth><synt><tok>&lt;SIL&gt;</tok></synt></lemma>\n'
+                    '<lemma><orth>A</orth></lemma>\n<lemma><orth>B</orth></lemma>\n'
+                    '<lemma special="sentence-begin"><orth>[b]</orth><synt><tok>&lt;s&gt;</tok></synt></lemma>\n'
+                    '<lemma special="sentence-end"><orth>[e]</orth><synt><tok>&lt;/s&gt;</tok></synt></lemma>\n'
+                    '</lexicon>\n')
+        op = dict(backoff_fb_root=fb_root, arpa_path=arpa, lexicon_path=lex, num_clusters=3,
+                  distance_scale=0.3, batch_size=2)
+        rng = np.random.RandomState(23)
+        feats = {f"utt{i}": rng.randn(n, 4) for i, n in enumerate([6, 9, 1, 12, 7, 2])}
+        model = EuclideanModel(rng.randn(3, 4) * 2.0)
+        scores = {t: model.scores(x) for t, x in feats.items()}
+
+        def collect(rec, thetas=None):
+            out = {}
+            rec.start(lambda r: out.__setitem__(r.seq_tag, r))
+            for tag in feats:
+                if thetas is None:
+                    rec.submit(tag, scores[tag])
+                else:
+                    rec.submit(tag, scores[tag], transitions=thetas[tag])
+            rec.drain()
+            rec.shutdown()
+            return out
+
+        lin2 = LinearDuration(num_states=2, loop_probability=0.6, silence_loop_probability=0.3)
+        ht3 = HeadTailDuration(num_states=3, hazards=(0.3, 0.4), tail_loop=0.6)
+        devices = ["cpu"] + (["cuda"] if torch.cuda.is_available() else [])
+        by_device = {}
+        for device in devices:
+            dev = dict(device=device, storage_dtype="float64")
+            legacy = collect(BackoffFBRecognizer(**op, **dev, num_states=2, loop_probability=0.6,
+                                                 silence_loop_probability=0.3,
+                                                 transition_scale=0.35, exit_offset=-0.4,
+                                                 transition_counts=True))
+            routed = collect(BackoffFBRecognizer(**op, **dev, duration_model=lin2,
+                                                 transition_scale=0.35, exit_offset=-0.4,
+                                                 transition_counts=True))
+            _check(f"duration ({device}): LinearDuration gives bitwise the log Z, Gamma and "
+                   f"counts of the loop parameters",
+                   all(same(legacy[t].posteriors, routed[t].posteriors)
+                       and legacy[t].sequence_score == routed[t].sequence_score
+                       and same(legacy[t].transition_counts, routed[t].transition_counts)
+                       for t in feats))
+            head = collect(BackoffFBRecognizer(**op, **dev, duration_model=ht3,
+                                               transition_scale=0.35))
+            by_device[device] = head
+            _check(f"duration ({device}): a head-tail block keeps one-frame sequences alive "
+                   f"and gives distributions",
+                   all(np.isfinite(head[t].sequence_score)
+                       and np.allclose(head[t].posteriors.sum(1), 1.0) for t in feats))
+            lin1 = collect(BackoffFBRecognizer(**op, **dev, loop_probability=0.6))
+            ht1 = collect(BackoffFBRecognizer(**op, **dev, duration_model=HeadTailDuration(
+                num_states=1, tail_loop=0.6)))
+            _check(f"duration ({device}): head-tail at S = 1 is the linear topology, bitwise",
+                   all(same(lin1[t].posteriors, ht1[t].posteriors)
+                       and lin1[t].sequence_score == ht1[t].sequence_score for t in feats))
+            # Pruned mode with a duration model (the op's G4): an unbounded beam
+            # is exact mode, and a narrow one only loses mass.
+            wide = collect(BackoffFBRecognizer(**op, **dev, duration_model=ht3,
+                                               transition_scale=0.35, prune_beam=1e9))
+            narrow = collect(BackoffFBRecognizer(**op, **dev, duration_model=ht3,
+                                                 transition_scale=0.35, prune_beam=1.0))
+            _check(f"duration ({device}): pruned mode at an unbounded beam is exact mode",
+                   all(np.abs(wide[t].posteriors - head[t].posteriors).max() < 1e-8
+                       and abs(wide[t].sequence_score - head[t].sequence_score)
+                       <= 1e-8 * max(1.0, abs(head[t].sequence_score)) for t in feats))
+            _check(f"duration ({device}): a narrow beam only loses mass",
+                   all(narrow[t].sequence_score <= head[t].sequence_score + 1e-8 for t in feats)
+                   and any(narrow[t].sequence_score < head[t].sequence_score - 1e-6
+                           for t in feats))
+        if "cuda" in by_device:
+            a, b = by_device["cpu"], by_device["cuda"]
+            _check("duration: the head-tail block on the GPU agrees with the CPU reference",
+                   all(np.abs(a[t].posteriors - b[t].posteriors).max() < 1e-9
+                       and abs(a[t].sequence_score - b[t].sequence_score) < 1e-9 for t in feats))
+
+        # The hard oracle at S = 3: a zero head-tail block has one path per
+        # duration, so it is the S = 1 segment level, one-frame segments included;
+        # the zero linear block at S = 3 loses every sequence with a short segment.
+        frame_labels = {}
+        for t, x in feats.items():
+            bounds = np.sort(rng.choice(np.arange(1, len(x)), size=min(len(x) - 1, len(x) // 2),
+                                        replace=False)) if len(x) > 1 else np.array([], int)
+            segs = np.diff(np.r_[0, bounds, len(x)])
+            frame_labels[t] = np.repeat(rng.randint(0, 3, size=len(segs)), segs)
+        # One sequence without a short segment, which the linear block keeps.
+        frame_labels["utt3"] = np.repeat([0, 1, 2], 4)
+        labels_pkl = os.path.join(tmp, "labels.pkl")
+        with open(labels_pkl, "wb") as f:
+            pickle.dump(frame_labels, f)
+        oracle = OracleBoundaryTransitions(labels_pkl)
+        thetas = {t: oracle.transition_scores(t, feats[t]) for t in feats}
+        zero_ht = HeadTailDuration(num_states=3, hazards=(0.5, 0.5), tail_loop=0.5)
+        for device in devices:
+            dev = dict(device=device, storage_dtype="float64")
+            seg = collect(OracleSegmentFBRecognizer(labels_pkl, **op, **dev))
+            frm = collect(BackoffFBRecognizer(**op, **dev, duration_model=zero_ht,
+                                              zero_topology=True), thetas)
+            lin3 = collect(BackoffFBRecognizer(**op, **dev, num_states=3, zero_topology=True),
+                           thetas)
+            short = {t for t, l in frame_labels.items()
+                     if np.diff(np.flatnonzero(np.r_[True, np.diff(l) != 0, True])).min() < 3}
+            _check(f"duration ({device}): a zero head-tail block at S = 3 with the hard oracle "
+                   f"is the oracle-segment recognizer, no sequence dead",
+                   all(np.isfinite(frm[t].sequence_score)
+                       and np.abs(frm[t].posteriors - seg[t].posteriors).max() < 1e-10
+                       and abs(frm[t].sequence_score - seg[t].sequence_score) < 1e-9
+                       for t in feats), str(sorted(short)))
+            _check(f"duration ({device}): ... where the zero linear block at S = 3 loses every "
+                   f"sequence with a segment shorter than 3 frames",
+                   short and "utt3" not in short
+                   and {t for t in feats if not np.isfinite(lin3[t].sequence_score)} == short)
+
+        # DurationFromAlignmentJob: from_histogram on an alignment, saved for
+        # SavedDuration (the outputs redirected into the temp directory).
+        from i6_experiments.example_setups.guided_kmeans.setup.duration_models import (
+            DurationFromAlignmentJob,
+        )
+
+        job = DurationFromAlignmentJob(tk.Path(labels_pkl), tk.Path(lex), num_states=3)
+        job.out_model = tk.Path(os.path.join(tmp, "fit"))
+        job.out_statistics = tk.Path(os.path.join(tmp, "fit_statistics.json"))
+        job.run()
+        seg_durations = {}
+        for labels in frame_labels.values():
+            starts = np.flatnonzero(np.r_[True, np.diff(labels) != 0])
+            for k, n in zip(labels[starts], np.diff(np.r_[starts, len(labels)])):
+                seg_durations.setdefault(symbols[int(k)], []).append(int(n))
+        fitted, fitted_symbols = load_duration_model(os.path.join(tmp, "fit"))
+        _check("duration: DurationFromAlignmentJob saves from_histogram of the alignment's "
+               "segments, and SavedDuration reads it",
+               fitted == HeadTailDuration.from_histogram(seg_durations, num_states=3)
+               and fitted_symbols == symbols
+               and all(same(SavedDuration(os.path.join(tmp, "fit"), 3).tables(symbols)[k],
+                            fitted.tables(symbols)[k]) for k in ("loop", "fwd", "exit", "entry")))
+        # untied: one pooled estimate for the rest, the named symbol on its own.
+        import json as _json
+        import math as _math
+
+        own = sorted(seg_durations)[0]
+        job = DurationFromAlignmentJob(tk.Path(labels_pkl), tk.Path(lex), num_states=3,
+                                       tying="global", untied=(own,))
+        job.out_model = tk.Path(os.path.join(tmp, "fit_untied"))
+        job.out_statistics = tk.Path(os.path.join(tmp, "fit_untied_statistics.json"))
+        job.run()
+        untied, _ = load_duration_model(os.path.join(tmp, "fit_untied"))
+        rest = {s: d for s, d in seg_durations.items() if s != own}
+        pooled_fit = HeadTailDuration.from_histogram(rest, num_states=3, tying="global")
+        own_fit = HeadTailDuration.from_histogram({own: seg_durations[own]}, num_states=3,
+                                                  tying="global")
+        with open(os.path.join(tmp, "fit_untied_statistics.json")) as f:
+            split = _json.load(f)["split_score"]
+        h0, h1 = own_fit.hazards
+        q0 = own_fit.tail_loop
+        _check("duration: DurationFromAlignmentJob with untied symbols pools the rest and "
+               "fits those on their own, and reports the split score",
+               untied.hazards == pooled_fit.hazards
+               and untied.tail_loop == pooled_fit.tail_loop
+               and untied.per_symbol == ((own, own_fit.hazards, own_fit.tail_loop),)
+               and abs(split[own] - (_math.log1p(-h0) + _math.log1p(-h1) + _math.log1p(-q0)
+                                     - 3 * _math.log(q0))) < 1e-12
+               and _raises(lambda: DurationFromAlignmentJob(
+                   tk.Path(labels_pkl), tk.Path(lex), num_states=3, untied=(own,)),
+                   ValueError))
+        job = DurationFromAlignmentJob(tk.Path(labels_pkl), tk.Path(lex), num_states=3,
+                                       tying="global", untied=(own,), tail_loop=0.3)
+        job.out_model = tk.Path(os.path.join(tmp, "fit_tail"))
+        job.out_statistics = tk.Path(os.path.join(tmp, "fit_tail_statistics.json"))
+        job.run()
+        tail, _ = load_duration_model(os.path.join(tmp, "fit_tail"))
+        _check("duration: DurationFromAlignmentJob's tail_loop replaces the pooled tail loop "
+               "and nothing else, and needs global tying",
+               tail.tail_loop == 0.3 and tail.hazards == untied.hazards
+               and tail.per_symbol == untied.per_symbol
+               and _raises(lambda: DurationFromAlignmentJob(
+                   tk.Path(labels_pkl), tk.Path(lex), num_states=3, tail_loop=0.3), ValueError)
+               and _raises(lambda: DurationFromAlignmentJob(
+                   tk.Path(labels_pkl), tk.Path(lex), num_states=3, tying="global",
+                   tail_loop=1.0), ValueError))
+        # split_scores: each tail loop set from the exit bonus it should give.
+        hz = (0.08, 0.26)
+        round_trip = all(
+            abs(HeadTailDuration.split_score(hz, HeadTailDuration.tail_loop_for(hz, t)) - t)
+            < 1e-9 for t in (-3.0, -0.3, 0.0, 2.7, 13.5))
+        targets = {"*": 2.7, own: -1.8}
+        matched = untied.with_split_scores(targets)
+        job = DurationFromAlignmentJob(tk.Path(labels_pkl), tk.Path(lex), num_states=3,
+                                       tying="global", untied=(own,), split_scores=targets)
+        job.out_model = tk.Path(os.path.join(tmp, "fit_split"))
+        job.out_statistics = tk.Path(os.path.join(tmp, "fit_split_statistics.json"))
+        job.run()
+        fitted_split, _ = load_duration_model(os.path.join(tmp, "fit_split"))
+        with open(os.path.join(tmp, "fit_split_statistics.json")) as f:
+            scores = _json.load(f)["split_score"]
+        plain = DurationFromAlignmentJob(tk.Path(labels_pkl), tk.Path(lex), num_states=3,
+                                         tying="global", untied=(own,))
+        same_hash = DurationFromAlignmentJob(tk.Path(labels_pkl), tk.Path(lex), num_states=3,
+                                             tying="global", untied=(own,), split_scores=None)
+        _check("duration: split_scores set each tail loop from its exit bonus, keep the "
+               "hazards, and enter the hash only when set",
+               round_trip
+               and matched.hazards == untied.hazards
+               and matched.per_symbol[0][1] == untied.per_symbol[0][1]
+               and fitted_split == matched
+               and all(abs(v - (targets[own] if k == own else targets["*"])) < 1e-9
+                       for k, v in scores.items())
+               and plain._sis_id() == same_hash._sis_id() != job._sis_id()
+               and _raises(lambda: untied.with_split_scores({own: 1.0}), ValueError)
+               and _raises(lambda: untied.with_split_scores({"*": 1.0, "nope": 1.0}),
+                           ValueError)
+               and _raises(lambda: DurationFromAlignmentJob(
+                   tk.Path(labels_pkl), tk.Path(lex), num_states=3, tying="global",
+                   tail_loop=0.3, split_scores=targets), ValueError))
+
+        for what, kw, exc in [
+            ("a loop probability", dict(loop_probability=0.5), ValueError),
+            ("a loop table", dict(loop_table=np.zeros((3, 3))), ValueError),
+            ("another num_states", dict(num_states=2), ValueError),
+            ("counts of a non-linear shape", dict(transition_counts=True), NotImplementedError),
+        ]:
+            _check(f"duration: the recognizer refuses a duration model with {what}",
+                   _raises(lambda: BackoffFBRecognizer(**op, device="cpu", duration_model=ht3,
+                                                       **kw), exc))
+        _check("duration: a search with a duration model has no loop table",
+               _raises(lambda: BackoffFBRecognizer(**op, device="cpu", duration_model=ht3)
+                       .topology(), ValueError))
+
+    # ------------------------------------------------------------------ the flavor
+    ht3 = HeadTailDuration(num_states=3, hazards=(0.3, 0.4), tail_loop=0.6)
+
+    def flavor(**kw):
+        return euclidean_flavor(**flavor_common, backoff_fb=BackoffFBSearch(**fb_common, **kw))
+
+    ht_flavor = flavor(duration_model=ht3)
+    _check("duration flavor: unset, nothing enters the recognizer spec",
+           "duration_model" not in plain_flavor.recognizer.kwargs)
+    _check("duration flavor: set, the model and its states enter it",
+           ht_flavor.recognizer.kwargs["duration_model"] == ht3
+           and ht_flavor.recognizer.kwargs["num_states"] == 3)
+    ids = lambda run: [j._sis_id() for j in run.jobs]  # noqa: E731
+    ht_run = chunked_clustering(num_epochs=2, flavor=ht_flavor, **tr_common)
+    again = chunked_clustering(num_epochs=2, flavor=flavor(
+        duration_model=HeadTailDuration(num_states=3, hazards=(0.3, 0.4), tail_loop=0.6)),
+        **tr_common)
+    other = chunked_clustering(num_epochs=2, flavor=flavor(
+        duration_model=HeadTailDuration(num_states=3, hazards=(0.3, 0.5), tail_loop=0.6)),
+        **tr_common)
+    _check("duration flavor: an equal model is the same job, another model another job, "
+           "and neither is the plain run's",
+           ids(ht_run) == ids(again)
+           and all(a != b for a, b in zip(ids(ht_run), ids(other)))
+           and all(a != b for a, b in zip(ids(ht_run), ids(plain_run))))
+    pruned_flavor = flavor(duration_model=ht3, prune_beam=12.5)
+    pruned_run = chunked_clustering(num_epochs=2, flavor=pruned_flavor, **tr_common)
+    _check("duration flavor: pruning combines with a duration model, and is hashed",
+           pruned_flavor.recognizer.kwargs.get("prune_beam") == 12.5
+           and pruned_flavor.recognizer.kwargs["duration_model"] == ht3
+           and all(a != b for a, b in zip(ids(pruned_run), ids(ht_run))))
+    zero_flavor = flavor(duration_model=ht3, zero_topology=True,
+                         transitions=Spec(OracleBoundaryTransitions,
+                                          {"frame_labels": tk.Path("/labels.pkl")}))
+    _check("duration flavor: the zero topology and the oracle transitions combine with it",
+           zero_flavor.recognizer.kwargs.get("zero_topology") is True
+           and zero_flavor.transitions is not None)
+    untied = euclidean_flavor(**{**flavor_common, "num_clusters": 120},
+                              backoff_fb=BackoffFBSearch(**fb_common, duration_model=ht3,
+                                                         tie_states=False))
+    _check("duration flavor: untied states take the model's number of states",
+           untied.statistics.kwargs.get("num_states") == 3
+           and untied.recognizer.kwargs.get("tie_states") is False)
+    for what, kw in [("frame_labels", dict(frame_labels=tk.Path("/x"))),
+                     ("train_topology", dict(train_topology="global", loop_probability=0.5)),
+                     ("a loop probability", dict(loop_probability=0.5)),
+                     ("another num_states", dict(num_states=2)),
+                     ("untied states at S = 1",
+                      dict(duration_model=HeadTailDuration(num_states=1), tie_states=False))]:
+        kw = {"duration_model": ht3, **kw}
+        _check(f"duration flavor: a duration model with {what} is refused",
+               _raises(lambda: flavor(**kw), ValueError))
+
 
 
 if __name__ == "__main__":

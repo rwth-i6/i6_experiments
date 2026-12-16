@@ -92,7 +92,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Iterable, Sequence
 
 from sisyphus import tk
-from sisyphus.delayed_ops import DelayedBase
+from sisyphus.delayed_ops import DelayedBase, DelayedFormat
 from sisyphus.tools import try_get
 
 from .constants import PHONEME_UNIGRAM_PRIORS
@@ -613,6 +613,31 @@ def statistic(
     return Column(key=stat_key, header=header, value=_from_statistic(stat_key, epoch), **kwargs)
 
 
+def model_statistic(
+    statistics: StatisticsSource,
+    stat_key: str,
+    epoch: int,
+    last_epoch: int,
+    fmt: str = "{}",
+    fallback_fmt: str | None = None,
+    scale: float | None = None,
+) -> DelayedBase:
+    """
+    A delayed, formatted cell: ``stat_key`` of the model after ``epoch`` of a
+    ``chunked_clustering`` run, for a row built by hand (``add_row(values=...)``).
+
+    That run keys its statistics ``1..last_epoch`` with key ``e`` the E-step under
+    model ``e - 1``, so model ``e`` is measured in key ``e + 1`` - ``epoch=0`` is the
+    starting model - and the run's last model is never measured. Its cell falls back
+    to key ``last_epoch``, the previous model, formatted with ``fallback_fmt`` so that
+    a table can mark it (e.g. ``"${:.1f}^{{\\dagger}}$"``). ``scale`` multiplies the
+    value before formatting, e.g. 100 for a fraction in percent.
+    """
+    key, form = (epoch + 1, fmt) if epoch < last_epoch else (epoch, fallback_fmt or fmt)
+    value = _EpochLookup(statistics.scalars, key, stat_key)
+    return DelayedFormat(form, value if scale is None else value * scale)
+
+
 def prior_l1(
     header: str | Sequence[str] = ("L1", "distance"),
     epoch: int | str = "row",
@@ -897,6 +922,25 @@ COLUMN_LIBRARY: dict = {
     "matched_hyp_ref": lambda: Column(
         "matched_hyp_ref", ("Free-seg.", "hyp/ref"), _from_value("matched_hyp_ref"),
         fmt="{:.3f}", block="matched"),
+    # The same free-segmentation decode with the topology the run trained with: its
+    # S left-to-right states per phoneme and its own loop probability, through
+    # RASR's num-hmm-states (vq_gmm_tau_bonus.states_values). Values as for the
+    # matched_* columns.
+    "states_per": lambda: Column(
+        "states_per", ("Train-topo.", "PER [\\%]"), _from_value("states_per"),
+        fmt="{:.1f}", block="states"),
+    "states_del": lambda: Column(
+        "states_del", ("Train-topo.", "Del [\\%]"), _from_value("states_del"),
+        fmt="{:.1f}", scale=100, block="states"),
+    "states_ins": lambda: Column(
+        "states_ins", ("Train-topo.", "Ins [\\%]"), _from_value("states_ins"),
+        fmt="{:.1f}", scale=100, block="states"),
+    "states_sub": lambda: Column(
+        "states_sub", ("Train-topo.", "Sub [\\%]"), _from_value("states_sub"),
+        fmt="{:.1f}", scale=100, block="states"),
+    "states_hyp_ref": lambda: Column(
+        "states_hyp_ref", ("Train-topo.", "hyp/ref"), _from_value("states_hyp_ref"),
+        fmt="{:.3f}", block="states"),
 }
 
 
@@ -1338,6 +1382,7 @@ class LatexTableReport(TableReport):
         missing: str = "",
         group_rule: str = r"\hline \hline",
         preamble_comment: bool = True,
+        row_rules: bool = True,
     ):
         """
         :param label: ``\\label`` for the table
@@ -1345,6 +1390,8 @@ class LatexTableReport(TableReport):
         :param highlight_color: cell background, as an HTML colour
         :param highlight_text_color: text colour inside a highlighted cell
         :param group_rule: rule drawn between row groups
+        :param row_rules: ``\\cline`` between the rows of a group; False leaves only the
+            group rules, the lighter look of a table for slides
         :param preamble_comment: emit a comment naming the packages the table needs
 
         Every other parameter is :class:`TableReport`'s.
@@ -1366,6 +1413,7 @@ class LatexTableReport(TableReport):
         self.highlight_text_color = highlight_text_color
         self.group_rule = group_rule
         self.preamble_comment = preamble_comment
+        self.row_rules = row_rules
 
     def _settings(self) -> dict:
         settings = super()._settings()
@@ -1376,6 +1424,7 @@ class LatexTableReport(TableReport):
             highlight_text_color=self.highlight_text_color,
             group_rule=self.group_rule,
             preamble_comment=self.preamble_comment,
+            row_rules=self.row_rules,
         )
         return settings
 
@@ -1447,7 +1496,7 @@ class LatexTableReport(TableReport):
                 column.span and len({text[index] for text in texts}) == 1
                 for index, column in enumerate(columns)
             ]
-            cline = self._clines(spanning)
+            cline = self._clines(spanning) if self.row_rules else ""
 
             for row_index, row in enumerate(group):
                 cells = []

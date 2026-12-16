@@ -35,6 +35,16 @@ boundary; per-phoneme cost 1.859 against 1.888, so the 0.944-nat bonus stays). E
 its original-LM VAD arm with only the training LM changed; decodes keep the original LM,
 so every arm is evaluated the same way.
 
+*Added 2026-11-02:* two more from-scratch VAD arms with the re-silenced LM pay silence
+a bonus from the first update (``SILENCE_BONUS_ARMS``: loop 0.8 with a +3-nat exit
+offset, loop 0.9 with +4). At the default, by update 140 the control (oracle-trimmed)
+had taken off - 16.4% PER, 24.2% free-segmentation - while both VAD arms stayed on the
+plateau with longer speech runs (4.24-4.39 against 4.15-4.19): ``<SIL>`` held 5% of the
+frames with this LM and 1.6% with the original, and phoneme classes took the rest of
+the silence. ``<SIL>`` had 9% at update 5 and lost it as the classes formed, so the
+bonus has to act from the start; at update 20 an offset could no longer win it back
+(+4 nats: 7.5%, ``vq_gmm_tau_silence_calibration``).
+
 **The topology changes how the bonus is written, not what it is.** The bonus-0.5 arm
 paid its 0.944 nats per phoneme through a low loop (p = 0.2061 at ts = 0.35). That is
 equivalent only while every label shares the loop: with a second loop class, each
@@ -51,16 +61,26 @@ topology, so the pair differs in the data alone.
 removed by the alignment, comparable with every earlier number) and on cv as the VAD
 left it (silence kept, the honest condition). RASR's lexicon maps ``[SILENCE]`` to
 the ``<SIL>`` LM token with an empty evaluation token, so decoded silence never
-scores. The progress table splits the argmax durations into silence and speech
+scores. The training-topology decode (``bonus.states_values``, added 2026-10-29)
+ran on the oracle condition only: RASR has no exit offsets and gives blank a single
+state, so the topology with silence in it cannot be decoded as trained. *Since
+2026-11-09* the VAD condition gets it too, with the S-state silence simulated on the
+one-state blank (``simulated_silence_scores``: exact up to the minimum duration), and
+both run at ``bonus.STATES_DECODE_AM``, at each arm's last update - every update for
+the from-scratch VAD arms, which stayed on the plateau. The progress table splits the argmax durations into silence and speech
 (``FBStatisticsCounter``, added for this config): with silence kept, the pooled
 duration no longer compares with the alignment's 3.99 frames per phoneme.
 
 Cost: an S=2 pass ~32 GPU-h (VAD frames ~10% more), 40 passes per from-scratch arm,
-~1,300 GPU-h each; the branch arms ~170 GPU-h each. On gpu_11gb at ``--nice=1600``,
+~1,300 GPU-h each; the branch arms ~170 GPU-h each. On gpu_11gb at ``--nice=1600``
+(since 2026-11-04 gpu_11gb + gpu_24gb, no nice, see ``RQMT``),
 next to the S=3 run (24 cards) - 16 chunks a step from scratch, 8 for the branches.
 With the re-silenced arms, three from-scratch arms (48 chunks) and S=3's 18 make 66 of
 the 70-card cap once the branches are done; until then the extra tasks queue.
 """
+
+import itertools
+import math
 
 from sisyphus import tk
 
@@ -107,6 +127,7 @@ from i6_experiments.example_setups.guided_kmeans.setup.latex_report import (
     LatexTableReport,
     TextTableReport,
     clustering_statistics_per_epoch,
+    model_statistic,
     param,
     relabel,
     statistic,
@@ -126,6 +147,7 @@ from i6_experiments.example_setups.guided_kmeans.config.vq_gmm_tau_lm import (
 )
 from i6_experiments.example_setups.guided_kmeans.config import vq_gmm_tau_bonus as bonus
 from i6_experiments.example_setups.guided_kmeans.config.vq_gmm_tau_silence_lm import (
+    silence_model_table,
     vad_silence_lm,
 )
 
@@ -154,6 +176,20 @@ SILENCE_LOOP = 0.71
 #: Nats on <SIL>'s exit, after the transition scale. 0: silence pays its loop's own
 #: per-segment price, S * ts * ln((1 - q) / q) = -0.63 nats, plus the LM's.
 SILENCE_EXIT_OFFSET = 0.0
+#: ``(silence loop, silence exit offset)`` of the from-scratch VAD arms with the
+#: re-silenced LM that pay silence a bonus from the start (added 2026-11-02). The arm at
+#: the default kept only ~5% of the frames as silence: <SIL> had 9% at update 5 and
+#: lost half to the phoneme classes as they formed, and at update 20 even +4 nats
+#: brought it only to 7.5% (vq_gmm_tau_silence_calibration). These are the strongest
+#: calibration settings that keep silence runs above 5 frames: 7.4% / 5.2 frames and
+#: 7.2% / 5.6 frames there, with speech runs 4.07-4.08 against 4.12.
+SILENCE_BONUS_ARMS = [(0.8, 3.0), (0.9, 4.0)]
+#: Stopped 2026-11-06 after 12 passes (48 updates). Training amplified the bonus far
+#: past the one-step calibration: silence took 99% of the frames at update 1, then
+#: settled at 13.1% / 18.3% in fragments of 3.2 / 3.4 frames (target 8.9% in runs of
+#: 6.9), and PER on VAD cv was no better than the default's (80.7 / 82.4% at update 40
+#: against 81.5%). The capped chains keep their finished updates in the reports.
+SILENCE_BONUS_PASSES = 12
 
 #: Online EM and over-relaxation, the defaults for new weights-only runs.
 BATCHES_PER_EPOCH = 4
@@ -162,15 +198,26 @@ OVER_RELAXATION = 1.5
 
 #: Passes per arm (BATCHES_PER_EPOCH updates each). Epoch chains do not hash their
 #: length, so an arm is extended by raising these.
-PASSES = 40
+PASSES = 60
+#: The from-scratch VAD arms at the default silence, stopped 2026-11-13 at update 220
+#: (their last decode): flat since update ~100 at 79.4% (VAD LM) / 81.6% (original LM)
+#: PER on VAD cv, their GPUs go to vq_gmm_tau_silence_am's extended loops-only branch.
+VAD_SCRATCH_PASSES = 55
 BRANCH_PASSES = 5
 #: Decodes by update: every tenth from scratch, every fifth for the branches.
 DECODE_EVERY = 10
 BRANCH_DECODE_EVERY = 5
+#: The presentation table (``tex/presentation_{version}.tex``): the from-scratch arms
+#: and vq_gmm_tau_silence_am's branches, each at the updates it reaches. The
+#: silence-free control, whose training-topology decode is otherwise at its last update
+#: only, gets it at these too: the curve the others are read against.
+PRESENTATION_UPDATES = [10, 20, 40, 80, 120, 160, 200, 240]
 
-#: Unhashed scheduling: gpu_11gb behind every other pending GPU job of this user
-#: (the S=3 run, which also uses the capped A10 / L40S slots).
-RQMT = dict(bonus.EPOCH_RQMT, sbatch_args=["-p", "gpu_11gb", "--nice=1600"])
+#: Unhashed scheduling. Until 2026-11-04 this was gpu_11gb at ``--nice=1600``, behind
+#: the S=3 run, which also used the capped A10 / L40S slots. That run finished at 70.
+#: The nice then left every task at priority 1, below the backfill depth, and nothing
+#: started for 8 h. gpu_24gb (A10, cap 6) now takes the overflow.
+RQMT = dict(bonus.EPOCH_RQMT, sbatch_args=["-p", "gpu_11gb,gpu_24gb"])
 CHUNKS = 16
 BRANCH_CHUNKS = 8
 
@@ -192,7 +239,68 @@ def vad_frames():
     return job
 
 
+def simulated_silence_scores(speech_loop, speech_exit_offset, silence_loop,
+                             silence_exit_offset, transition_scale=None, num_states=None, *,
+                             decode_loop):
+    """RASR scores for ``<SIL>`` that decode the op's topology with silence kept.
+
+    The op gives ``<SIL>`` S states looping with ``silence_loop`` and
+    ``silence_exit_offset`` on its exit, RASR's blank has one state and no exit
+    offsets. The decode writes the speech side as ``decode_loop`` (the exit offset as a
+    low loop, as on the oracle cv), which charges every speech frame
+    ``ts * ln(speech_loop / decode_loop)`` more than the op does; a silence frame is
+    charged the same on top, so only a constant per utterance moves. The silence run's
+    own S - 1 forward steps, its exit and its offset all go on its first frame
+    (``label-to-blank``, ``initial-blank``), so that an utterance-final run is scored
+    in full too, as the op scores the final exit. Then every segmentation whose silence
+    runs have >= S frames scores as in training up to one constant per utterance, but
+    for ``ts * ln(1 - decode_loop)`` (0.08 nats) between ending in silence and ending
+    in a phoneme, whose last exit RASR does not score. What it cannot reproduce is the
+    minimum of S frames per silence run. Scores are negative log before the transition
+    scale (``librasr_recognition.TRANSITION_SCORE_KEYS``).
+
+    ``transition_scale`` is the training's, when it is not the decode's
+    ``bonus.TRANSITION_SCALE``: every score is then rescaled to the decode's.
+    ``num_states`` is the training's S, ``bonus.NUM_STATES`` when None.
+    """
+    ts = bonus.TRANSITION_SCALE
+    num_states = bonus.NUM_STATES if num_states is None else num_states
+
+    def logit(q):
+        return math.log(q / (1.0 - q))
+
+    if transition_scale is None or transition_scale == ts:
+        # The decode loop has to carry the speech exit offset: S * ts * logit(p) per
+        # phoneme.
+        carried = num_states * ts * (logit(speech_loop) - logit(decode_loop))
+        loop = -math.log(silence_loop) + math.log(speech_loop / decode_loop)
+        entry = (loop - num_states * math.log((1.0 - silence_loop) / silence_loop)
+                 - silence_exit_offset / ts)
+    else:
+        # The same in general: training at scale t, the decode at ts, both in nats.
+        t = transition_scale
+        carried = num_states * (t * logit(speech_loop) - ts * logit(decode_loop))
+        speech_frame = t * math.log(speech_loop) - ts * math.log(decode_loop)
+        loop = (-t * math.log(silence_loop) + speech_frame) / ts
+        entry = loop - (num_states * t * math.log((1.0 - silence_loop) / silence_loop)
+                        + silence_exit_offset) / ts
+    if abs(carried - speech_exit_offset) > 1e-6:
+        raise ValueError(f"decode loop {decode_loop} carries {carried:.6f} nats, not the "
+                         f"speech exit offset {speech_exit_offset}")
+    return {
+        "label_to_blank_score": -math.log(1.0 - decode_loop) + entry,
+        "initial_blank_score": entry,
+        "blank_loop_score": loop,
+        "blank_to_label_score": 0.0,
+    }
+
+
 def run():
+    # Imported here, not at the top: that config imports this one.
+    from i6_experiments.example_setups.guided_kmeans.config import (
+        vq_gmm_tau_silence_am as silence_am,
+    )
+
     lexicon = create_lexicon(use_eow_phonemes=False, add_unknown_phoneme=False)
     fb_lexicon = create_fb_lexicon(use_eow_phonemes=False)
     data = {"oracle": frame_level_ls100(), "VAD": vad_frames()}
@@ -248,12 +356,12 @@ def run():
             backoff_fb=backoff_fb,
         )
 
-    exit_offsets = {**{phoneme: SPEECH_BONUS for phoneme in PHONEMES}, SILENCE: SILENCE_EXIT_OFFSET}
-    silence_searches = {
-        "original": search(SPEECH_LOOP, SILENCE_LOOP, exit_offsets),
-        "VAD silence": search(SPEECH_LOOP, SILENCE_LOOP, exit_offsets,
-                              arpa_path=vad_silence_lm(bonus.LM_ORDER)),
-    }
+    lm_paths = {"original": None, "VAD silence": vad_silence_lm(bonus.LM_ORDER)}
+
+    def silence_search(lm_name, silence_loop, silence_exit_offset):
+        """Speech loop 0.5 with the exit bonus; silence its own loop and exit offset."""
+        offsets = {**{phoneme: SPEECH_BONUS for phoneme in PHONEMES}, SILENCE: silence_exit_offset}
+        return search(SPEECH_LOOP, silence_loop, offsets, arpa_path=lm_paths[lm_name])
 
     # --- the branch point: vq_gmm_tau_bonus's run, argument for argument ----------
     nosil = data["oracle"]
@@ -332,9 +440,39 @@ def run():
                           sampling_method=SegmentFile(free_seg_segments), precomputed=True),
         )
 
-    def decode(name, model_dir, label, centroids, condition):
+    def topology_values(name, model_dir, label, centroids, condition, topology):
+        """The training-topology decode (``states_*`` columns) of one model on one cv
+        condition, ``topology`` as :func:`simulated_silence_scores` takes it."""
+        frames = cv_sets[condition][1]
+        num_states = topology[5] if len(topology) > 5 else bonus.NUM_STATES
+        if num_states == bonus.NUM_STATES:
+            # On speech-only frames the speech side (loop 0.5 with the 0.944-nat exit
+            # offset, or the bonus as a low loop at any transition scale) is the
+            # bonus-0.5 arm's loop reference_p at ts 0.35.
+            decode_loop = reference_p
+        else:
+            # Other S: loops only at the decode's transition scale, the speech loop as
+            # trained.
+            speech_loop, speech_exit, _, _, transition_scale = topology[:5]
+            assert speech_exit == 0.0 and transition_scale == bonus.TRANSITION_SCALE
+            decode_loop = speech_loop
+        if condition == "oracle":
+            # The training topology, exactly.
+            return bonus.states_values(f"{name}_{label}", centroids, model_dir,
+                                       frames, num_states, decode_loop)
+        # With silence kept: the S-state silence simulated on RASR's blank.
+        return bonus.states_values(
+            f"{name}_{label}_cv-vad", centroids, model_dir, frames, num_states,
+            decode_loop, forbid_blank=False,
+            blank_scores=simulated_silence_scores(*topology, decode_loop=decode_loop))
+
+    def decode(name, model_dir, label, centroids, condition, topology=None, matched=True):
         """vq_gmm_tau_bonus's two decodes, on one cv condition. On the oracle
-        condition they are that config's jobs for its own models."""
+        condition they are that config's jobs for its own models. ``topology``, the
+        model's ``(speech loop, speech exit offset, silence loop, silence exit offset)``,
+        adds the training-topology decode; None leaves it out. ``matched=False`` leaves
+        out the one-state free-segmentation decode at the training AM 0.35: new decodes
+        use the training topology at ``bonus.STATES_DECODE_AM`` (1.0) instead."""
         pooled, frames = cv_sets[condition]
         suffix = "" if condition == "oracle" else "_cv-vad"
         dc = DecodeConfig(
@@ -352,26 +490,31 @@ def run():
             corpus_key="train-other-960",
         )
         tk.register_output(f"guided_kmeans/{exp_dir}/per/{decode_name}_per", res.per)
-        matched = DecodeConfig(
-            centroids=centroids,
-            model_dir=model_dir,
-            recog_rasr_config=bonus._recog_config(
-                bonus.MATCHED_DECODE_LM, bonus.FREE_SEG_LOOP, 1.0, use_fb=False),
-            distance_scale=bonus.AM_SCALE,
-            num_workers=bonus.DECODE_WORKERS,
-        )
-        free = decode_and_score(
-            f"{name}_{label}_freeseg-lm-{bonus.MATCHED_DECODE_LM}{suffix}", "cv", matched,
-            frames, rasr_path=tools.RASR_PATH, device="cpu",
-            corpus_key="train-other-960",
-        )
-        values = {
-            "matched_per": free.per,
-            "matched_del": free.deletion,
-            "matched_ins": free.insertion,
-            "matched_sub": free.substitution,
-            "matched_hyp_ref": 1 - free.deletion + free.insertion,
-        }
+        values = {}
+        if matched:
+            matched_config = DecodeConfig(
+                centroids=centroids,
+                model_dir=model_dir,
+                recog_rasr_config=bonus._recog_config(
+                    bonus.MATCHED_DECODE_LM, bonus.FREE_SEG_LOOP, 1.0, use_fb=False),
+                distance_scale=bonus.AM_SCALE,
+                num_workers=bonus.DECODE_WORKERS,
+            )
+            free = decode_and_score(
+                f"{name}_{label}_freeseg-lm-{bonus.MATCHED_DECODE_LM}{suffix}", "cv",
+                matched_config, frames, rasr_path=tools.RASR_PATH, device="cpu",
+                corpus_key="train-other-960",
+            )
+            values.update({
+                "matched_per": free.per,
+                "matched_del": free.deletion,
+                "matched_ins": free.insertion,
+                "matched_sub": free.substitution,
+                "matched_hyp_ref": 1 - free.deletion + free.insertion,
+            })
+        if topology is not None:
+            values.update(topology_values(name, model_dir, label, centroids, condition,
+                                          topology))
         return res, values
 
     # Emission balance on the alignment's silence-free measurement frames, for each
@@ -390,14 +533,14 @@ def run():
                                        centroids=codebook, covs=vad_covs).out_frames,
     }
 
-    def balance(mixtures, codebook_name):
+    def balance(mixtures, codebook_name, transition_penalty=penalty):
         job = EmissionBalanceJob(
             frames=balance_frames[codebook_name],
             mixtures=mixtures,
             am_scale=bonus.AM_SCALE,
             lm_cost=lm_cost,
             lm_scale=bonus.LM_SCALE,
-            transition_penalty=penalty,
+            transition_penalty=transition_penalty,
         )
         return {
             "segment_gap": job.out_segment_gap,
@@ -411,7 +554,8 @@ def run():
                     lambda row: row.values.get("passes"), fmt="{:g}")
     update = relabel("epoch", "Update")
     arm_columns = [param("run", header=("Run",)), param("data", header=("Training", "silence")),
-                   param("lm", header=("Training", "LM"))]
+                   param("lm", header=("Training", "LM")),
+                   param("silence", header=("Silence", "loop, exit"))]
     silence_columns = [
         statistic("silence_share_soft", ("Sil.", "share [%]"), fmt="{:.1f}", scale=100),
         statistic("silence_share_argmax", ("Sil. share", "argmax [%]"), fmt="{:.1f}", scale=100),
@@ -426,11 +570,11 @@ def run():
     report = LatexTableReport(
         columns=arm_columns + [param("cv", header=("cv", "silence")), update, passes,
                                "per", "del", "ins", "sub", "matched_per", "matched_del",
-                               "matched_ins", "matched_sub", "matched_hyp_ref",
-                               "posterior_entropy"]
+                               "matched_ins", "matched_sub", "matched_hyp_ref"]
+                + bonus.STATES_COLUMNS + ["posterior_entropy"]
                 + silence_columns
                 + ["boundary_rate", "segment_gap", "boundary_payback", "payable_boundaries"],
-        sort_by=["run", "data", "lm", "cv"],
+        sort_by=["run", "data", "lm", "silence", "cv"],
         epochs=None,
         drop_empty_rows=True,
         caption=(
@@ -440,7 +584,8 @@ def run():
             f"statistics, every decode with the original; am=ts={bonus.AM_SCALE}; "
             f"speech loop {SPEECH_LOOP} "
             f"with a {SPEECH_BONUS:g}-nat exit bonus per phoneme (the bonus-0.5 arm's), "
-            f"silence loop {SILENCE_LOOP} with a {SILENCE_EXIT_OFFSET:g}-nat exit offset. "
+            f"silence loop and exit offset per arm (default {SILENCE_LOOP}, "
+            f"{SILENCE_EXIT_OFFSET:g} nats). "
             f"From scratch: uniform table, frame codebook fit on the VAD frames, online "
             f"EM ({BATCHES_PER_EPOCH} undamped updates per pass, over-relaxation "
             f"{OVER_RELAXATION:g}). Branch: the bonus-0.5 arm after epoch "
@@ -448,13 +593,19 @@ def run():
             f"that model. Decoded on mean-pooled cv at LM scale 1.0; the "
             f"free-segmentation columns decode cv frames with no boundaries given (loop "
             f"{bonus.FREE_SEG_LOOP}, LM scale {bonus.MATCHED_DECODE_LM}, a fixed "
-            f"{int(100 * bonus.FREE_SEG_FRACTION)}\\% of cv)."
+            f"{int(100 * bonus.FREE_SEG_FRACTION)}\\% of cv). The training-topology "
+            f"columns decode the same frames at AM {bonus.STATES_DECODE_AM:g} with "
+            f"S={bonus.NUM_STATES} states, the bonus as speech loop {reference_p:.4f} at "
+            f"ts={bonus.TRANSITION_SCALE:g}: on oracle cv with silence forbidden (equal "
+            f"there), on VAD cv with the arm's S-state silence simulated on RASR's "
+            f"one-state blank (exact but for the minimum duration); at each arm's last "
+            f"update, at every update for the from-scratch VAD arms."
         ),
     )
     progress_report = TextTableReport(
         columns=arm_columns + [update, passes, "posterior_entropy", "cluster_perplexity"]
                 + silence_columns + ["boundary_rate", "dead_clusters"] + step_columns,
-        sort_by=["run", "data", "lm"],
+        sort_by=["run", "data", "lm", "silence"],
         drop_empty_rows=True,
         title=(
             f"Per-update convergence with silence kept (VAD) or removed (oracle). A row "
@@ -467,52 +618,124 @@ def run():
     )
     recog_results = []
 
-    def add_decodes(name, params, model_dir, label, centroids, epoch, statistics, values):
+    def add_decodes(name, params, model_dir, label, centroids, epoch, statistics, values,
+                    topology=None, matched=True):
+        """Both cv conditions' decodes as report rows; returns ``{condition: values}``."""
+        decoded_by_condition = {}
         for condition in cv_sets:
-            res, decoded = decode(name, model_dir, label, centroids, condition)
+            res, decoded = decode(name, model_dir, label, centroids, condition, topology,
+                                  matched)
             recog_results.append(res)
             report.add_row(result=res, params=dict(params, cv=condition), epoch=epoch,
                            statistics=statistics, values={**values, **decoded})
+            decoded_by_condition[condition] = decoded
+        return decoded_by_condition
+
+    # --- the presentation table: the from-scratch arms and silence_am's branches ------
+    def transitions_label(speech_loop, speech_exit_offset, silence_loop, silence_exit_offset,
+                          transition_scale=bonus.TRANSITION_SCALE,
+                          num_states=bonus.NUM_STATES):
+        if speech_exit_offset == 0.0 and silence_exit_offset == 0.0:
+            text = "loops only"
+            if silence_loop != SILENCE_LOOP:
+                text += f", $q = {silence_loop:g}$"
+        elif (silence_loop, silence_exit_offset) == (SILENCE_LOOP, SILENCE_EXIT_OFFSET):
+            text = "default"
+        else:
+            text = f"sil.\\ $q = {silence_loop:g}$, ${silence_exit_offset:+g}$"
+        if transition_scale != bonus.TRANSITION_SCALE:
+            text += f", $t = {transition_scale:g}$"
+        if num_states != bonus.NUM_STATES:
+            text += f", $S = {num_states}$"
+        return text
+
+    presentation = LatexTableReport(
+        columns=[param("start", header=("Start",), raw=True, align="l"),
+                 param("data", header=("Training", "silence"), align="l"),
+                 param("lm", header=("LM",), align="l"),
+                 param("transitions", header=("Transitions",), raw=True, align="l"),
+                 param("am", header=("AM", "scale"), fmt="{:g}"),
+                 relabel("epoch", "Update"),
+                #  Column("per_removed", ("PER [\\%]", "sil. removed"),
+                #         lambda row: row.values.get("per_removed"), fmt="{:.1f}",
+                #         block="score"),
+                 Column("per_kept", ("PER [\\%]", "sil. kept"),
+                        lambda row: row.values.get("per_kept"), fmt="{:.1f}", block="score"),
+                 Column("silence", ("Silence", "share [\\%]"), lambda row: row.values.get("silence"),
+                        raw=True, block="score")],
+        sort_by=["order"],
+        drop_empty_rows=True,
+        group_rule=r"\hline",
+        row_rules=False,
+        label="tab:silence-from-scratch",
+        caption=(
+            f"\\textbf{{Silence from scratch, work in progress}}: no run with silence in its training "
+            f"data has left the plateau so far."
+            f"We trained a new LM (VAD) to account for the higher likelihood of silence in the VAD data."
+            f" Loops-only arms from scratch continue in pruned mode (beam "
+            f"{silence_am.PRUNED_BEAM:g}) after update {silence_am.PRUNED_BRANCH_UPDATE} "
+            f"(S=2; S=3, $q = {silence_am.S3_SILENCE_LOOP:g}$) or "
+            f"{silence_am.S3_SWEEP_EXACT_UPDATES} (the other S=3 arms)."
+        ),
+    )
+    presentation_order = itertools.count()
+    sil_fmt, sil_fallback = "{:.1f}", "{:.1f}"
+
+    def add_presentation_row(params, update, decoded, statistics, last_update):
+        presentation.add_row(epoch=update, params=params, values={
+            "per_removed": decoded["oracle"]["states_per"],
+            "per_kept": decoded["VAD"]["states_per"],
+            "silence": model_statistic(statistics, "silence_share_argmax", update,
+                                       last_update, sil_fmt, sil_fallback, scale=100),
+        })
 
     # --- update 0 of the branches: the converged model, on both cv conditions -----
     # Its row shows the reference's last pass (silence-free data, model 199).
     ref_stats = clustering_statistics_per_epoch(
         reference.out_epoch_statistics, name=reference_name, epoch_offset=REFERENCE_EPOCHS,
         lexicon=lexicon)
-    add_decodes(reference_name, {"run": "branch", "lm": "original",
+    add_decodes(reference_name, {"run": "branch", "lm": "original", "silence": "-",
                                  "data": f"epoch {REFERENCE_EPOCHS} (trained without silence)"},
                 reference.out_models[REFERENCE_EPOCHS], f"ep-{REFERENCE_EPOCHS}",
                 COLLEAGUE_CENTROIDS_K512, 0, ref_stats,
                 {**balance(reference.out_artifacts["mixtures"][REFERENCE_EPOCHS], "segments"),
-                 "passes": 0})
+                 "passes": 0},
+                topology=(reference_p, 0.0, reference_p, 0.0))
 
     # --- the arms -------------------------------------------------------------------
     # The original LM on both data conditions; the re-silenced one on the VAD frames,
     # where it is the only difference from the original-LM VAD arm.
     from_scratch_start = {"centroids": codebook, "covs": vad_covs, "mixtures": uniform}
+    default_silence = (SILENCE_LOOP, SILENCE_EXIT_OFFSET)
     arms = []
     for condition, frames in data.items():
         arms.append(("branch", condition, frames, branch_start, "segments", BRANCH_PASSES,
-                     BRANCH_CHUNKS, BRANCH_DECODE_EVERY, "original"))
+                     BRANCH_CHUNKS, BRANCH_DECODE_EVERY, "original", default_silence))
         arms.append(("from scratch", condition, frames, from_scratch_start, "frames-vad",
-                     PASSES, CHUNKS, DECODE_EVERY, "original"))
+                     VAD_SCRATCH_PASSES if condition == "VAD" else PASSES, CHUNKS,
+                     DECODE_EVERY, "original", default_silence))
     arms.append(("branch", "VAD", vad, branch_start, "segments", BRANCH_PASSES,
-                 BRANCH_CHUNKS, BRANCH_DECODE_EVERY, "VAD silence"))
+                 BRANCH_CHUNKS, BRANCH_DECODE_EVERY, "VAD silence", default_silence))
     arms.append(("from scratch", "VAD", vad, from_scratch_start, "frames-vad",
-                 PASSES, CHUNKS, DECODE_EVERY, "VAD silence"))
+                 VAD_SCRATCH_PASSES, CHUNKS, DECODE_EVERY, "VAD silence", default_silence))
+    for silence_topology in SILENCE_BONUS_ARMS:
+        arms.append(("from scratch", "VAD", vad, from_scratch_start, "frames-vad",
+                     SILENCE_BONUS_PASSES, CHUNKS, DECODE_EVERY, "VAD silence",
+                     silence_topology))
     for (run_name, condition, frames, start, codebook_name, num_passes, num_chunks, every,
-         lm_name) in arms:
+         lm_name, (silence_loop, silence_exit_offset)) in arms:
         prefix = (f"{reference_name}_branch-{REFERENCE_EPOCHS}" if run_name == "branch" else
                   f"weights_tau-{bonus.TAU}_s-{bonus.NUM_STATES}_init-uniform"
                   f"_cb-{codebook_name}")
         name = (f"{prefix}_data-{condition.lower()}_speech-{SPEECH_LOOP:g}-exit-{SPEECH_BONUS:g}"
-                f"_sil-{SILENCE_LOOP:g}-exit-{SILENCE_EXIT_OFFSET:g}"
+                f"_sil-{silence_loop:g}-exit-{silence_exit_offset:g}"
                 f"_online-b{BATCHES_PER_EPOCH}_ema-{EMA.alpha:g}_relax-{OVER_RELAXATION:g}"
                 + ("" if lm_name == "original" else "_lm-vadsil"))
         result = chunked_clustering(
             num_epochs=num_passes,
             features_hdf=frames.out_features,
-            flavor=flavor(**start, backoff_fb=silence_searches[lm_name],
+            flavor=flavor(**start,
+                          backoff_fb=silence_search(lm_name, silence_loop, silence_exit_offset),
                           over_relaxation=OVER_RELAXATION),
             segments=frames.out_segments,
             batches_per_epoch=BATCHES_PER_EPOCH,
@@ -524,7 +747,8 @@ def run():
         )
         # Step k recognizes with the model of update k - 1 and produces update k.
         jobs = {k: job for k, job in enumerate(result.jobs, start=1)}
-        params = {"run": run_name, "data": condition, "lm": lm_name}
+        params = {"run": run_name, "data": condition, "lm": lm_name,
+                  "silence": f"q={silence_loop:g}, b={silence_exit_offset:+g}"}
         statistics = {k: job.out_statistics for k, job in jobs.items()}
         stats = clustering_statistics_per_epoch(
             statistics, name=name, epoch_offset=1, lexicon=lexicon)
@@ -533,13 +757,93 @@ def run():
         for k in jobs:
             progress_report.add_row(params=dict(params), epoch=k, statistics=progress,
                                     values={"passes": k / BATCHES_PER_EPOCH})
-        for k in range(every, len(jobs) + 1, every):
+        # The training-topology decode at the last update; at every update for the
+        # from-scratch VAD arms, none of which left the ~80% plateau, and at the
+        # presentation table's for every from-scratch arm.
+        steps = list(range(every, len(jobs) + 1, every))
+        every_update = run_name == "from scratch" and condition == "VAD"
+        topology = (SPEECH_LOOP, SPEECH_BONUS, silence_loop, silence_exit_offset)
+        presented = run_name == "from scratch"
+        if presented:
+            presentation_params = {
+                "order": next(presentation_order), "start": "scratch",
+                "data": "removed" if condition == "oracle" else "kept",
+                "lm": "original" if lm_name == "original" else "VAD",
+                "transitions": transitions_label(*topology), "am": bonus.AM_SCALE}
+        for k in steps:
             job = jobs[k]
-            add_decodes(name, params, job.out_model, f"upd-{k}", start["centroids"], k, stats,
-                        {**balance(job.artifact("mixtures"), codebook_name),
-                         "passes": k / BATCHES_PER_EPOCH})
+            in_presentation = presented and k in PRESENTATION_UPDATES
+            decoded = add_decodes(
+                name, params, job.out_model, f"upd-{k}", start["centroids"], k, stats,
+                {**balance(job.artifact("mixtures"), codebook_name),
+                 "passes": k / BATCHES_PER_EPOCH},
+                topology=topology if every_update or k == steps[-1] or in_presentation
+                else None)
+            if in_presentation:
+                add_presentation_row(presentation_params, k, decoded, stats, len(jobs))
         tk.register_output(f"guided_kmeans/{exp_dir}/statistics/{name}.json",
                            result.out_statistics)
+
+    # --- vq_gmm_tau_silence_am's branches: decodes and the presentation table ------
+    # Its chains are the same jobs as that config's. The decodes (added 2026-11-12) run
+    # every DECODE_EVERY updates for a branch extended past the short branches' end,
+    # and at the last update otherwise: the standard decode and the training topology
+    # at bonus.STATES_DECODE_AM (1.0), as every new decode does; not the one-state
+    # free-segmentation decode at AM 0.35.
+    # The from-scratch loops-only arms (start 0, added 2026-11-15) are decoded the same
+    # way, at their own S; their emission balance prices a boundary at that S.
+    _, _, am_branches = silence_am.build()
+    # A pruned-mode continuation of a from-scratch arm (its name extends the arm's) shares
+    # the arm's presentation params, so the arm is one block; an update the arm itself
+    # presents keeps the arm's (exact) row. Branches come after the arms they continue.
+    presented_params, presented_updates = {}, {}
+    for label, am, name, branch, topology, start in am_branches:
+        branch_jobs = {start + k: job for k, job in enumerate(branch.jobs, start=1)}
+        last = max(branch_jobs)
+        branch_stats = clustering_statistics_per_epoch(
+            {u: job.out_statistics for u, job in branch_jobs.items()}, name=name,
+            epoch_offset=1, lexicon=lexicon)
+        parent = next((arm for arm in presented_params
+                       if name.startswith(f"{arm}_branch-upd") and "_pruned-" in name), None)
+        if parent is not None:
+            branch_params = presented_params[parent]
+            shown = presented_updates[parent]
+        else:
+            branch_params = {
+                "order": next(presentation_order),
+                "start": f"upd.\\ {start}" if start else "scratch", "data": "kept",
+                "lm": "VAD", "transitions": transitions_label(*topology), "am": am}
+            shown = presented_updates[name] = set()
+            if not start:
+                presented_params[name] = branch_params
+        report_params = {"run": f"branch from update {start}" if start else "from scratch",
+                         "data": "VAD", "lm": "VAD silence", "silence": label}
+        num_states = topology[5]
+        branch_penalty = (penalty if num_states == bonus.NUM_STATES else
+                          transition_boundary_penalty(num_states, topology[0], topology[4]))
+        decode_steps = (list(range(DECODE_EVERY, last + 1, DECODE_EVERY))
+                        if last > silence_am.REFERENCE_UPDATES else [last])
+        # A branch from a late update (silence_am's pruned branches, from update 80)
+        # has no jobs before it; its decodes start after the branch point.
+        decode_steps = [u for u in decode_steps if u in branch_jobs]
+        for u in decode_steps:
+            decoded = add_decodes(
+                name, report_params, branch_jobs[u].out_model, f"upd-{u}", codebook, u,
+                branch_stats,
+                {**balance(branch_jobs[u].artifact("mixtures"), "frames-vad", branch_penalty),
+                 "passes": u / BATCHES_PER_EPOCH},
+                topology=topology, matched=False)
+            if u in PRESENTATION_UPDATES and u not in shown:
+                shown.add(u)
+                add_presentation_row(branch_params, u, decoded, branch_stats, last)
+        for u in PRESENTATION_UPDATES:
+            if u not in branch_jobs or u in decode_steps or u in shown:
+                continue
+            shown.add(u)
+            decoded = {condition: topology_values(name, branch_jobs[u].out_model, f"upd-{u}",
+                                                  codebook, condition, topology)
+                       for condition in cv_sets}
+            add_presentation_row(branch_params, u, decoded, branch_stats, last)
 
     recog_report = create_report(recog_results)
     tk.register_report(
@@ -558,6 +862,15 @@ def run():
     progress_report.register(
         f"guided_kmeans/{exp_dir}/convergence_{version}.txt",
         required=progress_report, update_frequency=60,
+    )
+    presentation.register(
+        f"guided_kmeans/{exp_dir}/tex/presentation_{version}.tex",
+        required=presentation, register_dependencies=False, update_frequency=60,
+    )
+    silence_lms = silence_model_table()
+    silence_lms.register(
+        f"guided_kmeans/{exp_dir}/tex/presentation_silence_lm_{version}.tex",
+        required=silence_lms, register_dependencies=False,
     )
 
 

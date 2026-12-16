@@ -244,7 +244,9 @@ def run():
         precomputed=True,
     )
 
-    def decode(name, model_dir, epoch):
+    def decode(name, model_dir, epoch, final):
+        # final: the last decode epoch, the only one with the training-topology
+        # decode (bonus.STATES_DECODE_AM).
         # write_frame_labels as vq_gmm_tau_bonus sets it, so that the
         # reference's decodes are that config's jobs. Its FER is left out: it
         # sits at ~96.4 in every row of that family and says nothing here.
@@ -280,6 +282,9 @@ def run():
             "matched_sub": free.substitution,
             "matched_hyp_ref": 1 - free.deletion + free.insertion,
         }
+        if final:
+            values.update(bonus.states_values(f"{name}_ep-{epoch}", centroids, model_dir,
+                                              cv_frames_dataset, bonus.NUM_STATES, p))
         return res, values
 
     topology_columns = [
@@ -290,8 +295,9 @@ def run():
     report = LatexTableReport(
         columns=[param("topology", header=("Topo-", "logy")), "epoch", "per", "del", "ins",
                  "sub", "matched_per", "matched_del", "matched_ins", "matched_sub",
-                 "matched_hyp_ref", "log_likelihood", "posterior_entropy",
-                 "segment_duration_argmax", "boundary_rate"] + topology_columns,
+                 "matched_hyp_ref"] + bonus.STATES_COLUMNS
+                + ["log_likelihood", "posterior_entropy", "segment_duration_argmax",
+                   "boundary_rate"] + topology_columns,
         sort_by=["topology"],
         epochs=None,
         drop_empty_rows=True,
@@ -300,7 +306,10 @@ def run():
             f"global or per phoneme, against the run they branch from "
             f"(vq\\_gmm\\_tau\\_bonus, zero bonus, frame codebook: S={bonus.NUM_STATES}, "
             f"LM {bonus.LM_SCALE}, am=ts={bonus.AM_SCALE}, p={p:g} fixed). The decodes use "
-            f"RASR's fixed loop settings, so a trained p reaches none of them. The EM "
+            f"RASR's fixed loop settings, so a trained p reaches none of them; the "
+            f"training-topology columns decode with S={bonus.NUM_STATES} states at the "
+            f"fixed arm's p={p:g}, ts={bonus.TRANSITION_SCALE:g}, silence forbidden, at AM "
+            f"{bonus.STATES_DECODE_AM:g}, last epoch only. The EM "
             f"columns are the global estimate from the counts of the epoch after the "
             f"decoded model, and the expected frames per phoneme under it."
         ),
@@ -331,7 +340,7 @@ def run():
             if e > BRANCH_EPOCH:
                 progress_report.add_row(params=dict(params), epoch=e, statistics=progress)
         for e in DECODE_EPOCHS:
-            res, values = decode(name, models[e], e)
+            res, values = decode(name, models[e], e, final=e == DECODE_EPOCHS[-1])
             tk.register_output(f"guided_kmeans/{exp_dir}/per/{name}_ep-{e}_per", res.per)
             recog_results.append(res)
             report.add_row(result=res, params=dict(params), epoch=e, statistics=stats,

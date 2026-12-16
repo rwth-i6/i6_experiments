@@ -110,6 +110,7 @@ from i6_experiments.example_setups.guided_kmeans.setup.latex_report import (
     LatexTableReport,
     TextTableReport,
     clustering_statistics_per_epoch,
+    model_statistic,
     param,
     statistic,
 )
@@ -137,6 +138,9 @@ SCALE_SWEEP_EPOCHS = [30, 60]
 DECODE_SCALES = [0.5, 0.7, 1.0, 1.4, 2.0, 3.0]
 #: Where the cv decode is repeated on TRAIN_SLICE of the training sequences.
 TRAIN_SLICE_EPOCHS = [10, 20, 30, 40, 50, 60]
+#: The presentation table's epochs (``tex/presentation_{version}.tex``): through the
+#: take-offs (rand 10-20, flat-0.1 20-30, cb and the reference 30-40) to the end.
+PRESENTATION_EPOCHS = [10, 20, 30, 40, 60]
 #: As vq_gmm_tau_densities.TRAIN_SLICE: the same slice job, hence the same slice.
 TRAIN_SLICE = 0.1
 
@@ -377,6 +381,67 @@ def run():
             decode(arm, arm, e, result.out_models[e], result.out_artifacts["mixtures"][e],
                    DECODE_SCALES if e in SCALE_SWEEP_EPOCHS else [1.0], stats)
 
+    # --- presentation table: every initialization against the weights-only run -----
+    # Built from the report's rows once they are all in, relabelled, so a table of its
+    # own rather than a view. The log-likelihood is the decoded model's, see
+    # model_statistic. Arm -> (initial means, means, covariance), in table order.
+    fixed_cov = f"fixed ${TAU:g}\\hat\\Sigma$"
+    fixed_cov = "fixed"
+    presentation_arms = {
+        "weights (reference)": ("k-means codebook", "fixed", fixed_cov),
+        "cb-tau4": ("k-means codebook", "trained", fixed_cov),
+        # "cb-tied": ("k-means codebook", "trained", f"tied, init.\\ ${TAU:g}\\hat\\Sigma$"),
+        "cb-tied": ("k-means codebook", "trained", fixed_cov),
+        # "rand-tied": ("random segments", "trained", "tied, init.\\ $\\hat\\Sigma$"),
+        "rand-tied": ("random segments", "trained", fixed_cov),
+        # **{f"flat-{eps}-tied": (f"flat, $\\epsilon = {eps:g}$", "trained",
+        #                         "tied, init.\\ $\\hat\\Sigma$") for eps in FLAT_SCALES},
+        **{f"flat-{eps}-tied": (f"flat, $\\epsilon = {eps:g}$", "trained",
+                                fixed_cov) for eps in FLAT_SCALES},
+    }
+    ll_key = "mean_log_likelihood_per_frame"
+    # The mark in an \rlap, so that marked values stay aligned with the others.
+    ll_fmt, ll_fallback = "${:.1f}$", "${:.1f}\\rlap{{$^{{\\dagger}}$}}$"
+    presentation = LatexTableReport(
+        columns=[param("init", header=("Initial", "means"), raw=True, align="l"),
+                 param("means", header=("Means",), raw=True, align="l"),
+                 param("cov", header=("Covariance",), raw=True, align="l"),
+                 "epoch",
+                 Column("train_per", ("PER [\\%]", "train slice"),
+                        lambda row: row.values.get("train_per"), fmt="{:.1f}", block="score"),
+                 Column("ll", ("Log-lik.", "per seg."), lambda row: row.values.get("ll"),
+                        raw=True, block="score")],
+        sort_by=["order"],
+        drop_empty_rows=True,
+        group_rule=r"\hline",
+        row_rules=False,
+        label="tab:gmm-oracle-scratch",
+        caption=(
+            "Training the whole Gaussian mixture from scratch, oracle segmentation: "
+            "weights, means and a tied full covariance re-estimated together from epoch "
+            "1, against the weights alone and weights and means. Initial means: the "
+            "k-means codebook (512 centroids), 512 random training segments, or flat, "
+            "the corpus mean $\\bar x$ plus $\\epsilon\\, \\mathcal{N}(0, \\hat\\Sigma)$ "
+            "($\\hat\\Sigma$: corpus covariance); initial weights near-uniform. Trained "
+            "on the ls-100h GMM-alignment segments without silence, AM scale 1.0 in "
+            "training and decoding; PER on the training data, a fixed 10\\% of the "
+            "training sequences, segmentation given. Log-likelihood per segment of the decoded model; $^\\dagger$: the "
+            "last model, which no E-step measures, so the previous model's."
+        ),
+    )
+    rows = {(row.params["arm"], row.epoch): row for row in report.rows}
+    assert set(PRESENTATION_EPOCHS) <= set(TRAIN_SLICE_EPOCHS), "PER is the train slice's"
+    for order, (arm, (init, means, cov)) in enumerate(presentation_arms.items()):
+        last = gmm.WEIGHTS_EPOCHS if arm == "weights (reference)" else NUM_EPOCHS
+        for e in PRESENTATION_EPOCHS:
+            row = rows[(arm, e)]
+            presentation.add_row(
+                epoch=e,
+                params={"order": order, "init": init, "means": means, "cov": cov},
+                values={"train_per": row.values["train_per"],
+                        "ll": model_statistic(row.statistics, ll_key, e, last, ll_fmt,
+                                              ll_fallback)})
+
     recog_report = create_report(recog_results)
     tk.register_report(
         f"guided_kmeans/{exp_dir}/recognition/report_{version}.txt",
@@ -399,6 +464,10 @@ def run():
     progress_report.register(
         f"guided_kmeans/{exp_dir}/convergence_{version}.txt",
         required=progress_report, update_frequency=60,
+    )
+    presentation.register(
+        f"guided_kmeans/{exp_dir}/tex/presentation_{version}.tex",
+        required=presentation, register_dependencies=False, update_frequency=60,
     )
 
 

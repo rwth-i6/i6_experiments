@@ -123,6 +123,19 @@ GMM_ALIGNMENT_LS960_FRAME = [
     for i in range(20)
 ]
 
+#: The PCA every feature file above went through: fairseq's ``pca.py`` (faiss
+#: PCAMatrix, fitted on a ~1M-frame sample of the LS-960 train split) in a
+#: colleague's ``Wav2VecUFeaturizeAudioJob``. ``{512_pca_A,512_pca_b}.npy``,
+#: features = ``x @ A + b`` on hidden state 15 of wav2vec2-large-lv60. Passing
+#: it to ``setup.w2vu_features.w2vu_features(pca=...)`` reproduces those
+#: features from the raw audio (``config/w2vu_features.py``); the pipeline's own
+#: PCA (``w2vu_pca``) is the replacement that needs no outside file.
+W2VU_PCA_COLLEAGUE = tk.Path(
+    "/work/asr4/schmitt/sisyphus_work_dirs/2025_10_02_unsup_asr_shared_enc/i6_experiments/users/schmitt"
+    "/experiments/exp2025_10_02_shared_enc/librispeech/data/audio_preprocessing"
+    "/Wav2VecUFeaturizeAudioJob.mkGrrp0YWy8y/output/audio_features/pca"
+)
+
 # --- Canonical input_data dict ---
 # Configs that differ in centroid choice override the relevant entry:
 #   clustering_base: train-clean-100-dbg → CHEATING_CENTROIDS_DBG

@@ -266,7 +266,9 @@ def run():
         precomputed=True,
     )
 
-    def decode(name, model_dir, epoch):
+    def decode(name, model_dir, epoch, final):
+        # final: the last decode epoch, the only one with the training-topology
+        # decode (bonus.STATES_DECODE_AM).
         dc = DecodeConfig(
             centroids=centroids,
             model_dir=model_dir,
@@ -302,13 +304,17 @@ def run():
             "matched_sub": free_res.substitution,
             "matched_hyp_ref": 1 - free_res.deletion + free_res.insertion,
         }
+        if final:
+            values.update(bonus.states_values(f"{name}_ep-{epoch}", centroids, model_dir,
+                                              cv_frames_dataset, bonus.NUM_STATES, p))
         return res, values
 
     report = LatexTableReport(
         columns=[param("boundaries", header=("Bound-", "aries")), "epoch", "per", "del",
                  "ins", "sub", "matched_per", "matched_del", "matched_ins", "matched_sub",
-                 "matched_hyp_ref", "log_likelihood", "posterior_entropy",
-                 "segment_duration_argmax", "boundary_rate"],
+                 "matched_hyp_ref"] + bonus.STATES_COLUMNS
+                + ["log_likelihood", "posterior_entropy", "segment_duration_argmax",
+                   "boundary_rate"],
         sort_by=["boundaries"],
         epochs=None,
         drop_empty_rows=True,
@@ -320,7 +326,10 @@ def run():
             f"epochs 1-{DETECTOR_EPOCHS} (window {DETECTOR['window']}, "
             f"{DETECTOR['distance']}, rate {DETECTOR['rate']}, error rate "
             f"{DETECTOR['boundary_error']}), then without them. The statistics columns "
-            f"describe the decoded model as the next epoch's search sees it."
+            f"describe the decoded model as the next epoch's search sees it. The "
+            f"training-topology columns decode with S={bonus.NUM_STATES} states at loop "
+            f"{p:.4f}, without the detector, silence forbidden, at AM "
+            f"{bonus.STATES_DECODE_AM:g}, last epoch only."
         ),
     )
     progress_report = TextTableReport(
@@ -349,7 +358,7 @@ def run():
             if e <= DETECTOR_EPOCHS + FREE_EPOCHS:
                 progress_report.add_row(params=dict(params), epoch=e, statistics=progress)
         for e in DECODE_EPOCHS:
-            res, values = decode(name, models[e], e)
+            res, values = decode(name, models[e], e, final=e == DECODE_EPOCHS[-1])
             recog_results.append(res)
             report.add_row(result=res, params=dict(params), epoch=e, statistics=stats,
                            values=values)

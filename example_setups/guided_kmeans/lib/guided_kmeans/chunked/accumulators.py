@@ -987,6 +987,10 @@ class MixtureGaussianAccumulator:
         finalize leaves the step it took in ``step_statistics``.
     """
 
+    # observe() takes the density costs the sequence was scored with
+    # (``scores_gaussian``), so run_chunk can skip a second Mahalanobis pass.
+    takes_scores_gaussian = True
+
     def __init__(
         self,
         num_clusters: int,
@@ -1112,7 +1116,17 @@ class MixtureGaussianAccumulator:
                 f"{type(model).__name__} has {model.mixtures.shape}"
             )
 
-    def observe(self, features: np.ndarray, posteriors: Posteriors) -> None:
+    def observe(
+        self,
+        features: np.ndarray,
+        posteriors: Posteriors,
+        *,
+        scores_gaussian: Optional[np.ndarray] = None,
+    ) -> None:
+        """
+        :param scores_gaussian: the bound model's ``scores_gaussian(features)``,
+            if the caller already computed it; recomputed if not
+        """
         if self.model is None:
             raise RuntimeError(
                 "bind_model() must be called before observe(): the E-step splitting "
@@ -1135,7 +1149,11 @@ class MixtureGaussianAccumulator:
         if len(gammas) != T:
             raise ValueError(f"frame count mismatch: {T} features vs {len(gammas)} gammas")
 
-        density_gammas, joint_counts = self.model.responsibilities(features, gammas)
+        # Only when given: LabelCovarianceMixtureModel names its precomputed
+        # costs differently, and run_chunk only hands them to models that have
+        # scores_with_gaussian.
+        precomputed = {} if scores_gaussian is None else {"scores_gaussian": scores_gaussian}
+        density_gammas, joint_counts = self.model.responsibilities(features, gammas, **precomputed)
         if self.update_densities:
             self.gaussian_accumulator.observe(features, density_gammas)
         self.weighted_c += joint_counts
@@ -1505,13 +1523,49 @@ class LabelCovarianceAccumulator:
         - so a frequent label should keep nearly its own estimate while a rare
         one stays near the pool. At D=512 an unsmoothed ``W_l`` is not even
         invertible below 512 segments.
+
+        **Pooled statistics.** When the M-step needs nothing per label but the
+        counts - ``"fixed"``, or ``"full"`` at ``r=inf`` without
+        ``equal_volume`` - and the model it is bound to is
+        :attr:`~.models.LabelCovarianceMixtureModel.tied`, ``F`` and ``S`` are
+        kept summed over the labels (``[K, D]`` and ``[D, D]``, :attr:`pooled`)
+        and filled from :meth:`~.models.LabelCovarianceMixtureModel.pooled_posteriors`:
+        the mean step is then the plain weighted average and the pooled scatter
+        is all the covariance step reads. Same estimates up to float rounding,
+        with one exception: the general path pools the scatter of labels with at
+        least ``min_mass`` only, the pooled one cannot exclude the others' (< 1
+        frame each at the default), and reports their mass as
+        ``cov_pooled_dead_mass``. A full-format state - an older run's - merges
+        into a pooled one exactly, by summing it over the labels.
     :param semi_tied_iterations: rounds of the row update per epoch
+    :param equal_volume: give every label the same covariance *volume*
+        (``det Sigma_l``) while keeping its own shape and orientation - the
+        equal-volume constraint of Celeux & Govaert's parsimonious mixtures.
+        Each label's covariance is its (smoothed) estimate rescaled to the common
+        volume ``v`` with ``v^(1/D) = sum_l n_l det(Sigma_l)^(1/D) / sum_l n_l``,
+        which is the exact constrained maximum: with ``log det`` fixed the optimum
+        is the label's own scatter rescaled, and ``v`` above zeroes the derivative
+        in the common volume. ``"full"`` only - the semi-tied update assumes free
+        variances.
+
+        Why it exists: with free volumes the guided runs drift into one label
+        whose covariance keeps widening (EH, +0.08 -> +0.42 nats of log det per
+        dimension over the pool in 20 epochs) and absorbs whatever fits no other
+        label - its segments 70% -> 23% EH - since a wide density outscores
+        narrow ones on atypical segments, and taking them widens it further.
+        Supervised (oracle labels, frozen k512, held-out AM-only accuracy) the
+        free volumes are no better than one tied covariance either, 0.872
+        against 0.865, while equal volumes reach 0.909: the gain of per-label
+        covariances is in their shape.
     """
 
     COVARIANCE_MODES = ("fixed", "full", "semi_tied", "diagonal")
     #: Codewords per batched solve in the mean update, which forms a
     #: ``[block, D, D]`` system: 134 MB at 64 and D=512. Memory only.
     MEAN_BLOCK = 64
+    # observe() takes the tied model's [T, K] costs from the scoring step
+    # (run_chunk hands over whatever scores_with_gaussian returned, None included).
+    takes_scores_gaussian = True
 
     def __init__(
         self,
@@ -1522,6 +1576,7 @@ class LabelCovarianceAccumulator:
         covariance: str = "fixed",
         covariance_relevance: float = 0.0,
         semi_tied_iterations: int = 20,
+        equal_volume: bool = False,
         **runtime_args,
     ):
         if covariance not in self.COVARIANCE_MODES:
@@ -1537,6 +1592,12 @@ class LabelCovarianceAccumulator:
             )
         if semi_tied_iterations < 0:
             raise ValueError(f"semi_tied_iterations must be >= 0, got {semi_tied_iterations}")
+        if equal_volume and covariance != "full":
+            raise ValueError(
+                f"equal_volume constrains full per-label covariances; covariance="
+                f"{covariance!r} either has none to constrain or, semi-tied, "
+                f"assumes free variances"
+            )
         self.num_clusters = num_clusters
         self.min_mass = min_mass
         self.mixture_floor = mixture_floor
@@ -1544,11 +1605,15 @@ class LabelCovarianceAccumulator:
         self.covariance = covariance
         self.covariance_relevance = float(covariance_relevance)
         self.semi_tied_iterations = semi_tied_iterations
+        self.equal_volume = equal_volume
         self.model: Optional[LabelCovarianceMixtureModel] = None
         self.dim: Optional[int] = None
         self.weighted_c: Optional[np.ndarray] = None
         self.first: Optional[np.ndarray] = None
         self.second: Optional[np.ndarray] = None
+        #: ``first``/``second`` summed over the labels - see "Pooled statistics".
+        #: Decided by bind_model, carried by the state dict.
+        self.pooled = False
         #: Set by finalize: what the M-step did, for the epoch statistics.
         self.step_statistics: Optional[Dict[str, float]] = None
 
@@ -1564,17 +1629,42 @@ class LabelCovarianceAccumulator:
     def _needs_second(self) -> bool:
         return self.covariance != "fixed"
 
+    @property
+    def _poolable(self) -> bool:
+        """Whether this M-step reads ``first``/``second`` only summed over labels
+        (given a tied model): see "Pooled statistics"."""
+        return self.covariance == "fixed" or (
+            self.covariance == "full" and np.isinf(self.covariance_relevance)
+            and not self.equal_volume
+        )
+
     def _allocate(self, num_densities: int, dim: int) -> None:
         self.dim = dim
         self.weighted_c = np.zeros((self.num_clusters, num_densities), dtype=np.float64)
+        per_label = () if self.pooled else (self.num_clusters,)
         self.first = (
-            np.zeros((self.num_clusters, num_densities, dim), dtype=np.float64)
+            np.zeros(per_label + (num_densities, dim), dtype=np.float64)
             if self._needs_first else None
         )
         self.second = (
-            np.zeros((self.num_clusters, dim, dim), dtype=np.float64)
+            np.zeros(per_label + (dim, dim), dtype=np.float64)
             if self._needs_second else None
         )
+
+    def _to_pooled(self) -> None:
+        """Sum full-format moments over the labels, in place - exact."""
+        if self.pooled:
+            return
+        if not self._poolable:
+            raise ValueError(
+                f"pooled statistics cannot serve covariance={self.covariance!r} with "
+                f"relevance {self.covariance_relevance}: its M-step reads them per label"
+            )
+        if self.first is not None:
+            self.first = self.first.sum(axis=0)
+        if self.second is not None:
+            self.second = self.second.sum(axis=0)
+        self.pooled = True
 
     def bind_model(self, model: ScoreModel) -> None:
         if not isinstance(model, LabelCovarianceMixtureModel):
@@ -1589,14 +1679,30 @@ class LabelCovarianceAccumulator:
             )
         self.model = model
         if self.weighted_c is None:
+            self.pooled = self._poolable and model.tied
             self._allocate(model.num_densities, model.dim)
         elif self.weighted_c.shape != model.mixtures.shape or self.dim != model.dim:
             raise ValueError(
                 f"statistics shaped for {self.weighted_c.shape} x D={self.dim}, model is "
                 f"{model.mixtures.shape} x D={model.dim}"
             )
+        elif self.pooled and not model.tied:
+            raise ValueError(
+                "pooled statistics need a model whose label covariances are all equal"
+            )
 
-    def observe(self, features: np.ndarray, posteriors: Posteriors) -> None:
+    def observe(
+        self,
+        features: np.ndarray,
+        posteriors: Posteriors,
+        *,
+        scores_gaussian: Optional[np.ndarray] = None,
+    ) -> None:
+        """
+        :param scores_gaussian: the bound model's ``tied_costs(features)`` if the
+            caller already computed them (``scores_with_gaussian``); used by the
+            pooled E-step only - the general one recomputes, as it always did
+        """
         if self.model is None:
             raise RuntimeError(
                 "bind_model() must be called before observe(): the E-step is defined "
@@ -1609,6 +1715,16 @@ class LabelCovarianceAccumulator:
         gammas = as_dense_responsibilities(posteriors, self.num_clusters)
         if len(gammas) != T:
             raise ValueError(f"frame count mismatch: {T} features vs {len(gammas)} gammas")
+
+        if self.pooled:
+            counts, density_gammas, frame_mass = self.model.pooled_posteriors(
+                features, gammas, costs=scores_gaussian)
+            self.weighted_c += counts
+            if self.first is not None:
+                self.first += density_gammas.T @ features                  # sum_l F_lk
+            if self.second is not None:
+                self.second += (features * frame_mass[:, np.newaxis]).T @ features  # sum_l S_l
+            return
 
         joint = self.model.joint_posteriors(features, gammas)               # [T, L, K]
         self.weighted_c += joint.sum(axis=0)
@@ -1630,12 +1746,20 @@ class LabelCovarianceAccumulator:
         if other.weighted_c is None:
             return self
         if self.weighted_c is None:
+            self.pooled = other.pooled
             self._allocate(other.weighted_c.shape[1], other.dim)
+        first, second = other.first, other.second
+        if self.pooled != other.pooled:
+            # One side summed over labels already: sum the other too (exact).
+            self._to_pooled()
+            if not other.pooled:
+                first = None if first is None else first.sum(axis=0)
+                second = None if second is None else second.sum(axis=0)
         self.weighted_c += other.weighted_c
         if self.first is not None:
-            self.first += other.first
+            self.first += first
         if self.second is not None:
-            self.second += other.second
+            self.second += second
         return self
 
     def scale(self, factor: float) -> "LabelCovarianceAccumulator":
@@ -1660,6 +1784,11 @@ class LabelCovarianceAccumulator:
             raise ValueError(
                 f"mixture shape mismatch: accumulated {self.weighted_c.shape} vs "
                 f"{previous.mixtures.shape}"
+            )
+        if self.pooled and not previous.tied:
+            raise ValueError(
+                "statistics summed over labels cannot update a model with unequal "
+                "label covariances: the mean step needs them per label"
             )
 
         # The mixture rule of MixtureGaussianAccumulator.finalize, unchanged.
@@ -1698,7 +1827,8 @@ class LabelCovarianceAccumulator:
         idx = np.flatnonzero(alive)
         if (covs == covs[:1]).all():
             # One covariance for every label: the precision cancels.
-            updated = self.first.sum(axis=0)[idx] / mass[idx, np.newaxis]
+            first = self.first if self.pooled else self.first.sum(axis=0)
+            updated = first[idx] / mass[idx, np.newaxis]
         else:
             updated = np.empty((len(idx), centroids.shape[1]))
             for start in range(0, len(idx), self.MEAN_BLOCK):
@@ -1724,6 +1854,8 @@ class LabelCovarianceAccumulator:
         """The second ECM block: covariances about the (possibly new) means."""
         mu = np.asarray(centroids, dtype=np.float64)
         dim = mu.shape[1]
+        if self.pooled:
+            return self._update_pooled_covariance(previous, mu, label_mass, statistics)
         cross = np.einsum("lkd,ke->lde", self.first, mu, optimize=True)     # sum_k F_lk mu_k^T
         outer = np.einsum("lk,kd,ke->lde", self.weighted_c, mu, mu, optimize=True)
         scatter = self.second - cross - cross.transpose(0, 2, 1) + outer      # n_l W_l
@@ -1743,6 +1875,8 @@ class LabelCovarianceAccumulator:
                 covs = np.repeat(pooled[np.newaxis], len(scatter), axis=0)
             else:
                 covs = (scatter + relevance * pooled) / denominator[:, np.newaxis, np.newaxis]
+            if self.equal_volume:
+                covs = self._equalize_volumes(covs, label_mass, alive, statistics)
         else:
             eigenvalues, eigenvectors = np.linalg.eigh(pooled)
             transform = eigenvectors.T / np.sqrt(eigenvalues)[:, np.newaxis]   # A W A^T = I
@@ -1773,6 +1907,34 @@ class LabelCovarianceAccumulator:
                 variances = (variances + relevance * pooled_variances) / denominator[:, np.newaxis]
             inverse = np.linalg.inv(transform)
             covs = np.einsum("di,li,ei->lde", inverse, variances, inverse, optimize=True)
+        return self._guard_covariances(covs, previous, alive, pooled, label_mass, statistics)
+
+    def _update_pooled_covariance(self, previous, mu, label_mass, statistics) -> np.ndarray:
+        """:meth:`_update_covariances` from pooled statistics: ``r=inf``, so every
+        label gets the pooled within-codeword scatter, here formed directly from
+        the label sums ``sum_l n_l W_l = S - F^T mu - mu^T F + sum_k n_k mu_k mu_k^T``."""
+        alive = alive_mask(label_mass, self.min_mass)
+        if not alive.any():
+            print("WARNING: no label has enough mass to re-estimate a covariance", flush=True)
+            return previous.covs
+        cross = self.first.T @ mu                                           # sum_k F_k mu_k^T
+        outer = (mu * self.weighted_c.sum(axis=0)[:, np.newaxis]).T @ mu    # sum_k n_k mu_k mu_k^T
+        scatter = self.second - cross - cross.T + outer
+        scatter = (scatter + scatter.T) / 2
+        dead_mass = float(label_mass[~alive].sum())
+        if dead_mass > 0:
+            # The general path leaves these labels' evidence out of the pool.
+            print(f"NOTE: the pooled covariance includes {dead_mass:.3g} frame(s) of labels "
+                  f"below min_mass", flush=True)
+            statistics["cov_pooled_dead_mass"] = dead_mass
+        pooled = scatter / label_mass.sum()
+        covs = np.repeat(pooled[np.newaxis], len(label_mass), axis=0)
+        return self._guard_covariances(covs, previous, alive, pooled, label_mass, statistics)
+
+    def _guard_covariances(self, covs, previous, alive, pooled, label_mass, statistics) -> np.ndarray:
+        """Symmetrize, keep the previous covariance where a label is dead or its
+        estimate singular, and record what the step did."""
+        dim = covs.shape[-1]
         covs = (covs + covs.transpose(0, 2, 1)) / 2
 
         # The same rank guard as SoftGaussianAccumulator: a label whose estimate
@@ -1806,12 +1968,29 @@ class LabelCovarianceAccumulator:
         statistics["cov_kept_previous"] = int((~kept).sum())
         return covs
 
+    @staticmethod
+    def _equalize_volumes(covs, label_mass, alive, statistics) -> np.ndarray:
+        """Rescale every live label's covariance to the common constrained-ML
+        volume - see ``equal_volume``. Dead labels are left for the caller's
+        keep-previous rule."""
+        covs = np.array(covs, dtype=np.float64, copy=True)
+        dim = covs.shape[-1]
+        geometric = np.exp(np.linalg.slogdet(covs[alive])[1] / dim)        # det^(1/D)
+        common = (label_mass[alive] @ geometric) / label_mass[alive].sum()
+        covs[alive] *= (common / geometric)[:, np.newaxis, np.newaxis]
+        # The log variance ratios the constraint removed, as the unconstrained
+        # estimate had them - how much volume freedom there was to take away.
+        spread = np.log(geometric)
+        statistics["cov_volume_removed_range"] = float(spread.max() - spread.min())
+        return covs
+
     def state_dict(self) -> dict:
         return {
             "num_clusters": self.num_clusters,
             "dim": self.dim,
             "update_means": self.update_means,
             "covariance": self.covariance,
+            "pooled": self.pooled,
             "weighted_c": self.weighted_c,
             "first": self.first,
             "second": self.second,
@@ -1829,6 +2008,13 @@ class LabelCovarianceAccumulator:
                 f"for {self.update_means}, {self.covariance!r}"
             )
         self.dim = state["dim"]
+        # States written before pooled statistics existed are per label.
+        self.pooled = bool(state.get("pooled", False))
+        if self.pooled and not self._poolable:
+            raise ValueError(
+                f"state holds statistics summed over labels, which covariance="
+                f"{self.covariance!r} at relevance {self.covariance_relevance} cannot use"
+            )
         for name in ("weighted_c", "first", "second"):
             value = state[name]
             setattr(self, name, None if value is None else np.asarray(value, dtype=np.float64))

@@ -74,6 +74,40 @@ class ChunkResult:
     #: one, else None. A pickle written before this field existed reads as
     #: None too, through the class default.
     topology_state: Optional[dict] = None
+    #: What the recognizer reports about its search, if it reports anything
+    #: (:meth:`.recognizers.BackoffFBRecognizer.search_stats`: what pruned mode
+    #: did), else None. Older pickles read as None through the class default.
+    search_stats: Optional[dict] = None
+
+
+def merge_search_stats(stats: Sequence[Optional[dict]]) -> Optional[dict]:
+    """The chunks' search stats added up: every value is a sum except those
+    named ``*_peak``, which are maxima. None if no chunk reported any."""
+    present = [s for s in stats if s]
+    if not present:
+        return None
+    out: Dict[str, Any] = {}
+    for st in present:
+        for key, value in st.items():
+            out[key] = max(out.get(key, value), value) if key.endswith("_peak") \
+                else out.get(key, 0) + value
+    return out
+
+
+def search_statistics(merged: dict, num_frames: int) -> Dict[str, Any]:
+    """The epoch statistics of pruned mode (the op's SPEC.md 7.10), from the
+    merged search stats: how much of the epoch ran pruned, how many batches
+    fell back to exact mode for want of store, and the support it kept."""
+    frames = merged.get("pruned_frames", 0)
+    per_frame = lambda key: merged.get(key, 0) / frames if frames else None  # noqa: E731
+    return {
+        "pruned_batches": merged.get("pruned_batches", 0),
+        "pruned_fallback_batches": merged.get("pruned_fallback_batches", 0),
+        "pruned_frame_share": frames / num_frames if num_frames else None,
+        "pruned_survivors_per_frame": per_frame("pruned_survivors"),
+        "pruned_candidates_per_frame": per_frame("pruned_candidates"),
+        "pruned_store_peak": merged.get("pruned_store_peak", 0),
+    }
 
 
 def run_chunk(
@@ -152,7 +186,13 @@ def run_chunk(
             f"{type(recognizer).__name__} does not report transition counts, which "
             f"the topology accumulator needs; only BackoffFBRecognizer("
             f"transition_counts=True) does")
-    pending: Dict[str, Tuple[np.ndarray, Optional[np.ndarray]]] = {}
+    pending: Dict[str, Tuple[np.ndarray, Optional[np.ndarray], Optional[np.ndarray]]] = {}
+    # A mixture model's E-step needs the per-density costs its label scores
+    # were marginalized from. Parked with the features rather than recomputed
+    # in observe(): at full covariances that Mahalanobis pass is nearly all of
+    # this process's work. Bounded by the same in-flight limit as ``pending``.
+    reuse_gaussian = (getattr(accumulator, "takes_scores_gaussian", False)
+                      and hasattr(model, "scores_with_gaussian"))
     hypotheses: Optional[Dict[str, str]] = {} if transcribe is not None else None
     stats = {"recognized": 0, "frames": 0}
     progress = {"total": 0, "started": 0.0, "last": 0.0}
@@ -172,7 +212,7 @@ def run_chunk(
     def on_result(result: RecognitionResult) -> None:
         seq_tag, posteriors, traceback = result.seq_tag, result.posteriors, result.traceback
         try:
-            seq_features, seq_scores = pending.pop(seq_tag)
+            seq_features, seq_scores, seq_gaussian = pending.pop(seq_tag)
         except KeyError:
             raise KeyError(
                 f"recognition result for unknown sequence {seq_tag!r}"
@@ -182,7 +222,10 @@ def run_chunk(
                 f"{seq_tag}: recognizer returned {len(posteriors)} labels for "
                 f"{len(seq_features)} frames"
             )
-        accumulator.observe(seq_features, posteriors)
+        if seq_gaussian is not None:
+            accumulator.observe(seq_features, posteriors, scores_gaussian=seq_gaussian)
+        else:
+            accumulator.observe(seq_features, posteriors)
         if topology_accumulator is not None:
             if result.transition_counts is None:
                 raise ValueError(f"{seq_tag}: the recognizer reported no transition counts")
@@ -235,11 +278,14 @@ def run_chunk(
         for seq_tag, seq_features in features:
             if seq_tag in pending:
                 raise ValueError(f"duplicate sequence tag in chunk: {seq_tag!r}")
-            seq_scores = model.scores(seq_features)
+            if reuse_gaussian:
+                seq_scores, seq_gaussian = model.scores_with_gaussian(seq_features)
+            else:
+                seq_scores, seq_gaussian = model.scores(seq_features), None
             # Park before submitting, not after: submit() may deliver a result
             # synchronously (SerialRasrRecognizer) or drain an older task to
             # stay under its in-flight limit, and on_result reads this dict.
-            pending[seq_tag] = (seq_features, seq_scores if probe is not None else None)
+            pending[seq_tag] = (seq_features, seq_scores if probe is not None else None, seq_gaussian)
             stats["frames"] += len(seq_features)
             num_seqs += 1
             if verbosity >= 2:
@@ -254,6 +300,8 @@ def run_chunk(
 
         recognizer.drain()
         report_progress(force=True)
+        reporter = getattr(recognizer, "search_stats", None)
+        search_stats = reporter() if callable(reporter) else None
     finally:
         recognizer.shutdown()
 
@@ -277,6 +325,7 @@ def run_chunk(
         hypotheses=hypotheses,
         topology_state=(topology_accumulator.state_dict()
                         if topology_accumulator is not None else None),
+        search_stats=search_stats,
     )
 
 
@@ -344,6 +393,7 @@ def merge_chunks(
 
     merged: Optional[Accumulator] = None
     merged_topology = None
+    searches: List[Optional[dict]] = []
     for path in chunk_paths:
         result = load_chunk(path)
         incoming = accumulator_factory().load_state_dict(result.accumulator_state)
@@ -356,6 +406,7 @@ def merge_chunks(
             topology = topology_accumulator_factory().load_state_dict(result.topology_state)
             merged_topology = topology if merged_topology is None else merged_topology.merge(topology)
         counters.append(result.counter)
+        searches.append(result.search_stats)
         totals["num_seqs"] += result.num_seqs
         totals["num_frames"] += result.num_frames
         totals["num_recognized"] += result.num_recognized
@@ -375,6 +426,10 @@ def merge_chunks(
 
     counter = merge_counters(counters)
     statistics = counter.finalize() if counter is not None else {}
+    search = merge_search_stats(searches)
+    if search is not None:
+        statistics = dict(statistics)
+        statistics.update(search_statistics(search, totals["num_frames"]))
     return MergedChunks(
         accumulator=merged,
         statistics=statistics,

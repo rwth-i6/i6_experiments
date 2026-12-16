@@ -41,6 +41,14 @@ training search believes, over the training corpus - not a decode, and not
 comparable to the cv tables - but it is the same measurement for both arms,
 which is what the question needs: whether untying moves the plateau.
 
+*Added 2026-10-29:* RASR's linear search now reads untied states
+(``num-hmm-states`` with ``tie-hmm-states = false``, lkleppel's rasr 17d7d9f7), so
+both arms are also decoded on cv frames with their training topology at
+``DECODE_EPOCHS`` (``bonus.states_values``): the ``states_*`` columns, the same decode
+every ``vq_gmm_tau_bonus`` arm gets, so these do compare with the cv tables. *Since
+2026-11-09* at AM 1.0 and at the last of ``DECODE_EPOCHS`` only - which the untied
+arm, stopped at epoch 53, reaches only if it is resumed.
+
 Epochs run before posterior hypotheses existed wrote empty ones, which would
 score as 100% deletions; ``TIED_ARGMAX_SINCE`` guards the shared tied arm
 against that (see there).
@@ -107,6 +115,9 @@ else:
     WEIGHTS_EPOCHS = bonus.WEIGHTS_EPOCHS
 BALANCE_EPOCHS = [e for e in bonus.BALANCE_EPOCHS + bonus.EXTENDED_BALANCE_EPOCHS
                   if e <= WEIGHTS_EPOCHS]
+#: As vq_gmm_tau_bonus decodes its arms; the tied arm's are that config's jobs.
+DECODE_EPOCHS = [e for e in bonus.WEIGHTS_DECODE_EPOCHS + bonus.EXTENDED_DECODE_EPOCHS
+                 if e <= WEIGHTS_EPOCHS]
 
 #: First recognition pass of the shared tied arm whose hypotheses were read off
 #: its posteriors. Passes before it ran on code that wrote empty hypotheses for
@@ -141,6 +152,7 @@ def run():
     # Tagged phoneme reference for exactly the sequences in the feature file.
     reference = phoneme_reference("train-clean-100", ls100.out_segments)
     train_config = bonus._recog_config(bonus.LM_SCALE, 0.0, 1.0, use_fb=True)
+    cv_frames_dataset = bonus.free_seg_dataset()
 
     balance_frames = BalanceFramesJob(
         features_hdf=ls100.out_features,
@@ -159,11 +171,11 @@ def run():
     guided_columns = ["guided_per", "guided_del", "guided_ins", "guided_sub",
                       "guided_hyp_ref"]
     # epoch_offset=0: row k is recognition pass k, which ran with model k - 1.
-    # Its statistics and its guided score describe that pass; the balance
-    # columns are measured on model k, the one the pass produced.
+    # Its statistics and its guided score describe that pass; the balance and
+    # cv decode columns are measured on model k, the one the pass produced.
     report = TextTableReport(
         columns=[param("states", header=("HMM", "states")), "epoch"]
-                + guided_columns
+                + guided_columns + bonus.STATES_COLUMNS
                 + ["posterior_entropy", "segment_duration_argmax", "boundary_rate",
                    "dead_clusters"] + balance_columns,
         sort_by=["states"],
@@ -173,7 +185,11 @@ def run():
             f"{BONUS_FRACTION:g} of the LM's phoneme cost, LM {bonus.LM_SCALE}, "
             f"am={bonus.AM_SCALE}, uniform init, frame-level codebook. 'Guided' scores "
             f"each pass's frame-wise posterior argmax, folded to phonemes, on the "
-            f"training corpus: the training search's belief, not a decode. Read "
+            f"training corpus: the training search's belief, not a decode; "
+            f"'Train-topo.' is a decode of {int(100 * bonus.FREE_SEG_FRACTION)}% of the "
+            f"silence-free cv frames with the training topology (untied for the untied "
+            f"arm) at AM {bonus.STATES_DECODE_AM:g}, last decode epoch only, comparable "
+            f"with vq_gmm_tau_bonus's columns of that name. Read "
             f"boundary payback against price; the segment-codebook arm at the same "
             f"bonus in vq_gmm_tau_bonus is the reference for the codebook's own effect. "
             f"Frequencies, entropy and durations are per phoneme for both arms; "
@@ -269,10 +285,17 @@ def run():
                 "boundary_price": job.out_price,
                 "payable_boundaries": job.out_payable,
             }
+        # The last decode epoch only (bonus.STATES_DECODE_AM).
+        decoded = {
+            e: bonus.states_values(f"{name}_ep-{e}", centroids, result.out_models[e],
+                                   cv_frames_dataset, NUM_STATES, p, tied=not untied)
+            for e in DECODE_EPOCHS[-1:]
+        }
 
         first_scored = 1 if untied else TIED_ARGMAX_SINCE
         for k in sorted(int(e) for e in result.out_epoch_statistics):
             values = dict(balance.get(k, {}))
+            values.update(decoded.get(k, {}))
             if first_scored is not None and k >= first_scored:
                 # Pass k recognized with model k - 1, which is how
                 # out_guided_scores is keyed.

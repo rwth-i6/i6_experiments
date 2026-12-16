@@ -145,6 +145,16 @@ class BackoffFBSearch:
     #: per phoneme on top of the LM's, positive a bonus. Training never moves
     #: it. Hashed, but only when set.
     exit_offset: Any = None
+    #: A duration model in place of the loop parameters (the op's SPEC.md 16):
+    #: a :class:`..duration.DurationModel`, e.g.
+    #: ``HeadTailDuration(num_states=3, hazards=(0.1, 0.3), tail_loop=0.6)``,
+    #: whose states can exit the phoneme before the last. ``loop_probability``
+    #: and ``silence_loop_probability`` must then stay at their defaults and
+    #: ``num_states`` at 1 or the model's, which it follows. The transition
+    #: scale, ``exit_offset``, ``transitions`` and ``zero_topology`` work with
+    #: it, and so does pruned mode. Hashed, but only when set. Not with
+    #: ``train_topology`` (G6) or ``frame_labels``.
+    duration_model: Any = None
     #: Re-estimate the loop probabilities every epoch from the expected
     #: transition counts (EM, the op's SPEC.md 15.6), under one of the tyings of
     #: :data:`.topology.TYINGS`: ``"global"``, ``"speech_silence"``,
@@ -159,6 +169,20 @@ class BackoffFBSearch:
     #: for the epoch's global estimate. Replaces the floor.
     topology_prior_weight: float = 0.0
     topology_prior_mean: Any = None
+    #: Pruned mode (the op's SPEC.md 7): the forward-backward on the support a
+    #: beam of this many nats keeps, after the AM scale, with an optional cap on
+    #: the surviving states per frame. None, the default, is exact mode. Both
+    #: are hashed, but only when set. At am 0.35, 12.5 costs about 1% of the
+    #: posteriors per frame; a run from the codebook should start in exact mode
+    #: and branch into pruning once its posterior has sharpened (epoch 20 on the
+    #: bonus-0.5 run; ``bench/report_pruned.md`` in the op repo). Stationary
+    #: only: refused with transitions, zero_topology, frame_labels and
+    #: train_topology.
+    prune_beam: Optional[float] = None
+    prune_max_active: Optional[int] = None
+    #: The pruned store in GB, unhashed: a batch whose support does not fit
+    #: runs in exact mode, and the epoch statistics count it.
+    prune_store_gb: float = 4.0
     batch_size: int = 16
     max_frames: int = 0
     checkpoint_interval: int = -1
@@ -254,6 +278,12 @@ class ClusteringFlavor:
         return Spec(self.model.cls, {name: artifacts[name] for name in self.artifact_names})
 
 
+def _num_states(backoff_fb: BackoffFBSearch) -> int:
+    """HMM states per phoneme: the duration model's when there is one."""
+    model = backoff_fb.duration_model
+    return backoff_fb.num_states if model is None else model.num_states
+
+
 def _recognizer_spec(
     *,
     recognition_config,
@@ -278,18 +308,38 @@ def _recognizer_spec(
         if backoff_fb.frame_labels is not None:
             cls = OracleSegmentFBRecognizer
             extra["frame_labels"] = backoff_fb.frame_labels
-        if backoff_fb.num_states != 1:
+        model = backoff_fb.duration_model
+        if model is not None:
+            # Same bargain as num_states below: hashed only when set.
+            for name, why in [("frame_labels", "the oracle-segment recognizer, whose "
+                                               "segments are one observation each"),
+                              ("train_topology", "training the topology (the op's "
+                                                 "milestone G6)")]:
+                if getattr(backoff_fb, name) is not None:
+                    raise ValueError(f"a duration model does not combine with {why} ({name})")
+            if (backoff_fb.loop_probability != 0.0
+                    or backoff_fb.silence_loop_probability is not None):
+                raise ValueError(
+                    "a duration model replaces loop_probability and "
+                    "silence_loop_probability; leave them at their defaults")
+            if backoff_fb.num_states not in (1, model.num_states):
+                raise ValueError(
+                    f"num_states={backoff_fb.num_states}, but the duration model has "
+                    f"{model.num_states} states; num_states follows the model")
+            extra["duration_model"] = model
+        num_states = _num_states(backoff_fb)
+        if num_states != 1:
             # Only when it differs from the default: adding the key
             # unconditionally would rehash every S=1 epoch job that already
             # exists (the finished vq_gmm_tau_cuda arms, the in-flight oracle
             # sweep) over a parameter whose value did not change. Same bargain
             # a job's __sis_hash_exclude__ strikes.
-            extra["num_states"] = backoff_fb.num_states
+            extra["num_states"] = num_states
         if not backoff_fb.tie_states:
             # Same bargain: hashed only when untied, so every tied job keeps
             # its identity. Untying a single state is the tied model under a
             # second hash, so it is refused rather than allowed to duplicate.
-            if backoff_fb.num_states == 1:
+            if num_states == 1:
                 raise ValueError(
                     "tie_states=False needs num_states > 1: with one state per "
                     "phoneme there is nothing to untie")
@@ -330,6 +380,28 @@ def _recognizer_spec(
                     "zero_topology=True sets every static transition weight to 0, "
                     "the exit included; an exit offset would be ignored")
             extra["exit_offset"] = backoff_fb.exit_offset
+        unhashed_fb = {}
+        if backoff_fb.prune_beam is not None or backoff_fb.prune_max_active is not None:
+            # Same bargain: hashed only when set, so every exact-mode job keeps
+            # its identity. The store size changes no result except through the
+            # exact-mode fallback, which the statistics count, so it is unhashed
+            # like the batch size.
+            for name, why in [("frame_labels", "the oracle-segment recognizer"),
+                              ("transitions", "per-frame transition scores"),
+                              ("train_topology", "transition counts")]:
+                if getattr(backoff_fb, name) is not None:
+                    raise ValueError(
+                        f"pruned mode does not support {why} ({name}); the op's "
+                        f"SPEC.md 7.9")
+            if backoff_fb.zero_topology:
+                raise ValueError(
+                    "pruned mode does not take per-frame transition scores, which "
+                    "zero_topology=True is for (the op's SPEC.md 7.9)")
+            if backoff_fb.prune_beam is not None:
+                extra["prune_beam"] = backoff_fb.prune_beam
+            if backoff_fb.prune_max_active is not None:
+                extra["prune_max_active"] = backoff_fb.prune_max_active
+            unhashed_fb["prune_store_gb"] = backoff_fb.prune_store_gb
         return Spec(
             cls,
             {
@@ -351,6 +423,7 @@ def _recognizer_spec(
                 "max_frames": backoff_fb.max_frames,
                 "checkpoint_interval": backoff_fb.checkpoint_interval,
                 "storage_dtype": backoff_fb.storage_dtype,
+                **unhashed_fb,
             },
         )
     if use_forward_backward:
@@ -387,7 +460,7 @@ def _statistics_spec(
     if backoff_fb is not None and not backoff_fb.tie_states:
         # Untied posteriors have one column per state; the counter folds them
         # back into phonemes. Added only then, so a tied spec stays as it was.
-        kwargs.update(num_states=backoff_fb.num_states, tie_states=False)
+        kwargs.update(num_states=_num_states(backoff_fb), tie_states=False)
     return Spec(FBStatisticsCounter, kwargs)
 
 
@@ -420,6 +493,10 @@ def _topology_spec(backoff_fb: Optional[BackoffFBSearch]) -> Optional[Spec]:
             "yet: with a zero topology the scores carry the whole transition "
             "model, and training the static weights beside them is a later step "
             "(the op's SPEC.md 15.7)")
+    if backoff_fb.duration_model is not None:
+        raise ValueError(
+            "train_topology with a duration model is milestone G6 (the op's "
+            "SPEC.md 16.9); hold the model fixed for now")
     if backoff_fb.loop_probability == 0.0 and backoff_fb.silence_loop_probability in (None, 0.0):
         raise ValueError(
             "train_topology from loop probability 0: a forbidden loop is never "
@@ -763,6 +840,7 @@ def label_covariance_flavor(
     covariance: str = "fixed",
     covariance_relevance: float = 0.0,
     semi_tied_iterations: int = 20,
+    equal_volume: bool = False,
     num_workers: int = 8,
     task_timeout: Optional[float] = 1800.0,
     backoff_fb: Optional[BackoffFBSearch] = None,
@@ -780,7 +858,8 @@ def label_covariance_flavor(
     once per label, which gives exactly the model that run scored with.
 
     ``semi_tied_iterations`` enters the spec only for ``covariance="semi_tied"``,
-    the one mode that reads it.
+    the one mode that reads it, and ``equal_volume`` only when set - so neither
+    moved the hash of a run that does not use it.
     """
     accumulator_args = {
         "min_mass": min_mass,
@@ -791,6 +870,8 @@ def label_covariance_flavor(
     }
     if covariance == "semi_tied":
         accumulator_args["semi_tied_iterations"] = semi_tied_iterations
+    if equal_volume:
+        accumulator_args["equal_volume"] = True
     # Built once here, so an invalid combination fails while the graph is built
     # rather than in the first epoch's chunk tasks.
     LabelCovarianceAccumulator(num_clusters, **accumulator_args)

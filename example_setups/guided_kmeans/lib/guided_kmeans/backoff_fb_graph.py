@@ -43,7 +43,7 @@ import shutil
 import sys
 import tempfile
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from xml.etree import ElementTree
 
 import numpy as np
@@ -310,63 +310,31 @@ def build_topology(
         if table.shape != (V, S):
             raise ValueError(f"loop table has shape {table.shape}, expected ({V}, {S}): "
                              f"one row per symbol, one column per state")
-    else:
-        if loop_probability is None:
-            raise TypeError("build_topology needs loop_probability or a loop_table")
-        if silence_loop_probability is None:
-            silence_loop_probability = loop_probability
-        table = np.array(
-            [[silence_loop_probability if sym == silence_symbol else loop_probability] * S
-             for sym in symbols], dtype=np.float64).reshape(V, S)
-    offset = np.zeros(V, dtype=np.float64)
-    if exit_offset is not None:
-        offset = np.broadcast_to(np.asarray(exit_offset, dtype=np.float64), (V,)).copy()
-        if not np.isfinite(offset).all():
-            raise ValueError("the exit offset must be finite; forbid a phoneme in the LM instead")
+        loop_table = tuple(tuple(float(p) for p in row) for row in table)
+    elif loop_probability is None:
+        raise TypeError("build_topology needs loop_probability or a loop_table")
 
-    def log(p: float) -> float:
-        if not 0.0 <= p < 1.0:
-            raise ValueError(f"loop probability must be in [0, 1), got {p}")
-        return -math.inf if p == 0.0 else math.log(p)
+    # The tables come from LinearDuration (the op's SPEC.md 16), which is how a
+    # duration model reaches the search too. It applies the transition scale
+    # to the finite weights only -- the scale down-weights a *prior* and must
+    # not reopen a transition the topology forbids; multiplying through would
+    # make 0.0 * -inf a NaN, and the segment-level arms run at loop 0 -- and
+    # adds the exit offset after it, to the exits only.
+    from .duration import LinearDuration
 
-    def scaled(weight: float) -> float:
-        """``transition_scale`` applied to a finite weight, left alone otherwise.
-
-        ``transition_scale`` down-weights a *prior*; it is not a licence to
-        reopen a transition the topology forbids. Multiplying through would make
-        ``0.0 * -inf`` a NaN and put it in the graph, where it propagates
-        silently through the forward recursion -- the spec requires that no NaN
-        appear even for a dead utterance (section 4.4). The combination is
-        reachable: ``loop_probability=0`` is what every segment-level arm in
-        this family uses, and a transition-scale sweep that includes 0 would hit
-        it. A forbidden transition stays forbidden at any scale.
-        """
-        return weight if math.isinf(weight) else transition_scale * weight
-
-    tau_loop = np.empty((V, S), dtype=np.float64)
-    tau_fwd = np.empty((V, S), dtype=np.float64)
-    tau_exit = np.empty(V, dtype=np.float64)
-    for a in range(V):
-        for j in range(S):
-            p = float(table[a, j])
-            # log1p(-p) rather than log(1 - p): exact at the small-p end, and
-            # equal to 0.0 at p = 0 where leaving is certain.
-            leave = scaled(math.log1p(-p))
-            tau_loop[a, j] = scaled(log(p))
-            tau_fwd[a, j] = leave
-        # The last state leaves by exiting the phoneme, not by a forward arc;
-        # compile.py expects -inf in that column. The offset is added after
-        # the scale, and only when one is given, so that without one the
-        # weight is bitwise what it always was.
-        tau_fwd[a, S - 1] = -math.inf
-        tau_exit[a] = leave if exit_offset is None else leave + offset[a]
+    model = LinearDuration(num_states=S, loop_probability=loop_probability,
+                           silence_loop_probability=silence_loop_probability,
+                           silence_symbol=silence_symbol, loop_table=loop_table)
+    tables = model.tables(symbols, transition_scale=transition_scale, exit_offset=exit_offset)
 
     # Tied, label k is emitted by phoneme k in every state, which is what makes
     # the score columns and the phonemes the same index; untied, by state
-    # k % S of phoneme k // S. LabelLayout owns the convention.
+    # k % S of phoneme k // S. LabelLayout owns the convention. The last state
+    # leaves by exiting the phoneme: tau_fwd[:, S-1] is -inf, as compile.py
+    # expects, and tau_exit is the exit of state S-1.
     emis = LabelLayout(V, S, tie_states).emission_table()
-    return HmmTopology(V=V, S=S, tau_loop=tau_loop, tau_fwd=tau_fwd,
-                       tau_exit=tau_exit, emis=emis)
+    return HmmTopology(V=V, S=S, tau_loop=tables["loop"], tau_fwd=tables["fwd"],
+                       tau_exit=tables["exit"][:, S - 1].copy(), emis=emis)
 
 
 @dataclass(frozen=True)
@@ -407,6 +375,11 @@ class GraphSpec:
     #: against -134.07, while the correct value is -138.16). Set False only to
     #: reproduce the RASR arm exactly.
     apply_sentence_end: bool = True
+    #: A :class:`.duration.DurationModel` in place of the loop parameters
+    #: above (the op's SPEC.md 16): the graph is compiled from the zero
+    #: topology and the model's tables attach at upload. None, the default:
+    #: :func:`build_topology`, as every run before.
+    duration_model: Any = None
 
 
 @contextlib.contextmanager
@@ -476,20 +449,36 @@ def build_graph(spec: GraphSpec, device: str = "cuda"):
             f"only in lexicon: {only_lex}; only in LM: {only_lm}")
     with _plain_arpa(spec.arpa_path) as arpa:
         lm = bf.load_arpa(arpa, symbols)
-    if spec.loop_table is None:
-        loops = dict(loop_probability=spec.loop_probability,
-                     silence_loop_probability=spec.silence_loop_probability)
+    exit_offset = None if spec.exit_offset is None else np.array(spec.exit_offset)
+    topology = None
+    if spec.duration_model is not None:
+        # The op's SPEC.md 16.4: the LM compiled from the zero topology, so
+        # that chain_final holds ln P(</s> | g) alone, and the model's tables
+        # attached at upload.
+        model = spec.duration_model
+        if model.num_states != spec.num_states:
+            raise ValueError(f"the duration model has {model.num_states} states but the "
+                             f"graph spec {spec.num_states}")
+        emis = LabelLayout(len(symbols), spec.num_states, spec.tie_states).emission_table()
+        tables = model.tables(symbols, transition_scale=spec.transition_scale,
+                              exit_offset=exit_offset, zero=spec.zero_topology)
+        topology = bf.PhonemeTopology(**tables, emis=emis)
+        topo = topology.zero_hmm_topology()
     else:
-        loops = dict(loop_table=np.array(spec.loop_table, dtype=np.float64))
-    topo = build_topology(
-        symbols,
-        **loops,
-        transition_scale=spec.transition_scale,
-        num_states=spec.num_states,
-        tie_states=spec.tie_states,
-        zero_topology=spec.zero_topology,
-        exit_offset=None if spec.exit_offset is None else np.array(spec.exit_offset),
-    )
+        if spec.loop_table is None:
+            loops = dict(loop_probability=spec.loop_probability,
+                         silence_loop_probability=spec.silence_loop_probability)
+        else:
+            loops = dict(loop_table=np.array(spec.loop_table, dtype=np.float64))
+        topo = build_topology(
+            symbols,
+            **loops,
+            transition_scale=spec.transition_scale,
+            num_states=spec.num_states,
+            tie_states=spec.tie_states,
+            zero_topology=spec.zero_topology,
+            exit_offset=exit_offset,
+        )
     compiled = compile_graph(lm, topo, lm_scale=spec.lm_scale, check=False)
     if not spec.apply_sentence_end:
         # compile_graph sets phi(g) = tau_exit[last g] + ln P(</s> | g); drop
@@ -499,6 +488,9 @@ def build_graph(spec: GraphSpec, device: str = "cuda"):
         compiled = dataclasses.replace(
             compiled,
             chain_final=topo.tau_exit[compiled.chain_last].astype(np.float64))
-    graph = bf.BackoffHmmGraph.from_compiled(compiled, device=device)
+    # Without a duration model, the call every run before made (the op before
+    # its section 16 takes no topology keyword).
+    graph = (bf.BackoffHmmGraph.from_compiled(compiled, device=device) if topology is None
+             else bf.BackoffHmmGraph.from_compiled(compiled, device=device, topology=topology))
     _CACHE[key] = graph
     return graph

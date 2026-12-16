@@ -110,9 +110,11 @@ REFERENCE_EPOCHS = 200
 
 #: The bonus run's own: all four GPU partitions, no nice.
 MAIN_RQMT = bonus.EPOCH_RQMT
-#: As the side runs (vq_gmm_tau_online, _detector, _overrelax): gpu_11gb only,
-#: behind every other pending GPU job of this user.
-SIDE_RQMT = dict(bonus.EPOCH_RQMT, sbatch_args=["-p", "gpu_11gb", "--nice=1600"])
+#: Was the side runs' gpu_11gb at ``--nice=1600`` (vq_gmm_tau_online, _detector,
+#: _overrelax). Since 2026-11-04 it has no nice and gpu_24gb is added: the main arm
+#: finished at 70, the nice left every task at priority 1, below the backfill depth,
+#: and nothing started for 8 h (see vq_gmm_tau_am's ``RQMT``).
+SIDE_RQMT = dict(bonus.EPOCH_RQMT, sbatch_args=["-p", "gpu_11gb,gpu_24gb"])
 
 #: ``(name, S, bonus fraction, passes, chunks per step, max frames, rqmt)``. Passes
 #: are epochs of BATCHES_PER_EPOCH updates each and do not hash; a chain resumes
@@ -130,12 +132,20 @@ SIDE_RQMT = dict(bonus.EPOCH_RQMT, sbatch_args=["-p", "gpu_11gb", "--nice=1600"]
 #: -0.16-0.20 frames) are those of S=2's 0.25 and 0.75 arms, which stalled and
 #: slowed, so the sweep asks whether S=3 tolerates what S=2 did not. Nice'd, next to
 #: the other side runs: the 2.0 arm is the main run.
+#:
+#: 2026-11-12: the sweep came out the other way round. 1.5 stuck at 73.8%, but 2.5 -
+#: the highest bonus tried, durations 3.6-3.8 - converged at 11.4% by update 130,
+#: where 2.0 needed 280. So the optimum may lie above it: 3.0 and 3.5, the same
+#: 0.5 steps (+0.94 nats each), otherwise as the 2.5 arm, 100 updates. On all four
+#: partitions, which adds the V100s to the 2.5 arm's gpu_11gb / gpu_24gb.
 S3_MAX_FRAMES = bonus.MAX_FRAMES * 2 // 3
 ARMS = [
     ("S=3 online", 3, 2.0, 70, 24, S3_MAX_FRAMES, MAIN_RQMT),
     ("S=2 online", 2, REFERENCE_FRACTION, 10, 8, bonus.MAX_FRAMES, SIDE_RQMT),
     ("S=3 online", 3, 1.5, 25, 16, S3_MAX_FRAMES, SIDE_RQMT),
-    ("S=3 online", 3, 2.5, 25, 16, S3_MAX_FRAMES, SIDE_RQMT),
+    ("S=3 online", 3, 2.5, 50, 16, S3_MAX_FRAMES, SIDE_RQMT),
+    ("S=3 online", 3, 3.0, 25, 16, S3_MAX_FRAMES, MAIN_RQMT),
+    ("S=3 online", 3, 3.5, 25, 16, S3_MAX_FRAMES, MAIN_RQMT),
 ]
 BATCHES_PER_EPOCH = 4
 #: Undamped, as vq_gmm_tau_online.
@@ -261,7 +271,9 @@ def run():
         backoff_fb_root=tools.BACKOFF_FB,
     ).out_cost
 
-    def decode(name, model_dir, label):
+    def decode(name, model_dir, label, num_states, loop_prob, final):
+        """``final``: the run's last decode point, the only one with the
+        training-topology decode (``bonus.STATES_DECODE_AM``)."""
         dc = DecodeConfig(
             centroids=centroids,
             model_dir=model_dir,
@@ -297,6 +309,9 @@ def run():
             "matched_sub": free.substitution,
             "matched_hyp_ref": 1 - free.deletion + free.insertion,
         }
+        if final:
+            values.update(bonus.states_values(f"{name}_{label}", centroids, model_dir,
+                                              cv_frames_dataset, num_states, loop_prob))
         return res, values
 
     def balance(mixtures, num_states, p):
@@ -330,8 +345,8 @@ def run():
     report = LatexTableReport(
         columns=arm_columns + [update, passes, "per", "del", "ins", "sub", "matched_per",
                                "matched_del", "matched_ins", "matched_sub",
-                               "matched_hyp_ref", "posterior_entropy",
-                               "segment_duration_argmax", "boundary_rate"]
+                               "matched_hyp_ref"] + bonus.STATES_COLUMNS
+                + ["posterior_entropy", "segment_duration_argmax", "boundary_rate"]
                 + balance_columns,
         sort_by=["states", "bonus", "run"],
         epochs=None,
@@ -347,7 +362,10 @@ def run():
             f"updates per pass). Decoded on mean-pooled cv at LM scale 1.0; the "
             f"free-segmentation columns decode cv frames with no boundaries given "
             f"(loop {bonus.FREE_SEG_LOOP}, LM scale {bonus.MATCHED_DECODE_LM}, a fixed "
-            f"{int(100 * bonus.FREE_SEG_FRACTION)}\\% of cv)."
+            f"{int(100 * bonus.FREE_SEG_FRACTION)}\\% of cv); the training-topology "
+            f"columns decode the same frames with each run's own S and loop probability "
+            f"at ts={bonus.TRANSITION_SCALE:g}, silence forbidden, at AM "
+            f"{bonus.STATES_DECODE_AM:g}, each run's last update only."
         ),
     )
     progress_report = TextTableReport(
@@ -379,8 +397,10 @@ def run():
     for e in range(1, REFERENCE_EPOCHS + 1):
         progress_report.add_row(params=dict(params), epoch=e, statistics=ref_progress,
                                 values={"passes": e})
-    for e in range(DECODE_EVERY, REFERENCE_EPOCHS + 1, DECODE_EVERY):
-        res, values = decode(reference_name, reference.out_models[e], f"ep-{e}")
+    reference_decodes = list(range(DECODE_EVERY, REFERENCE_EPOCHS + 1, DECODE_EVERY))
+    for e in reference_decodes:
+        res, values = decode(reference_name, reference.out_models[e], f"ep-{e}",
+                             bonus.NUM_STATES, reference_p, final=e == reference_decodes[-1])
         values.update(balance(reference.out_artifacts["mixtures"][e], bonus.NUM_STATES,
                               reference_p))
         values["passes"] = e
@@ -418,9 +438,11 @@ def run():
         for k in jobs:
             progress_report.add_row(params=dict(params), epoch=k, statistics=progress,
                                     values={"passes": k / BATCHES_PER_EPOCH})
-        for k in range(DECODE_EVERY, len(jobs) + 1, DECODE_EVERY):
+        steps = list(range(DECODE_EVERY, len(jobs) + 1, DECODE_EVERY))
+        for k in steps:
             job = jobs[k]
-            res, values = decode(name, job.out_model, f"upd-{k}")
+            res, values = decode(name, job.out_model, f"upd-{k}", num_states, p,
+                                 final=k == steps[-1])
             values.update(balance(job.artifact("mixtures"), num_states, p))
             values["passes"] = k / BATCHES_PER_EPOCH
             recog_results.append(res)

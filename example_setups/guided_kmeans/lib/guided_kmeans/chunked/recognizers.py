@@ -352,8 +352,9 @@ class BackoffFBRecognizer:
       batched, so submissions are buffered and length-bucketed before a call.
       This changes throughput, never a result -- E5 in the op's suite asserts
       each utterance equals its own B = 1 run bitwise.
-    * **No pruning.** RASR runs a beam (``max_beam_size``); this is exact. If
-      the two disagree, the beam is the first thing to suspect, not the kernel.
+    * **No pruning, by default.** RASR runs a beam (``max_beam_size``); this is
+      exact. If the two disagree, the beam is the first thing to suspect, not
+      the kernel. ``prune_beam`` switches to the op's pruned mode (below).
 
     :param backoff_fb_root: where the op is checked out; pass
         ``tools.BACKOFF_FB``. Must be a path the job container binds --
@@ -397,6 +398,15 @@ class BackoffFBRecognizer:
         trained :class:`.topology.StationaryTopology` to the search; the scalars
         then only record where training started. A table filled from the
         scalars gives bitwise the graph the scalars give.
+    :param duration_model: a :class:`..duration.DurationModel` in place of
+        ``loop_probability``, ``silence_loop_probability`` and ``loop_table``,
+        which must then stay at their defaults (the op's SPEC.md 16): e.g.
+        :class:`..duration.HeadTailDuration`, whose states can exit the phoneme
+        before the last. ``num_states`` follows the model. The transition scale,
+        the exit offset, the per-frame transition scores and
+        ``zero_topology=True`` (the model's arcs at weight 0) work as for the
+        linear topology, and so does pruned mode (the op's milestone G4).
+        Transition counts only for a linear-shaped model until G3.
     :param transition_counts: report
         :attr:`.interfaces.RecognitionResult.transition_counts`, the expected
         ``(stay, move)`` count of every (phoneme, state) per sequence (the op's
@@ -405,6 +415,21 @@ class BackoffFBRecognizer:
     :param batch_size: sequences per op call (unhashed: throughput only)
     :param max_frames: cap on ``B * T_max`` per call, which is what bounds
         memory (unhashed)
+    :param prune_beam: pruned mode (the op's SPEC.md 7): the forward-backward
+        on the support that a beam of this many nats keeps, in the units the op
+        sees, i.e. after ``distance_scale * emission_scale``. None, the default,
+        is exact mode. Measured at am 0.35 on the bonus-0.5 run, 12.5 costs
+        about 1% of the posteriors per frame and is 5-12x faster than exact
+        mode from epoch 100 on, while the first epochs, whose posterior is still
+        nearly the LM prior, gain nothing (``bench/report_pruned.md`` in the op
+        repo). Stationary only: no transition scores, no transition counts.
+    :param prune_max_active: an optional cap on the surviving states per
+        sequence and frame, on top of the beam (SPEC.md 7.1). A bound on the
+        work, not the accuracy knob.
+    :param prune_store_gb: the size of the pruned store, which holds the
+        support of every frame of a batch (unhashed: capacity only). A batch
+        whose support does not fit runs in exact mode instead; the epoch
+        statistics count those batches (``pruned_fallback_batches``).
     :param checkpoint_interval: ``-1`` picks the spec-8.1 optimum per batch,
         ``0`` stores every frame, ``K > 0`` fixes it (unhashed: K changes peak
         memory and nothing else -- the op's K1 test asserts the result is
@@ -441,7 +466,11 @@ class BackoffFBRecognizer:
         transition_posteriors: bool = False,
         exit_offset=None,
         loop_table=None,
+        duration_model=None,
         transition_counts: bool = False,
+        prune_beam: Optional[float] = None,
+        prune_max_active: Optional[int] = None,
+        prune_store_gb: float = 4.0,
         batch_size: int = 16,
         max_frames: int = 0,
         checkpoint_interval: int = -1,
@@ -453,10 +482,43 @@ class BackoffFBRecognizer:
                 "transition posteriors (the gradient of log Z with respect to "
                 "the per-frame transition scores) come from backoff_fb milestone "
                 "T3 (SPEC.md 14.8); the op returns log Z and Gamma only")
+        pruning = prune_beam is not None or prune_max_active is not None
+        if pruning:
+            if transition_counts:
+                raise ValueError(
+                    "pruned mode does not compute transition counts (the op's "
+                    "SPEC.md 7.9); train the topology in exact mode")
+            if zero_topology:
+                raise ValueError(
+                    "pruned mode does not take per-frame transition scores (the "
+                    "op's SPEC.md 7.9), which zero_topology=True is for")
+            if prune_beam is not None and not prune_beam >= 0:
+                raise ValueError(f"prune_beam must be >= 0, got {prune_beam}")
+            if prune_max_active is not None and prune_max_active < 1:
+                raise ValueError(f"prune_max_active must be >= 1, got {prune_max_active}")
+            if not prune_store_gb > 0:
+                raise ValueError(f"prune_store_gb must be > 0, got {prune_store_gb}")
         if zero_topology and (loop_table is not None or exit_offset is not None):
             raise ValueError(
                 "zero_topology=True sets every static transition weight to 0; a "
                 "loop table or an exit offset would be ignored")
+        if duration_model is not None:
+            if (loop_table is not None or loop_probability != 0.0
+                    or silence_loop_probability is not None):
+                raise ValueError(
+                    "a duration model replaces loop_probability, "
+                    "silence_loop_probability and loop_table; leave them at their "
+                    "defaults")
+            if num_states not in (1, duration_model.num_states):
+                raise ValueError(
+                    f"num_states={num_states}, but the duration model has "
+                    f"{duration_model.num_states} states; num_states follows the model")
+            num_states = duration_model.num_states
+            if transition_counts and not duration_model.linear_shape:
+                raise NotImplementedError(
+                    "transition counts for a duration model whose states exit "
+                    "below the last or are entered above the first are the op's "
+                    "milestone G3 (SPEC.md 16.9)")
         self.backoff_fb_root = backoff_fb_root
         self.arpa_path = arpa_path
         self.lexicon_path = lexicon_path
@@ -473,7 +535,12 @@ class BackoffFBRecognizer:
         self.zero_topology = zero_topology
         self.exit_offset = exit_offset
         self.loop_table = None if loop_table is None else np.array(loop_table, dtype=np.float64)
+        self.duration_model = duration_model
         self.transition_counts = transition_counts
+        self.prune_beam = prune_beam
+        self.prune_max_active = prune_max_active
+        self.prune_store_gb = prune_store_gb
+        self.pruning = pruning
         self.batch_size = batch_size
         self.max_frames = max_frames
         self.checkpoint_interval = checkpoint_interval
@@ -489,6 +556,21 @@ class BackoffFBRecognizer:
         self._n_dead = 0
         self._n_seqs = 0
         self._n_with_transitions = 0
+        self._search_stats = self._empty_search_stats()
+
+    def _empty_search_stats(self) -> Optional[dict]:
+        if not self.pruning:
+            return None
+        return {"pruned_batches": 0, "pruned_fallback_batches": 0,
+                "pruned_frames": 0, "pruned_survivors": 0, "pruned_candidates": 0,
+                "pruned_store_peak": 0}
+
+    def search_stats(self) -> Optional[dict]:
+        """What pruned mode did in this task, for the epoch statistics (see
+        :func:`.runner.merge_search_stats`): every value adds up across chunks
+        except ``pruned_store_peak``, the largest store a batch used. None in
+        exact mode, so nothing changes for a run that does not prune."""
+        return None if self._search_stats is None else dict(self._search_stats)
 
     @property
     def num_labels(self) -> int:
@@ -511,6 +593,9 @@ class BackoffFBRecognizer:
 
         if self.zero_topology:
             raise ValueError("a zero topology has no loop probabilities")
+        if self.duration_model is not None:
+            raise ValueError("this search runs a duration model, not a loop table; "
+                             "see duration_model")
         if self.loop_table is not None:
             return StationaryTopology(self.loop_table, self.symbols)
         return StationaryTopology.from_scalars(
@@ -583,6 +668,7 @@ class BackoffFBRecognizer:
                 zero_topology=self.zero_topology,
                 loop_table=loop_table,
                 exit_offset=self._exit_offsets(),
+                duration_model=self.duration_model,
             ),
             device=self.device,
         )
@@ -606,6 +692,7 @@ class BackoffFBRecognizer:
         self._n_dead = 0
         self._n_seqs = 0
         self._n_with_transitions = 0
+        self._search_stats = self._empty_search_stats()
 
     def _resolved_k(self, T: int) -> int:
         if self.checkpoint_interval >= 0:
@@ -640,6 +727,10 @@ class BackoffFBRecognizer:
                 f"transition scores, e.g. {missing[:3]}; either every sequence "
                 f"has them or none does")
         transitions = None
+        if given and self.pruning:
+            raise ValueError(
+                "pruned mode does not take per-frame transition scores (the op's "
+                "SPEC.md 7.9)")
         if given:
             # Padding rows are never read (SPEC.md 14.1, consequence 5), so
             # pad_batch's zeros are as good as anything.
@@ -657,13 +748,22 @@ class BackoffFBRecognizer:
                 from backoff_fb_ref import structured_fb
 
                 log_probs = costs * -am_scale
+                # A duration model's tables are attached to the graph, and the
+                # reference takes them as topology= (the op's SPEC.md 16.6);
+                # without one, the calls every run before made.
+                topo = getattr(self._graph, "topology", None)
+                with_topo = {} if topo is None else {"topology": topo}
+                # The reference implements the pruning rule too (SPEC.md 7.1).
                 logz, gamma, debug = structured_fb(
-                    self._reference_graph, log_probs, seq_lens, trans=transitions)
+                    self._reference_graph, log_probs, seq_lens, trans=transitions,
+                    beam=self.prune_beam, max_active=self.prune_max_active, **with_topo)
+                if self.pruning:
+                    self._count_pruned(seq_lens, debug["masks"].sum().item(), None)
                 if self.transition_counts:
                     from backoff_fb.counts import transition_counts
 
                     counts = transition_counts(self._reference_graph, log_probs, seq_lens,
-                                               logz, debug, transitions)
+                                               logz, debug, transitions, **with_topo)
             else:
                 from backoff_fb import _C
 
@@ -671,7 +771,12 @@ class BackoffFBRecognizer:
                 args = (self._graph.handle, log_probs, seq_lens.to(self.device),
                         storage, self._resolved_k(T),
                         None if transitions is None else transitions.to(self.device))
-                if self.transition_counts:
+                pruned = None
+                if self.pruning:
+                    pruned = self._run_pruned(_C, log_probs, seq_lens, storage)
+                if pruned is not None:
+                    logz, gamma = pruned
+                elif self.transition_counts:
                     logz, gamma, info = _C.forward_backward(*args, transition_counts=True)
                     counts = info["transition_counts"]
                 else:
@@ -710,6 +815,40 @@ class BackoffFBRecognizer:
                                   sequence_score=float(logz[i]),
                                   transition_counts=c)
             )
+
+    def _run_pruned(self, _C, log_probs, seq_lens, storage):
+        """One batch in pruned mode -> (log Z, Gamma), or None if its support
+        does not fit the store, in which case the caller runs the batch in
+        exact mode (SPEC.md 7.6, 7.10)."""
+        import torch
+
+        # an int32 state id and alpha^ in the storage dtype per entry
+        itemsize = torch.empty((), dtype=storage).element_size()
+        max_stored = int(self.prune_store_gb * 2**30 / (4 + itemsize))
+        try:
+            logz, gamma, info = _C.forward_backward_pruned(
+                self._graph.handle, log_probs, seq_lens.to(self.device), storage,
+                self.prune_beam, self.prune_max_active, max_stored, False)
+        except ValueError as e:
+            if "max_stored" not in str(e):
+                raise
+            self._search_stats["pruned_fallback_batches"] += 1
+            print(f"[INFO] BackoffFBRecognizer: a batch of {len(seq_lens)} sequences "
+                  f"({int(seq_lens.sum())} frames) does not fit the "
+                  f"{self.prune_store_gb} GB pruned store; running it in exact mode",
+                  flush=True)
+            return None
+        self._count_pruned(seq_lens, int(info["stored"]), info["candidate_counts"])
+        return logz, gamma
+
+    def _count_pruned(self, seq_lens, stored: int, candidate_counts) -> None:
+        st = self._search_stats
+        st["pruned_batches"] += 1
+        st["pruned_frames"] += int(seq_lens.sum())
+        st["pruned_survivors"] += int(stored)
+        if candidate_counts is not None:
+            st["pruned_candidates"] += int(candidate_counts.sum())
+        st["pruned_store_peak"] = max(st["pruned_store_peak"], int(stored))
 
     def submit(self, seq_tag: str, scores: np.ndarray,
                transitions: Optional[np.ndarray] = None) -> None:
@@ -750,6 +889,14 @@ class BackoffFBRecognizer:
             print(f"[INFO] BackoffFBRecognizer: {self._n_with_transitions}/"
                   f"{self._n_seqs} sequences ran with per-frame transition scores",
                   flush=True)
+        st = self._search_stats
+        if st is not None:
+            survivors = st["pruned_survivors"] / max(st["pruned_frames"], 1)
+            print(f"[INFO] BackoffFBRecognizer: pruned mode (beam {self.prune_beam}, "
+                  f"max_active {self.prune_max_active}): {st['pruned_batches']} batches "
+                  f"pruned, {st['pruned_fallback_batches']} in exact mode for want of "
+                  f"store, {survivors:.0f} surviving states per frame of "
+                  f"{self._graph.NQ}", flush=True)
 
     def shutdown(self) -> None:
         self._batcher = None

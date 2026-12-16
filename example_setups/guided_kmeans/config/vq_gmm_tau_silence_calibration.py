@@ -111,6 +111,15 @@ SCRATCH_EXIT_OFFSETS = SILENCE_EXIT_OFFSETS + [3.0, 4.0]
 #: bonus-0.5 arm's per-phoneme bonus at that scale, and q=None is its own topology.
 LOOP_ONLY = [(bonus.TRANSITION_SCALE, None), (bonus.TRANSITION_SCALE, 0.71),
              (bonus.TRANSITION_SCALE, 0.9), (1.0, 0.71)]
+#: The loops-only model on the from-scratch model (added 2026-11-05): transitions and
+#: scales only, no offsets. With a second loop class the transition weight is a real
+#: parameter; at a fixed per-phoneme bonus it mostly sets the price of a silence
+#: segment (S ts ln((1-q)/q): -0.36 at ts = 0.2 to -1.79 at ts = 1, for q = 0.71),
+#: while q sets the per-frame pull. With p, q and ts the model has as many parameters
+#: as known statistics to match (speech duration, silence share, silence run length).
+#: q=None is every label on one loop, i.e. the per-phoneme bonus for <SIL> too.
+SCRATCH_LOOP_ONLY = [(bonus.TRANSITION_SCALE, None)] + [
+    (ts, q) for ts in (0.2, bonus.TRANSITION_SCALE, 0.5, 1.0) for q in (0.71, 0.9)]
 
 #: Share of the VAD-frame sequences recognized, fixed by the split's seed.
 CALIBRATION_FRACTION = 0.02
@@ -253,7 +262,8 @@ def run():
 
     def make_settings(lm_names, exit_offsets, loop_only):
         """``(LM, label, search, ts, speech loop, silence loop, silence exit offset)`` per
-        setting. The original LM's labels carry no LM tag, so its jobs keep their names."""
+        setting; ``loop_only`` lists the loops-only ``(ts, silence loop)`` rows. The
+        original LM's labels carry no LM tag, so its jobs keep their names."""
         settings = []
         for lm_name in lm_names:
             arpa_path = lms[lm_name]
@@ -265,9 +275,7 @@ def run():
                     settings.append((lm_name, f"exit-offsets_q-{q:g}_b-{b:g}{tag}",
                                      search(silence.SPEECH_LOOP, q, offsets, arpa_path=arpa_path),
                                      bonus.TRANSITION_SCALE, silence.SPEECH_LOOP, q, b))
-            if not loop_only:
-                continue
-            for ts, q in LOOP_ONLY:
+            for ts, q in loop_only:
                 p = bonus.loop_for_lambda(reference_lam, ts)
                 q_eff = p if q is None else q
                 settings.append((lm_name,
@@ -282,13 +290,13 @@ def run():
             f"{reference_name}_model-ep{REFERENCE_EPOCHS}",
             {name: reference.out_artifacts[name][REFERENCE_EPOCHS]
              for name in ("centroids", "covs", "mixtures")},
-            make_settings(list(lms), SILENCE_EXIT_OFFSETS, loop_only=True),
+            make_settings(list(lms), SILENCE_EXIT_OFFSETS, loop_only=LOOP_ONLY),
         ),
         MODELS[1]: (
             f"{scratch_name}_model-upd{SCRATCH_MODEL_UPDATE}",
             {"centroids": codebook, "covs": vad_covs,
              "mixtures": scratch.jobs[SCRATCH_MODEL_UPDATE - 1].artifact("mixtures")},
-            make_settings(["VAD silence"], SCRATCH_EXIT_OFFSETS, loop_only=False),
+            make_settings(["VAD silence"], SCRATCH_EXIT_OFFSETS, loop_only=SCRATCH_LOOP_ONLY),
         ),
     }
 

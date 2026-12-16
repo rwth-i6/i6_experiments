@@ -41,6 +41,10 @@ from i6_core.text.processing import ConcatenateJob
 from i6_core.tools import CloneGitRepositoryJob
 
 from i6_experiments.example_setups.guided_kmeans.setup.emission_balance import PhonemeLMCostJob
+from i6_experiments.example_setups.guided_kmeans.setup.latex_report import (
+    LatexTableReport,
+    param,
+)
 from i6_experiments.example_setups.guided_kmeans.setup.librasr_recognition import (
     create_fb_lexicon,
     phonetic_lm_dict,
@@ -67,6 +71,9 @@ LM_G2P_PARTS = [
     for i in range(1, 31)
 ]
 
+#: The original LM's silence model (``phonetic_lm_dict``), with which the restored
+#: phonemization reproduces that LM's text (module docstring).
+ORIGINAL_SILENCE = SilenceModel(silence_token="<SIL>", between_word=0.1, sentence_bounds=0.1)
 #: Fitted to the GMM alignment on the ls-100h VAD frames (module docstring). The
 #: seed is the original's.
 VAD_SILENCE = SilenceModel(
@@ -77,6 +84,34 @@ VAD_SILENCE = SilenceModel(
     random_seed=1307,
 )
 LM_ORDERS = [5]
+
+
+def silence_model_table() -> LatexTableReport:
+    """The two LMs' silence models as a small presentation table: the probability of
+    a silence at the sentence begin, after a word and at the sentence end. Static, so
+    a report registered with it is written once."""
+    table = LatexTableReport(
+        columns=[param("lm", header=("LM",), align="l"),
+                 param("begin", header=("Sentence", "begin"), fmt="{:.1f}", scale=100,
+                       block="prob"),
+                 param("between", header=("Between", "words"), fmt="{:.1f}", scale=100,
+                       block="prob"),
+                 param("end", header=("Sentence", "end"), fmt="{:.1f}", scale=100,
+                       block="prob")],
+        group_rule=r"\hline",
+        row_rules=False,
+        label="tab:silence-lm",
+        caption=(
+            "Silence in the LM training text: the probability [\\%] that a silence token is "
+            "inserted at the sentence begin, after a word, and at the sentence end. "
+            "Original: the LM of every run so far. VAD: fitted to the GMM alignment of "
+            "the ls-100h frames as the VAD left them."
+        ),
+    )
+    for name, model in (("original", ORIGINAL_SILENCE), ("VAD", VAD_SILENCE)):
+        table.add_row(params={"lm": name, "begin": model.begin,
+                              "between": model.between_word, "end": model.end})
+    return table
 
 
 def vad_silence_lm(order: int = 5) -> tk.Path:

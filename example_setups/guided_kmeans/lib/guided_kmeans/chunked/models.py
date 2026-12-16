@@ -476,6 +476,17 @@ class MixtureModelBase(ArtifactModel):
     def scores(self, features: np.ndarray) -> np.ndarray:
         return self.scores_from_gaussian(self.scores_gaussian(features))
 
+    def scores_with_gaussian(self, features: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        """
+        ``(scores [T, L], scores_gaussian [T, C])``: :meth:`scores` together with
+        the density costs it marginalized, for a caller that hands the latter to
+        :meth:`responsibilities` once the sequence's label posteriors are back
+        (``run_chunk``). At full covariances the Mahalanobis pass is nearly all
+        of the parent process's work, and this way it runs once per sequence.
+        """
+        scores_gaussian = self.scores_gaussian(features)
+        return self.scores_from_gaussian(scores_gaussian), scores_gaussian
+
     def _check_posteriors(self, features: np.ndarray, label_gammas: np.ndarray) -> np.ndarray:
         label_gammas = np.asarray(label_gammas, dtype=np.float64)
         if label_gammas.ndim != 2 or label_gammas.shape[1] != self.num_labels:
@@ -708,6 +719,16 @@ class LabelCovarianceMixtureModel(ArtifactModel):
     a sixth of the per-density solves :class:`GaussianModel` does for a shared
     codebook. Like it, the arithmetic runs in float32 on the GPU when one is
     visible; costs come back as float64 numpy.
+
+    **Tied covariances take a shortcut** (:attr:`tied`). With every ``Sigma_l``
+    the same matrix - as ``DuplicateCovsJob`` initializes them and the
+    ``covariance_relevance=inf`` M-step keeps them - the ``[T, L, K]`` costs are
+    L copies of one ``[T, K]`` matrix (:meth:`tied_costs`), so the scores are a
+    shifted matrix product (:func:`neg_log_matmul`, as for
+    :class:`GaussianMixtureModel`) and the E-step's label sums come from two
+    more (:meth:`pooled_posteriors`) without forming the joint. Same values up
+    to float rounding; at L=40 it removes most of what made this model several
+    times dearer per update than the weights-only one.
     """
 
     ARTIFACT_NAMES = ("centroids", "covs", "mixtures")
@@ -781,6 +802,11 @@ class LabelCovarianceMixtureModel(ArtifactModel):
         self._half_log_dets = torch.as_tensor(
             0.5 * self.log_dets, dtype=torch.float32, device=self._device
         )
+        #: Every label's covariance equal, bit for bit: the shortcut of the class
+        #: docstring applies. Exact comparison on purpose - "nearly tied" would
+        #: be an approximation, and the cases that matter are exact copies.
+        self.tied = bool((self.covs == self.covs[:1]).all())
+        self._weights = np.asarray(self.mixtures, dtype=np.float64)
 
     @property
     def num_clusters(self) -> int:
@@ -830,6 +856,30 @@ class LabelCovarianceMixtureModel(ArtifactModel):
         # true scores on 2.6%. See the C-order check in test_chunked.
         return costs.permute(1, 0, 2).contiguous().to("cpu", dtype=torch.float64).numpy()
 
+    def tied_costs(self, features: np.ndarray) -> np.ndarray:
+        """
+        ``[T, D] -> [T, K]``: :meth:`density_costs` of a :attr:`tied` model, which
+        is the same for every label - computed once instead of L times. The same
+        arithmetic restricted to label 0, kept as a batch of one so it runs the
+        batched kernels :meth:`density_costs` does.
+        """
+        if not self.tied:
+            raise ValueError("tied_costs needs a model whose label covariances are all equal")
+        x = torch.as_tensor(
+            np.asarray(features, dtype=np.float64) - self._offset,
+            dtype=torch.float32, device=self._device,
+        )
+        white = torch.matmul(x, self._whiten_t[:1])                         # [1, T, D]
+        cross = torch.matmul(white, self._means_white[:1].transpose(1, 2))  # [1, T, K]
+        squared = (white * white).sum(-1, keepdim=True) + self._means_sq[:1, None, :] - 2.0 * cross
+        costs = 0.5 * squared.clamp_min(0.0) + self._half_log_dets[:1, None, None]
+        return costs[0].contiguous().to("cpu", dtype=torch.float64).numpy()
+
+    def _per_label(self, tied_costs: np.ndarray) -> np.ndarray:
+        """A ``[T, K]`` tied cost matrix as the ``[T, L, K]`` the general path takes."""
+        return np.broadcast_to(tied_costs[:, np.newaxis, :],
+                               (len(tied_costs), self.num_labels, tied_costs.shape[1]))
+
     def _shifted_log_joint(self, costs: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         """``log w_lk - cost_tlk`` shifted by its best codeword per ``(t, l)``,
         and that shift: the same exact-not-approximate shift as
@@ -845,10 +895,38 @@ class LabelCovarianceMixtureModel(ArtifactModel):
 
     def scores(self, features: np.ndarray) -> np.ndarray:
         """``[T, D] -> [T, L]``, ``-log sum_k w_lk N(x | mu_k, Sigma_l)``."""
-        shifted, best = self._shifted_log_joint(self.density_costs(features))
+        if self.tied:
+            return self._scores_from_tied_costs(self.tied_costs(features))
+        return self._scores_from_costs(self.density_costs(features))
+
+    def _scores_from_costs(self, costs: np.ndarray) -> np.ndarray:
+        shifted, best = self._shifted_log_joint(costs)
         # Row-major whatever the arithmetic above did: this is what the
         # recognizers hand to librasr as a raw buffer (see density_costs).
         return np.ascontiguousarray(-(best + np.log(np.exp(shifted).sum(axis=2))))
+
+    def _scores_from_tied_costs(self, costs: np.ndarray) -> np.ndarray:
+        try:
+            return np.ascontiguousarray(neg_log_matmul(costs, -self.log_mixtures.T))
+        except FloatingPointError:
+            # A label whose weight sits only on codewords astronomically far from
+            # the frame underflows the shared shift; the per-(t, l) shift of the
+            # general path cannot.
+            return self._scores_from_costs(self._per_label(costs))
+
+    def scores_with_gaussian(self, features: np.ndarray) -> Tuple[np.ndarray, Optional[np.ndarray]]:
+        """
+        ``(scores [T, L], costs)`` for ``run_chunk`` to park until the E-step,
+        as :meth:`MixtureModelBase.scores_with_gaussian`: ``costs`` is
+        :meth:`tied_costs` for a :attr:`tied` model and None otherwise - the
+        untied ``[T, L, K]`` costs are 82 MB per 500-frame sequence in float64,
+        too much to hold for every sequence in flight, so the general E-step
+        recomputes them as it always did.
+        """
+        if not self.tied:
+            return self.scores(features), None
+        costs = self.tied_costs(features)
+        return self._scores_from_tied_costs(costs), costs
 
     def joint_posteriors(
         self, features: np.ndarray, label_gammas: np.ndarray, *, costs: Optional[np.ndarray] = None
@@ -879,6 +957,55 @@ class LabelCovarianceMixtureModel(ArtifactModel):
         posterior = np.exp(shifted)
         posterior /= posterior.sum(axis=2, keepdims=True)
         return label_gammas[:, :, np.newaxis] * posterior
+
+    #: Below this, a frame's mixture sum ``q_tl`` (relative to its best codeword)
+    #: counts as underflowed and the sequence takes the general E-step.
+    _POOLED_MIN_SUM = 1e-250
+
+    def pooled_posteriors(
+        self, features: np.ndarray, label_gammas: np.ndarray, *, costs: Optional[np.ndarray] = None
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """
+        The label sums of :meth:`joint_posteriors` for a :attr:`tied` model,
+        without forming the ``[T, L, K]`` joint:
+        ``(joint_counts [L, K], density_gammas [T, K], frame_mass [T])``, i.e.
+        ``sum_t gamma_tlk``, ``sum_l gamma_tlk`` and ``sum_l gamma_tl``.
+
+        With one covariance, ``p(k | l, x_t) = w_lk e_tk / q_tl`` where
+        ``e_tk = exp(m_t - cost_tk)`` is shifted by the frame's best codeword
+        and ``q_tl = sum_k w_lk e_tk``; with ``r = gamma / q`` the two sums are
+        ``w * (r^T e)`` and ``e * (r w)``. A sequence where some ``q_tl`` with
+        ``gamma_tl > 0`` underflows takes the general path instead.
+
+        :param costs: :meth:`tied_costs` if the caller already has them
+        """
+        if not self.tied:
+            raise ValueError("pooled_posteriors needs a model whose label covariances are all equal")
+        label_gammas = np.asarray(label_gammas, dtype=np.float64)
+        if label_gammas.ndim != 2 or label_gammas.shape[1] != self.num_labels:
+            raise ValueError(
+                f"expected label posteriors [T, {self.num_labels}], got {label_gammas.shape}"
+            )
+        if len(label_gammas) != len(features):
+            raise ValueError(
+                f"frame count mismatch: {len(features)} features vs "
+                f"{len(label_gammas)} posteriors"
+            )
+        if costs is None:
+            costs = self.tied_costs(features)
+        if costs.shape != (len(features), self.num_densities):
+            raise ValueError(
+                f"expected tied costs [{len(features)}, {self.num_densities}], got {costs.shape}"
+            )
+        frame_mass = label_gammas.sum(axis=1)
+        e = np.exp(costs.min(axis=1, keepdims=True) - costs)               # [T, K], row max 1
+        q = e @ self._weights.T                                             # [T, L]
+        live = label_gammas > 0
+        if not (q[live] > self._POOLED_MIN_SUM).all():
+            joint = self.joint_posteriors(features, label_gammas, costs=self._per_label(costs))
+            return joint.sum(axis=0), joint.sum(axis=1), frame_mass
+        r = np.divide(label_gammas, q, out=np.zeros_like(q), where=live)
+        return self._weights * (r.T @ e), e * (r @ self._weights), frame_mass
 
     def responsibilities(self, features, label_gammas, *, costs=None):
         """``(density_gammas [T, K], joint_counts [L, K])``, the two marginals of

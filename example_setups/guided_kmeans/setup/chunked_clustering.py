@@ -400,10 +400,13 @@ class GuidedClusteringEpochJob(Job):
             raise TypeError(
                 "a topology input is the previous epoch's trained table and needs a "
                 "topology_accumulator to carry on training it")
-        if topology_accumulator is not None and ema is not None:
+        # Undamped steps (EMAConfig(alpha=0.0), the online runs' convention) are
+        # fine: each step re-estimates the loops from its own counts, as it does
+        # the emissions. Damping would apply to the emissions only.
+        if topology_accumulator is not None and ema is not None and ema.alpha > 0.0:
             raise NotImplementedError(
-                "training the topology under an EMA is not implemented: the damping "
-                "applies to the emission statistics only")
+                "training the topology under a damping EMA (alpha > 0) is not "
+                "implemented: the damping applies to the emission statistics only")
         self.features = features
         self.model = model
         self.recognizer = recognizer
@@ -2028,6 +2031,8 @@ class ChunkedClusteringExpResult:
     #: ``e + 1`` recognizes with, keyed like ``out_models``. Epoch 0 is there only
     #: if the run was given an ``initial_topology``. A continuation passes
     #: ``out_topologies[N]`` as its ``initial_topology`` next to the artifacts.
+    #: In a batched run it is the table of the epoch's last step; every step's
+    #: own is ``jobs[k].out_topology``.
     out_topologies: Optional[Dict[int, tk.Path]] = None
 
     def guided_score_row(self, epoch: int) -> Dict[str, Any]:
@@ -2145,10 +2150,15 @@ def _with_segments(features: Spec, segments: tk.Path) -> Spec:
     return Spec(features.cls, {**features.kwargs, "segments": segments}, features.unhashed_kwargs)
 
 
+def _with_files(features: Spec, files: Sequence[tk.Path]) -> Spec:
+    """This step's share of the corpus as whole files (``batch_files``), as a feature source spec."""
+    return Spec(features.cls, {**features.kwargs, "files": list(files)}, features.unhashed_kwargs)
+
+
 def chunked_clustering(
     *,
     num_epochs: int,
-    features_hdf: Union[tk.Path, Sequence[tk.Path]],
+    features_hdf: Union[tk.Path, Sequence[tk.Path], None] = None,
     recognition_config: Optional[tk.Path] = None,
     lexicon: Optional[tk.Path] = None,
     num_clusters: int,
@@ -2174,6 +2184,8 @@ def chunked_clustering(
     ema: Optional[EMAConfig] = None,
     initial_accumulator_state: Optional[tk.Path] = None,
     batch_shuffle_seed: int = 0x3C5EA3E47D4E0077,
+    batch_files: Optional[Sequence[Sequence[tk.Path]]] = None,
+    cache_features: bool = True,
     ema_alpha: float = 0.0,
     ema_minibatch_size: int = 2000,
     initial_topology: Optional[tk.Path] = None,
@@ -2259,6 +2271,19 @@ def chunked_clustering(
         value would end up with chunks too small to amortize their own startup.
         Budget it the other way round - pick the chunk size that keeps a task
         worth scheduling, then let B follow.
+    :param batch_files: the batches as whole files - one list of HDF files per
+        update step, e.g. groups of ``Wav2Vec2FeaturesJob`` shards - instead of
+        ``features_hdf`` split by ``segments``. Sets ``batches_per_epoch`` to its
+        length. For a corpus too large to hand every chunk task in full: a chunk
+        task opens (and, with ``cache_features``, copies) only its batch's files.
+        The files have to be a random partition for the steps to be
+        interchangeable samples, which ``assign_shards`` guarantees and corpus-order
+        files do not. ``segments``, if also given, filters within every batch.
+    :param cache_features: copy the feature files to node-local disk first
+        (:func:`...lib.guided_kmeans.chunked.features.cached_file`). Not hashed.
+        Off pays off when a task needs a small part of large files that change
+        every step - a ``batch_files`` run, where each step's files are new to
+        every node and a chunk task reads ~1/``num_chunks`` of them.
     :param ema: how a batch's estimate is damped against the previous step's.
         Leaving it None with ``batches_per_epoch > 1`` means no damping at all,
         i.e. every 1/B of the corpus replaces the model outright; that is a
@@ -2278,19 +2303,34 @@ def chunked_clustering(
         whose flavor trains them (``BackoffFBSearch(train_topology=...)``):
         a previous run's ``out_topologies[N]``, to continue it. None starts
         from the search's own ``loop_probability``. A topology-training run
-        updates once per epoch, so it takes no ``ema`` and no
-        ``batches_per_epoch``.
+        updates the loops at every step, from that step's counts: once per epoch,
+        or ``batches_per_epoch`` times with undamped steps (no ``ema``, or
+        ``EMAConfig(alpha=0.0)``). Damping is refused.
     """
     if num_epochs < 1:
         raise ValueError(f"num_epochs must be >= 1, got {num_epochs}")
     if batches_per_epoch < 1:
         raise ValueError(f"batches_per_epoch must be >= 1, got {batches_per_epoch}")
+    if batch_files is not None:
+        batch_files = [list(batch) for batch in batch_files]
+        if features_hdf is not None:
+            raise TypeError("pass features_hdf or batch_files, not both")
+        if not batch_files or not all(batch_files):
+            raise ValueError("batch_files needs at least one batch, and no batch may be empty")
+        if batches_per_epoch not in (1, len(batch_files)):
+            raise ValueError(
+                f"batches_per_epoch={batches_per_epoch} disagrees with the {len(batch_files)} "
+                f"batch_files; leave it at 1 and the batch count follows the files"
+            )
+        batches_per_epoch = len(batch_files)
+    elif features_hdf is None:
+        raise TypeError("chunked_clustering needs features_hdf (or batch_files)")
     if ema_alpha > 0.0 and (ema is not None or batches_per_epoch > 1):
         raise TypeError(
             "ema_alpha drives the single-task BatchedEMAEpochJob and ema/"
             "batches_per_epoch drive the chunked one; pick a route, not both"
         )
-    if batches_per_epoch > 1 and segments is None:
+    if batches_per_epoch > 1 and segments is None and batch_files is None:
         raise TypeError(
             "batches_per_epoch > 1 needs a segments file to split into batches - "
             "pass the corpus segment list the features were built with "
@@ -2302,7 +2342,11 @@ def chunked_clustering(
             f"'statistics'; got ema={ema!r}"
         )
 
-    files = list(features_hdf) if isinstance(features_hdf, (list, tuple)) else [features_hdf]
+    if batch_files is not None:
+        # Only the template of the per-batch specs below; no job reads all of them.
+        files = [path for batch in batch_files for path in batch]
+    else:
+        files = list(features_hdf) if isinstance(features_hdf, (list, tuple)) else [features_hdf]
 
     features_spec = Spec(
         HDFFeatureSource,
@@ -2315,6 +2359,8 @@ def chunked_clustering(
             # existing run's hash
             **({"pooling_kernel_size": pooling_kernel_size} if pooling_kernel_size is not None else {}),
         },
+        # Unhashed, and absent unless switched off, so every existing spec is unchanged.
+        {} if cache_features else {"cache": False},
     )
     # Which model, which search and which updating routine go together is one
     # decision, not three independent flags, so it arrives as one object. The
@@ -2371,11 +2417,15 @@ def chunked_clustering(
     # Like the transition model, the same spec for every epoch; what moves on
     # from epoch to epoch is the table, through each job's out_topology.
     topology_spec = flavor.topology_accumulator
-    if topology_spec is not None and (ema is not None or ema_alpha > 0.0 or batches_per_epoch > 1):
+    # Batched (online) runs train it too: every step re-estimates the loops from
+    # its own batch's counts and hands the table to the next step, as it does the
+    # model. Only damping is refused - it would act on the emissions alone - and
+    # BatchedEMAEpochJob (ema_alpha) has no topology at all.
+    if topology_spec is not None and (ema_alpha > 0.0 or (ema is not None and ema.alpha > 0.0)):
         raise NotImplementedError(
-            "a topology-training run updates the loop probabilities once per epoch "
-            "from the whole corpus; ema, ema_alpha and batches_per_epoch > 1 are "
-            "not implemented for it")
+            "a topology-training run takes undamped steps only: ema_alpha and an "
+            "EMAConfig with alpha > 0 are not implemented for it (batches_per_epoch > 1 "
+            "with no ema or EMAConfig(alpha=0.0) is)")
     if initial_topology is not None and topology_spec is None:
         raise TypeError(
             "initial_topology continues a run that trains its loop probabilities; "
@@ -2412,12 +2462,15 @@ def chunked_clustering(
     # One features spec per batch, or the single whole-corpus one. Built once
     # rather than per epoch: the partition is fixed for the run, so every epoch
     # reuses the same B specs and the same split job.
-    batch_features = (
-        [_with_segments(features_spec, part)
-         for part in batch_segment_files(segments, batches_per_epoch, batch_shuffle_seed)]
-        if batches_per_epoch > 1
-        else [features_spec]
-    )
+    if batch_files is not None:
+        batch_features = [_with_files(features_spec, batch) for batch in batch_files]
+    elif batches_per_epoch > 1:
+        batch_features = [
+            _with_segments(features_spec, part)
+            for part in batch_segment_files(segments, batches_per_epoch, batch_shuffle_seed)
+        ]
+    else:
+        batch_features = [features_spec]
     prior_state = initial_accumulator_state
 
     for epoch in range(1, num_epochs + 1):

@@ -273,7 +273,9 @@ def run():
     ).out_cost
     penalty = transition_boundary_penalty(bonus.NUM_STATES, p, bonus.TRANSITION_SCALE)
 
-    def decode(name, model_dir, label):
+    def decode(name, model_dir, label, final):
+        """``final``: the run's last decode point, the only one with the
+        training-topology decode (``bonus.STATES_DECODE_AM``)."""
         dc = DecodeConfig(
             centroids=centroids,
             model_dir=model_dir,
@@ -309,6 +311,9 @@ def run():
             "matched_sub": free.substitution,
             "matched_hyp_ref": 1 - free.deletion + free.insertion,
         }
+        if final:
+            values.update(bonus.states_values(f"{name}_{label}", centroids, model_dir,
+                                              cv_frames_dataset, bonus.NUM_STATES, p))
         return res, values
 
     def balance(mixtures):
@@ -334,8 +339,9 @@ def run():
     report = LatexTableReport(
         columns=[param("rule", header=("Update", "rule")), update, passes, "per", "del",
                  "ins", "sub", "matched_per", "matched_del", "matched_ins",
-                 "matched_sub", "matched_hyp_ref", "posterior_entropy",
-                 "segment_duration_argmax", "boundary_rate"] + balance_columns,
+                 "matched_sub", "matched_hyp_ref"] + bonus.STATES_COLUMNS
+                + ["posterior_entropy", "segment_duration_argmax", "boundary_rate"]
+                + balance_columns,
         sort_by=["rule"],
         epochs=None,
         drop_empty_rows=True,
@@ -348,7 +354,10 @@ def run():
             f"Decoded on mean-pooled cv at LM scale 1.0; the free-segmentation "
             f"columns decode cv frames with no boundaries given (loop "
             f"{bonus.FREE_SEG_LOOP}, LM scale {bonus.MATCHED_DECODE_LM}, a fixed "
-            f"{int(100 * bonus.FREE_SEG_FRACTION)}\\% of cv)."
+            f"{int(100 * bonus.FREE_SEG_FRACTION)}\\% of cv); the training-topology "
+            f"columns decode the same frames with S={bonus.NUM_STATES} states at loop "
+            f"{p:.4f}, ts={bonus.TRANSITION_SCALE:g}, silence forbidden, at AM "
+            f"{bonus.STATES_DECODE_AM:g}, each run's last update only."
         ),
     )
     progress_report = TextTableReport(
@@ -380,7 +389,8 @@ def run():
         progress_report.add_row(params=dict(rule), epoch=e, statistics=ref_progress,
                                 values={"passes": e - BRANCH_EPOCH})
     for e in REFERENCE_DECODE_EPOCHS:
-        res, values = decode(reference_name, reference.out_models[e], f"ep-{e}")
+        res, values = decode(reference_name, reference.out_models[e], f"ep-{e}",
+                             final=e == REFERENCE_DECODE_EPOCHS[-1])
         values.update(balance(reference.out_artifacts["mixtures"][e]))
         values["passes"] = e - BRANCH_EPOCH
         recog_results.append(res)
@@ -400,7 +410,8 @@ def run():
     for k in DECODE_STEPS:
         u = BRANCH_EPOCH + k
         job = branch_jobs[u]
-        res, values = decode(branch_name, job.out_model, f"upd-{u}")
+        res, values = decode(branch_name, job.out_model, f"upd-{u}",
+                             final=k == DECODE_STEPS[-1])
         values.update(balance(job.artifact("mixtures")))
         values["passes"] = k / BATCHES_PER_EPOCH
         recog_results.append(res)

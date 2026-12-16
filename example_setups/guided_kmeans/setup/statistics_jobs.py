@@ -358,13 +358,7 @@ class EpochStatisticsJob(Job):
         with open(self.statistics.get_path(), "rt") as f:
             stats = json.load(f)
 
-        self.out_scalars.set(
-            {
-                key: value
-                for key, value in stats.items()
-                if isinstance(value, (int, float)) and not isinstance(value, bool)
-            }
-        )
+        self.out_scalars.set(scalar_entries(stats))
         phonemes = None
         if self.lexicon is not None:
             lex = Lexicon()
@@ -409,6 +403,24 @@ class EpochStatisticsJob(Job):
         )
 
 
+def scalar_entries(stats: dict) -> dict:
+    """The numeric entries of one epoch's statistics, plus each trained topology group's
+    loop probability as ``topology_p_<group>`` (e.g. ``topology_p_speech``,
+    ``topology_p_silence``): the M-step's per-group result lives in the nested
+    ``topology_groups``, which would otherwise be dropped with the other non-scalars.
+    A group whose states disagree (``state`` tying) has a list there and is skipped."""
+    scalars = {
+        key: value
+        for key, value in stats.items()
+        if isinstance(value, (int, float)) and not isinstance(value, bool)
+    }
+    for name, group in (stats.get("topology_groups") or {}).items():
+        p = group.get("p") if isinstance(group, dict) else None
+        if isinstance(p, (int, float)) and not isinstance(p, bool):
+            scalars.setdefault(f"topology_p_{name}", float(p))
+    return scalars
+
+
 class ExtractEpochStatisticsJob(Job):
     """
     Reduce a guided-k-means ``epoch_statistics.json`` to its scalar entries.
@@ -438,14 +450,7 @@ class ExtractEpochStatisticsJob(Job):
 
     def run(self):
         stats = load_epoch_statistics(self.statistics.get_path())
-        scalars = {
-            epoch: {
-                key: value
-                for key, value in epoch_stats.items()
-                if isinstance(value, (int, float)) and not isinstance(value, bool)
-            }
-            for epoch, epoch_stats in stats.items()
-        }
+        scalars = {epoch: scalar_entries(epoch_stats) for epoch, epoch_stats in stats.items()}
         self.out_statistics.set(scalars)
 
 

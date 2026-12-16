@@ -51,9 +51,21 @@ else:
     RASR_PATH_FORWARD_BACKWARD = moved_from_asr3("/work/asr4/mann/tools/rasr/fwd_bwd/arch/linux-x86_64-standard")
     # No python-3.11 build of the memory-efficient forward-backward search exists yet.
     RASR_PATH_FORWARD_BACKWARD_MEM_EFFICIENT = None
-    # No python-3.11 build of the linear search with HMM states exists yet.
-    RASR_PATH_HMM_STATES = None
-    # Nor of the forward-backward search with HMM states.
+    # The linear search with HMM states is RASR_PATH itself: librasr_recog2 was pulled
+    # to lkleppel's 17d7d9f7 ("arbitrary number of HMM states") and rebuilt in place
+    # on 2026-10-29. At one state it searches as before, and num-hmm-states only
+    # reaches a config above 1, so every existing decode keeps its hash.
+    # 2026-12-09: fast-forwarded to her 329a34e8 (origin/linear-search: ac83ba56
+    # "num-silence-hmm-states", 329a34e8 general right-to-left topologies), built
+    # beside it in librasr_recog2_next and swapped in file by file (old binaries in
+    # librasr_recog2_backup_17d7d9f7). Re-running three finished decodes with it gave
+    # identical hypotheses: 1 state (2,786 cv utts), 2 and 3 states with simulated
+    # silence. One change is not neutral: with tie-hmm-states=false the score layout
+    # gives silence num-silence-hmm-states (default 1) columns instead of
+    # num-hmm-states, so an *untied* S>1 model (vq_gmm_tau_untied) no longer matches
+    # and fails RASR's dimension check - finished decodes are unaffected.
+    RASR_PATH_HMM_STATES = RASR_PATH
+    # No python-3.11 build of the forward-backward search with HMM states exists yet.
     RASR_PATH_FORWARD_BACKWARD_HMM_STATES = None
 
 
