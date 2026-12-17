@@ -62,7 +62,7 @@ else:
     # identical hypotheses: 1 state (2,786 cv utts), 2 and 3 states with simulated
     # silence. One change is not neutral: with tie-hmm-states=false the score layout
     # gives silence num-silence-hmm-states (default 1) columns instead of
-    # num-hmm-states, so an *untied* S>1 model (vq_gmm_tau_untied) no longer matches
+    # num-hmm-states, so an *untied* S>1 model (gmm_weights/untied_states) no longer matches
     # and fails RASR's dimension check - finished decodes are unaffected.
     RASR_PATH_HMM_STATES = RASR_PATH
     # No python-3.11 build of the forward-backward search with HMM states exists yet.

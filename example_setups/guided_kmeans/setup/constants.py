@@ -128,7 +128,7 @@ GMM_ALIGNMENT_LS960_FRAME = [
 #: colleague's ``Wav2VecUFeaturizeAudioJob``. ``{512_pca_A,512_pca_b}.npy``,
 #: features = ``x @ A + b`` on hidden state 15 of wav2vec2-large-lv60. Passing
 #: it to ``setup.w2vu_features.w2vu_features(pca=...)`` reproduces those
-#: features from the raw audio (``config/features/w2vu_features.py``); the pipeline's own
+#: features from the raw audio (``config/features/w2vu.py``); the pipeline's own
 #: PCA (``w2vu_pca``) is the replacement that needs no outside file.
 W2VU_PCA_COLLEAGUE = tk.Path(
     "/work/asr4/schmitt/sisyphus_work_dirs/2025_10_02_unsup_asr_shared_enc/i6_experiments/users/schmitt"

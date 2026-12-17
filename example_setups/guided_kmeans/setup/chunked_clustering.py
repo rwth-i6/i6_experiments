@@ -761,7 +761,7 @@ class GuidedClusteringEpochJob(Job):
         # save() writes the manifest and verifies every artifact it lists was
         # actually written, so there is nothing model-specific to check here.
         # Handing it the input spec's paths is what keeps a frozen parameter -
-        # vq_gmm_tau's covariances, any VQ codebook - from being copied into
+        # gmm_weights/covariance_scale's covariances, any VQ codebook - from being copied into
         # every epoch: unchanged artifacts become hardlinks to their source.
         model.save(self.out_model.get_path(), sources=_artifact_sources(self.model))
 

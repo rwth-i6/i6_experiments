@@ -3775,7 +3775,7 @@ def main() -> int:
                all(np.isfinite(r.sequence_score) and np.allclose(r.posteriors.sum(1), 1.0)
                    for r in soft2.values()))
 
-        # The sweep in vq_gmm_tau_boundary_noise rests on its two endpoints being
+        # The sweep in gmm_weights/boundary_noise rests on its two endpoints being
         # existing runs: hard boundaries on a loop-0.75 prior give the oracle's
         # posteriors (the prior is a constant per segment), and as the error
         # rate approaches 0.5 the scores go flat and leave the free segmentation.

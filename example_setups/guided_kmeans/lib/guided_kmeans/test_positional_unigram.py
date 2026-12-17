@@ -19,7 +19,7 @@ are being pooled that should not be.
 
 §7.6 (one real forward-backward pass with uniform tables must reproduce ``pi1``)
 is not here: it needs RASR, features and the sisyphus graph, and lives in
-``config/codebook/vq/vq_unigram_init.py`` as a comparison arm instead.
+``config/codebook/vq/unigram_init.py`` as a comparison arm instead.
 """
 
 from __future__ import annotations
