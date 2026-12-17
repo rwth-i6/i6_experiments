@@ -549,7 +549,7 @@ def loop_probability(
 
     The transition model reaches the search only through its product
     ``lambda = transition_scale * logit(p)`` (derived and verified against RASR in
-    :mod:`...config.vq_unsupervised_frames`), so sweeping lambda is the honest
+    :mod:`...config.codebook.vq.vq_unsupervised_frames`), so sweeping lambda is the honest
     axis - a grid over loop probability x transition scale would re-run the same
     lambda at most of its points. A reader, though, sets the two numbers the
     config file actually contains, so a table is easier to use in those units.

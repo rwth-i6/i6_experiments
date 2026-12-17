@@ -9,7 +9,7 @@
     vad_silence_rates.py --vads DIR --features HDF --lm-text TXT --lexicon XML --g2p-lexicon G2P
 
 The LM text and both lexica are inputs of the ``TextToPhonemeJob`` in
-``config/phoneme_lm_vad_silence_text_only.py``.
+``config/lm/phoneme_lm_vad_silence_text_only.py``.
 """
 import argparse
 import glob
