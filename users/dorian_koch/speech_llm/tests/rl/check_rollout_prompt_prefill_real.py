@@ -40,6 +40,7 @@ import torch  # noqa: E402
 from _guardlib import patched  # noqa: E402
 from moshi_family.models import prompt_cache as prompt_kv  # noqa: E402
 from moshi_family.modules import transformer as tr  # noqa: E402
+from moshi_family.modules.paged_kv import PagedKVCache  # noqa: E402
 from moshi_family.personaplex.models.lm import LMGen  # noqa: E402
 from moshi_family.rl.data import aux_tasks  # noqa: E402
 from moshi_family.rl.rollout import AXIS_KNOWLEDGE, Segment  # noqa: E402
@@ -125,6 +126,20 @@ class Snapshot:
     kv: list[torch.Tensor]  # per attention layer: its filled KV cache (equal within bf16 rounding)
 
 
+def filled_kv(c) -> torch.Tensor:
+    """A layer's filled KV ``[2, B, H, L, D]`` (L = the longest row's end). A paged cache (``paged_kv_cache``, 12-16)
+    through its block table: its physical blocks are numbered in allocation order, which stepping and prefill differ
+    in; a position past a row's end reads 0, as in a ring cache."""
+    L = int(c.end_offset.max())
+    if not isinstance(c, PagedKVCache):
+        return c.cache[:, :, :, :L].clone()
+    pos = torch.arange(L, device=c.cache.device) % c.capacity
+    phys = c.manager.block_table.long()[:, pos // c.block_size]  # [B, L]
+    kv = c.cache[:, phys, :, (pos % c.block_size).expand_as(phys), :].permute(2, 0, 3, 1, 4)  # [2, B, H, L, D]
+    filled = torch.arange(L, device=pos.device) < c.end_offset.view(-1, 1)  # [B, L]
+    return torch.where(filled[None, :, None, :, None], kv, torch.zeros_like(kv))
+
+
 def snapshot(gen: PpxRolloutGenerator, lane: pr.Lane) -> Snapshot:
     st = lane.lm_gen._streaming_state
     torch.cuda.synchronize()
@@ -137,7 +152,7 @@ def snapshot(gen: PpxRolloutGenerator, lane: pr.Lane) -> Snapshot:
     kv = []
     for i, m in enumerate(attentions(gen)):
         c, s = m._streaming_state.kv_cache, m._streaming_state
-        kv.append(c.cache[:, :, :, : int(c.end_offset.max())].clone())
+        kv.append(filled_kv(c))
         exact[f"end{i}"], exact[f"offset{i}"] = c.end_offset.clone(), s.offset.clone()
     return Snapshot(exact, kv)
 

@@ -12,8 +12,9 @@ generators (``load_policy`` + ``MonologueRolloutRt`` / ``SelfPlayRolloutRt``), n
       ``selfplay._force_rows``, ``duplex.forced_step``, ``duplex.write_heard_column``, ``duplex.sampled_column``):
       every lane's recorded backbone inputs ``[B, 17, T]`` (text, agent and heard codes) and sampled text ``[B, T]``
       equal, for knowledge single questions (prefill off and on), multi-question episodes (3 questions per row) and
-      self-play (aligned and the default 2-frame exchange). A mismatch is re-run on the current code once to tell a
-      changed rollout from a nondeterministic one.
+      self-play (aligned and the default 2-frame exchange); an episode row up to where its paged-KV blocks are
+      released (``recorded``). A mismatch is re-run on the current code once to tell a changed rollout from a
+      nondeterministic one.
   --mutant NAME: ``old_force_rows`` (the old ``_force_rows``, its ``rows.any()`` sync: [a]), ``no_provided`` (forced
   tokens written without their ``provided`` flag: [b]), ``heard_all_rows`` (the heard column written on rows still in
   their prompt: [b]). The guard must FAIL.
@@ -44,6 +45,7 @@ import torch  # noqa: E402
 
 from _guardlib import patched, source_mutant  # noqa: E402
 from check_rollout_prompt_prefill_real import prompted, questions  # noqa: E402
+from moshi_family.modules import paged_kv  # noqa: E402
 from moshi_family.personaplex import duplex as dx  # noqa: E402
 from moshi_family.personaplex import selfplay as sp  # noqa: E402
 from moshi_family.rl.rollout import Segment  # noqa: E402
@@ -193,17 +195,33 @@ def episodes(segs: list[Segment]) -> list[Segment]:
 
 @contextlib.contextmanager
 def recorded(out: CallRecs) -> Iterator[None]:
-    """Every ``run_frames`` call's lanes: recorded inputs and sampled text (before ``collect`` clears them)."""
-    orig = pr.run_frames
+    """Every ``run_frames`` call's lanes: recorded inputs and sampled text (before ``collect`` clears them). An episode
+    row that is done gives its paged-KV blocks back (``release_finished_row``, policy 12-16): its later frames attend
+    to the shared sink block, undefined by design (the row ends at its ``finish``; released vs not, only those frames
+    differ, 2026-12-17), so they are recorded as -1."""
+    orig, orig_release = pr.run_frames, paged_kv.release_finished_row
+    cur: list[pr.Lane] = []
+    released: dict[int, int] = {}  # row -> its steps recorded when its blocks went back
+
+    def release(lm: object, row: int) -> int:
+        assert len(cur) == 1, "a row released in a multi-lane call"
+        released.setdefault(row, len(cur[0].rec.inputs))
+        return orig_release(lm, row)
 
     def run_frames(lanes: list[pr.Lane], **kw: object) -> int:  # each lane's ``rec``: inputs [B, 17, 1], sampled [B]
+        cur[:] = lanes
+        released.clear()
         n = orig(lanes, **kw)
-        out.append([LaneRec(torch.cat(ln.rec.inputs, 2).cpu(), torch.stack(ln.rec.sampled, 1).cpu()) for ln in lanes])
+        recs = [LaneRec(torch.cat(ln.rec.inputs, 2).cpu(), torch.stack(ln.rec.sampled, 1).cpu()) for ln in lanes]
+        for row, s in released.items():
+            recs[0].inputs[row, :, s:], recs[0].sampled[row, s:] = -1, -1
+        out.append(recs)
         return n
 
     with contextlib.ExitStack() as st:
         for mod in (pp, ps):
             st.enter_context(patched(mod, "run_frames", run_frames))
+        st.enter_context(patched(paged_kv, "release_finished_row", release))
         yield
 
 

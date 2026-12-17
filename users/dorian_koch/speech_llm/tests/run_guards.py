@@ -16,7 +16,8 @@ this file) says for each guard how it runs:
 * ``mutants``: the names the guard's ``--mutant <name>`` accepts (its argparse choices or ``MUTANTS`` table, copied
   from there, not invented); ``all_mutants``: it has a ``--mutants`` mode that runs all of them itself and passes when
   each is caught. Ignored by a normal run; ``--mutants`` runs only these: each ``--mutant <name>`` run must FAIL
-  (exit code other than 0; 2 = an argparse usage error = a stale name, reported as ``error``), else it ``survived``.
+  (exit code other than 0; 2 = an argparse usage error = a stale name, reported as ``error``, as is a run that died
+  on a stale mutant text: ``NOT_A_CATCH``), else it ``survived``.
 
 A guard with several modes (unit tests in a job venv, ``--graph`` in the setup venv) has a list of such specs.
 
@@ -152,6 +153,8 @@ def command(path: str, spec: dict, root: str):
     """(argv, env) of one guard."""
     env = dict(cluster_paths(root), **os.environ)  # a value already in the environment wins, as in settings.py
     env.update(CUDA_HOME="/usr", HF_HUB_OFFLINE="1")
+    if not spec.get("gpu"):  # a CPU spec runs on the CPU on a GPU host too (its GPU run is a gpu spec of its own)
+        env["CUDA_VISIBLE_DEVICES"] = ""
     # Torch starts one thread per core in every guard; 16 guards at once then thrash. Share the cores out.
     threads = str(THREADS_PER_GUARD)
     env.update(OMP_NUM_THREADS=threads, MKL_NUM_THREADS=threads, OPENBLAS_NUM_THREADS=threads)
@@ -210,6 +213,11 @@ def unbuilt_venv(spec: dict, root: str):
     return None if os.path.exists(py) and done else name
 
 
+#: a mutant run that dies with one of these never ran the mutated code: a stale mutant text (``source_mutant``; an
+#: import error can be a mutant's own catch, e.g. check_evalstats_cli's ``selfplay_import``, so it is not listed)
+NOT_A_CATCH = ("is not in its body exactly once",)
+
+
 def run_one(path: str, spec: dict, root: str) -> dict:
     label = " ".join([path, *spec.get("args", [])])
     venv = unbuilt_venv(spec, root)
@@ -223,6 +231,8 @@ def run_one(path: str, spec: dict, root: str) -> dict:
                            timeout=spec.get("timeout", DEFAULT_TIMEOUT), errors="replace", check=False)  # fmt: skip
         if spec.get("must_fail"):  # a mutant: 0 = the guard did not notice it, 2 = argparse refused the name
             status = {0: "survived", 2: "error"}.get(p.returncode, "caught")
+            if status == "caught" and any(s in p.stdout + p.stderr for s in NOT_A_CATCH):
+                status = "error"
         else:
             status = "pass" if p.returncode == 0 else "fail"
         tail = (p.stdout + p.stderr)[-3000:]

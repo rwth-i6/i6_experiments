@@ -132,7 +132,7 @@ def decode_checks() -> None:
     net = tiny(1)
     lora_mod.replace_all_linear_with_lora(net, 2, 2.0)
     net.load_state_dict(adapter(2), strict=False)
-    assert lora_mod.enable_decode_merge(net) == 2
+    assert lora_mod.enable_decode_merge(net, inplace=False) == 2
     x = torch.randn(3, 6)
     with torch.no_grad():
         want = net(x)
@@ -181,7 +181,7 @@ def disabled_in_decode_checks() -> None:
     from moshi_family.modules import lora as lora_mod
 
     net = ones_layer()
-    lora_mod.enable_decode_merge(net)
+    lora_mod.enable_decode_merge(net, inplace=False)
     one = torch.ones(1, 1)
     with torch.no_grad(), lora_mod.decode_merged(net):
         on = float(net(one))
@@ -213,7 +213,7 @@ def decode_buffer_checks() -> None:
     lora_mod.replace_all_linear_with_lora(net, 2, 2.0)
     net.load_state_dict(adapter(2), strict=False)
     keys = set(net.state_dict())
-    lora_mod.enable_decode_merge(net)
+    lora_mod.enable_decode_merge(net, inplace=False)
     x = torch.randn(3, 6)
     with torch.no_grad(), lora_mod.decode_merged(net):
         net(x)
@@ -232,7 +232,8 @@ def decode_buffer_checks() -> None:
 
 
 def one_layer(w: float, ab: float) -> nn.Module:
-    """One wrapped Linear 1 -> 1 with W = ``w``, A = B = ``ab``, scaling 1, decode merge on (float32)."""
+    """One wrapped Linear 1 -> 1 with W = ``w``, A = B = ``ab``, scaling 1, decode merge on in its GPU-buffer mode
+    (float32; the in-place mode: test_decode_merged_lora)."""
     from moshi_family.modules import lora as lora_mod
 
     net = nn.Sequential(nn.Linear(1, 1, bias=False))
@@ -241,7 +242,7 @@ def one_layer(w: float, ab: float) -> nn.Module:
         net[0].frozen_W.weight.fill_(w)
         net[0].lora_A.weight.fill_(ab)
         net[0].lora_B.weight.fill_(ab)
-    lora_mod.enable_decode_merge(net)
+    lora_mod.enable_decode_merge(net, inplace=False)
     return net
 
 
@@ -337,7 +338,7 @@ def main() -> int:
             )
             stack.enter_context(source_mutant(lora_mod, "replace_lora_with_linear", old_w, new_w))
         if args.mutant == "decode_ignores_scaling":
-            old = " and self._decode_version[3] == float(self.scaling)"
+            old = " and self._decode_scaling == float(self.scaling)"
             stack.enter_context(source_mutant(lora_mod.LoRALinear, "_forward", old, ""))
         if args.mutant == "hook_weight_only":
             stack.enter_context(source_mutant(lora_mod.LoRALinear, "_load_hook", '("weight", "bias")', '("weight",)'))
@@ -345,17 +346,21 @@ def main() -> int:
             reg = 'self.register_buffer("decode_weight", None, persistent=False)'
             stack.enter_context(source_mutant(lora_mod.LoRALinear, "__init__", reg, "self.decode_weight = None"))
         if args.mutant == "decode_key_versions_only":  # the review's stale case: neither _apply nor storage
-            stack.enter_context(source_mutant(lora_mod.LoRALinear, "_apply", "self._decode_version = None", "pass"))
+            reset = "self._decode_version = self._decode_scaling = None"
+            stack.enter_context(source_mutant(lora_mod.LoRALinear, "_apply", reset, "pass"))
             stack.enter_context(source_mutant(lora_mod, "refresh_decode_merge",
                                               "a.data_ptr(), b.data_ptr(), w.data_ptr()", ""))  # fmt: skip
         if args.mutant == "decode_key_no_storage":
             stack.enter_context(source_mutant(lora_mod, "refresh_decode_merge",
                                               "a.data_ptr(), b.data_ptr(), w.data_ptr()", ""))  # fmt: skip
         if args.mutant == "decode_scope_global":
-            old = "merged and self._decode_active and"
-            stack.enter_context(source_mutant(lora_mod.LoRALinear, "_forward", old, "merged and"))
+            old = "self.decode_weight is not None and self._decode_active and"
+            stack.enter_context(
+                source_mutant(lora_mod.LoRALinear, "_forward", old, "self.decode_weight is not None and")
+            )
         if args.mutant == "invalidate_noop":
-            stack.enter_context(source_mutant(lora_mod, "invalidate_decode_merge", "m._decode_version = None", "pass"))
+            stack.enter_context(source_mutant(lora_mod, "invalidate_decode_merge",
+                                              "m._decode_version = m._decode_scaling = None", "pass"))  # fmt: skip
         if args.mutant == "row_gate_stays":
             stack.enter_context(source_mutant(lora_mod.LoRALinear, "forward", "g = g.to(x.device)", "pass"))
         if args.mutant == "decode_scope_no_restore":
