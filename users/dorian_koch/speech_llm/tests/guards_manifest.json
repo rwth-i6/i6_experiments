@@ -2376,6 +2376,15 @@
    "no_refusal"
   ]
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/rollouts/test_channel_copy_graphed_mimi.py": {
+  "env": "venv:moshi_family_venv_v1",
+  "gpu": true,
+  "mutants": [
+   "deepcopy_graphs",
+   "shared_cache"
+  ],
+  "timeout": 1800
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/rollouts/test_graphed_decode_frames.py": {
   "env": "venv:moshi_family_venv_v1",
   "gpu": true,
