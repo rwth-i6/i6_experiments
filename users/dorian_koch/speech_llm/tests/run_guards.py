@@ -16,8 +16,11 @@ this file) says for each guard how it runs:
 * ``mutants``: the names the guard's ``--mutant <name>`` accepts (its argparse choices or ``MUTANTS`` table, copied
   from there, not invented); ``all_mutants``: it has a ``--mutants`` mode that runs all of them itself and passes when
   each is caught. Ignored by a normal run; ``--mutants`` runs only these: each ``--mutant <name>`` run must FAIL
-  (exit code other than 0; 2 = an argparse usage error = a stale name, reported as ``error``, as is a run that died
-  on a stale mutant text: ``NOT_A_CATCH``), else it ``survived``.
+  THROUGH A CHECK (``mutant_verdict``): exit 0 = ``survived``; 2 = an argparse usage error = a stale name, reported
+  as ``error``, as is a run that died on a stale mutant text (``NOT_A_CATCH``); exit nonzero whose output ends in an
+  uncaught exception other than ``AssertionError`` (``TypeError``, ``ImportError``, ... from a changed signature)
+  = ``crashed``: no check ran, so it is red like ``survived``; any other nonzero exit (an ``AssertionError``
+  traceback, or the guard's own ``FAIL`` lines then ``sys.exit(1)`` / pytest failures) = ``caught``.
 
 A guard with several modes (unit tests in a job venv, ``--graph`` in the setup venv) has a list of such specs.
 
@@ -50,6 +53,7 @@ import datetime as dt
 import glob
 import json
 import os
+import re
 import shlex
 import subprocess
 import time
@@ -218,6 +222,25 @@ def unbuilt_venv(spec: dict, root: str):
 NOT_A_CATCH = ("is not in its body exactly once",)
 
 
+def mutant_verdict(returncode: int, output: str) -> str:
+    """``caught`` / ``survived`` / ``error`` / ``crashed`` of one ``--mutant`` run (see the module docstring)."""
+    if returncode == 0:
+        return "survived"
+    if returncode == 2 or any(s in output for s in NOT_A_CATCH):
+        return "error"
+    lines = [ln for ln in output.splitlines() if ln.strip()]
+    last = lines[-1] if lines else ""
+    m = re.match(r"^([A-Za-z_][\w.]*)(: .*)?$", last)  # a traceback ends with its exception line, at column 0
+    # ... under an indented traceback line (or a chaining header): a log line like "deadline: ..." is no exception
+    prev = lines[-2] if len(lines) > 1 else ""
+    tb_end = m and any(ln.startswith("Traceback (most recent call last):") for ln in lines) and (
+        prev[:1].isspace() or prev.startswith(("Traceback (most recent", "During handling", "The above exception"))
+    )
+    if tb_end and not m.group(1).endswith("AssertionError"):
+        return "crashed"
+    return "caught"
+
+
 def run_one(path: str, spec: dict, root: str) -> dict:
     label = " ".join([path, *spec.get("args", [])])
     venv = unbuilt_venv(spec, root)
@@ -227,15 +250,13 @@ def run_one(path: str, spec: dict, root: str) -> dict:
     argv, env = command(path, spec, root)
     t0 = time.time()
     try:
-        p = subprocess.run(argv, cwd=root, env=env, capture_output=True, text=True,
+        p = subprocess.run(argv, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                            timeout=spec.get("timeout", DEFAULT_TIMEOUT), errors="replace", check=False)  # fmt: skip
-        if spec.get("must_fail"):  # a mutant: 0 = the guard did not notice it, 2 = argparse refused the name
-            status = {0: "survived", 2: "error"}.get(p.returncode, "caught")
-            if status == "caught" and any(s in p.stdout + p.stderr for s in NOT_A_CATCH):
-                status = "error"
+        if spec.get("must_fail"):
+            status = mutant_verdict(p.returncode, p.stdout)
         else:
             status = "pass" if p.returncode == 0 else "fail"
-        tail = (p.stdout + p.stderr)[-3000:]
+        tail = p.stdout[-3000:]
     except subprocess.TimeoutExpired as e:
         status = "timeout"
         # TimeoutExpired carries bytes even under text=True: decode, or a timed-out guard's output is lost
@@ -330,7 +351,7 @@ def print_report(report: dict, path: str = "") -> None:
     print("  " + ", ".join(f"{k} {len(v)}" for k, v in sorted(by.items())) +
           f", GPU skipped {len(report['skipped_gpu'])}, unlisted {len(report['unlisted'])}, missing "
           f"{len(report['missing'])}")  # fmt: skip
-    for k in ("fail", "survived", "timeout", "error", "skip"):
+    for k in ("fail", "survived", "crashed", "timeout", "error", "skip"):
         for r in by.get(k, []):
             last = [ln for ln in r["tail"].strip().splitlines() if ln.strip()][-1:] or [""]
             print(f"  {k.upper():7s} {r['guard']} ({r['env']}, {r['seconds']:.0f}s): {last[0][:160]}")

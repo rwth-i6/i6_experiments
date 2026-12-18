@@ -1962,6 +1962,10 @@
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_guardlib.py": {
   "env": "setup"
  },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_run_guards.py": {
+  "env": "login",
+  "mutants": ["old_rule"]
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_testlib.py": {
   "env": "module"
  },
