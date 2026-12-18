@@ -2607,5 +2607,11 @@
    "pinned_unchecked",
    "refuse_mimi_capture"
   ]
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/combos/test_all_knobs.py": {
+  "env": "venv:moshi_family_venv_v1",
+  "gpu": true,
+  "timeout": 1800,
+  "mutants": ["pool_cycle", "merge_unless_gated_off", "old_gate_skip", "shared_timings"]
  }
 }
