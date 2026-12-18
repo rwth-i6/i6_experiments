@@ -1,12 +1,13 @@
 __all__ = ["DecodeConfig", "DecodeRecogResult"]
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from sisyphus import tk
 from sisyphus.delayed_ops import DelayedFormat
 
 from i6_core.returnn import ReturnnConfig, ReturnnForwardJobV2, CodeWrapper
-from i6_core.serialization.base import Collection, CallImport
+from i6_core.serialization.base import CallImport, Collection, Import, NonhashedCode
 from i6_core.corpus import (
     ApplyLexiconToCorpusJob,
     FilterCorpusBySegmentsJob,
@@ -19,13 +20,13 @@ from .dataset_config import (
     get_dataset_config,
     CreateSequenceWhitelistJob
 )
-from .clustering_config import get_base_config
 from .librasr_recognition import RecogConfig, create_rasr_config
 from .score import JiwerScoringJob, TaggedCorpusToTxtJob, ScoreResult
 from .corpus_setup import setup_corpus
 from ..lib.serialization import HashedCode
 from .. import tools
 
+import i6_experiments
 from i6_experiments.example_setups.guided_kmeans.lib.guided_kmeans.decode import ClusteringDecodeCallback
 from i6_experiments.example_setups.guided_kmeans.lib.guided_kmeans.model import load_gaussian_model
 from i6_experiments.example_setups.guided_kmeans.lib.guided_kmeans.chunked.models import load_forward_model
@@ -55,6 +56,18 @@ class DecodeRecogResult:
     deletion_gmm: tk.Variable | None = None
     insertion_gmm: tk.Variable | None = None
     substitution_gmm: tk.Variable | None = None
+
+def get_base_config(precomputed: bool = False):
+    recipe_root = str(Path(i6_experiments.__file__).parent.parent)
+    import_recipes = NonhashedCode(f'import sys\nsys.path.insert(0, "{recipe_root}")\n')
+    config_module = "precomputed" if precomputed else "base_config"
+    import_obj = Import(
+        f"i6_experiments.example_setups.guided_kmeans.setup.returnn.{config_module}.*"
+    )
+    return ReturnnConfig(
+        config={},
+        python_prolog=Collection([import_recipes, import_obj])
+    )
 
 def build_gaussian_model_object(centroids: tk.Path, cov: tk.Path) -> CallImport:
     args = {
@@ -123,7 +136,7 @@ def get_callback_config(
         "exclude_lemmata": exclude_lemmata,
         # Only hashed once it is actually switched on: hyp.txt is unaffected by it, so
         # decodes that don't write frame labels keep the hash they had before the option
-        # existed. Same pattern as the scale schedules in clustering_config.py.
+        # existed.
         **({"write_frame_labels": True} if write_frame_labels else {}),
         # Same: only hashed when it differs from the default window of 2 * subsampling.
         **({"pooling_kernel_size": pooling_kernel_size} if pooling_kernel_size is not None else {}),

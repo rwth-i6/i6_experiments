@@ -1,12 +1,9 @@
 """
 Chunked guided k-means: one clustering epoch split across independent tasks.
 
-The single-process pipeline (``..clustering.GuidedKMeansClusteringCallback``
-driven by a ``ReturnnForwardJobV2``) is unchanged and still available; this is
-an alternative execution model for the same algorithm, built so that RASR
-recognition - which dominates epoch wall time - can be spread over the cluster
-instead of one node's worker pool, and so that a killed run resumes at chunk
-granularity.
+This way RASR recognition - which dominates epoch wall time - is spread over
+the cluster instead of one node's worker pool, and a killed run resumes at
+chunk granularity.
 
 Injection points, all supplied as :class:`.spec.Spec` objects:
 

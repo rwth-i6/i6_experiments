@@ -549,7 +549,7 @@ def loop_probability(
 
     The transition model reaches the search only through its product
     ``lambda = transition_scale * logit(p)`` (derived and verified against RASR in
-    :mod:`...config.vq_unsupervised_frames`), so sweeping lambda is the honest
+    ``vq/frames``), so sweeping lambda is the honest
     axis - a grid over loop probability x transition scale would re-run the same
     lambda at most of its points. A reader, though, sets the two numbers the
     config file actually contains, so a table is easier to use in those units.
@@ -924,7 +924,7 @@ COLUMN_LIBRARY: dict = {
         fmt="{:.3f}", block="matched"),
     # The same free-segmentation decode with the topology the run trained with: its
     # S left-to-right states per phoneme and its own loop probability, through
-    # RASR's num-hmm-states (vq_gmm_tau_bonus.states_values). Values as for the
+    # RASR's num-hmm-states (gmm_weights_training.states_values). Values as for the
     # matched_* columns.
     "states_per": lambda: Column(
         "states_per", ("Train-topo.", "PER [\\%]"), _from_value("states_per"),

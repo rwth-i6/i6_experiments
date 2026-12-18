@@ -37,6 +37,10 @@ if cur_user == "lkleppel":
     # `tie-hmm-states` parameters. At one tied state it computes exactly like
     # RASR_PATH_FORWARD_BACKWARD_MEM_EFFICIENT.
     RASR_PATH_FORWARD_BACKWARD_HMM_STATES = tk.Path("/work/asr4/lkleppel/rasr_dev/forward-backward/rasr_hmm_states/arch/linux-x86_64-standard")
+    # The linear search of RASR_PATH_HMM_STATES with general left-to-right topologies
+    # (`phoneme-topology` / `silence-topology`, 2026-12-07). Without them it searches exactly
+    # like RASR_PATH_HMM_STATES. A separate copy so that rebuilding it cannot hit running decodes.
+    RASR_PATH_TOPOLOGY = tk.Path("/work/asr4/lkleppel/rasr_dev/ngram_linear_search/rasr_topology/arch/linux-x86_64-standard")
 else:
     RETURNN_PYTHON_EXE = moved_from_asr3("/work/asr4/mann/virtualenv/2025-04-23_tensorflow-2.17_onnx-1.20_v1/bin/python3.11")
     RETURNN_ROOT = tk.Path("/u/mann/src/returnn")
@@ -62,11 +66,12 @@ else:
     # identical hypotheses: 1 state (2,786 cv utts), 2 and 3 states with simulated
     # silence. One change is not neutral: with tie-hmm-states=false the score layout
     # gives silence num-silence-hmm-states (default 1) columns instead of
-    # num-hmm-states, so an *untied* S>1 model (vq_gmm_tau_untied) no longer matches
+    # num-hmm-states, so an *untied* S>1 model (gmm_weights/untied_states) no longer matches
     # and fails RASR's dimension check - finished decodes are unaffected.
     RASR_PATH_HMM_STATES = RASR_PATH
     # No python-3.11 build of the forward-backward search with HMM states exists yet.
     RASR_PATH_FORWARD_BACKWARD_HMM_STATES = None
+    RASR_PATH_TOPOLOGY = None
 
 
 #: The backoff n-gram HMM forward-backward CUDA op (see its SPEC.md and README).
@@ -78,3 +83,18 @@ else:
 #: different tool and recomputes. Rebuilding in place does not, which is the
 #: same bargain RASR_PATH makes.
 BACKOFF_FB = tk.Path("/work/asr4/mann/tools/backoff_fb")
+#: The same source (copied 2026-11-10 from the checkout above, whose release build dates
+#: from 10-18, after its last source change), built in lkleppel's job image (python
+#: 3.12 / torch 2.12 / CUDA 13.2; mann's _ext is a cpython-311 module). CUDA 13 no
+#: longer targets sm_61/sm_70, so it covers sm_75 to sm_89 only: no GTX 1080 (gpu_11gb),
+#: no V100 (gpu_32gb). Its test suite passes on an L40S as mann's does (886 passed, 9
+#: skipped). Unused so far: lkleppel's GPU epochs run in mann's image with BACKOFF_FB
+#: instead (settings.py:worker_wrapper), to get the 11 GB cards.
+BACKOFF_FB_PY312 = tk.Path("/work/asr4/lkleppel/tools/backoff_fb")
+#: mann's op (same source) plus LM-transparent silence states (2026-11-16, lkleppel):
+#: backoff_fb_ref.SilenceTopology, used through backoff_fb_graph.SilenceSpec. Built in
+#: mann's image (python 3.11, CUDA 12, sm_61 to sm_89) like BACKOFF_FB, for the GPU
+#: epochs; the op's whole suite plus tests/test_silence.py pass on a GTX 1080 and an
+#: RTX 2080 (999 passed, 9 skipped). The untouched source it started from is
+#: /work/asr4/lkleppel/tools/backoff_fb_silence_base.
+BACKOFF_FB_SILENCE = tk.Path("/work/asr4/lkleppel/tools/backoff_fb_silence")

@@ -3775,7 +3775,7 @@ def main() -> int:
                all(np.isfinite(r.sequence_score) and np.allclose(r.posteriors.sum(1), 1.0)
                    for r in soft2.values()))
 
-        # The sweep in vq_gmm_tau_boundary_noise rests on its two endpoints being
+        # The sweep in gmm_weights/boundary_noise rests on its two endpoints being
         # existing runs: hard boundaries on a loop-0.75 prior give the oracle's
         # posteriors (the prior is a constant per segment), and as the error
         # rate approaches 0.5 the scores go flat and leave the free segmentation.
@@ -4348,10 +4348,23 @@ def _stationary_topology_checks(fb_root, fb_common, flavor_common, tr_common, pl
                                    + [[stay[1:].sum() / total[1:].sum()] * 2] * 2),
         "phoneme": np.repeat((stay.sum(1) / total.sum(1))[:, None], 2, axis=1),
         "state": stay / total,
+        # only silence (row 0) learns; the speech rows keep the start's 0.5
+        "silence": np.array([[stay[0].sum() / total[0].sum()] * 2] + [[0.5, 0.5]] * 2),
     }
     _check("TopologyAccumulator: each tying's update is its stays over its frames",
            all(np.allclose(fresh(t).finalize(start).loop_probabilities, expected[t], rtol=1e-13)
                for t in TYINGS))
+    sil_acc = fresh("silence")
+    sil_new = sil_acc.finalize(start)
+    sil_summary = sil_acc.summary(start, sil_new, 0.35)
+    _check("TopologyAccumulator: the silence tying reports flat per-group scalars",
+           np.isclose(sil_summary["topology_p_silence"], stay[0].sum() / total[0].sum())
+           and sil_summary["topology_p_speech"] == 0.5
+           and np.isclose(sil_summary["topology_mean_duration_silence"],
+                          total[0].sum() / whole.counts[0, -1, 1])
+           and sil_summary["topology_groups"]["speech"]["updated"] is False
+           and "topology_p_silence" not in fresh("phoneme").summary(
+               start, fresh("phoneme").finalize(start), 0.35))
     floor = float(total[1, 0]) + 1e-9
     floored = fresh("state", min_frames=floor).finalize(start)
     _check("TopologyAccumulator: a group below the floor keeps its previous p",
@@ -4564,18 +4577,20 @@ def _stationary_topology_checks(fb_root, fb_common, flavor_common, tr_common, pl
         np.save(centroids, model.centroids)
         topology_spec = Spec(TopologyAccumulator, {"tying": "phoneme"})
 
-        def epoch(name, topology):
+        def epoch(name, topology, train=True):
             job = GuidedClusteringEpochJob(
                 features=Spec(_PickledFeatures, {"path": feats_pkl}),
                 model=Spec(EuclideanModel, {"centroids": centroids}),
                 recognizer=Spec(BackoffFBRecognizer, {**op, **base}),
                 accumulator=Spec(MeanAccumulator, {}),
                 num_clusters=3, num_chunks=2, verbosity=0,
-                topology_accumulator=topology_spec, topology=topology,
+                topology_accumulator=topology_spec if train else None, topology=topology,
             )
             out = os.path.join(tmp, name)
             for attr, sub in (("out_model", "model"), ("out_statistics", "statistics.json"),
                               ("out_hypotheses", "hyp.txt.gz"), ("out_topology", "topology")):
+                if attr == "out_topology" and not train:
+                    continue
                 setattr(job, attr, tk.Path(os.path.join(out, sub)))
             work = os.path.join(out, "work")
             os.makedirs(work)
@@ -4589,6 +4604,8 @@ def _stationary_topology_checks(fb_root, fb_common, flavor_common, tr_common, pl
                 os.chdir(cwd)
             with open(os.path.join(out, "statistics.json")) as f:
                 stats = json.load(f)
+            if not train:
+                return job.out_topology, stats
             return StationaryTopology.load(os.path.join(out, "topology")), stats
 
         topo1, stats1 = epoch("epoch1", None)
@@ -4608,13 +4625,15 @@ def _stationary_topology_checks(fb_root, fb_common, flavor_common, tr_common, pl
                np.allclose(topo2.loop_probabilities, want2.loop_probabilities, rtol=1e-12)
                and all(np.isclose(stats2["topology_groups"][sym]["p_previous"],
                                   topo1.loop_probabilities[a, 0]) for a, sym in enumerate(symbols)))
-        _check("epoch job: a topology input without an accumulator is refused",
-               _raises(lambda: GuidedClusteringEpochJob(
-                   features=Spec(_PickledFeatures, {"path": feats_pkl}),
-                   model=Spec(EuclideanModel, {"centroids": centroids}),
-                   recognizer=Spec(BackoffFBRecognizer, {**op, **base}),
-                   accumulator=Spec(MeanAccumulator, {}), num_clusters=3,
-                   topology=tk.Path(os.path.join(tmp, "epoch1", "topology"))), TypeError))
+        held_out, held_stats = epoch("held2", tk.Path(os.path.join(tmp, "epoch1", "topology")),
+                                     train=False)
+        _check("epoch job: a topology input without an accumulator recognizes with that table "
+               "and trains nothing (same model update as the training job on the same table)",
+               held_out is None and "topology_tying" not in held_stats
+               and np.array_equal(np.load(os.path.join(tmp, "held2", "model", "centroids.npy")),
+                                  np.load(os.path.join(tmp, "epoch2", "model", "centroids.npy")))
+               and held_stats.get("mean_log_likelihood_per_frame")
+               == stats2.get("mean_log_likelihood_per_frame"))
 
     # The graph: flavors and chunked_clustering.
     trained = BackoffFBSearch(**fb_common, loop_probability=0.5, num_states=2,
@@ -4706,6 +4725,17 @@ def _stationary_topology_checks(fb_root, fb_common, flavor_common, tr_common, pl
     _check("chunked_clustering: an online run that holds the topology has none",
            online_held.out_topologies is None
            and all(j.out_topology is None and j.topology is None for j in online_held.jobs))
+    fixed = chunked_clustering(num_epochs=2, flavor=held_flavor,
+                               fixed_topology=run3.out_topologies[3], **tr_common)
+    _check("chunked_clustering: fixed_topology gives every job the same table, untrained",
+           all(j.topology == run3.out_topologies[3] and j.topology_accumulator is None
+               and j.out_topology is None for j in fixed.jobs)
+           and fixed.out_topologies is None
+           and fixed.jobs[0]._sis_id() != held3.jobs[0]._sis_id())
+    _check("chunked_clustering: fixed_topology with a training flavor or an initial topology "
+           "is refused",
+           _raises(lambda: chunked_clustering(num_epochs=1, flavor=trained_flavor,
+                                              fixed_topology=tk.Path("/t"), **tr_common), TypeError))
     _check("chunked_clustering: an initial topology needs a run that trains one",
            _raises(lambda: chunked_clustering(num_epochs=1, flavor=held_flavor,
                                               initial_topology=tk.Path("/t"), **tr_common),

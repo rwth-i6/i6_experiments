@@ -350,7 +350,7 @@ class ChangePointTransitions:
     Measured on 71 ls-100 utterances (``docs/free_segmentation``, findings
     §6.11): at the defaults (window 2, Euclidean, rate 0.25) the boundaries
     reach F1 0.73 against the GMM alignment within one frame (0.34 on the exact
-    frame), where random ones reach 0.53. The vq_gmm_tau_bonus 0.5 arm's own
+    frame), where random ones reach 0.53. The gmm_weights/boundary_bonus 0.5 arm's own
     argmax is below that through epoch ~20 and level with it up to its takeoff.
 
     :param window: frames averaged on each side

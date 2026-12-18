@@ -61,11 +61,11 @@ from sisyphus import tk
 from i6_core.corpus.segments import ShuffleAndSplitSegmentsJob
 
 from i6_experiments.example_setups.guided_kmeans import tools
-from i6_experiments.example_setups.guided_kmeans.config import vq_gmm_tau_bonus as bonus
-from i6_experiments.example_setups.guided_kmeans.config import vq_gmm_tau_silence as silence
-from i6_experiments.example_setups.guided_kmeans.config.vq_gmm_tau_silence_lm import vad_silence_lm
-from i6_experiments.example_setups.guided_kmeans.config.vq_unsupervised import silence_free_cv_features
-from i6_experiments.example_setups.guided_kmeans.config.w2vu_features import EVAL_SETS
+from i6_experiments.example_setups.guided_kmeans.setup import gmm_weights_training as train
+from i6_experiments.example_setups.guided_kmeans.setup import silence_training as silence
+from i6_experiments.example_setups.guided_kmeans.config.lm.vad_silence import vad_silence_lm
+from i6_experiments.example_setups.guided_kmeans.setup.vq_training import silence_free_cv_features
+from i6_experiments.example_setups.guided_kmeans.config.features.w2vu import EVAL_SETS
 from i6_experiments.example_setups.guided_kmeans.lib.guided_kmeans.chunked.flavors import (
     BackoffFBSearch,
     label_covariance_flavor,
@@ -121,8 +121,8 @@ class Arm:
 #: 1.2 = 0.35 * a*_seg(context9) / a*_seg(w2v) = 0.35 * 0.258 / 0.074 (module docstring).
 CALIBRATED_CONTEXT9_AM = 1.2
 ARMS = [
-    Arm("base", bonus.AM_SCALE),
-    Arm("context9", bonus.AM_SCALE),
+    Arm("base", train.AM_SCALE),
+    Arm("context9", train.AM_SCALE),
     Arm("context9", 0.1),
     Arm("context9", CALIBRATED_CONTEXT9_AM),
 ]
@@ -132,7 +132,7 @@ BATCHES_PER_PASS = silence.BATCHES_PER_EPOCH  # 4
 #: Chunk tasks per update, as the ls-100h runs. Unhashed.
 CHUNKS = 16
 #: Unhashed. The 11/24 GB cards, as the ls-100h silence runs.
-RQMT = dict(bonus.EPOCH_RQMT, sbatch_args=["-p", "gpu_11gb,gpu_24gb"])
+RQMT = dict(train.EPOCH_RQMT, sbatch_args=["-p", "gpu_11gb,gpu_24gb"])
 #: Chunk tasks read their sequences off the volume instead of copying the whole file to
 #: every node first: the context arm's ls-100h file is ~44 GB. Unhashed.
 CACHE_FEATURES = False
@@ -185,26 +185,26 @@ def features_check():
 def run():
     lexicon = create_lexicon(use_eow_phonemes=False, add_unknown_phoneme=False)
     fb_lexicon = create_fb_lexicon(use_eow_phonemes=False)
-    train_config = bonus._recog_config(bonus.LM_SCALE, 0.0, 1.0, use_fb=True)
-    ts = bonus.TRANSITION_SCALE
-    speech_loop = bonus.loop_for_lambda(bonus.bonus_lambda(BONUS_FRACTION), ts)
+    train_config = train.recog_config(train.LM_SCALE, 0.0, 1.0, use_fb=True)
+    ts = train.TRANSITION_SCALE
+    speech_loop = train.loop_for_lambda(train.bonus_lambda(BONUS_FRACTION), ts)
     assert abs(speech_loop - 0.2061) < 1e-4, speech_loop
-    uniform = NormalTableJob(bonus.NUM_LABELS, bonus.NUM_CODEWORDS, sigma=0.0, seed=bonus.SEED).out_table
+    uniform = NormalTableJob(train.NUM_LABELS, train.NUM_CODEWORDS, sigma=0.0, seed=train.SEED).out_table
 
     def search(prune_beam=None):
         return BackoffFBSearch(
             backoff_fb_root=tools.BACKOFF_FB,
-            arpa_path=vad_silence_lm(bonus.LM_ORDER),
+            arpa_path=vad_silence_lm(train.LM_ORDER),
             lexicon=fb_lexicon,
-            lm_scale=bonus.LM_SCALE,
+            lm_scale=train.LM_SCALE,
             emission_scale=1.0,
             loop_probability=speech_loop,
             silence_loop_probability=SILENCE_LOOP,
             transition_scale=ts,
-            num_states=bonus.NUM_STATES,
+            num_states=train.NUM_STATES,
             apply_sentence_end=True,
-            batch_size=bonus.BATCH_SIZE,
-            max_frames=bonus.MAX_FRAMES,
+            batch_size=train.BATCH_SIZE,
+            max_frames=train.MAX_FRAMES,
             checkpoint_interval=-1,
             storage_dtype="float32",
             exit_offset=None,
@@ -218,14 +218,14 @@ def run():
             mixtures=mixtures,
             recognition_config=train_config,
             lexicon=lexicon,
-            num_clusters=bonus.NUM_LABELS,
+            num_clusters=train.NUM_LABELS,
             distance_scale=am,
             use_forward_backward=True,
             mixture_floor=MIXTURE_FLOOR,
             update_means=True,
             covariance="full",
             covariance_relevance=math.inf,
-            num_workers=bonus.NUM_WORKERS,
+            num_workers=train.NUM_WORKERS,
             backoff_fb=backoff_fb,
         )
 
@@ -242,12 +242,12 @@ def run():
             rqmt=RQMT,
             recognition_config=train_config,
             lexicon=lexicon,
-            num_clusters=bonus.NUM_LABELS,
+            num_clusters=train.NUM_LABELS,
             distance_scale=am,
             use_forward_backward=True,
             rasr_path=tools.RASR_PATH_FORWARD_BACKWARD,
-            num_workers=bonus.NUM_WORKERS,
-            parent_threads=bonus.PARENT_THREADS,
+            num_workers=train.NUM_WORKERS,
+            parent_threads=train.PARENT_THREADS,
             alias_prefix=f"guided_kmeans/{exp_dir}/{name}",
         )
 
@@ -255,13 +255,13 @@ def run():
     cv_segments = silence_free_cv_features().out_segments
     free_seg_segments = ShuffleAndSplitSegmentsJob(
         cv_segments,
-        split={"decode": bonus.FREE_SEG_FRACTION, "rest": 1.0 - bonus.FREE_SEG_FRACTION},
+        split={"decode": train.FREE_SEG_FRACTION, "rest": 1.0 - train.FREE_SEG_FRACTION},
     ).out_segments["decode"]
-    decode_config_rasr = bonus._recog_config(1.0, 0.0, None, use_fb=False)
+    decode_config_rasr = train.recog_config(1.0, 0.0, None, use_fb=False)
     blank_scores = silence.simulated_silence_scores(
-        speech_loop, 0.0, SILENCE_LOOP, 0.0, ts, bonus.NUM_STATES, decode_loop=speech_loop)
-    topology_rasr = bonus.states_recog_config(
-        bonus.NUM_STATES, speech_loop, forbid_blank=False, blank_scores=blank_scores)
+        speech_loop, 0.0, SILENCE_LOOP, 0.0, ts, train.NUM_STATES, decode_loop=speech_loop)
+    topology_rasr = train.states_recog_config(
+        train.NUM_STATES, speech_loop, forbid_blank=False, blank_scores=blank_scores)
     recog_results = []
 
     def eval_sets_for(arm):
@@ -285,13 +285,13 @@ def run():
 
     def cv_decodes(model_name, model_dir, pooled_set, frames_set):
         res = decode_and_score(
-            f"{model_name}_ds-{bonus.BASE_DECODE_SCALE}_cv-vad", "cv",
+            f"{model_name}_ds-{train.BASE_DECODE_SCALE}_cv-vad", "cv",
             DecodeConfig(centroids=uniform, model_dir=model_dir, recog_rasr_config=decode_config_rasr,
-                         distance_scale=bonus.BASE_DECODE_SCALE, num_workers=bonus.DECODE_WORKERS),
+                         distance_scale=train.BASE_DECODE_SCALE, num_workers=train.DECODE_WORKERS),
             pooled_set, rasr_path=tools.RASR_PATH, device="cpu", corpus_key="train-other-960")
         recog_results.append(res)
-        values = bonus.states_values(f"{model_name}_cv-vad", uniform, model_dir, frames_set,
-                                     bonus.NUM_STATES, speech_loop, forbid_blank=False,
+        values = train.states_values(f"{model_name}_cv-vad", uniform, model_dir, frames_set,
+                                     train.NUM_STATES, speech_loop, forbid_blank=False,
                                      blank_scores=blank_scores)
         return res, values
 
@@ -299,10 +299,10 @@ def run():
         values = {}
         for key, dataset in devtest.items():
             res = decode_and_score(
-                f"{model_name}_states-{bonus.NUM_STATES}_loop-{round(speech_loop, 4)}"
-                f"_am-{bonus.STATES_DECODE_AM}_sil-simulated_{key}", key,
+                f"{model_name}_states-{train.NUM_STATES}_loop-{round(speech_loop, 4)}"
+                f"_am-{train.STATES_DECODE_AM}_sil-simulated_{key}", key,
                 DecodeConfig(centroids=uniform, model_dir=model_dir, recog_rasr_config=topology_rasr,
-                             distance_scale=bonus.STATES_DECODE_AM, num_workers=bonus.DECODE_WORKERS),
+                             distance_scale=train.STATES_DECODE_AM, num_workers=train.DECODE_WORKERS),
                 dataset, rasr_path=tools.RASR_PATH_HMM_STATES, device="cpu", corpus_key=key)
             recog_results.append(res)
             values[f"{key}_per"] = res.per
@@ -323,7 +323,7 @@ def run():
     report = TextTableReport(
         columns=[param("run", header=("Run",)), param("features", header=("Features",)),
                  param("am", header=("Train", "AM"), fmt="{:g}"), update, passes, "per", "del", "ins", "sub"]
-                + bonus.STATES_COLUMNS + devtest_columns + ["posterior_entropy"] + silence_columns,
+                + train.STATES_COLUMNS + devtest_columns + ["posterior_entropy"] + silence_columns,
         sort_by=["features", "am", "run"],
         drop_empty_rows=True,
         title=(
@@ -347,12 +347,12 @@ def run():
 
     for arm in ARMS:
         feats = training_features(arm.features)
-        init_means = RandomCentroidsJob(feats.hdf, bonus.NUM_CODEWORDS, seed=SEED).out_centroids
-        init_covs = DuplicateCovsJob(GlobalCovarianceJob(feats.hdf).out_cov, bonus.NUM_LABELS).out_covs
+        init_means = RandomCentroidsJob(feats.hdf, train.NUM_CODEWORDS, seed=SEED).out_centroids
+        init_covs = DuplicateCovsJob(GlobalCovarianceJob(feats.hdf).out_cov, train.NUM_LABELS).out_covs
         pooled_set, frames_set, devtest = eval_sets_for(arm.features)
 
-        name = (f"ls100h_logmel-{arm.features}_gmm-scratch_means-rand{bonus.NUM_CODEWORDS}-seed{SEED}"
-                f"_cov-tied-full-init-global_am-{arm.train_am:g}_s-{bonus.NUM_STATES}_loops-ts-{ts:g}"
+        name = (f"ls100h_logmel-{arm.features}_gmm-scratch_means-rand{train.NUM_CODEWORDS}-seed{SEED}"
+                f"_cov-tied-full-init-global_am-{arm.train_am:g}_s-{train.NUM_STATES}_loops-ts-{ts:g}"
                 f"_p-{round(speech_loop, 4)}_q-{SILENCE_LOOP:g}_online-b{BATCHES_PER_PASS}_ema-{EMA.alpha:g}"
                 f"_lm-vadsil")
         result = chain(name, feats, flavor(init_means, init_covs, uniform, arm.train_am, search()),

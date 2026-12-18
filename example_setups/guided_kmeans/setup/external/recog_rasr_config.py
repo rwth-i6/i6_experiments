@@ -8,12 +8,52 @@ __all__ = [
     "get_forward_backward_recog_config",
 ]
 
+import math
+from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 from i6_core.am.config import TdpValues, acoustic_model_config
 from i6_core.rasr.config import RasrConfig, WriteRasrConfigJob, build_config_from_mapping
 from i6_core.rasr.crp import CommonRasrParameters
 from sisyphus import tk
+
+
+@dataclass(frozen=True)
+class HmmTopology:
+    """Left-to-right HMM of a label for the linear search of ``tools.RASR_PATH_TOPOLOGY``.
+
+    Costs are negative log weights, ``math.inf`` = arc absent:
+    ``entry[j]`` entering the label in state j, ``exit[j]`` leaving it from state j,
+    ``transitions[j][k]`` state j -> state k of the same label (only k >= j; the diagonal
+    holds the loops). Leaving a label and entering the next one is one transition costing
+    exit + LM + entry. The costs come on top of the label scorer, so use them without a
+    transition scorer."""
+
+    entry: Tuple[float, ...]
+    exit: Tuple[float, ...]
+    transitions: Tuple[Tuple[float, ...], ...]
+
+    @classmethod
+    def linear(cls, num_states: int, loop: float, forward: float, exit: float) -> "HmmTopology":
+        """Enter the first state, loop or move on, leave from the last state."""
+        S = num_states
+        return cls(
+            entry=tuple(0.0 if j == 0 else math.inf for j in range(S)),
+            exit=tuple(exit if j == S - 1 else math.inf for j in range(S)),
+            transitions=tuple(
+                tuple(loop if k == j else forward if k == j + 1 else math.inf for k in range(S)) for j in range(S)
+            ),
+        )
+
+    def to_rasr(self) -> RasrConfig:
+        S = len(self.entry)
+        assert len(self.exit) == S and len(self.transitions) == S and all(len(r) == S for r in self.transitions)
+        fmt = lambda v: " ".join("inf" if c == math.inf else repr(float(c) + 0.0) for c in v)
+        config = RasrConfig()
+        config.entry_scores = fmt(self.entry)
+        config.exit_scores = fmt(self.exit)
+        config.transition_scores = fmt(c for row in self.transitions for c in row)
+        return config
 
 
 def get_no_op_label_scorer_config() -> RasrConfig:
@@ -123,7 +163,16 @@ def get_tree_timesync_recog_config(
     log_stepwise_statistics: bool = True,
     logfile_suffix: str = "recog",
     rasr_binary_path: tk.Path | None = None,
+    num_hmm_states: Optional[int] = None,
+    num_silence_hmm_states: Optional[int] = None,
 ) -> tk.Path:
+    """:param num_hmm_states: HMM search tree instead of the CTC one: left-to-right tied states per
+        phoneme, each looping (label-loop score) or moving on (label-to-label score), silence (the
+        blank lemma) only between words. Needs ``tools.RASR_PATH_HMM_STATES`` (build of 2026-12-18).
+    :param num_silence_hmm_states: the same for silence (blank-loop / blank-to-blank scores).
+    Both go together; None writes nothing, so every existing config keeps its hash."""
+    if (num_hmm_states is None) != (num_silence_hmm_states is None):
+        raise ValueError("num_hmm_states and num_silence_hmm_states go together")
     rasr_config, rasr_post_config = _get_base_lib_rasr_config(
         lexicon_file=lexicon_file,
         search_algorithm_type="tree-timesync-beam-search",
@@ -135,7 +184,14 @@ def get_tree_timesync_recog_config(
         corpus_config=corpus_config
     )
 
-    if collapse_repeated_labels:
+    if num_hmm_states is not None:
+        if not collapse_repeated_labels:
+            raise ValueError("the HMM tree needs collapse_repeated_labels for its loops")
+        rasr_config.lib_rasr.search_algorithm.tree_builder_type = "hmm"
+        rasr_config.lib_rasr.search_algorithm.num_hmm_states = num_hmm_states
+        rasr_config.lib_rasr.search_algorithm.num_silence_hmm_states = num_silence_hmm_states
+        rasr_config.lib_rasr.search_algorithm.hmm_transitions = True
+    elif collapse_repeated_labels:
         rasr_config.lib_rasr.search_algorithm.tree_builder_type = "ctc"
     else:
         rasr_config.lib_rasr.search_algorithm.tree_builder_type = "rna"
@@ -180,12 +236,26 @@ def get_linear_search_recog_config(
     corpus_config: Optional[RasrConfig] = None,
     num_hmm_states: int = 1,
     tie_hmm_states: bool = True,
+    num_silence_hmm_states: int = 1,
+    phoneme_topology: Optional[HmmTopology] = None,
+    silence_topology: Optional[HmmTopology] = None,
+    apply_sentence_end_score: bool = False,
 ) -> tk.Path:
-    """:param num_hmm_states: left-to-right HMM states per phoneme. Needs the
+    """:param apply_sentence_end_score: add the LM sentence-end score to every final
+    hypothesis, as the tree search always does; needs ``tools.RASR_PATH_HMM_STATES``
+    (build of 2026-12-18). Only written when True.
+    :param phoneme_topology: general left-to-right topology of every phoneme, see
+    :class:`HmmTopology`; needs ``tools.RASR_PATH_TOPOLOGY``. Replaces ``num_hmm_states``.
+    :param silence_topology: the same for silence (the blank label); replaces
+    ``num_silence_hmm_states``. Each is only written to the config when given.
+    :param num_hmm_states: left-to-right HMM states per phoneme. Needs the
     HMM-states build (tools.RASR_PATH_HMM_STATES); only written to the config
     when above 1, so configs without it are unchanged.
     :param tie_hmm_states: False gives every state its own score column,
-    ``label * num_hmm_states + state``; only written when False."""
+    ``label * num_hmm_states + state``; only written when False.
+    :param num_silence_hmm_states: left-to-right states of silence (the blank label),
+    independent of ``num_hmm_states``; the build of 2026-11-17 (``num-silence-hmm-states``).
+    Only written when above 1."""
     rasr_config, rasr_post_config = _get_base_lib_rasr_config(
         lexicon_file=lexicon_file,
         search_algorithm_type="ngram-linear-search",
@@ -207,6 +277,14 @@ def get_linear_search_recog_config(
         rasr_config.lib_rasr.search_algorithm.num_hmm_states = num_hmm_states
     if not tie_hmm_states:
         rasr_config.lib_rasr.search_algorithm.tie_hmm_states = False
+    if num_silence_hmm_states != 1:
+        rasr_config.lib_rasr.search_algorithm.num_silence_hmm_states = num_silence_hmm_states
+    if phoneme_topology is not None:
+        rasr_config.lib_rasr.search_algorithm.phoneme_topology = phoneme_topology.to_rasr()
+    if silence_topology is not None:
+        rasr_config.lib_rasr.search_algorithm.silence_topology = silence_topology.to_rasr()
+    if apply_sentence_end_score:
+        rasr_config.lib_rasr.search_algorithm.apply_sentence_end_score = True
 
     rasr_config.lib_rasr.search_algorithm.collapse_repeated_labels = collapse_repeated_labels
     rasr_config.lib_rasr.search_algorithm.log_statistics = log_statistics

@@ -76,17 +76,15 @@ from i6_experiments.example_setups.guided_kmeans.setup.latex_report import (
     statistic,
 )
 from i6_experiments.example_setups.guided_kmeans import tools
-from i6_experiments.example_setups.guided_kmeans.config.vq_gmm_tau_lm import (
+from i6_experiments.example_setups.guided_kmeans.setup import gmm_weights_training as train
+from i6_experiments.example_setups.guided_kmeans.setup.gmm_weights_training import (
+    S3_MAX_FRAMES,
     frame_level_ls100,
 )
-from i6_experiments.example_setups.guided_kmeans.config import vq_gmm_tau_bonus as bonus
-from i6_experiments.example_setups.guided_kmeans.config import vq_gmm_tau_silence as silence
-from i6_experiments.example_setups.guided_kmeans.config import vq_gmm_tau_silence_am as silence_am
-from i6_experiments.example_setups.guided_kmeans.config.vq_gmm_tau_s3 import S3_MAX_FRAMES
-from i6_experiments.example_setups.guided_kmeans.config.vq_gmm_tau_s3_calibration import (
-    calibration_lambda,
-)
-from i6_experiments.example_setups.guided_kmeans.config.vq_gmm_tau_silence_lm import (
+from i6_experiments.example_setups.guided_kmeans.setup import silence_training as silence
+from i6_experiments.example_setups.guided_kmeans.config.codebook.gmm_weights import boundary_bonus as bonus
+from i6_experiments.example_setups.guided_kmeans.config.codebook.gmm_weights import silence_am_scale as silence_am
+from i6_experiments.example_setups.guided_kmeans.config.lm.vad_silence import (
     silence_free_lm,
 )
 
@@ -112,7 +110,7 @@ CONTROL_EPOCH = 200
 CALIBRATION_FRACTION = 0.02
 #: Unhashed.
 NUM_CHUNKS = 2
-EPOCH_RQMT = dict(bonus.EPOCH_RQMT, sbatch_args=["-p", "gpu_11gb", "--nice=1600"])
+EPOCH_RQMT = dict(train.EPOCH_RQMT, sbatch_args=["-p", "gpu_11gb", "--nice=1600"])
 
 
 def grid_points():
@@ -133,34 +131,34 @@ def grid_points():
 
 def speech_loop(fraction: float) -> float:
     """The S=2 speech loop at ts 0.35 of a bonus fraction."""
-    return bonus.loop_for_lambda(calibration_lambda(fraction, bonus.NUM_STATES),
-                                 bonus.TRANSITION_SCALE)
+    return train.loop_for_lambda(train.bonus_lambda(fraction, train.NUM_STATES),
+                                 train.TRANSITION_SCALE)
 
 
 def run():
     lexicon = create_lexicon(use_eow_phonemes=False, add_unknown_phoneme=False)
     fb_lexicon = create_fb_lexicon(use_eow_phonemes=False)
-    train_config = bonus._recog_config(bonus.LM_SCALE, 0.0, 1.0, use_fb=True)
-    ts = bonus.TRANSITION_SCALE
+    train_config = train.recog_config(train.LM_SCALE, 0.0, 1.0, use_fb=True)
+    ts = train.TRANSITION_SCALE
     uniform = NormalTableJob(
-        bonus.NUM_LABELS, bonus.NUM_CODEWORDS, sigma=bonus.INIT_SIGMA, seed=bonus.SEED
+        train.NUM_LABELS, train.NUM_CODEWORDS, sigma=train.INIT_SIGMA, seed=train.SEED
     ).out_table
-    lm = silence_free_lm(bonus.LM_ORDER)
+    lm = silence_free_lm(train.LM_ORDER)
 
     def search(p, rates):
         begin, inside, end = rates
         model = OptionalSilence(
-            LinearDuration(num_states=bonus.NUM_STATES, loop_probability=p),
+            LinearDuration(num_states=train.NUM_STATES, loop_probability=p),
             begin=begin, inside=inside, end=end, loop=SILENCE_LOOP)
         return BackoffFBSearch(
             backoff_fb_root=tools.BACKOFF_FB,
             arpa_path=lm,
             lexicon=fb_lexicon,
-            lm_scale=bonus.LM_SCALE,
+            lm_scale=train.LM_SCALE,
             emission_scale=1.0,
             transition_scale=ts,
             apply_sentence_end=True,
-            batch_size=bonus.BATCH_SIZE,
+            batch_size=train.BATCH_SIZE,
             max_frames=S3_MAX_FRAMES,
             checkpoint_interval=-1,
             storage_dtype="float32",
@@ -175,13 +173,13 @@ def run():
             mixtures=mixtures,
             recognition_config=train_config,
             lexicon=lexicon,
-            num_clusters=bonus.NUM_LABELS,
-            distance_scale=bonus.AM_SCALE,
+            num_clusters=train.NUM_LABELS,
+            distance_scale=train.AM_SCALE,
             use_forward_backward=True,
             update_densities=False,
             update_covariances=None,
             mixture_floor=1e-2,
-            num_workers=bonus.NUM_WORKERS,
+            num_workers=train.NUM_WORKERS,
             over_relaxation=1.0,
             backoff_fb=backoff_fb,
         )
@@ -189,12 +187,12 @@ def run():
     common = dict(
         recognition_config=train_config,
         lexicon=lexicon,
-        num_clusters=bonus.NUM_LABELS,
-        distance_scale=bonus.AM_SCALE,
+        num_clusters=train.NUM_LABELS,
+        distance_scale=train.AM_SCALE,
         use_forward_backward=True,
         rasr_path=tools.RASR_PATH_FORWARD_BACKWARD,
-        num_workers=bonus.NUM_WORKERS,
-        parent_threads=bonus.PARENT_THREADS,
+        num_workers=train.NUM_WORKERS,
+        parent_threads=train.PARENT_THREADS,
     )
 
     report = TextTableReport(
@@ -253,21 +251,21 @@ def run():
     vad = silence.vad_frames()
     vad_covs = ScaleCovsJob(
         DuplicateCovsJob(GlobalCovarianceJob(vad.out_features).out_cov,
-                         bonus.NUM_CODEWORDS).out_covs, bonus.TAU).out_covs
+                         train.NUM_CODEWORDS).out_covs, train.TAU).out_covs
     codebook = silence_am.vad_codebook()
     vad_segments = ShuffleAndSplitSegmentsJob(
         vad.out_segments,
         split={"calibration": CALIBRATION_FRACTION, "rest": 1.0 - CALIBRATION_FRACTION},
     ).out_segments["calibration"]
     num_states, fraction, q, _, _ = silence_am.SCRATCH_ARMS[0]
-    assert (num_states, fraction, q) == (bonus.NUM_STATES, silence.REFERENCE_FRACTION,
+    assert (num_states, fraction, q) == (train.NUM_STATES, silence.REFERENCE_FRACTION,
                                          silence.SILENCE_LOOP)
     p_vad = speech_loop(fraction)
     _, _, branches = silence_am.build()
     pruned = [b for b in branches
               if b[2].endswith(f"_branch-upd{silence_am.PRUNED_BRANCH_UPDATE}"
                                f"_pruned-beam-{silence_am.PRUNED_BEAM:g}")
-              and b[4][5] == bonus.NUM_STATES]
+              and b[4][5] == train.NUM_STATES]
     assert len(pruned) == 1, [b[2] for b in pruned]
     _, _, pruned_name, pruned_run, topology, start = pruned[0]
     assert abs(topology[0] - p_vad) < 1e-12 and start == silence_am.PRUNED_BRANCH_UPDATE
@@ -280,17 +278,17 @@ def run():
     ls100 = frame_level_ls100()
     covs = ScaleCovsJob(
         DuplicateCovsJob(GlobalCovarianceJob(ls100.out_features).out_cov,
-                         bonus.NUM_CODEWORDS).out_covs, bonus.TAU).out_covs
+                         train.NUM_CODEWORDS).out_covs, train.TAU).out_covs
     nosil_segments = ShuffleAndSplitSegmentsJob(
         ls100.out_segments,
         split={"calibration": CALIBRATION_FRACTION, "rest": 1.0 - CALIBRATION_FRACTION},
     ).out_segments["calibration"]
     p_ctrl = speech_loop(CONTROL_FRACTION)
     arm_name = (
-        f"weights_tau-{bonus.TAU}_s-{bonus.NUM_STATES}_bonus-{CONTROL_FRACTION}"
-        f"_loop-{round(p_ctrl, 4)}_ts-{ts}_lm-{bonus.LM_SCALE}"
-        f"_am-{bonus.AM_SCALE}_init-uniform_cb-segments")
-    num_chunks = bonus.LONG_ARMS.get((CONTROL_FRACTION, "segments"), (None, bonus.NUM_CHUNKS))[1]
+        f"weights_tau-{train.TAU}_s-{train.NUM_STATES}_bonus-{CONTROL_FRACTION}"
+        f"_loop-{round(p_ctrl, 4)}_ts-{ts}_lm-{train.LM_SCALE}"
+        f"_am-{train.AM_SCALE}_init-uniform_cb-segments")
+    num_chunks = bonus.LONG_ARMS.get((CONTROL_FRACTION, "segments"), (None, train.NUM_CHUNKS))[1]
     from i6_experiments.example_setups.guided_kmeans.setup.librasr_recognition import (
         phonetic_lm_dict,
     )
@@ -299,23 +297,23 @@ def run():
         features_hdf=ls100.out_features,
         flavor=flavor(COLLEAGUE_CENTROIDS_K512, covs, uniform, BackoffFBSearch(
             backoff_fb_root=tools.BACKOFF_FB,
-            arpa_path=phonetic_lm_dict[bonus.LM_ORDER],
+            arpa_path=phonetic_lm_dict[train.LM_ORDER],
             lexicon=fb_lexicon,
-            lm_scale=bonus.LM_SCALE,
+            lm_scale=train.LM_SCALE,
             emission_scale=1.0,
             loop_probability=p_ctrl,
             silence_loop_probability=None,
             transition_scale=ts,
-            num_states=bonus.NUM_STATES,
+            num_states=train.NUM_STATES,
             apply_sentence_end=True,
-            batch_size=bonus.BATCH_SIZE,
-            max_frames=bonus.MAX_FRAMES,
+            batch_size=train.BATCH_SIZE,
+            max_frames=train.MAX_FRAMES,
             checkpoint_interval=-1,
             storage_dtype="float32",
             exit_offset=None,
         )),
         num_chunks=num_chunks,
-        rqmt=bonus.EPOCH_RQMT,
+        rqmt=train.EPOCH_RQMT,
         alias_prefix=f"guided_kmeans/{bonus.exp_dir}/{arm_name}",
         **common,
     )
