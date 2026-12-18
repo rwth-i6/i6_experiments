@@ -22,6 +22,7 @@ import json
 import os
 import socket
 import time
+from typing import TypedDict
 
 
 def _setup_root() -> str:
@@ -109,7 +110,8 @@ def _prune(state: dict, work_dir: str, now: float) -> dict:
 
 
 def record(job, state: str, *, root: str | None = None, log_task: str = "run") -> bool:
-    """Append one event for ``job`` in ``state`` ("error" | "finished") unless already recorded; True if written."""
+    """Append one event for ``job`` in ``state`` ("error" | "finished") unless already recorded; True if written.
+    (``held`` events come from the job itself: :func:`record_hold`.)"""
     try:
         return _record(job, state, root=root or ROOT, log_task=log_task)
     except Exception:  # never break the manager
@@ -151,31 +153,7 @@ def _record(job, state: str, *, root: str, log_task: str) -> bool:
             "log": log,
             "host": socket.gethostname(),
         }
-        day = _dt.date.today().isoformat()
-        line = (json.dumps(ev) + "\n").encode()
-        fd = os.open(os.path.join(ev_dir, f"{day}.jsonl"), os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o640)
-        try:
-            # whole line or raise (the state is saved only after it): every appender holds the state lock, so a write
-            # cut short by the kernel is continued, never interleaved with another process's line; a write that fails
-            # midway is cut back to where the line began, so a retry never appends after a partial line
-            start = os.fstat(fd).st_size
-            if start and os.pread(fd, 1, start - 1) != b"\n":
-                # a fragment left by a writer killed mid-line (no rollback ran): cut it, so this event starts a line
-                start = _last_line_end(fd, start)
-                os.ftruncate(fd, start)
-            rest = memoryview(line)
-            try:
-                while rest:
-                    n = os.write(fd, rest)
-                    if n <= 0:
-                        raise OSError(f"short write to the steward events file ({len(rest)} bytes left)")
-                    rest = rest[n:]
-            except BaseException:
-                with contextlib.suppress(OSError):
-                    os.ftruncate(fd, start)
-                raise
-        finally:
-            os.close(fd)
+        _append_line(ev_dir, ev)
         st = _prune(st, _work_dir(job_dir, jid), now)
         st[jid] = {"key": key, "t": now}
         tmp = state_path + ".tmp"
@@ -184,6 +162,73 @@ def _record(job, state: str, *, root: str, log_task: str) -> bool:
         os.replace(tmp, state_path)
         _seen[jid] = key
         return True
+
+
+class HoldEvent(TypedDict):
+    """The ``hold`` part of a ``held`` event (the steward's STEWARD HOLD page shows it)."""
+
+    hold_id: str
+    exit_code: int
+    attempt: int
+    max_retries: int
+    deadline: str
+    cap_at: str
+
+
+def record_hold(job, job_dir: str, hold: HoldEvent, *, log: str | None = None, root: str | None = None) -> bool:
+    """Append a ``held`` event: a training job holds its allocation after a crash (``speech_llm/lib/crash_hold.py``)
+    and waits for its owner. Every hold is a new event (no dedupe). Called from the job itself, whose cwd is not the
+    setup root, hence ``job_dir``. :return: True if written; never raises."""
+    try:
+        root = root or ROOT
+        if not _in_work(job_dir, root):
+            return False
+        ev_dir = _events_dir(root)
+        os.makedirs(ev_dir, exist_ok=True)
+        ev = {
+            "at": _dt.datetime.now().isoformat(timespec="seconds"),
+            "job": job._sis_id(),
+            "aliases": sorted(job.get_aliases() or []),
+            "state": "held",
+            "dir": os.path.realpath(job_dir),
+            "log": log,
+            "host": socket.gethostname(),
+            "hold": hold,
+        }
+        with open(os.path.join(ev_dir, "state.json.lock"), "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            _append_line(ev_dir, ev)
+        return True
+    except Exception:
+        return False
+
+
+def _append_line(ev_dir: str, ev: dict) -> None:
+    """Append ``ev`` as one whole line to today's events file, or raise. The caller holds the state lock, so a write
+    cut short by the kernel is continued, never interleaved with another process's line; a write that fails midway is
+    cut back to where the line began, so a retry never appends after a partial line."""
+    day = _dt.date.today().isoformat()
+    line = (json.dumps(ev) + "\n").encode()
+    fd = os.open(os.path.join(ev_dir, f"{day}.jsonl"), os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o640)
+    try:
+        start = os.fstat(fd).st_size
+        if start and os.pread(fd, 1, start - 1) != b"\n":
+            # a fragment left by a writer killed mid-line (no rollback ran): cut it, so this event starts a line
+            start = _last_line_end(fd, start)
+            os.ftruncate(fd, start)
+        rest = memoryview(line)
+        try:
+            while rest:
+                n = os.write(fd, rest)
+                if n <= 0:
+                    raise OSError(f"short write to the steward events file ({len(rest)} bytes left)")
+                rest = rest[n:]
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.ftruncate(fd, start)
+            raise
+    finally:
+        os.close(fd)
 
 
 def _in_work(job_dir: str, root: str) -> bool:

@@ -36,6 +36,7 @@ from .common import (
 )
 from .legacy_fork.moshi_arrow_config import ArrowDataConfig
 from .speech_inference import CheckpointOutputs
+from .lib.crash_hold import HoldPolicy, run_with_hold
 from .lib.finetune_adapters import (  # re-exported: callers and job pickles resolve finetune.<name>
     AUDEX_STAGE0_FAST_TRAIN_PERF as AUDEX_STAGE0_FAST_TRAIN_PERF,
     AUDEX_STAGE1_FAST_TRAIN_PERF as AUDEX_STAGE1_FAST_TRAIN_PERF,
@@ -298,9 +299,10 @@ def training_hf_env(job: "SpeechFinetune") -> dict:
     return env
 
 
-def launch_training(job: "SpeechFinetune", adapter: FinetuneAdapter) -> None:
+def launch_training(job: "SpeechFinetune", adapter: FinetuneAdapter, hold: HoldPolicy | None = None) -> None:
     """Shared ``run`` body: single-node ``torch.distributed.run`` of the adapter's
-    launcher module, with the fork on ``PYTHONPATH`` and the HF cache wired."""
+    launcher module, with the fork on ``PYTHONPATH`` and the HF cache wired. A crash holds the
+    allocation for a fix instead of failing (``lib/crash_hold.py``; ``hold``: its policy, None = the defaults)."""
     import subprocess
 
     cuda_devices = os.environ.get("CUDA_VISIBLE_DEVICES", "-1")  # used below for nproc
@@ -423,7 +425,7 @@ def launch_training(job: "SpeechFinetune", adapter: FinetuneAdapter) -> None:
     env["PYTHONPATH"] = os.pathsep.join(extra_paths)
     print(f"Running {adapter.name} training with command: {' '.join(command)}", flush=True)
     print(f"Using HF cache directory: {env['HF_HUB_CACHE']}")
-    subprocess.run(command, env=env, check=True)
+    run_with_hold(job, command, env, hold)
 
 
 # --------------------------------------------------------------------------- #
