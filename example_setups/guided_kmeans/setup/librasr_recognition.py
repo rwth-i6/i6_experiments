@@ -236,12 +236,56 @@ TRANSITION_SCORE_KEYS = (
     "blank_to_label_score", "blank_loop_score", "initial_label_score", "initial_blank_score",
 )
 
-def get_label_scorer_config(emission_scale = 1.0, transition_scale = 0.5, loop_probability = 0.5, silence_loop_probability = 0.75, forbid_blank = False, label_to_blank_probability = None, score_overrides = None) -> RasrConfig:
+def topology_transition_scores(speech_bonus, transition_scale, silence_loop_probability,
+                               silence_entry_offset=0.0, silence_start_offset=0.0):
+    """RASR transition costs that decode with a 2-state training topology of the
+    ``backoff_fb`` op (2026-11-17): phonemes with S = 2 tied states looping 0.5 and an
+    exit bonus ``speech_bonus`` (nats after the scale), silence as the blank with 2 states
+    looping ``silence_loop_probability``, entered from a phoneme's exit at
+    ``silence_entry_offset`` extra nats and started with ``silence_start_offset``.
+
+    RASR has no exit offsets, and LABEL_TO_LABEL scores both the step inside a phoneme and
+    the step to the next one. So, as Daniel's training-topology decodes do, the bonus goes
+    into the speech loop: ``p = sigmoid(-B / (2 ts))``, half of B on each of a phoneme's two
+    leaving transitions, which shifts every frame by ``c = ts ln(2p)``. A constant per frame
+    cancels only if every transition carries it, so the silence transitions get ``c`` too
+    and stop being a normalized pair. A phoneme segment of L frames then scores
+    ``L (ts ln 0.5 + c) + B`` and a silence segment ``(L-2)(ts ln q + c) + 2 (ts ln(1-q) + c)``
+    plus its entry offset - the training weights up to ``L c``. What it cannot carry: the
+    LM's own price of a ``<SIL>`` token when silence was an LM symbol in training (the blank
+    is LM-free), so for those runs the entry offset stays 0.
+
+    Returns ``{score name: cost}`` for a transition scorer at scale 1 (costs = -weights).
+    """
+    ts = transition_scale
+    p = 1.0 / (1.0 + math.exp(speech_bonus / (2.0 * ts)))
+    c = ts * math.log(2.0 * p)
+    q = silence_loop_probability
+    weights = {
+        "label_loop_score": ts * math.log(p),
+        "label_to_label_score": ts * math.log1p(-p),
+        "label_to_blank_score": ts * math.log1p(-p) + silence_entry_offset,
+        "blank_loop_score": ts * math.log(q) + c,
+        "blank_to_blank_score": ts * math.log1p(-q) + c,
+        "blank_to_label_score": ts * math.log1p(-q) + c,
+        "initial_label_score": 0.0,
+        "initial_blank_score": silence_start_offset,
+    }
+    return {name: -w + 0.0 for name, w in weights.items()}  # + 0.0: no -0.0 in the config
+
+
+def get_label_scorer_config(emission_scale = 1.0, transition_scale = 0.5, loop_probability = 0.5, silence_loop_probability = 0.75, forbid_blank = False, label_to_blank_probability = None, score_overrides = None, transition_scores = None) -> RasrConfig:
     """:param score_overrides: ``{key: score}`` over the scores derived from the
         probabilities, keys from ``TRANSITION_SCORE_KEYS``: negative log, before the
         transition scale, and free - they need not come from one distribution. For a
         topology the probabilities cannot express, e.g. an S-state silence on RASR's
-        one-state blank. None leaves the config, and every existing hash, as it was."""
+        one-state blank. None leaves the config, and every existing hash, as it was.
+    :param transition_scores: ``{score name: cost}`` (e.g. from
+        :func:`topology_transition_scores`) for a transition scorer at scale 1;
+        replaces the loop-probability parameterization, so it excludes
+        ``score_overrides``. None leaves the config unchanged."""
+    if transition_scores is not None and score_overrides:
+        raise ValueError("transition_scores and score_overrides are exclusive")
     config = RasrConfig()
     config.type = "combine"
     config.num_scorers = 2
@@ -252,6 +296,12 @@ def get_label_scorer_config(emission_scale = 1.0, transition_scale = 0.5, loop_p
 
     transition_config = RasrConfig()
     transition_config.type = "transition"
+    if transition_scores is not None:
+        transition_config.scale = 1.0
+        for name, cost in sorted(transition_scores.items()):
+            setattr(transition_config, name, cost)
+        config.scorer_2 = transition_config
+        return config
     transition_config.scale = transition_scale
 
     _label_to_blank_prob = (1.0 - loop_probability) if label_to_blank_probability is None else label_to_blank_probability
@@ -280,6 +330,14 @@ def get_label_scorer_config(emission_scale = 1.0, transition_scale = 0.5, loop_p
     config.scorer_2 = transition_config
 
     return config
+
+def _emission_only_scorer_config(emission_scale) -> RasrConfig:
+    """Label scorer for a search whose topology carries the transition costs."""
+    config = RasrConfig()
+    config.type = "no-op"
+    config.scale = emission_scale
+    return config
+
 
 def get_lexicon_config() -> RasrConfig:
     return RasrConfig()
@@ -322,8 +380,17 @@ def create_recog_rasr_config(
     tie_hmm_states=True,
     transition_score_overrides=None,
     silence_as_label=False,
+    num_silence_hmm_states=1,
+    transition_scores=None,
+    phoneme_topology=None,
+    silence_topology=None,
 ):
-    """:param num_hmm_states: left-to-right HMM states per phoneme, each looping with
+    """:param phoneme_topology: general left-to-right topology of every phoneme
+        (``recog_rasr_config.HmmTopology``, costs already scaled), linear search with silence as
+        the blank only; needs ``tools.RASR_PATH_TOPOLOGY``. The label scorer then only scores
+        emissions (no transition scorer), the topology carries all transition costs.
+    :param silence_topology: the same for silence; both must be given together.
+    :param num_hmm_states: left-to-right HMM states per phoneme, each looping with
         ``loop_probability``. Linear and forward-backward search; needs
         ``tools.RASR_PATH_HMM_STATES`` (decoding) or
         ``tools.RASR_PATH_FORWARD_BACKWARD_HMM_STATES`` (training) as the RASR path.
@@ -331,16 +398,35 @@ def create_recog_rasr_config(
         (``label * num_hmm_states + state``) instead of one per label.
     :param transition_score_overrides: raw transition scores over the derived ones,
         :func:`get_label_scorer_config`'s ``score_overrides``.
-    :param silence_as_label: forward-backward search only. Silence is not the search's blank
-        but an ordinary label, with its loop probability, the label transition scores and
-        (with ``num_hmm_states``) all states, as the ``backoff_fb`` op models it.
-        ``silence_loop_probability`` then has no effect."""
+    :param silence_as_label: forward-backward and linear search. Silence is not the search's
+        blank but an ordinary label, with its loop probability, the label transition scores,
+        its LM token ``<SIL>`` and (with ``num_hmm_states``) all states, as the ``backoff_fb``
+        op models it. ``silence_loop_probability`` then has no effect. In the linear search it
+        needs ``tools.RASR_PATH_HMM_STATES``, which runs without a blank."""
     if apply_sentence_end_score and not use_forward_backward_search:
         raise ValueError("apply_sentence_end_score is a forward-backward search option")
     if (num_hmm_states != 1 or not tie_hmm_states) and use_tree_search:
         raise ValueError("num_hmm_states/tie_hmm_states are not implemented in the tree search")
-    if silence_as_label and not use_forward_backward_search:
-        raise ValueError("silence_as_label is a forward-backward search option")
+    if silence_as_label and use_tree_search:
+        raise ValueError("silence_as_label is not implemented in the tree search")
+    # num_silence_hmm_states: states of silence as the blank label, linear search only so
+    # far (RASR_PATH_HMM_STATES built 2026-11-17); with silence as a label it would be
+    # ignored, silence then having num_hmm_states like every phoneme.
+    if num_silence_hmm_states != 1 and (use_tree_search or use_forward_backward_search
+                                        or silence_as_label):
+        raise ValueError("num_silence_hmm_states is implemented for the linear search with "
+                         "silence as blank only")
+    if transition_scores is not None and (use_tree_search or use_forward_backward_search):
+        raise ValueError("transition_scores is wired up for the linear search only")
+    use_topology = phoneme_topology is not None or silence_topology is not None
+    if use_topology and (phoneme_topology is None or silence_topology is None):
+        raise ValueError("phoneme_topology and silence_topology go together")
+    if use_topology and (use_tree_search or use_forward_backward_search or silence_as_label
+                         or transition_scores is not None or transition_score_overrides
+                         or num_hmm_states != 1 or num_silence_hmm_states != 1):
+        raise ValueError("topologies: linear search with silence as blank, without "
+                         "transition_scores, transition_score_overrides and "
+                         "num_(silence_)hmm_states")
     if loop_log_odds is not None:
         if transition_scale is not None:
             raise ValueError(
@@ -430,9 +516,13 @@ def create_recog_rasr_config(
         )
     else:
         recog_config = get_linear_search_recog_config(
-            lexicon_file=create_lexicon(use_eow_phonemes, add_unknown_phoneme=False),
+            # Silence as a label: the training search's lexicon, so decoding sees the topology
+            # it trained with. The linear search takes its labels from the phonemes' state
+            # tying, not the lemma order, so the two lexicons label alike.
+            lexicon_file=(create_fb_lexicon(use_eow_phonemes, silence_as_label=True) if silence_as_label
+                          else create_lexicon(use_eow_phonemes, add_unknown_phoneme=False)),
             collapse_repeated_labels=True,
-            label_scorer_config=get_label_scorer_config(
+            label_scorer_config=_emission_only_scorer_config(emission_scale) if use_topology else get_label_scorer_config(
                 emission_scale=emission_scale,
                 transition_scale=transition_scale,
                 loop_probability=loop_probability,
@@ -440,9 +530,10 @@ def create_recog_rasr_config(
                 forbid_blank=forbid_blank,
                 label_to_blank_probability=label_to_blank_probability,
                 score_overrides=transition_score_overrides,
+                **({} if transition_scores is None else {"transition_scores": transition_scores}),
             ),
             lm_config=lm_config,
-            blank_index=0,
+            blank_index=None if silence_as_label else 0,
             max_beam_size=max_beam_size,
             score_threshold=score_threshold,
             log_statistics=False,
@@ -451,6 +542,9 @@ def create_recog_rasr_config(
             corpus_config=corpus_config,
             num_hmm_states=num_hmm_states,
             tie_hmm_states=tie_hmm_states,
+            num_silence_hmm_states=num_silence_hmm_states,
+            **({} if not use_topology else {"phoneme_topology": phoneme_topology,
+                                            "silence_topology": silence_topology}),
         )
     return recog_config
 

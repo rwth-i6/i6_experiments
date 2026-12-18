@@ -51,6 +51,7 @@ __all__ = [
 
 import gzip
 import json
+import logging
 import os
 import pickle
 import sys
@@ -354,8 +355,11 @@ class GuidedClusteringEpochJob(Job):
         Hashed, but hash-excluded at ``None``.
     :param topology: the loop probabilities to recognize with, as the
         previous epoch's ``out_topology``. ``None`` at the first epoch of a run,
-        which recognizes with the recognizer's own loop settings. Needs a
-        ``topology_accumulator``. Hash-excluded at ``None``.
+        which recognizes with the recognizer's own loop settings. With a
+        ``topology_accumulator`` the job carries on training it; without one it
+        only recognizes with it, e.g. a pruned branch (which cannot count
+        transitions) holding the table an exact run learned (2026-12-10).
+        Hash-excluded at ``None``.
     """
 
     __sis_hash_exclude__ = {
@@ -396,10 +400,6 @@ class GuidedClusteringEpochJob(Job):
             )
         if parent_threads < 1:
             raise ValueError(f"parent_threads must be >= 1, got {parent_threads}")
-        if topology is not None and topology_accumulator is None:
-            raise TypeError(
-                "a topology input is the previous epoch's trained table and needs a "
-                "topology_accumulator to carry on training it")
         # Undamped steps (EMAConfig(alpha=0.0), the online runs' convention) are
         # fine: each step re-estimates the loops from its own counts, as it does
         # the emissions. Damping would apply to the emissions only.
@@ -517,7 +517,13 @@ class GuidedClusteringEpochJob(Job):
         """
         save = self._sis_path(gs.JOB_SAVE)
         if os.path.isfile(save):
-            self.num_chunks = _pickled_job_attribute(save, "num_chunks")
+            try:
+                self.num_chunks = _pickled_job_attribute(save, "num_chunks")
+            except (EOFError, OSError, pickle.UnpicklingError, KeyError, AttributeError) as e:
+                # An empty or truncated job.save (2026-12-02: written while the volume was
+                # full) must not take the whole manager down; the config's value is used.
+                logging.warning(f"could not read num_chunks from {save} ({e!r}); "
+                                f"using the configured {self.num_chunks}")
         return self.num_chunks
 
     def _sis_setup_directory(self, force=False):
@@ -538,11 +544,11 @@ class GuidedClusteringEpochJob(Job):
 
     def _chunk_path(self, index: int) -> str:
         # Relative to the task's cwd, which sisyphus sets to the job's work/
-        # directory (Task.run -> execute_in_dir(JOB_WORK_DIR)). That directory
-        # is removed when the job finishes (JOB_AUTO_CLEANUP = True,
-        # JOB_CLEANUP_KEEP_WORK = False), so per-chunk statistics - up to
-        # ~84 MB each for the full-covariance model - never accumulate across
-        # epochs. num_chunks is part of the filename because it is unhashed:
+        # directory (Task.run -> execute_in_dir(JOB_WORK_DIR)). reduce() removes
+        # the chunk files once the epoch's outputs are written (settings.py now
+        # keeps work/ directories, JOB_CLEANUP_KEEP_WORK = True), so per-chunk
+        # statistics - ~161 MB each for the full-covariance model - do not
+        # accumulate across epochs. num_chunks is part of the filename because it is unhashed:
         # re-running with a different value must not silently mix results from
         # two different partitions of the corpus.
         return _CHUNK_FILE.format(num_chunks=self.num_chunks, index=index)
@@ -616,9 +622,9 @@ class GuidedClusteringEpochJob(Job):
         runtime = {}
         if topology_accumulator is not None:
             runtime["transition_counts"] = True
-            topology = self._input_topology()
-            if topology is not None:
-                runtime["loop_table"] = topology.loop_probabilities
+        topology = self._input_topology()
+        if topology is not None:
+            runtime["loop_table"] = topology.loop_probabilities
         # getattr: a job pickled before parent_threads existed runs its
         # remaining tasks with this code too.
         with parent_thread_budget(
@@ -778,6 +784,19 @@ class GuidedClusteringEpochJob(Job):
             json.dump(statistics, fp, indent=4, default=str)
 
         print(f"Epoch done: {totals}")
+
+        # The chunk results are read by this reduce only, and every output is written by
+        # now. settings.py keeps work/ directories (JOB_CLEANUP_KEEP_WORK = True since some
+        # point), so without this they stayed: 16 x 161 MB per epoch (2026-12-02). Should
+        # the reduce ever have to run again, the job is cleared and its chunks recomputed.
+        freed = 0
+        for path in chunk_paths:
+            try:
+                freed += os.path.getsize(path)
+                os.remove(path)
+            except OSError as e:
+                print(f"[WARNING] could not remove {path}: {e}")
+        print(f"Removed {len(chunk_paths)} chunk results ({freed / 2**30:.2f} GiB)")
 
 
 class BatchedEMAEpochJob(Job):
@@ -2189,6 +2208,7 @@ def chunked_clustering(
     ema_alpha: float = 0.0,
     ema_minibatch_size: int = 2000,
     initial_topology: Optional[tk.Path] = None,
+    fixed_topology: Optional[tk.Path] = None,
 ) -> ChunkedClusteringExpResult:
     """
     Chain ``num_epochs`` clustering epochs.
@@ -2306,6 +2326,11 @@ def chunked_clustering(
         updates the loops at every step, from that step's counts: once per epoch,
         or ``batches_per_epoch`` times with undamped steps (no ``ema``, or
         ``EMAConfig(alpha=0.0)``). Damping is refused.
+    :param fixed_topology: loop probabilities that every job recognizes with,
+        untrained: for a run whose flavor does not train them, e.g. a pruned
+        branch (the op counts no transitions in pruned mode) of an exact run that
+        did; pass its ``out_topologies[N]`` or a job's ``out_topology``.
+        Excludes ``initial_topology``.
     """
     if num_epochs < 1:
         raise ValueError(f"num_epochs must be >= 1, got {num_epochs}")
@@ -2429,8 +2454,15 @@ def chunked_clustering(
     if initial_topology is not None and topology_spec is None:
         raise TypeError(
             "initial_topology continues a run that trains its loop probabilities; "
-            "this flavor does not (BackoffFBSearch(train_topology=...))")
-    topology = initial_topology
+            "this flavor does not (BackoffFBSearch(train_topology=...)); "
+            "fixed_topology recognizes with a table without training it")
+    if fixed_topology is not None and (topology_spec is not None or initial_topology is not None):
+        raise TypeError(
+            "fixed_topology is for a run that does not train its loop probabilities; "
+            "a topology-training run starts from initial_topology")
+    if fixed_topology is not None and ema_alpha > 0.0:
+        raise NotImplementedError("BatchedEMAEpochJob takes no topology")
+    topology = initial_topology if fixed_topology is None else fixed_topology
     out_topologies: Dict[int, tk.Path] = {}
     if initial_topology is not None:
         out_topologies[0] = initial_topology

@@ -467,6 +467,7 @@ class BackoffFBRecognizer:
         exit_offset=None,
         loop_table=None,
         duration_model=None,
+        silence_outside_lm=None,
         transition_counts: bool = False,
         prune_beam: Optional[float] = None,
         prune_max_active: Optional[int] = None,
@@ -492,6 +493,10 @@ class BackoffFBRecognizer:
                 raise ValueError(
                     "pruned mode does not take per-frame transition scores (the "
                     "op's SPEC.md 7.9), which zero_topology=True is for")
+            if silence_outside_lm is not None:
+                raise ValueError(
+                    "pruned mode is not implemented for silence outside the LM (the "
+                    "backoff_fb_silence op copy predates it)")
             if prune_beam is not None and not prune_beam >= 0:
                 raise ValueError(f"prune_beam must be >= 0, got {prune_beam}")
             if prune_max_active is not None and prune_max_active < 1:
@@ -536,6 +541,8 @@ class BackoffFBRecognizer:
         self.exit_offset = exit_offset
         self.loop_table = None if loop_table is None else np.array(loop_table, dtype=np.float64)
         self.duration_model = duration_model
+        #: ..backoff_fb_graph.SilenceSpec, or None (silence an LM symbol)
+        self.silence_outside_lm = silence_outside_lm
         self.transition_counts = transition_counts
         self.prune_beam = prune_beam
         self.prune_max_active = prune_max_active
@@ -669,6 +676,7 @@ class BackoffFBRecognizer:
                 loop_table=loop_table,
                 exit_offset=self._exit_offsets(),
                 duration_model=self.duration_model,
+                silence=self.silence_outside_lm,
             ),
             device=self.device,
         )

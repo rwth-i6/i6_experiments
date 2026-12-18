@@ -63,7 +63,14 @@ from .models import _save_array_atomically
 #:   all others
 #: * ``"phoneme"``: one per phoneme, shared by its ``S`` states
 #: * ``"state"``: one per (phoneme, state)
-TYINGS = ("global", "speech_silence", "phoneme", "state")
+#: * ``"silence"``: groups as ``"speech_silence"``, but only the silence group is
+#:   re-estimated; every other loop keeps its value. For a speech loop that is
+#:   deliberately not a duration (a phoneme bonus folded into it), while the
+#:   silence loop is a property of the data (added 2026-12-10).
+TYINGS = ("global", "speech_silence", "phoneme", "state", "silence")
+
+#: Tyings whose group 0 (speech) is never re-estimated.
+_FROZEN_SPEECH = ("silence",)
 
 TOPOLOGY_MANIFEST = "topology.json"
 
@@ -80,10 +87,10 @@ def tying_groups(
     V, S = len(symbols), num_states
     if tying == "global":
         return np.zeros((V, S), dtype=np.int64), ["all"]
-    if tying == "speech_silence":
+    if tying in ("speech_silence", "silence"):
         if silence_symbol not in symbols:
             raise ValueError(
-                f"speech_silence tying needs the silence symbol {silence_symbol!r}, "
+                f"{tying} tying needs the silence symbol {silence_symbol!r}, "
                 f"which is not among the {V} symbols")
         groups = np.zeros((V, S), dtype=np.int64)
         groups[symbols.index(silence_symbol)] = 1
@@ -354,6 +361,8 @@ class TopologyAccumulator:
         else:
             update = (total_g > 0.0) & (total_g >= self.min_frames)
             p_g = np.divide(stay_g, total_g, out=np.zeros_like(stay_g), where=total_g > 0.0)
+        if self.tying in _FROZEN_SPEECH:
+            update[0] = False  # the speech group keeps its loops
         if (p_g[update] >= 1.0).any():
             # Every visit to a state ends with one move, so stays can only
             # make up all of a group's frames if it was never left.
@@ -405,7 +414,21 @@ class TopologyAccumulator:
                 "updated": bool(not np.array_equal(updated.loop_probabilities[sel],
                                                    previous.loop_probabilities[sel])),
             }
+        # Flat scalars for the two-group tyings, which a report column can read
+        # (nested values are not report scalars): each group's new p and its mean
+        # segment length in frames, frames over exits (2026-12-10).
+        flat = {}
+        if self.tying in ("speech_silence", "silence"):
+            exits = self.counts[:, -1, 1]
+            for g, name in enumerate(names):
+                if isinstance(per_group[name]["p"], float):
+                    flat[f"topology_p_{name}"] = per_group[name]["p"]
+                rows = (groups == g).any(axis=1)
+                n_exit = float(exits[rows].sum())
+                flat[f"topology_mean_duration_{name}"] = (
+                    float(total_g[g]) / n_exit if n_exit > 0 else math.nan)
         return {
+            **flat,
             "topology_tying": self.tying,
             "topology_transition_scale": float(transition_scale),
             "topology_min_frames": self.min_frames,

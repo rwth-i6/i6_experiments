@@ -338,6 +338,38 @@ def build_topology(
 
 
 @dataclass(frozen=True)
+class SilenceSpec:
+    """Silence outside the LM (needs an op with LM-transparent silence states,
+    ``tools.BACKOFF_FB_SILENCE``; its ``backoff_fb_ref.SilenceTopology``).
+
+    ``symbol``'s lemma stays a label with its own score column, but it is not an
+    LM symbol: the LM is phonemes only, entering silence from a phoneme's exit
+    does not step the LM (the history stays that phoneme's), and leaving it
+    steps the LM from that history as the phoneme's exit would. Silence is then
+    priced by its transitions alone:
+
+    * ``num_states`` left-to-right states looping with ``loop_probability`` (at
+      the graph's transition scale), the last one leaving with ``1 - p``;
+    * ``entry_offset``: nats added on entering silence from a phoneme's exit
+      (on top of that exit's own weight, its bonus included);
+    * ``exit_offset``: nats added to the silence's own exit;
+    * ``start_offset``: the weight of starting the utterance with silence
+      (nats; ``-inf`` forbids it), the start silence leaving into the LM from
+      ``<s>``.
+
+    Silence can end the utterance (``ln P(</s> | g)`` from the history before
+    it). Offsets are in nats of the graph's score, i.e. after the transition
+    scale, as ``exit_offset`` of the phonemes.
+    """
+    num_states: int = 2
+    loop_probability: float = 0.71
+    entry_offset: float = 0.0
+    exit_offset: float = 0.0
+    start_offset: float = 0.0
+    symbol: str = "<SIL>"
+
+
+@dataclass(frozen=True)
 class GraphSpec:
     """Everything that determines the compiled graph, and nothing else.
 
@@ -380,6 +412,9 @@ class GraphSpec:
     #: topology and the model's tables attach at upload. None, the default:
     #: :func:`build_topology`, as every run before.
     duration_model: Any = None
+    #: Silence outside the LM (:class:`SilenceSpec`); None keeps silence an LM
+    #: symbol like every phoneme, as before.
+    silence: Optional[SilenceSpec] = None
 
 
 @contextlib.contextmanager
@@ -437,19 +472,42 @@ def build_graph(spec: GraphSpec, device: str = "cuda"):
     from backoff_fb_ref import compile_graph
 
     symbols = lexicon_symbols(spec.lexicon_path)
+    sil = spec.silence
+    if sil is None:
+        lm_symbols, columns = symbols, None
+    else:
+        # Silence outside the LM: the LM and the phoneme topology are over the
+        # phonemes only; the score columns keep the lexicon's order, so phoneme
+        # a of lm_symbols emits column columns[a] and silence its own.
+        if sil.symbol not in symbols:
+            raise ValueError(f"silence symbol {sil.symbol!r} is not in the lexicon")
+        if (not spec.tie_states or spec.zero_topology or spec.loop_table is not None
+                or spec.duration_model is not None):
+            raise ValueError(
+                "silence outside the LM is implemented for tied states with the "
+                "static scalar topology only (no zero_topology, no loop table, no "
+                "duration model)")
+        if not hasattr(__import__("backoff_fb_ref"), "SilenceTopology"):
+            raise ValueError(
+                f"the op at {spec.backoff_fb_root} has no LM-transparent silence; "
+                f"use tools.BACKOFF_FB_SILENCE")
+        lm_symbols = [s for s in symbols if s != sil.symbol]
+        columns = np.array([symbols.index(s) for s in lm_symbols], dtype=np.int64)
     # The label inventory and the LM's own inventory must be the same set, or
     # some column is being scored against the wrong symbol's n-grams.
     arpa_symbols = bf.phonemes_from_arpa(spec.arpa_path)
-    if set(symbols) != set(arpa_symbols):
-        only_lex = sorted(set(symbols) - set(arpa_symbols))
-        only_lm = sorted(set(arpa_symbols) - set(symbols))
+    if set(lm_symbols) != set(arpa_symbols):
+        only_lex = sorted(set(lm_symbols) - set(arpa_symbols))
+        only_lm = sorted(set(arpa_symbols) - set(lm_symbols))
         raise ValueError(
             f"lexicon and LM disagree on the label inventory: "
-            f"{len(symbols)} lexicon labels vs {len(arpa_symbols)} LM symbols; "
+            f"{len(lm_symbols)} lexicon labels vs {len(arpa_symbols)} LM symbols; "
             f"only in lexicon: {only_lex}; only in LM: {only_lm}")
     with _plain_arpa(spec.arpa_path) as arpa:
-        lm = bf.load_arpa(arpa, symbols)
+        lm = bf.load_arpa(arpa, lm_symbols)
     exit_offset = None if spec.exit_offset is None else np.array(spec.exit_offset)
+    if sil is not None and exit_offset is not None:
+        exit_offset = exit_offset[columns]  # the phonemes' entries, in lm_symbols order
     topology = None
     if spec.duration_model is not None:
         # The op's SPEC.md 16.4: the LM compiled from the zero topology, so
@@ -471,7 +529,7 @@ def build_graph(spec: GraphSpec, device: str = "cuda"):
         else:
             loops = dict(loop_table=np.array(spec.loop_table, dtype=np.float64))
         topo = build_topology(
-            symbols,
+            lm_symbols,
             **loops,
             transition_scale=spec.transition_scale,
             num_states=spec.num_states,
@@ -479,15 +537,38 @@ def build_graph(spec: GraphSpec, device: str = "cuda"):
             zero_topology=spec.zero_topology,
             exit_offset=exit_offset,
         )
-    compiled = compile_graph(lm, topo, lm_scale=spec.lm_scale, check=False)
+    silence_topology = None
+    if sil is not None:
+        from backoff_fb_ref import SilenceTopology
+
+        topo = dataclasses.replace(topo, emis=columns[topo.emis].astype(topo.emis.dtype))
+        if not 0.0 < sil.loop_probability < 1.0:
+            raise ValueError(f"silence loop probability must be in (0, 1), got "
+                             f"{sil.loop_probability}")
+        ts = spec.transition_scale
+        R = int(sil.num_states)
+        stay = ts * math.log(sil.loop_probability)
+        leave = ts * math.log1p(-sil.loop_probability)
+        silence_topology = SilenceTopology(
+            R=R,
+            tau_loop=np.full(R, stay),
+            tau_fwd=np.concatenate([np.full(R - 1, leave), [-math.inf]]),
+            tau_exit=leave + sil.exit_offset,
+            tau_in=float(sil.entry_offset),
+            tau_start=float(sil.start_offset),
+            emis=symbols.index(sil.symbol),
+        )
+    compiled = compile_graph(lm, topo, lm_scale=spec.lm_scale, check=False,
+                             **({} if silence_topology is None else {"silence": silence_topology}))
     if not spec.apply_sentence_end:
         # compile_graph sets phi(g) = tau_exit[last g] + ln P(</s> | g); drop
         # the LM term so a path may end anywhere, as RASR's search does.
         # dataclasses.replace rather than mutation: the compiled object is
         # shared with whatever else holds it.
-        compiled = dataclasses.replace(
-            compiled,
-            chain_final=topo.tau_exit[compiled.chain_last].astype(np.float64))
+        replace = dict(chain_final=topo.tau_exit[compiled.chain_last].astype(np.float64))
+        if silence_topology is not None:
+            replace["sil_final"] = np.zeros(compiled.NC, dtype=np.float64)
+        compiled = dataclasses.replace(compiled, **replace)
     # Without a duration model, the call every run before made (the op before
     # its section 16 takes no topology keyword).
     graph = (bf.BackoffHmmGraph.from_compiled(compiled, device=device) if topology is None
