@@ -38,6 +38,7 @@ reader notices, and which silently double-counts the replayed steps in the summa
 ``_split_at_resumes`` / ``_canonical``.
 """
 
+from typing import ClassVar
 import json
 import math
 
@@ -80,6 +81,10 @@ class TrainMetricsPlot(Job):
     and the F12 normalisation, both 2026-08-05). Runs from either side of that window need nothing.
     """
 
+    # code_version 2 (2026-12-18): the loss panel and the shared step axis are log-log, so every
+    # plot redraws; version 1 (linear) is the unhashed default that keeps old hashes valid.
+    __sis_hash_exclude__: ClassVar[dict] = {"code_version": 1}
+
     def __init__(
         self,
         *,
@@ -87,7 +92,9 @@ class TrainMetricsPlot(Job):
         origin: dict | None = None,
         module_numel: dict | None = None,
         title: str = "training curves",
+        code_version: int = 2,
     ):
+        self.code_version = code_version
         self.metrics = metrics
         self.origin = origin or {}
         self.module_numel = module_numel or {}
@@ -340,6 +347,12 @@ class TrainMetricsPlot(Job):
 
     # ------------------------------------------------------------------------------------ panels
     def _panel_loss_probe(self, ax, series, cmap):
+        """Loss (left axis, log-log) and the knowledge probe (right axis); resumes and probe failures marked.
+
+        Sets the shared x axis to log, so every panel below is drawn over log-step too.
+        """
+        from matplotlib.ticker import FormatStrFormatter
+
         ax_acc = ax.twinx()
         for i, (label, s) in enumerate(series.items()):
             colour = cmap(i % 10)
@@ -370,7 +383,14 @@ class TrainMetricsPlot(Job):
                 ax_acc.axvline(e["step"], color=colour, lw=1.4, alpha=0.6, linestyle=":")
             for r in s["resumes"]:
                 ax.axvline(r["resumed_from_step"], color=colour, lw=0.9, alpha=0.45, linestyle="-.")
-        ax.set_ylabel("training loss")
+        # Loss curves are read in log-log: a power-law decay is a line there, so a plateau or a
+        # kink stands out (a standing rule). The x axis is shared, so every panel is log-step.
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        # A loss spans less than a decade: plain numbers, not 2.4x10^0.
+        ax.yaxis.set_major_formatter(FormatStrFormatter("%.2g"))
+        ax.yaxis.set_minor_formatter(FormatStrFormatter("%.2g"))
+        ax.set_ylabel("training loss (log)")
         ax_acc.set_ylabel("knowledge probe (%)")
         ax_acc.set_ylim(bottom=0)
         h1, l1 = ax.get_legend_handles_labels()
@@ -443,6 +463,7 @@ class TrainMetricsPlot(Job):
             ax.set_yticks([])
 
     def run(self):
+        """Draw one panel per series some arm can fill (log-step x axis) and write the per-arm stats."""
         import matplotlib
 
         matplotlib.use("Agg")  # headless login node: no display, must be set before pyplot
@@ -484,10 +505,10 @@ class TrainMetricsPlot(Job):
             draw(ax, series, cmap)
             ax.grid(alpha=0.25)
             ax.set_title(name, fontsize=9, loc="left")
-        axes[-1].set_xlabel("training step")
+        axes[-1].set_xlabel("training step (log)")
 
         n_resumes = sum(len(s["resumes"]) for s in series.values())
-        subtitle = "top: solid = loss (left), dashed = knowledge probe (right)"
+        subtitle = "top: solid = loss (left, log-log), dashed = knowledge probe (right)"
         if n_resumes:
             subtitle += f"; {n_resumes} resume(s) marked -.- , replayed steps faded"
         if has_modules:
