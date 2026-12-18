@@ -2587,6 +2587,15 @@
    ]
   }
  ],
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/test_module_edge_cases.py": {
+  "env": "module",
+  "mutants": [
+   "inverse_ratio",
+   "reset_vector",
+   "sin_zero_div",
+   "partial_reset"
+  ]
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/test_ring_kv_wrap.py": {
   "env": "module",
   "gpu": true,
