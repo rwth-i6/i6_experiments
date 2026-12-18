@@ -420,6 +420,7 @@ def check_per_row_pinned() -> None:
         sp.set_voice_codes(gen, VOICE)
         engine.step_system_prompts_per_row(gen, None, roles, 2)
         frames = gen.system_prompt_frames
+        assert len(frames) == 2, f"one pinned prompt length per lane expected: {frames}"
         assert frames[0] - frames[1] == len(roles[0]) - len(roles[1]) > 0, frames
         lanes = steps(gen, user)
         for b, role in enumerate(roles):

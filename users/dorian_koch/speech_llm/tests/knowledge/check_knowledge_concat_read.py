@@ -24,6 +24,7 @@ moshi_family venv, CPU, ~30 s (setup root or a worktree view)::
         [--mutant M]'
 """
 
+import __future__
 import argparse
 import ast
 import inspect
@@ -186,7 +187,9 @@ def main() -> int:
         assert src.count(old) == 1, old
         src = src.replace(old, new)
         ns = dict(kc.__dict__)
-        exec(compile(src, "<mutant>", "exec"), ns)
+        exec(
+            compile(src, "<mutant>", "exec", flags=__future__.annotations.compiler_flag), ns
+        )  # TYPE_CHECKING-only names stay lazy
         kc.knowledge_concat_stream = ns["knowledge_concat_stream"]
 
     calls = {

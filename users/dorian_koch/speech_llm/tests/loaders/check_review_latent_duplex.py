@@ -35,6 +35,7 @@ moshi_family venv, CPU, ~1 min::
         recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_review_latent_duplex.py [--mutant M]'
 """
 
+import __future__
 import argparse
 import contextlib
 import copy
@@ -93,7 +94,9 @@ def mutate(owner, name: str, *pairs: str) -> None:
         src = src.replace(old, new)
     mod = sys.modules[fn.__module__]
     ns = mod.__dict__ if owner is mod else dict(mod.__dict__)
-    exec(compile(src, f"<mutant {name}>", "exec"), ns)
+    exec(
+        compile(src, f"<mutant {name}>", "exec", flags=__future__.annotations.compiler_flag), ns
+    )  # TYPE_CHECKING-only names stay lazy
     setattr(owner, name, ns[name])
 
 
