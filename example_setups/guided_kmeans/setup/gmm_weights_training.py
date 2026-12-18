@@ -209,7 +209,8 @@ def free_seg_dataset(keep_silence=False):
 
 
 def states_recog_config(num_states, loop_prob, tied=True, forbid_blank=True,
-                        blank_scores=None, lm_path=None):
+                        blank_scores=None, lm_path=None, tree_search=False,
+                        num_silence_states=1, sentence_end=False):
     """The free-segmentation decode with a training topology: ``num_states``
     left-to-right states per phoneme, each looping with ``loop_prob`` at
     ``TRANSITION_SCALE``, so the decode charges the minimum duration and the
@@ -225,9 +226,20 @@ def states_recog_config(num_states, loop_prob, tied=True, forbid_blank=True,
         ``forbid_blank=False``.
     :param lm_path: an ARPA LM in place of ``phonetic_lm_dict[LM_ORDER]`` (e.g. the
         re-silenced ``config/lm/vad_silence``); None keeps every hash.
+    :param tree_search: the tree search with the HMM search tree (``hmm_tree``) instead of
+        the linear search: the same topology, each phoneme a word of the tree; it always
+        applies the LM sentence-end score. Tied states only.
+    :param num_silence_states: left-to-right states of ``<SIL>`` (the blank); 1 keeps
+        every hash.
+    :param sentence_end: the linear search adds the LM sentence-end score, as the tree
+        search does; False keeps every hash.
     """
     if blank_scores is not None and forbid_blank:
         raise ValueError("blank_scores score <SIL>, which forbid_blank switches off")
+    if tree_search and not tied:
+        raise ValueError("the tree search has tied states only")
+    if tree_search and sentence_end:
+        raise ValueError("the tree search always applies the sentence-end score")
     return create_recog_rasr_config(
         lm_scale=MATCHED_DECODE_LM,
         emission_scale=1.0,
@@ -242,6 +254,9 @@ def states_recog_config(num_states, loop_prob, tied=True, forbid_blank=True,
         tie_hmm_states=tied,
         transition_score_overrides=blank_scores,
         lm_path=lm_path,
+        **({} if num_silence_states == 1 else {"num_silence_hmm_states": num_silence_states}),
+        **({} if not tree_search else {"use_tree_search": True, "hmm_tree": True}),
+        **({} if not sentence_end else {"apply_sentence_end_score": True}),
     )
 
 
@@ -256,7 +271,7 @@ STATES_DECODE_AM = 1.0
 
 def states_decode(name, centroids, model_dir, dataset, num_states, loop_prob, tied=True,
                   forbid_blank=True, am_scale=STATES_DECODE_AM, blank_scores=None,
-                  lm_path=None):
+                  lm_path=None, tree_search=False, num_silence_states=1, sentence_end=False):
     """``model_dir`` decoded on ``dataset`` (``free_seg_dataset()``) with
     :func:`states_recog_config`. ``name`` is the run and epoch; the topology is
     appended."""
@@ -264,14 +279,18 @@ def states_decode(name, centroids, model_dir, dataset, num_states, loop_prob, ti
         centroids=centroids,
         model_dir=model_dir,
         recog_rasr_config=states_recog_config(num_states, loop_prob, tied, forbid_blank,
-                                              blank_scores, lm_path),
+                                              blank_scores, lm_path, tree_search,
+                                              num_silence_states, sentence_end),
         distance_scale=am_scale,
         num_workers=DECODE_WORKERS,
     )
     decode_name = (f"{name}_states-{num_states}{'' if tied else '-untied'}"
                    f"_loop-{round(loop_prob, 4)}_ts-{TRANSITION_SCALE}_am-{am_scale}"
                    + ("" if forbid_blank else "_sil")
-                   + ("" if blank_scores is None else "-simulated"))
+                   + ("" if blank_scores is None else "-simulated")
+                   + ("" if num_silence_states == 1 else f"_sil-states-{num_silence_states}")
+                   + ("" if not tree_search else "_tree")
+                   + ("" if not sentence_end else "_sentence-end"))
     return decode_and_score(
         decode_name, "cv", dc, dataset,
         rasr_path=tools.RASR_PATH_HMM_STATES, device="cpu",

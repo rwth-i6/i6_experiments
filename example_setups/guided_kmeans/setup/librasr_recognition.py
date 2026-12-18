@@ -384,8 +384,13 @@ def create_recog_rasr_config(
     transition_scores=None,
     phoneme_topology=None,
     silence_topology=None,
+    hmm_tree=False,
 ):
-    """:param phoneme_topology: general left-to-right topology of every phoneme
+    """:param hmm_tree: tree search with the HMM search tree (``num_hmm_states`` tied states per
+        phoneme, ``num_silence_hmm_states`` for silence, silence only between words) instead of
+        the CTC tree; needs ``tools.RASR_PATH_HMM_STATES`` (build of 2026-12-18). False keeps
+        every existing config and hash.
+    :param phoneme_topology: general left-to-right topology of every phoneme
         (``recog_rasr_config.HmmTopology``, costs already scaled), linear search with silence as
         the blank only; needs ``tools.RASR_PATH_TOPOLOGY``. The label scorer then only scores
         emissions (no transition scorer), the topology carries all transition costs.
@@ -403,16 +408,20 @@ def create_recog_rasr_config(
         its LM token ``<SIL>`` and (with ``num_hmm_states``) all states, as the ``backoff_fb``
         op models it. ``silence_loop_probability`` then has no effect. In the linear search it
         needs ``tools.RASR_PATH_HMM_STATES``, which runs without a blank."""
-    if apply_sentence_end_score and not use_forward_backward_search:
-        raise ValueError("apply_sentence_end_score is a forward-backward search option")
-    if (num_hmm_states != 1 or not tie_hmm_states) and use_tree_search:
-        raise ValueError("num_hmm_states/tie_hmm_states are not implemented in the tree search")
+    if apply_sentence_end_score and use_tree_search:
+        raise ValueError("the tree search always applies the sentence-end score")
+    if hmm_tree and not use_tree_search:
+        raise ValueError("hmm_tree is a tree search option")
+    if not tie_hmm_states and use_tree_search:
+        raise ValueError("tie_hmm_states=False is not implemented in the tree search")
+    if num_hmm_states != 1 and use_tree_search and not hmm_tree:
+        raise ValueError("num_hmm_states in the tree search needs hmm_tree")
     if silence_as_label and use_tree_search:
         raise ValueError("silence_as_label is not implemented in the tree search")
     # num_silence_hmm_states: states of silence as the blank label, linear search only so
     # far (RASR_PATH_HMM_STATES built 2026-11-17); with silence as a label it would be
     # ignored, silence then having num_hmm_states like every phoneme.
-    if num_silence_hmm_states != 1 and (use_tree_search or use_forward_backward_search
+    if num_silence_hmm_states != 1 and ((use_tree_search and not hmm_tree) or use_forward_backward_search
                                         or silence_as_label):
         raise ValueError("num_silence_hmm_states is implemented for the linear search with "
                          "silence as blank only")
@@ -487,6 +496,8 @@ def create_recog_rasr_config(
             sentence_end_fallback=False,
             log_stepwise_statistics=False,
             rasr_binary_path=rasr_binary_path,
+            **({} if not hmm_tree else {"num_hmm_states": num_hmm_states,
+                                        "num_silence_hmm_states": num_silence_hmm_states}),
         )
     elif use_forward_backward_search:
         recog_config = get_forward_backward_recog_config(
@@ -545,6 +556,7 @@ def create_recog_rasr_config(
             num_silence_hmm_states=num_silence_hmm_states,
             **({} if not use_topology else {"phoneme_topology": phoneme_topology,
                                             "silence_topology": silence_topology}),
+            **({} if not apply_sentence_end_score else {"apply_sentence_end_score": True}),
         )
     return recog_config
 
