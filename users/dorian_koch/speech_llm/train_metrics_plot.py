@@ -38,7 +38,7 @@ reader notices, and which silently double-counts the replayed steps in the summa
 ``_split_at_resumes`` / ``_canonical``.
 """
 
-from typing import ClassVar
+from typing import Any, ClassVar
 import json
 import math
 
@@ -64,6 +64,32 @@ MODULE_STYLE = {
 }
 
 
+def _smooth(steps: list, vals: list) -> list:
+    """Mean over steps within a factor 1.1 either side: a constant width on the log-step axis.
+
+    A fixed-count window would smear the first thousand steps across most of a log axis.
+    """
+    import bisect
+
+    # Prefix sums over finite values only: one NaN/inf would otherwise poison every later window.
+    pre, cnt = [0.0], [0]
+    for v in vals:
+        ok = math.isfinite(v)
+        pre.append(pre[-1] + (v if ok else 0.0))
+        cnt.append(cnt[-1] + ok)
+    out = []
+    for st in steps:
+        lo = bisect.bisect_left(steps, st / 1.1)
+        hi = bisect.bisect_right(steps, st * 1.1)
+        n = cnt[hi] - cnt[lo]
+        out.append((pre[hi] - pre[lo]) / n if n else float("nan"))
+    return out
+
+
+#: Above this share of clipped steps the LR panel's clip shading would cover everything: say it in words instead.
+CLIP_SHADE_MAX = 0.5
+
+
 class TrainMetricsPlot(Job):
     """Overlay training loss, the in-loop knowledge probe, and the schedule/per-module metrics.
 
@@ -81,8 +107,9 @@ class TrainMetricsPlot(Job):
     and the F12 normalisation, both 2026-08-05). Runs from either side of that window need nothing.
     """
 
-    # code_version 2 (2026-12-18): the loss panel and the shared step axis are log-log, so every
-    # plot redraws; version 1 (linear) is the unhashed default that keeps old hashes valid.
+    # code_version 2 (2026-12-18): the loss panel and the shared step axis are log-log. 3: noisy series
+    # drawn faint with a log-step moving average on top; no clip shading when most steps clip. Version 1
+    # (linear) is the unhashed default that keeps old hashes valid.
     __sis_hash_exclude__: ClassVar[dict] = {"code_version": 1}
 
     def __init__(
@@ -92,7 +119,7 @@ class TrainMetricsPlot(Job):
         origin: dict | None = None,
         module_numel: dict | None = None,
         title: str = "training curves",
-        code_version: int = 2,
+        code_version: int = 3,
     ):
         self.code_version = code_version
         self.metrics = metrics
@@ -126,7 +153,7 @@ class TrainMetricsPlot(Job):
 
     @staticmethod
     def _canonical(steps: list, vals: list) -> tuple:
-        """Collapse a replayed series to one value per step, LAST occurrence winning.
+        """Collapse a replayed series to one value per step, LAST occurrence winning; input in file order.
 
         After a resume the same step is logged twice: once by the attempt that died, once by the
         attempt that actually carried the run forward. The later append is the surviving history --
@@ -134,9 +161,14 @@ class TrainMetricsPlot(Job):
         the curve and the summary stats. Taking the first (or averaging) would report numbers from
         a discarded branch of training.
         """
-        by_step = dict(zip(steps, vals))
-        ordered = sorted(by_step)
-        return ordered, [by_step[s] for s in ordered]
+        kept: list = []
+        for s, v in zip(steps, vals):
+            # A step at or below the last kept one is a resume: everything the dead attempt logged
+            # from this step on was rolled back, even steps the replay has not reached yet.
+            while kept and kept[-1][0] >= s:
+                kept.pop()
+            kept.append((s, v))
+        return [s for s, _ in kept], [v for _, v in kept]
 
     @classmethod
     def _per_weight_modules(cls, raw_rows: list, rms_rows: list, numel: dict | None) -> tuple:
@@ -247,7 +279,7 @@ class TrainMetricsPlot(Job):
         loss_steps, loss_vals = [], []
         acc_steps, acc_vals, qual_vals = [], [], []
         lr_steps, lr_vals = [], []
-        gn_steps, gn_vals, clipped_steps = [], [], []
+        gn_steps, gn_vals, gn_clipped = [], [], []
         grad_clip = None
         raw_mod, rms_mod, rel_delta = [], [], []
         file_numel = None
@@ -276,8 +308,7 @@ class TrainMetricsPlot(Job):
                 if row.get("grad_norm") is not None:
                     gn_steps.append(step)
                     gn_vals.append(float(row["grad_norm"]))
-                    if row.get("grad_clipped"):
-                        clipped_steps.append(step)
+                    gn_clipped.append(bool(row.get("grad_clipped")))
                 if row.get("grad_clip") is not None:
                     grad_clip = float(row["grad_clip"])
                 if row.get("module_numel"):
@@ -311,6 +342,8 @@ class TrainMetricsPlot(Job):
         c_acc_steps, c_acc = cls._canonical(acc_steps, acc_vals)
         c_lr_steps, c_lr = cls._canonical(lr_steps, lr_vals)
         c_gn_steps, c_gn = cls._canonical(gn_steps, gn_vals)
+        # Clipping flags follow the surviving history too: a replayed step's own flag wins.
+        _, c_clipped = cls._canonical(gn_steps, gn_clipped)
 
         numel = file_numel or numel_override
         grad_modules, grad_note = cls._per_weight_modules(raw_mod, rms_mod, numel)
@@ -330,7 +363,7 @@ class TrainMetricsPlot(Job):
             "grad_norm_steps": c_gn_steps,
             "grad_norm": c_gn,
             "grad_clip": grad_clip,
-            "clipped_steps": sorted(set(clipped_steps)),
+            "clipped_steps": [st for st, c in zip(c_gn_steps, c_clipped) if c],
             "grad_modules": grad_modules,
             "grad_modules_note": grad_note,
             "delta_modules": delta_modules,
@@ -363,7 +396,14 @@ class TrainMetricsPlot(Job):
             for seg_steps, seg_vals in s["loss_segments"][:-1]:
                 ax.plot(seg_steps, seg_vals, color=colour, lw=0.8, alpha=0.22)
             if s["loss_steps"]:
-                ax.plot(s["loss_steps"], s["loss"], color=colour, lw=1.2, alpha=0.75, label=f"{tag} loss")
+                ax.plot(s["loss_steps"], s["loss"], color=colour, lw=0.5, alpha=0.2)
+                ax.plot(
+                    s["loss_steps"],
+                    _smooth(s["loss_steps"], s["loss"]),
+                    color=colour,
+                    lw=1.6,
+                    label=f"{tag} loss (moving avg)",
+                )
             for seg_steps, seg_vals in s["probe_segments"][:-1]:
                 ax_acc.plot(seg_steps, seg_vals, color=colour, lw=1.0, alpha=0.22, linestyle=":")
             if s["probe_steps"]:
@@ -405,8 +445,19 @@ class TrainMetricsPlot(Job):
                 ax.plot(s["lr_steps"], s["lr"], color=colour, lw=1.4, label=label)
             # Where clipping was active the update direction is kept but the magnitude renormalised.
             # Shading it against the LR answers "did the schedule change here, or the gradient?".
-            for st in s["clipped_steps"]:
-                ax.axvline(st, color=colour, lw=0.6, alpha=0.10)
+            share = len(s["clipped_steps"]) / max(1, len(s["grad_norm_steps"]))
+            if share <= CLIP_SHADE_MAX:
+                for st in s["clipped_steps"]:
+                    ax.axvline(st, color=colour, lw=0.6, alpha=0.10)
+            else:
+                ax.text(
+                    0.01,
+                    0.05 + 0.08 * i,
+                    f"{label}: gradient clipped on {share:.0%} of steps (no shading)",
+                    color=colour,
+                    fontsize=7,
+                    transform=ax.transAxes,
+                )
         ax.set_yscale("log")
         ax.set_ylabel("learning rate")
         ax.legend(fontsize=7, loc="lower right", framealpha=0.9)
@@ -415,7 +466,14 @@ class TrainMetricsPlot(Job):
         for i, (label, s) in enumerate(series.items()):
             colour = cmap(i % 10)
             if s["grad_norm_steps"]:
-                ax.plot(s["grad_norm_steps"], s["grad_norm"], color=colour, lw=1.0, alpha=0.8, label=label)
+                ax.plot(s["grad_norm_steps"], s["grad_norm"], color=colour, lw=0.5, alpha=0.2)
+                ax.plot(
+                    s["grad_norm_steps"],
+                    _smooth(s["grad_norm_steps"], s["grad_norm"]),
+                    color=colour,
+                    lw=1.4,
+                    label=label,
+                )
             if s["grad_clip"]:
                 ax.axhline(s["grad_clip"], color=colour, lw=0.9, alpha=0.5, linestyle="--")
         ax.set_yscale("log")
@@ -428,17 +486,21 @@ class TrainMetricsPlot(Job):
             title_fontsize=7,
         )
 
-    def _panel_modules(self, ax, series, cmap, key, note_key, ylabel):
+    def _panel_modules(
+        self, ax: Any, series: dict, cmap: Any, key: str, note_key: str, ylabel: str, smooth: bool = False
+    ) -> None:
         drew = False
         for i, (label, s) in enumerate(series.items()):
             colour = cmap(i % 10)
             for bucket, (steps, vals) in s[key].items():
                 drew = True
+                if smooth:
+                    ax.plot(steps, vals, color=colour, lw=0.4, alpha=0.12, linestyle=MODULE_STYLE.get(bucket, "-"))
                 ax.plot(
                     steps,
-                    vals,
+                    _smooth(steps, vals) if smooth else vals,
                     color=colour,
-                    lw=1.3,
+                    lw=1.4,
                     linestyle=MODULE_STYLE.get(bucket, "-"),
                     label=f"{label} · {bucket}" if len(series) > 1 else bucket,
                 )
@@ -486,7 +548,7 @@ class TrainMetricsPlot(Job):
                 (
                     "per-module gradient, PER WEIGHT",
                     lambda ax, se, cm: self._panel_modules(
-                        ax, se, cm, "grad_modules", "grad_modules_note", "grad RMS / weight"
+                        ax, se, cm, "grad_modules", "grad_modules_note", "grad RMS / weight", smooth=True
                     ),
                 )
             )

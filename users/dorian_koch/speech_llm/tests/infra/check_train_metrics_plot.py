@@ -329,6 +329,41 @@ def check_rebased_weight_delta_is_not_drawn_as_one_line():
     print("PASS  a single-origin run is untouched (the filter is not always-on)")
 
 
+def check_smoothing_skips_non_finite():
+    """One NaN/inf in a series must not blank every later moving-average window (review, 2026-12-18)."""
+    from i6_experiments.users.dorian_koch.speech_llm.train_metrics_plot import _smooth
+
+    for bad in (float("nan"), float("inf")):
+        out = _smooth([1, 100, 10000], [2.0, bad, 1.0])
+        assert out[0] == 2.0 and out[2] == 1.0, (bad, out)
+        assert math.isnan(out[1]), (bad, out)
+    print("PASS  smoothing masks non-finite values per window")
+
+
+def check_clipping_follows_the_replay():
+    """Steps clipped in a dead attempt and replayed unclipped count as unclipped."""
+    path = _write([_rich(10, 1.0, clipped=True), _rich(20, 0.9, clipped=True),
+                   _rich(10, 1.0, clipped=False), _rich(20, 0.9, clipped=False)])  # fmt: skip
+    try:
+        s = TrainMetricsPlot._parse(path)
+    finally:
+        os.unlink(path)
+    assert s["clipped_steps"] == [], s["clipped_steps"]
+    print("PASS  clipped steps come from the surviving attempt")
+
+
+def check_unreached_dead_tail_is_dropped():
+    """A dead attempt logged 10,20,30; the replay only reached 20: step 30 is rolled back, not final."""
+    path = _write([_loss(10, 1.0), _loss(20, 0.9), _loss(30, 0.1), _loss(10, 1.0), _loss(20, 0.8)])
+    try:
+        s = TrainMetricsPlot._parse(path)
+    finally:
+        os.unlink(path)
+    assert s["loss_steps"] == [10, 20], s["loss_steps"]
+    assert abs(s["loss"][-1] - 0.8) < 1e-9, s["loss"]
+    print("PASS  a replay that has not caught up drops the dead attempt's later steps")
+
+
 if __name__ == "__main__":
     check_clean_run()
     check_resumed_run()
@@ -341,4 +376,7 @@ if __name__ == "__main__":
     check_new_series_survive_a_resume()
     check_clipped_and_probe_seconds_reach_stats()
     check_rebased_weight_delta_is_not_drawn_as_one_line()
+    check_smoothing_skips_non_finite()
+    check_clipping_follows_the_replay()
+    check_unreached_dead_tail_is_dropped()
     print("ALL PASS")
