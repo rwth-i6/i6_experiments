@@ -328,9 +328,13 @@ def get_cheating_lm_config() -> RasrConfig:
 
 #: The transition scores the linear search reads (NgramLinearSearch::inferTransitionType;
 #: a phoneme's inner state steps are label-to-label too), as RasrConfig attributes.
+#: ``blank_to_blank_score`` (added 2026-12-18): RASR's transition scorer defaults every score it
+#: is not given to 0, and the HMM tree (``hmm_tree``) scores the step between two silence states
+#: as blank-to-blank - free unless set. The linear search does not read it.
 TRANSITION_SCORE_KEYS = (
     "label_to_label_score", "label_loop_score", "label_to_blank_score",
     "blank_to_label_score", "blank_loop_score", "initial_label_score", "initial_blank_score",
+    "blank_to_blank_score",
 )
 
 def topology_transition_scores(speech_bonus, transition_scale, silence_loop_probability,

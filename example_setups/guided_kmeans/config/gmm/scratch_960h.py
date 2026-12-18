@@ -52,11 +52,19 @@ are to be read against.
 no lexicon on the reference side and so scores every utterance (the phoneme references
 leave out the 4-6% with an out-of-lexicon word). The tree search with the LibriSpeech
 word lexicon on this setup's phoneme inventory (``create_word_lexicon``) and the official
-pruned trigram ``tgsmall`` as word LM; one HMM state, since the tree search has no
-others (the 2-state training topology needs RASR work). Stage ``word_check`` decodes
-~100 dev-clean utterances; ``py`` tunes the LM scale on dev-clean and dev-other for the
-960h model (``WORD_DEV_LM_SCALES``), and once ``WORD_LM_SCALE`` is set decodes every
-model on all four sets with it.
+pruned trigram ``tgsmall`` as word LM. Two topologies:
+
+* one state per phoneme and for silence, mean-duration-matched to the training topology
+  (the tree search had no others until RASR 4dfd4ead); LM scale 0.7 from the dev grid;
+* the training topology itself (added 2026-12-18, RASR's HMM search tree): ``WORD_STATES``
+  tied states per phoneme looping with the training's speech loop, silence - the blank
+  lemma, between words only, no LM cost - with as many states looping ``SILENCE_LOOP``.
+  The step between two silence states is scored blank-to-blank, which RASR leaves free
+  unless set; it gets the training's -ln(1 - q).
+
+Stage ``word_check`` decodes ~100 dev-clean utterances with each; ``py`` tunes the LM
+scale per topology on dev-clean and dev-other for the 960h model, and once it is set
+(``WORD_LM_SCALE``, ``WORD_STATES_LM_SCALE``) decodes every model on all four sets.
 
 What her setup has and this one does not: her commit on ``origin/guided_kmeans``
 that reuses the Gaussian scores of the scoring step in the E-step (the full-covariance
@@ -175,8 +183,16 @@ WORD_SILENCE_LOOP = 1.0 - (1.0 - 0.71) / 2
 #: transfer from the phoneme LM's, so the scale is tuned on dev and the test sets reported at it.
 WORD_DEV_LM_SCALES = (0.5, 0.7, 1.0, 1.4, 2.0)
 #: The scale picked on dev. None until then; set, every model is decoded on all four sets.
-WORD_LM_SCALE = None
+#: 0.7 (2026-12-17): dev-clean 17.5 / dev-other 25.9, against 18.2 / 26.0 at 1.0.
+WORD_LM_SCALE = 0.7
 WORD_BEAM = 1024
+#: The training topology on the word level: states per phoneme and for silence.
+WORD_STATES = train.NUM_STATES
+#: Its LM scales on dev: the per-phoneme transition costs differ from the 1-state topology's
+#: (loops 0.2061 instead of 0.603), so the optimum need not stay at 0.7.
+WORD_STATES_DEV_LM_SCALES = (0.5, 0.7, 1.0)
+#: Picked on dev; None until then.
+WORD_STATES_LM_SCALE = None
 
 
 def word_lm() -> tk.Path:
@@ -185,13 +201,33 @@ def word_lm() -> tk.Path:
     return job.out_file
 
 
-def word_recog_config(lm_scale: float) -> tk.Path:
-    """The 1-state word decode: tree search over the word lexicon, word trigram, AM 1.0,
-    the training's transition scale 0.35."""
+def word_recog_config(lm_scale: float, num_states: int = 1) -> tk.Path:
+    """The word decode: tree search over the word lexicon, word trigram, AM 1.0, the training's
+    transition scale 0.35. ``num_states`` 1: the mean-matched one-state topology; above 1: the
+    HMM tree with the training topology (module docstring)."""
+    if num_states != 1:
+        speech_loop = train.loop_for_lambda(train.bonus_lambda(BONUS_FRACTION), train.TRANSITION_SCALE)
+        return create_recog_rasr_config(
+            lm_scale=lm_scale,
+            emission_scale=1.0,
+            transition_scale=train.TRANSITION_SCALE,
+            loop_probability=speech_loop,
+            silence_loop_probability=SILENCE_LOOP,
+            use_tree_search=True,
+            hmm_tree=True,
+            num_hmm_states=num_states,
+            num_silence_hmm_states=num_states,
+            # silence state j -> j + 1; raw score, before the transition scale
+            transition_score_overrides={"blank_to_blank_score": -math.log(1.0 - SILENCE_LOOP)},
+            lexicon_path=create_word_lexicon(),
+            lm_path=word_lm(),
+            use_eow_phonemes=False,
+            max_beam_size=WORD_BEAM,
+        )
     return create_recog_rasr_config(
         lm_scale=lm_scale,
         emission_scale=1.0,
-        transition_scale=bonus.TRANSITION_SCALE,
+        transition_scale=train.TRANSITION_SCALE,
         loop_probability=WORD_SPEECH_LOOP,
         silence_loop_probability=WORD_SILENCE_LOOP,
         use_tree_search=True,
@@ -458,14 +494,19 @@ def run(word_stage: str = "dev"):
     final_name = f"{pruned_name}_upd-{final_update}"
     final_model = pruned_jobs[final_update].out_model
 
-    def word_decode(model_name, model_dir, key, dataset, lm_scale):
+    def word_decode(model_name, model_dir, key, dataset, lm_scale, num_states=1):
+        if num_states == 1:
+            topology, rasr_path, out = "tree-1state", tools.RASR_PATH, f"lm-{lm_scale:g}"
+        else:
+            topology = f"hmmtree-{num_states}state-train-topology"
+            rasr_path, out = tools.RASR_PATH_HMM_STATES, f"states-{num_states}_lm-{lm_scale:g}"
         res = decode_and_score(
-            f"{model_name}_words_tree-1state_tgsmall-lm-{lm_scale:g}_{key}", key,
+            f"{model_name}_words_{topology}_tgsmall-lm-{lm_scale:g}_{key}", key,
             DecodeConfig(centroids=uniform, model_dir=model_dir,
-                         recog_rasr_config=word_recog_config(lm_scale), distance_scale=1.0,
-                         num_workers=bonus.DECODE_WORKERS),
-            dataset, rasr_path=tools.RASR_PATH, device="cpu", corpus_key=key, reference="words")
-        tk.register_output(f"guided_kmeans/{exp_dir}/wer/{model_name}_lm-{lm_scale:g}_{key}_wer", res.per)
+                         recog_rasr_config=word_recog_config(lm_scale, num_states), distance_scale=1.0,
+                         num_workers=train.DECODE_WORKERS),
+            dataset, rasr_path=rasr_path, device="cpu", corpus_key=key, reference="words")
+        tk.register_output(f"guided_kmeans/{exp_dir}/wer/{model_name}_{out}_{key}_wer", res.per)
         return res
 
     if word_stage == "check":
@@ -475,32 +516,43 @@ def run(word_stage: str = "dev"):
         check_set = DatasetConfig(audio_hdf_path=eval_jobs["dev-clean"].out_shards[0],
                                   sampling_method=SegmentFile(check_segments), precomputed=True)
         word_decode(final_name, final_model, "dev-clean", check_set, 1.0)
+        word_decode(final_name, final_model, "dev-clean", check_set, 1.0, num_states=WORD_STATES)
         return
 
     word_report = TextTableReport(
-        columns=[param("run", header=("Run",)), param("lm_scale", header=("Word LM", "scale"))]
+        columns=[param("run", header=("Run",)), param("topology", header=("Topology",)),
+                 param("lm_scale", header=("Word LM", "scale"))]
                 + [Column(f"{key}_wer", (key, "WER [\\%]"), _Value(f"{key}_wer"), fmt="{:.1f}")
                    for key in EVAL_SETS],
-        sort_by=["run", "lm_scale"],
+        sort_by=["topology", "run", "lm_scale"],
         drop_empty_rows=True,
         title=("Word-level decode: tree search with the LibriSpeech word lexicon and the pruned "
-               "trigram (tgsmall), one state per phoneme (speech loop "
-               f"{WORD_SPEECH_LOOP:.3f}, silence loop {WORD_SILENCE_LOOP:.3f}, ts "
-               f"{bonus.TRANSITION_SCALE}), AM 1.0. WER on whole sets, OOV words included. "
-               "LM scale tuned on dev with the 960h model."),
+               "trigram (tgsmall), AM 1.0, ts "
+               f"{train.TRANSITION_SCALE}. 1 state: one state per phoneme and silence with the "
+               f"training's mean durations (loops {WORD_SPEECH_LOOP:.3f} / {WORD_SILENCE_LOOP:.3f}); "
+               f"{WORD_STATES} states: the training topology on RASR's HMM tree (loops "
+               f"{speech_loop:.4f} / {SILENCE_LOOP:g}), silence between words only. WER on whole "
+               "sets, OOV words included. LM scale tuned per topology on dev with the 960h model."),
     )
-    for lm_scale in WORD_DEV_LM_SCALES:
-        values = {f"{key}_wer": word_decode(final_name, final_model, key, eval_sets[key], lm_scale).per
-                  for key in ("dev-clean", "dev-other")}
-        word_report.add_row(params={"run": "960h, dev tuning", "lm_scale": lm_scale}, values=values)
-    if WORD_LM_SCALE is not None:
-        models = [("960h", final_name, final_model)] + [
-            (label, "ref_" + label.split(",")[0].replace(" ", "-").replace("(", "").replace(")", ""), model_dir)
-            for label, model_dir in REFERENCES]
-        for label, model_name, model_dir in models:
-            values = {f"{key}_wer": word_decode(model_name, model_dir, key, eval_sets[key], WORD_LM_SCALE).per
-                      for key in EVAL_SETS}
-            word_report.add_row(params={"run": label, "lm_scale": WORD_LM_SCALE}, values=values)
+    models = [("960h", final_name, final_model)] + [
+        (label, "ref_" + label.split(",")[0].replace(" ", "-").replace("(", "").replace(")", ""), model_dir)
+        for label, model_dir in REFERENCES]
+    for num_states, dev_scales, final_scale in ((1, WORD_DEV_LM_SCALES, WORD_LM_SCALE),
+                                                (WORD_STATES, WORD_STATES_DEV_LM_SCALES, WORD_STATES_LM_SCALE)):
+        topology = f"{num_states} state{'s' if num_states > 1 else ''}"
+        for lm_scale in dev_scales:
+            values = {f"{key}_wer": word_decode(final_name, final_model, key, eval_sets[key], lm_scale,
+                                                num_states).per
+                      for key in ("dev-clean", "dev-other")}
+            word_report.add_row(params={"run": "960h, dev tuning", "topology": topology, "lm_scale": lm_scale},
+                                values=values)
+        if final_scale is not None:
+            for label, model_name, model_dir in models:
+                values = {f"{key}_wer": word_decode(model_name, model_dir, key, eval_sets[key], final_scale,
+                                                    num_states).per
+                          for key in EVAL_SETS}
+                word_report.add_row(params={"run": label, "topology": topology, "lm_scale": final_scale},
+                                    values=values)
     word_report.register(f"guided_kmeans/{exp_dir}/word_report_{version}.txt", required=word_report,
                          update_frequency=60)
 
