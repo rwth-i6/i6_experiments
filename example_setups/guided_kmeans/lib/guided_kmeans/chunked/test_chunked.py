@@ -3980,6 +3980,12 @@ def main() -> int:
     print("duration models")
     _duration_model_checks(fb_root, fb_common, flavor_common, tr_common, plain_flavor, plain_run)
 
+    print("optional silence")
+    _optional_silence_checks(fb_root, fb_common, flavor_common, tr_common)
+
+    print("training optional silence")
+    _silence_training_checks(fb_root, fb_common, flavor_common, tr_common)
+
     print("arpa decompression")
     import gzip as _gzip
     import tempfile as _tempfile
@@ -4644,6 +4650,7 @@ def _stationary_topology_checks(fb_root, fb_common, flavor_common, tr_common, pl
     _check("flavor: topology settings without train_topology are refused",
            _raises(lambda: euclidean_flavor(**flavor_common, backoff_fb=BackoffFBSearch(
                **fb_common, topology_min_frames=10.0)), ValueError))
+    _count_matching_checks(fb_common, flavor_common, symbols)
 
     run3 = chunked_clustering(num_epochs=3, flavor=trained_flavor, **tr_common)
     held3 = chunked_clustering(num_epochs=3, flavor=held_flavor, **tr_common)
@@ -4703,6 +4710,125 @@ def _stationary_topology_checks(fb_root, fb_common, flavor_common, tr_common, pl
            _raises(lambda: chunked_clustering(num_epochs=1, flavor=held_flavor,
                                               initial_topology=tk.Path("/t"), **tr_common),
                    TypeError))
+
+
+def _count_matching_checks(fb_common, flavor_common, symbols):
+    """Count matching of the loop (``TopologyAccumulator(count_target=)``): the
+    update against an exact posterior, its convergence without overshoot, the
+    speech/silence split, and the wiring.
+
+    The exact posterior: one utterance of ``T`` frames, ``S`` states, a global loop
+    ``p``. A path with ``K`` tokens has ``S K`` moves and ``T - S K`` loops, and
+    there are ``C(T - 1, S K - 1)`` of them, so ``q(K) ~ C(T-1, SK-1) A(K) exp(beta K)``
+    with ``beta = S log((1 - p) / p)`` and ``A`` everything else (here an LM-like
+    price ``exp(-c K)``). Its expected counts are what the op would return."""
+    from math import lgamma
+
+    from .flavors import BackoffFBSearch, euclidean_flavor
+    from .topology import StationaryTopology, TopologyAccumulator
+
+    S = 2
+
+    def log_binom(n, k):
+        return lgamma(n + 1) - lgamma(k + 1) - lgamma(n - k + 1)
+
+    def posterior(T, p, price):
+        """``(E[K], Var[K])`` of the exact count posterior."""
+        beta = S * np.log((1 - p) / p)
+        K = np.arange(1, T // S + 1)
+        logw = np.array([log_binom(T - 1, S * k - 1) for k in K]) + (beta - price) * K
+        w = np.exp(logw - logw.max())
+        w /= w.sum()
+        mean = float((w * K).sum())
+        return mean, float((w * (K - mean) ** 2).sum())
+
+    def counts_for(lengths, p, price, sil_frames=0.0, sil_stay=0.0):
+        """``[V, S, 2]`` counts of a batch: speech on symbol 1, silence on 0."""
+        c = np.zeros((len(symbols), S, 2))
+        for T in lengths:
+            mean, _ = posterior(T, p, price)
+            c[1, 0, 1] += S * mean  # moves: S per token
+            c[1, 0, 0] += T - S * mean  # stays
+        c[0, 0, 0] += sil_stay
+        c[0, 0, 1] += sil_frames - sil_stay
+        return c
+
+    lengths = [300, 450, 537, 610, 800]
+    frames = float(sum(lengths))
+    rate = 0.2303  # speech phonemes per frame (unpaired text / audio)
+    for price in (0.0, 1.0):
+        p = 0.5
+        ratios = []
+        for _ in range(40):
+            acc = TopologyAccumulator(tying="global", count_target=rate)
+            acc.observe(counts_for(lengths, p, price))
+            prev = StationaryTopology(np.full((len(symbols), S), p), symbols)
+            info = acc.count_match(prev)
+            ratios.append(info["ratio"])
+            p = info["p"]
+        var_ratio = (sum(posterior(T, p, price)[1] for T in lengths)
+                     / (1.1 * frames * p * (1 - p) / S ** 2))
+        _check(f"count matching (LM price {price:g} nats): converges to the target rate",
+               abs(ratios[-1] - 1.0) < 1e-4, f"ratio {ratios[-1]:.6f}, p {p:.4f}")
+        _check(f"count matching (LM price {price:g} nats): no overshoot (V >= Var_q[K])",
+               all((r - 1.0) * (ratios[0] - 1.0) >= -1e-9 for r in ratios) and var_ratio <= 1.0,
+               f"Var_q / V = {var_ratio:.3f}")
+    # Plain EM on the same posterior settles where E_q[K] = T (1 - p) / S - not on the
+    # text rate when the LM charges a price.
+    p = 0.5
+    for _ in range(200):
+        acc = TopologyAccumulator(tying="global")
+        acc.observe(counts_for(lengths, p, 1.0))
+        prev = StationaryTopology(np.full((len(symbols), S), p), symbols)
+        p = float(acc.finalize(prev).loop_probabilities[1, 0])
+    em_tokens = sum(posterior(T, p, 1.0)[0] for T in lengths)
+    _check("EM on the loop: self-consistent count, away from the text rate under a price",
+           abs(em_tokens - frames * (1 - p) / S) < 1e-2 * em_tokens
+           and em_tokens / (rate * frames) < 0.9,
+           f"EM p {p:.4f}, count ratio {em_tokens / (rate * frames):.3f}")
+
+    # speech_silence: speech matched, silence by EM; the summary reports the match.
+    c = counts_for(lengths, 0.5, 0.0, sil_frames=200.0, sil_stay=150.0)
+    acc = TopologyAccumulator(tying="speech_silence", count_target=rate)
+    acc.observe(c)
+    prev = StationaryTopology(np.full((len(symbols), S), 0.5), symbols)
+    info = acc.count_match(prev)
+    new = acc.finalize(prev)
+    summary = acc.summary(prev, new, 1.0)
+    T_all = float(c.sum())
+    _check("count matching, speech_silence: speech takes the matched p, silence its EM value",
+           np.isclose(new.loop_probabilities[1:, :], info["p"]).all()
+           and np.isclose(new.loop_probabilities[0, :], 150.0 / 200.0).all()
+           and np.isclose(info["target"], rate * T_all)
+           and np.isclose(summary["topology_count_ratio"], info["ratio"])
+           and np.isclose(summary["topology_groups"]["silence"]["p"], 0.75))
+    floored = TopologyAccumulator(tying="speech_silence", count_target=rate, min_frames=1e9)
+    floored.observe(c)
+    _check("count matching: a floored group keeps its p",
+           np.isclose(floored.finalize(prev).loop_probabilities[1, 0], 0.5)
+           and floored.count_match(prev) is None)
+    for kwargs in [dict(tying="phoneme", count_target=rate),
+                   dict(tying="global", count_target=1.5),
+                   dict(tying="global", count_target=rate, prior_weight=10.0, prior_mean=0.5)]:
+        _check(f"count matching: {kwargs} is refused",
+               _raises(lambda: TopologyAccumulator(**kwargs), ValueError))
+
+    # Wiring: hashed only when set; needs ts 1 and train_topology.
+    def spec(**kw):
+        return euclidean_flavor(**flavor_common, backoff_fb=BackoffFBSearch(
+            **fb_common, loop_probability=0.5, num_states=S, train_topology="speech_silence",
+            **kw)).topology_accumulator
+    plain, matched = spec(), spec(topology_count_target=rate)
+    _check("flavor: count matching enters the topology spec only when set",
+           set(plain.kwargs) == {"tying", "min_frames", "prior_weight", "prior_mean"}
+           and matched.kwargs["count_target"] == rate
+           and matched.kwargs["count_variance_factor"] == 1.1)
+    _check("flavor: count matching at a transition scale != 1 is refused",
+           _raises(lambda: spec(topology_count_target=rate, transition_scale=0.35), ValueError))
+    _check("flavor: count settings without a target, or without train_topology, are refused",
+           _raises(lambda: spec(topology_count_max_step=0.5), ValueError)
+           and _raises(lambda: euclidean_flavor(**flavor_common, backoff_fb=BackoffFBSearch(
+               **fb_common, topology_count_target=rate)), ValueError))
 
 
 def _label_covariance_checks():
@@ -5400,6 +5526,526 @@ def _build_topology_before_g5(
                        tau_exit=tau_exit, emis=emis)
 
 
+def _silence_training_checks(fb_root, fb_common, flavor_common, tr_common):
+    """Training the rates of optional silence (the op's SPEC.md 17.4, milestone
+    O5): the accumulator and its M-step, EM never lowering log Z through the
+    recognizer, chunks that merge, two epochs through the epoch job's own
+    tasks, and the flavor and chunked_clustering wiring."""
+    import json
+    import os
+    import pickle as _pickle
+    import tempfile
+
+    from sisyphus import tk
+
+    from backoff_fb_ref import random_lm
+
+    from i6_experiments.example_setups.guided_kmeans.setup.chunked_clustering import (
+        GuidedClusteringEpochJob, chunked_clustering,
+    )
+    from ..backoff_fb_graph import ensure_importable
+    from ..duration import LinearDuration, OptionalSilence, SavedDuration, load_duration_model
+    from .flavors import BackoffFBSearch
+    from .recognizers import BackoffFBRecognizer
+    from .runner import ChunkResult, load_chunk
+    from .silence import SilenceAccumulator
+
+    ensure_importable(fb_root)
+    symbols = ["<SIL>", "A", "B"]
+    lin = LinearDuration(num_states=2, loop_probability=0.4)
+    model0 = OptionalSilence(lin, begin=0.5, inside=0.2, end=0.5, loop=0.8)
+
+    # --------------------------------------------------- the accumulator alone
+    rng = np.random.RandomState(5)
+
+    def fake(T):
+        post = rng.dirichlet(np.ones(3), size=T)
+        counts = rng.uniform(0.0, 2.0, (3, 3, 2))
+        return post, counts
+
+    seqs = [fake(T) for T in (5, 8, 3)]
+    acc = SilenceAccumulator()
+    for post, counts in seqs:
+        acc.observe(post, counts, -10.0)
+    acc.observe(*fake(4), float("-inf"))  # dead: skipped
+    n = acc.silence_counts(model0, symbols)
+    want = {"N_U": 3.0, "N_b": sum(p_[0, 0] for p_, _ in seqs),
+            "N_e": sum(p_[-1, 0] for p_, _ in seqs),
+            "N_sil": sum(c[1:, 2, 1].sum() for _, c in seqs),
+            "N_occ": sum(c[1:, 1, 1].sum() for _, c in seqs)}
+    _check("silence accumulator: N_U, N_b, N_e, N_sil and N_occ of SPEC.md 17.4, a dead "
+           "sequence skipped",
+           all(abs(n[k] - v) < 1e-12 for k, v in want.items()))
+    upd = acc.finalize(model0, symbols)
+    cl = lambda x: min(max(x, 1e-4), 1.0 - 1e-4)  # noqa: E731, the default clamp
+    _check("silence accumulator: the M-step is 17.4's closed form (within the default clamp), "
+           "the speech model and the loop untouched",
+           abs(upd.begin - cl(want["N_b"] / 3)) < 1e-12 and abs(upd.end - cl(want["N_e"] / 3)) < 1e-12
+           and abs(upd.inside - cl((want["N_sil"] - want["N_e"]) / (want["N_occ"] - 3))) < 1e-12
+           and upd.speech == lin and upd.loop == 0.8)
+    trained_dm = OptionalSilence(lin, begin=0.3, inside=0.1, end=0.4, loop=0.8)
+    _check("recognizer: a trained duration model replaces the configured one at runtime, with "
+           "the same number of states",
+           BackoffFBRecognizer(backoff_fb_root=fb_root, arpa_path="/x", lexicon_path="/y",
+                               num_clusters=3, device="cpu", duration_model=model0,
+                               trained_duration_model=trained_dm).duration_model == trained_dm
+           and _raises(lambda: BackoffFBRecognizer(
+               backoff_fb_root=fb_root, arpa_path="/x", lexicon_path="/y", num_clusters=3,
+               device="cpu", duration_model=model0,
+               trained_duration_model=OptionalSilence(lin, begin=0.3)), ValueError)
+           and _raises(lambda: BackoffFBRecognizer(
+               backoff_fb_root=fb_root, arpa_path="/x", lexicon_path="/y", num_clusters=3,
+               device="cpu", trained_duration_model=trained_dm), ValueError))
+    a, b = SilenceAccumulator(), SilenceAccumulator()
+    for post, counts in seqs[:1]:
+        a.observe(post, counts, -1.0)
+    for post, counts in seqs[1:]:
+        b.observe(post, counts, -1.0)
+    merged = SilenceAccumulator().load_state_dict(a.state_dict()).merge(
+        SilenceAccumulator().load_state_dict(b.state_dict()))
+    _check("silence accumulator: state_dict round trip and merge give the whole's sums",
+           merged.num_utterances == 3 and np.allclose(merged.counts, acc.counts, rtol=1e-14)
+           and np.allclose(merged.gamma_first, acc.gamma_first, rtol=1e-14)
+           and SilenceAccumulator().merge(SilenceAccumulator()).counts is None)
+    prior = SilenceAccumulator(prior_weight=10.0).load_state_dict(acc.state_dict())
+    floor = SilenceAccumulator(min_trials=100.0).load_state_dict(acc.state_dict())
+    clamp = SilenceAccumulator(clamp=(0.3, 0.4)).load_state_dict(acc.state_dict())
+    pb = prior.finalize(model0, symbols).begin
+    _check("silence accumulator: the Beta prior, the floor and the clamp",
+           abs(pb - (want["N_b"] + 10 * 0.5) / (3 + 10)) < 1e-12
+           and floor.finalize(model0, symbols) == model0
+           and all(0.3 <= getattr(clamp.finalize(model0, symbols), k) <= 0.4
+                   for k in ("begin", "inside", "end")))
+    part = OptionalSilence(lin, end=0.5, loop=0.8)
+    _check("silence accumulator: a part that is off stays off, and a model that is not "
+           "OptionalSilence is refused",
+           acc.finalize(part, symbols).begin is None and acc.finalize(part, symbols).inside is None
+           and _raises(lambda: acc.finalize(lin, symbols), TypeError)
+           and _raises(lambda: SilenceAccumulator(clamp=(0.0, 1.0)), ValueError))
+
+    # ------------------------------------------------------ through the search
+    with tempfile.TemporaryDirectory() as tmp:
+        arpa = os.path.join(tmp, "lm.arpa")
+        random_lm(2, 3, density=0.7, seed=5).to_arpa(arpa, ["A", "B"])
+        lex = os.path.join(tmp, "lexicon.xml")
+        with open(lex, "w") as f:
+            f.write('<?xml version="1.0" encoding="utf-8"?>\n<lexicon>\n'
+                    '<lemma><orth>[SILENCE]</orth><synt><tok>&lt;SIL&gt;</tok></synt></lemma>\n'
+                    '<lemma><orth>A</orth></lemma>\n<lemma><orth>B</orth></lemma>\n'
+                    '<lemma special="sentence-begin"><orth>[b]</orth><synt><tok>&lt;s&gt;</tok></synt></lemma>\n'
+                    '<lemma special="sentence-end"><orth>[e]</orth><synt><tok>&lt;/s&gt;</tok></synt></lemma>\n'
+                    '</lexicon>\n')
+        op = dict(backoff_fb_root=fb_root, arpa_path=arpa, lexicon_path=lex, num_clusters=3,
+                  distance_scale=0.3, device="cpu", batch_size=2, storage_dtype="float64")
+        srng = np.random.RandomState(41)
+        feats = {f"utt{i}": srng.randn(n, 4) for i, n in enumerate([9, 14, 5, 18, 11, 7])}
+        model = EuclideanModel(srng.randn(3, 4) * 2.0)
+        scores = {t: model.scores(x) for t, x in feats.items()}
+
+        def collect(dm, ts):
+            out = {}
+            rec = BackoffFBRecognizer(**op, duration_model=dm, transition_scale=ts,
+                                      transition_counts=True)
+            rec.start(lambda r: out.__setitem__(r.seq_tag, r))
+            for tag in feats:
+                rec.submit(tag, scores[tag])
+            rec.drain()
+            rec.shutdown()
+            return out
+
+        ok, worst = True, np.inf
+        for ts in (1.0, 0.35):
+            dm = model0
+            prev = -np.inf
+            for step in range(4):
+                res = collect(dm, ts)
+                total = sum(r.sequence_score for r in res.values())
+                worst = min(worst, total - prev)
+                ok &= total >= prev - 1e-9 * abs(total)
+                prev = total
+                acc_s = SilenceAccumulator()
+                for r in res.values():
+                    acc_s.observe(r.posteriors, r.transition_counts, r.sequence_score)
+                dm = acc_s.finalize(dm, symbols)
+        _check("silence EM: through the recognizer, each update never lowers the summed log Z "
+               "(ts = 1 and 0.35, four steps)", ok, f"smallest gain {worst:.3e}")
+
+        def chunk(rec, silence_accumulator, tags):
+            return run_chunk(features=_ListSource([(t, feats[t]) for t in tags]), model=model,
+                             recognizer=rec, accumulator=MeanAccumulator(3, 4),
+                             silence_accumulator=silence_accumulator, verbosity=0)
+
+        tags = sorted(feats)
+        whole = SilenceAccumulator()
+        for r in collect(model0, 0.35).values():
+            whole.observe(r.posteriors, r.transition_counts, r.sequence_score)
+        paths = []
+        for i, part_tags in enumerate((tags[:3], tags[3:])):
+            result = chunk(BackoffFBRecognizer(**op, duration_model=model0, transition_scale=0.35,
+                                               transition_counts=True),
+                           SilenceAccumulator(), part_tags)
+            paths.append(os.path.join(tmp, f"chunk{i}.pkl"))
+            save_chunk(result, paths[-1])
+        mc = merge_chunks(chunk_paths=paths, accumulator_factory=lambda: MeanAccumulator(3, 4),
+                          silence_accumulator_factory=SilenceAccumulator)
+        _check("run_chunk + merge_chunks: the chunks' silence sums add up to the sequences'",
+               mc.silence_accumulator.num_utterances == len(feats)
+               and np.allclose(mc.silence_accumulator.counts, whole.counts, rtol=1e-12)
+               and np.allclose(mc.silence_accumulator.gamma_last, whole.gamma_last, rtol=1e-12))
+        plain = chunk(BackoffFBRecognizer(**op, duration_model=model0, transition_scale=0.35),
+                      None, tags)
+        plain_path = os.path.join(tmp, "plain.pkl")
+        save_chunk(plain, plain_path)
+        _check("run_chunk: a recognizer that does not count is refused, and a merge that expects "
+               "silence sums refuses a chunk without them",
+               _raises(lambda: chunk(BackoffFBRecognizer(**op, duration_model=model0),
+                                     SilenceAccumulator(), tags), ValueError)
+               and plain.silence_state is None
+               and _raises(lambda: merge_chunks(
+                   chunk_paths=[plain_path], accumulator_factory=lambda: MeanAccumulator(3, 4),
+                   silence_accumulator_factory=SilenceAccumulator), RuntimeError))
+        legacy = ChunkResult(accumulator_state={}, counter=None, num_seqs=0, num_frames=0,
+                             num_recognized=0)
+        del legacy.__dict__["silence_state"]
+        legacy_path = os.path.join(tmp, "legacy.pkl")
+        save_chunk(legacy, legacy_path)
+        _check("ChunkResult: a pickle from before silence_state reads it as None",
+               load_chunk(legacy_path).silence_state is None)
+
+        # Two epochs through the epoch job's own tasks.
+        feats_pkl = os.path.join(tmp, "features.pkl")
+        with open(feats_pkl, "wb") as f:
+            _pickle.dump(feats, f)
+        centroids = os.path.join(tmp, "centroids.npy")
+        np.save(centroids, model.centroids)
+        rec_spec = Spec(BackoffFBRecognizer, {**op, "duration_model": model0,
+                                              "transition_scale": 0.35, "num_states": 3})
+        silence_spec = Spec(SilenceAccumulator, {"prior_weight": 0.0, "min_trials": 0.0})
+
+        def epoch(name, silence):
+            job = GuidedClusteringEpochJob(
+                features=Spec(_PickledFeatures, {"path": feats_pkl}),
+                model=Spec(EuclideanModel, {"centroids": centroids}),
+                recognizer=rec_spec, accumulator=Spec(MeanAccumulator, {}),
+                num_clusters=3, num_chunks=2, verbosity=0,
+                silence_accumulator=silence_spec, silence=silence,
+            )
+            out = os.path.join(tmp, name)
+            for attr, sub in (("out_model", "model"), ("out_statistics", "statistics.json"),
+                              ("out_hypotheses", "hyp.txt.gz"), ("out_silence", "silence")):
+                setattr(job, attr, tk.Path(os.path.join(out, sub)))
+            work = os.path.join(out, "work")
+            os.makedirs(work)
+            cwd = os.getcwd()
+            os.chdir(work)
+            try:
+                job.recognize(0)
+                job.recognize(1)
+                job.reduce()
+            finally:
+                os.chdir(cwd)
+            with open(os.path.join(out, "statistics.json")) as f:
+                stats = json.load(f)
+            return load_duration_model(os.path.join(out, "silence"))[0], stats
+
+        m1, stats1 = epoch("epoch1", None)
+        want1 = whole.finalize(model0, symbols)
+        _check("epoch job: reduce writes the M-step of the chunks' sums to out_silence, and the "
+               "rates to statistics.json",
+               isinstance(m1, OptionalSilence)
+               and all(abs(getattr(m1, k) - getattr(want1, k)) < 1e-12
+                       for k in ("begin", "inside", "end"))
+               and stats1["silence_begin_previous"] == 0.5
+               and abs(stats1["silence_inside"] - want1.inside) < 1e-12
+               and stats1["silence_N_U"] == len(feats))
+        m2, stats2 = epoch("epoch2", tk.Path(os.path.join(tmp, "epoch1", "silence")))
+        second = SilenceAccumulator()
+        for r in collect(m1, 0.35).values():
+            second.observe(r.posteriors, r.transition_counts, r.sequence_score)
+        want2 = second.finalize(m1, symbols)
+        _check("epoch job: the next epoch recognizes with that model and trains on from it",
+               all(abs(getattr(m2, k) - getattr(want2, k)) < 1e-12
+                   for k in ("begin", "inside", "end"))
+               and abs(stats2["silence_end_previous"] - m1.end) < 1e-15)
+        _check("epoch job: a silence input without an accumulator, and silence next to the "
+               "loops, are refused",
+               _raises(lambda: GuidedClusteringEpochJob(
+                   features=Spec(_PickledFeatures, {"path": feats_pkl}),
+                   model=Spec(EuclideanModel, {"centroids": centroids}), recognizer=rec_spec,
+                   accumulator=Spec(MeanAccumulator, {}), num_clusters=3,
+                   silence=tk.Path(os.path.join(tmp, "epoch1", "silence"))), TypeError)
+               and _raises(lambda: GuidedClusteringEpochJob(
+                   features=Spec(_PickledFeatures, {"path": feats_pkl}),
+                   model=Spec(EuclideanModel, {"centroids": centroids}), recognizer=rec_spec,
+                   accumulator=Spec(MeanAccumulator, {}), num_clusters=3,
+                   silence_accumulator=silence_spec,
+                   topology_accumulator=Spec(MeanAccumulator, {})), NotImplementedError))
+
+    # ------------------------------------------------------ flavor and graph
+    def flavor(**kw):
+        return euclidean_flavor(**flavor_common, backoff_fb=BackoffFBSearch(**fb_common, **kw))
+
+    trained = flavor(duration_model=model0, train_silence=True, silence_prior_weight=5.0)
+    held = flavor(duration_model=model0)
+    _check("flavor: train_silence adds a silence accumulator and leaves the recognizer spec alone",
+           trained.silence_accumulator == Spec(SilenceAccumulator,
+                                               {"prior_weight": 5.0, "min_trials": 0.0})
+           and held.silence_accumulator is None and trained.recognizer == held.recognizer)
+    for what, kw in [("without an OptionalSilence model",
+                      dict(duration_model=lin, train_silence=True)),
+                     ("with every part off",
+                      dict(duration_model=OptionalSilence(lin), train_silence=True)),
+                     ("in pruned mode", dict(duration_model=model0, train_silence=True,
+                                             prune_beam=10.0)),
+                     ("a prior without training", dict(duration_model=model0,
+                                                       silence_prior_weight=1.0))]:
+        _check(f"flavor: train_silence {what} is refused",
+               _raises(lambda: flavor(**kw), ValueError))
+    run = chunked_clustering(num_epochs=3, flavor=trained, **tr_common)
+    plain = chunked_clustering(num_epochs=3, flavor=held, **tr_common)
+    _check("chunked_clustering: each epoch trains on from the previous epoch's out_silence",
+           run.jobs[0].silence is None
+           and all(run.jobs[k].silence == run.jobs[k - 1].out_silence for k in (1, 2))
+           and run.out_silences == {e + 1: run.jobs[e].out_silence for e in range(3)}
+           and all(j.out_silence is None and getattr(j, "silence_accumulator", None) is None
+                   for j in plain.jobs) and plain.out_silences is None)
+    _check("chunked_clustering: training silence changes the epoch jobs, holding it does not "
+           "add anything to them",
+           all(x._sis_id() != y._sis_id() for x, y in zip(run.jobs, plain.jobs)))
+    cont = chunked_clustering(num_epochs=1, flavor=trained, initial_silence=run.out_silences[3],
+                              **tr_common)
+    _check("chunked_clustering: a continuation starts from initial_silence; without training "
+           "it, and under a damping EMA, silence is refused",
+           cont.jobs[0].silence == run.out_silences[3]
+           and _raises(lambda: chunked_clustering(num_epochs=1, flavor=held,
+                                                  initial_silence=run.out_silences[3],
+                                                  **tr_common), TypeError)
+           and _raises(lambda: chunked_clustering(num_epochs=1, flavor=trained, ema_alpha=0.5,
+                                                  **tr_common), NotImplementedError))
+
+
+def _optional_silence_checks(fb_root, fb_common, flavor_common, tr_common):
+    """Optional silence in the graph (the op's SPEC.md 17, milestone O4): the
+    model's tables, labels and start chain; with every part off, its speech
+    model; save and load; the flavor's hashing and refusals; the recognizer on
+    a silence-free LM, on the op's CPU reference and the GPU where there is
+    one."""
+    import math
+    import os
+    import tempfile
+
+    import torch
+
+    from backoff_fb_ref import random_lm
+
+    from i6_experiments.example_setups.guided_kmeans.setup.chunked_clustering import (
+        chunked_clustering,
+    )
+    from ..backoff_fb_graph import ensure_importable
+    from ..duration import (HeadTailDuration, LinearDuration, OptionalSilence, SavedDuration,
+                            load_duration_model)
+    from .flavors import BackoffFBSearch
+    from .recognizers import BackoffFBRecognizer
+    from .spec import Spec as _Spec
+    from .transitions import OracleBoundaryTransitions
+
+    ensure_importable(fb_root)
+    symbols = ["<SIL>", "A", "B"]
+    NEG = float("-inf")
+
+    def same(a, b):
+        a, b = np.asarray(a), np.asarray(b)
+        return a.shape == b.shape and a.dtype == b.dtype and a.tobytes() == b.tobytes()
+
+    # ------------------------------------------------------- every part off
+    lin = LinearDuration(num_states=2, loop_probability=0.6, silence_loop_probability=0.3)
+    off = OptionalSilence(lin)
+    _check("optional silence: with every part off the model is its speech model, table "
+           "for table, at every scale",
+           all(off.tables(symbols, ts).keys() == lin.tables(symbols, ts).keys()
+               and all(same(off.tables(symbols, ts)[k], lin.tables(symbols, ts)[k])
+                       for k in lin.tables(symbols, ts))
+               for ts in (1.0, 0.35))
+           and off.num_states == 2 and off.linear_shape
+           and off.emission_table(symbols) is None and off.start_chain(symbols) is None
+           and off.absent_symbols == ("<SIL>",))
+
+    # ------------------------------------------------------- spec 17.2's tables
+    p, q, ts = 0.6, 0.855, 0.35
+    full = OptionalSilence(LinearDuration(num_states=2, loop_probability=p),
+                           begin=0.95, inside=0.04, end=0.65, loop=q)
+    t = full.tables(symbols, ts)
+    leave = ts * math.log1p(-p)
+    want_a = {
+        ("fwd", 1): leave + math.log(0.04), ("exit", 1): leave + math.log1p(-0.04),
+        ("final", 1): leave + math.log1p(-0.65), ("loop", 2): ts * math.log(q),
+        ("exit", 2): ts * math.log1p(-q) + 0.0, ("final", 2): ts * math.log1p(-q) + math.log(0.65 / 0.04),
+        ("entry", 2): NEG, ("fwd", 2): NEG, ("loop", 0): ts * math.log(p), ("fwd", 0): leave,
+        ("exit", 0): NEG, ("final", 0): NEG, ("entry", 0): 0.0, ("entry", 1): NEG,
+    }
+    _check("optional silence: a speech row has SPEC.md 17.2's arcs, the placement weights "
+           "unscaled and the loops at the transition scale",
+           t["loop"].shape == (3, 3)
+           and all(t[name][a, j] == w for a in (1, 2) for (name, j), w in want_a.items()))
+    _check("optional silence: the silence symbol's row is the one-state start block, "
+           "without a final weight",
+           t["loop"][0, 0] == ts * math.log(q) and t["exit"][0, 0] == ts * math.log1p(-q)
+           and t["entry"][0, 0] == 0.0 and np.isneginf(t["final"][0]).all()
+           and all(np.isneginf(t[name][0, 1:]).all() for name in ("loop", "fwd", "exit", "entry")))
+    _check("optional silence: speech states emit their symbol, the trailing state and the "
+           "start block the silence symbol",
+           same(full.emission_table(symbols), np.array([[0, 0, 0], [1, 1, 0], [2, 2, 0]]))
+           and full.start_chain(symbols) == (0, 0.95) and full.num_states == 3
+           and not full.linear_shape)
+    one = full.tables(symbols, 1.0)
+    e = {k: np.exp(v[1]) for k, v in one.items()}
+    via = e["fwd"][1] / (1 - e["loop"][2])
+    _check("optional silence: summed over its durations a silence costs s_i before a "
+           "phoneme and s_e before the end, and the decisions add up to the move (ts = 1)",
+           abs(via * e["exit"][2] - (1 - p) * 0.04) < 1e-15
+           and abs(via * e["final"][2] - (1 - p) * 0.65) < 1e-15
+           and abs(e["exit"][1] - (1 - p) * 0.96) < 1e-15
+           and abs(e["final"][1] - (1 - p) * 0.35) < 1e-15)
+    end_only = OptionalSilence(LinearDuration(num_states=2, loop_probability=p), end=0.65, loop=q)
+    te = end_only.tables(symbols, ts)
+    _check("optional silence: with inside off the trailing state only ends the utterance",
+           np.isneginf(te["exit"][1:, 2]).all() and np.isfinite(te["final"][1:, 2]).all()
+           and te["fwd"][1, 1] == leave + math.log(0.65) and te["exit"][1, 1] == leave)
+    begin_only = OptionalSilence(LinearDuration(num_states=2, loop_probability=p), begin=0.5)
+    tb = begin_only.tables(symbols, ts)
+    _check("optional silence: with begin alone there is no trailing state, and the "
+           "silence row is the start block",
+           begin_only.num_states == 2 and begin_only.linear_shape and tb["loop"].shape == (3, 2)
+           and tb["loop"][0, 0] == ts * math.log(0.855) and np.isneginf(tb["loop"][0, 1])
+           and begin_only.start_chain(symbols) == (0, 0.5))
+    for what, make in [("a begin of 0", lambda: OptionalSilence(lin, begin=0.0)),
+                       ("an inside of 1", lambda: OptionalSilence(lin, inside=1.0)),
+                       ("a loop of 1", lambda: OptionalSilence(lin, end=0.5, loop=1.0)),
+                       ("a speech model that is not linear-shaped",
+                        lambda: OptionalSilence(HeadTailDuration(num_states=3, hazards=(0.2, 0.3),
+                                                                 tail_loop=0.5))),
+                       ("speech that is not a model", lambda: OptionalSilence("linear")),
+                       ("an exit offset", lambda: full.tables(symbols, ts, exit_offset=0.5)),
+                       ("a zero topology", lambda: full.tables(symbols, ts, zero=True)),
+                       ("a lexicon without the silence symbol",
+                        lambda: full.tables(["A", "B"], ts))]:
+        _check(f"optional silence: {what} is refused",
+               _raises(make, (ValueError, TypeError)))
+
+    # ------------------------------------------------------- save and load
+    with tempfile.TemporaryDirectory() as tmp:
+        full.save(tmp, symbols)
+        back, saved_symbols = load_duration_model(tmp)
+        saved = SavedDuration(tmp, num_states=3)
+        _check("optional silence: save and load give the same model, and SavedDuration its "
+               "tables, labels, start chain and absent symbol",
+               back == full and saved_symbols == symbols
+               and all(same(saved.tables(symbols, ts)[k], t[k]) for k in t)
+               and same(saved.emission_table(symbols), full.emission_table(symbols))
+               and saved.start_chain(symbols) == full.start_chain(symbols)
+               and saved.absent_symbols == ("<SIL>",) and not saved.linear_shape)
+        lin.save(tmp, symbols)
+        sl = SavedDuration(tmp, num_states=2)
+        _check("optional silence: a saved linear model keeps its tables and gets no extras",
+               all(same(sl.tables(symbols, ts)[k], lin.tables(symbols, ts)[k])
+                   for k in lin.tables(symbols, ts))
+               and sl.absent_symbols == () and sl.emission_table(symbols) is None
+               and sl.start_chain(symbols) is None)
+
+    # ------------------------------------------------------- the flavor
+    def flavor(**kw):
+        return euclidean_flavor(**flavor_common, backoff_fb=BackoffFBSearch(**fb_common, **kw))
+
+    a = flavor(duration_model=full)
+    b = flavor(duration_model=OptionalSilence(LinearDuration(num_states=2, loop_probability=p),
+                                              begin=0.95, inside=0.05, end=0.65, loop=q))
+    _check("optional silence: the model enters the recognizer spec, and other rates give "
+           "other epoch jobs",
+           a.recognizer.kwargs.get("duration_model") == full
+           and all(x._sis_id() != y._sis_id() for x, y in zip(
+               chunked_clustering(num_epochs=2, flavor=a, **tr_common).jobs,
+               chunked_clustering(num_epochs=2, flavor=b, **tr_common).jobs)))
+    oracle = _Spec(OracleBoundaryTransitions, {"frame_labels": "/labels.pkl"})
+    for what, kw in [("an exit offset", dict(exit_offset=0.5)),
+                     ("per-frame transition scores", dict(transitions=oracle, zero_topology=True)),
+                     ("untied states", dict(tie_states=False)),
+                     ("training the topology", dict(train_topology="global"))]:
+        _check(f"optional silence: the flavor refuses {what}",
+               _raises(lambda: flavor(duration_model=full, **kw), (ValueError, NotImplementedError)))
+
+    # ------------------------------------------------------- the recognizer
+    with tempfile.TemporaryDirectory() as tmp:
+        arpa = os.path.join(tmp, "lm.arpa")
+        random_lm(2, 3, density=0.7, seed=5).to_arpa(arpa, ["A", "B"])  # no <SIL>
+        lex = os.path.join(tmp, "lexicon.xml")
+        with open(lex, "w") as f:
+            f.write('<?xml version="1.0" encoding="utf-8"?>\n<lexicon>\n'
+                    '<lemma><orth>[SILENCE]</orth><synt><tok>&lt;SIL&gt;</tok></synt></lemma>\n'
+                    '<lemma><orth>A</orth></lemma>\n<lemma><orth>B</orth></lemma>\n'
+                    '<lemma special="sentence-begin"><orth>[b]</orth><synt><tok>&lt;s&gt;</tok></synt></lemma>\n'
+                    '<lemma special="sentence-end"><orth>[e]</orth><synt><tok>&lt;/s&gt;</tok></synt></lemma>\n'
+                    '</lexicon>\n')
+        op = dict(backoff_fb_root=fb_root, arpa_path=arpa, lexicon_path=lex, num_clusters=3,
+                  distance_scale=0.3, batch_size=2)
+        rng = np.random.RandomState(31)
+        feats = {f"utt{i}": rng.randn(n, 4) for i, n in enumerate([7, 12, 3, 15, 9])}
+        model = EuclideanModel(rng.randn(3, 4) * 2.0)
+        scores = {tag: model.scores(x) for tag, x in feats.items()}
+
+        def collect(rec):
+            out = {}
+            rec.start(lambda r: out.__setitem__(r.seq_tag, r))
+            for tag in feats:
+                rec.submit(tag, scores[tag])
+            rec.drain()
+            rec.shutdown()
+            return out, rec
+
+        sil = OptionalSilence(LinearDuration(num_states=2, loop_probability=0.4),
+                              begin=0.6, inside=0.2, end=0.5, loop=0.8)
+        devices = ["cpu"] + (["cuda"] if torch.cuda.is_available() else [])
+        runs = {}
+        for device in devices:
+            dev = dict(device=device, storage_dtype="float64")
+            res, rec = collect(BackoffFBRecognizer(**op, **dev, duration_model=sil,
+                                                   transition_scale=0.35))
+            runs[device] = res
+            g = rec._graph
+            _check(f"optional silence ({device}): the graph has the start chain, the final "
+                   f"table and S + 1 states",
+                   g.start is not None and g.start.symbol == 0 and g.start.probability == 0.6
+                   and g.topology.has_final and g.S == 3)
+            _check(f"optional silence ({device}): every utterance lives, its posteriors are "
+                   f"distributions, and silence is used",
+                   all(np.isfinite(res[tg].sequence_score)
+                       and np.allclose(res[tg].posteriors.sum(1), 1.0) for tg in feats)
+                   and sum(res[tg].posteriors[:, 0].sum() for tg in feats) > 0.1)
+            dead, _ = collect(BackoffFBRecognizer(**op, **dev, duration_model=OptionalSilence(
+                LinearDuration(num_states=2, loop_probability=0.4)), transition_scale=0.35))
+            _check(f"optional silence ({device}): with every part off the silence label "
+                   f"gets no mass on the silence-free LM",
+                   all(dead[tg].posteriors[:, 0].max() == 0.0 for tg in feats))
+            _check(f"optional silence ({device}): a model without it cannot read the "
+                   f"silence-free LM",
+                   _raises(lambda: collect(BackoffFBRecognizer(**op, **dev, duration_model=LinearDuration(
+                       num_states=2, loop_probability=0.4))), ValueError))
+            counted, _ = collect(BackoffFBRecognizer(**op, **dev, duration_model=sil,
+                                                     transition_scale=0.35, transition_counts=True))
+            _check(f"optional silence ({device}): transition counts run (O5), [V, S + 1, 2] per "
+                   f"sequence, and change no posterior",
+                   all(counted[tg].transition_counts.shape == (3, 3, 2)
+                       and np.array_equal(counted[tg].posteriors, res[tg].posteriors)
+                       and abs(counted[tg].transition_counts.sum() - len(feats[tg])) < 1e-9
+                       for tg in feats))
+        if "cuda" in runs:
+            c, g = runs["cpu"], runs["cuda"]
+            _check("optional silence: the GPU gives the CPU reference's log Z and posteriors",
+                   all(abs(c[tg].sequence_score - g[tg].sequence_score)
+                       <= 1e-9 * max(1.0, abs(c[tg].sequence_score))
+                       and np.abs(c[tg].posteriors - g[tg].posteriors).max() < 1e-9
+                       for tg in feats))
+
+
 def _duration_model_checks(fb_root, fb_common, flavor_common, tr_common, plain_flavor, plain_run):
     """Duration models (the op's SPEC.md 16.11, milestone G5): the models, the
     linear one bitwise the topology before it, the recognizer on the op's CPU
@@ -5784,11 +6430,16 @@ def _duration_model_checks(fb_root, fb_common, flavor_common, tr_common, plain_f
             ("a loop probability", dict(loop_probability=0.5), ValueError),
             ("a loop table", dict(loop_table=np.zeros((3, 3))), ValueError),
             ("another num_states", dict(num_states=2), ValueError),
-            ("counts of a non-linear shape", dict(transition_counts=True), NotImplementedError),
         ]:
             _check(f"duration: the recognizer refuses a duration model with {what}",
                    _raises(lambda: BackoffFBRecognizer(**op, device="cpu", duration_model=ht3,
                                                        **kw), exc))
+        # Refused until the op's O3 (SPEC.md 17.3); the counts of a non-linear
+        # shape now run, and the optional-silence checks use them.
+        _check("duration: the recognizer counts transitions for a duration model of a "
+               "non-linear shape",
+               BackoffFBRecognizer(**op, device="cpu", duration_model=ht3,
+                                   transition_counts=True).transition_counts)
         _check("duration: a search with a duration model has no loop table",
                _raises(lambda: BackoffFBRecognizer(**op, device="cpu", duration_model=ht3)
                        .topology(), ValueError))

@@ -1,6 +1,6 @@
 """
 Checks for the wav2vec-U featurization (:mod:`.featurization` and the jobs in
-``setup/w2vu_features.py``). Same harness as ``chunked/test_chunked.py``: no
+``setup/w2vu_features.py``) and the log-mel glue jobs (``setup/logmel_features.py``). Same harness as ``chunked/test_chunked.py``: no
 pytest here, run inside the pinned venv with sisyphus and the recipe root on the
 path::
 
@@ -377,6 +377,86 @@ def test_chunked_clustering_batch_files():
         raise AssertionError("accepted an empty batch")
 
 
+def test_stack_context():
+    from i6_experiments.example_setups.guided_kmeans.setup.logmel_features import stack_context
+
+    x = np.arange(7, dtype=float)[:, None]
+    y = stack_context(x, 4, 4, 2, 1)
+    assert y.shape == (4, 9)
+    assert y[0].tolist() == [0, 0, 0, 0, 1, 2, 3, 4, 5]  # left edge padded with frame 0
+    assert y[-1].tolist() == [3, 4, 5, 6, 6, 6, 6, 6, 6]  # centre 7 > T - 1: clipped
+    # left 0, right 1, stride 2 is RETURNN's join_frames=2, odd lengths padded with the last frame
+    rng = np.random.RandomState(0)
+    for T in (10, 11):
+        x = rng.rand(T, 3)
+        padded = np.concatenate([x, x[-1:]]) if T % 2 else x
+        assert np.array_equal(stack_context(x, 0, 1, 2, 0), padded.reshape(-1, 6))
+    assert stack_context(rng.rand(5, 2), 1, 1).shape == (5, 6)
+
+
+def test_vad_cut_zip():
+    import ast
+    import gzip
+    import io
+    import zipfile
+
+    import soundfile as sf
+    from i6_core.lib.corpus import Corpus, Recording, Segment
+    from sisyphus import tk
+
+    from i6_experiments.example_setups.guided_kmeans.setup.logmel_features import VadCutAudioZipJob
+
+    rng = np.random.RandomState(1)
+    with tempfile.TemporaryDirectory() as d:
+        c = Corpus()
+        c.name = "train-clean-100"
+        audio = {}
+        for i in range(3):
+            r = Recording()
+            r.name = f"r{i}"
+            r.audio = os.path.join(d, f"r{i}.flac")
+            audio[r.name] = (rng.randn(16000 + 1000 * i) * 3000).astype(np.int16)
+            sf.write(r.audio, audio[r.name], 16000, subtype="PCM_16")
+            s = Segment()
+            s.name, s.start, s.end, s.orth = f"r{i}", 0.0, float("inf"), f"TEXT {i}"
+            r.add_segment(s)
+            c.add_recording(r)
+        corpus = os.path.join(d, "corpus.xml.gz")
+        c.dump(corpus)
+        # Intervals under another corpus name, as train-other-960's rVAD for train-clean-100;
+        # r1 without speech is kept whole, r9 is not selected.
+        vads = {"r0": "100:4000 8000:12000", "r1": "", "r2": "0:16000", "r9": "0:10"}
+        intervals = os.path.join(d, "vads.txt.gz")
+        with gzip.open(intervals, "wt") as fp:
+            for name, line in vads.items():
+                fp.write(f"train-other-960/{name}/{name}\t{line}\n")
+        segments = os.path.join(d, "segments.txt")
+        with open(segments, "w") as fp:
+            fp.write("train-clean-100/r0/r0\ntrain-clean-100/r1/r1\ntrain-clean-100/r2/r2\n")
+
+        job = VadCutAudioZipJob(tk.Path(corpus), tk.Path(intervals), segments=tk.Path(segments))
+        assert job is VadCutAudioZipJob(tk.Path(corpus), tk.Path(intervals), segments=tk.Path(segments),
+                                        rqmt={"mem": 9}), "rqmt changes the hash"
+        job.out_ogg_zip = tk.Path(os.path.join(d, "audio.zip"))
+        job.out_segments = tk.Path(os.path.join(d, "out_segments.txt"))
+        job.out_statistics = tk.Path(os.path.join(d, "statistics.json"))
+        job.run()
+
+        expected = {"r0": np.concatenate([audio["r0"][100:4000], audio["r0"][8000:12000]]),
+                    "r1": audio["r1"], "r2": audio["r2"][:16000]}
+        with zipfile.ZipFile(os.path.join(d, "audio.zip")) as zf:
+            meta = ast.literal_eval(zf.read("audio.txt").decode())
+            assert [m["seq_name"] for m in meta] == [f"train-clean-100/r{i}/r{i}" for i in range(3)]
+            for m in meta:
+                name = m["seq_name"].split("/")[1]
+                data, fs = sf.read(io.BytesIO(zf.read(f"audio/{m['file']}")), dtype="int16")
+                assert fs == 16000 and np.array_equal(data, expected[name]), name  # lossless
+                assert m["duration"] == len(expected[name]) / 16000
+                assert m["text"] == f"TEXT {name[1:]}"
+        with open(os.path.join(d, "out_segments.txt")) as fp:
+            assert fp.read().split() == [f"train-clean-100/r{i}/r{i}" for i in range(3)]
+
+
 TESTS = [
     test_decisions_to_intervals,
     test_interval_text_roundtrip,
@@ -390,6 +470,8 @@ TESTS = [
     test_prefetch,
     test_rqmt_is_not_hashed,
     test_chunked_clustering_batch_files,
+    test_stack_context,
+    test_vad_cut_zip,
 ]
 
 

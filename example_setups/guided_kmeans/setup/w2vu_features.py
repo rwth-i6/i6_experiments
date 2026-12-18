@@ -35,6 +35,7 @@ __all__ = [
     "Wav2Vec2FeaturesJob",
     "Wav2Vec2MomentsJob",
     "EstimatePCAJob",
+    "HdfSegmentSampleJob",
     "W2V2_LARGE_LV60K",
     "RVAD_URL",
     "RVAD_COMMIT",
@@ -726,6 +727,47 @@ class EstimatePCAJob(Job):
         with open(self.out_report.get_path(), "wt") as fp:
             json.dump(report, fp, indent=2)
         print(json.dumps(report), flush=True)
+
+
+class HdfSegmentSampleJob(Job):
+    """
+    A seeded sample of the sequence tags stored in some feature HDF files, as a segment
+    list for ``HDFFeatureSource(segments=...)``, which refuses a listed segment that its
+    files do not hold - so a sample of a shard has to come from the shard's own tags,
+    not from the corpus list.
+
+    The tags are sorted before sampling and the sample is written sorted, so the list
+    depends on the files' contents and ``fraction`` / ``seed`` only.
+    """
+
+    def __init__(self, hdf_files: Sequence[tk.Path], fraction: float = 1.0, seed: int = 0):
+        if not 0.0 < fraction <= 1.0:
+            raise ValueError(f"fraction must be in (0, 1], got {fraction}")
+        self.hdf_files = list(hdf_files)
+        self.fraction = fraction
+        self.seed = seed
+        self.out_segments = self.output_path("segments.txt")
+        self.out_num_segments = self.output_var("num_segments")
+
+    def tasks(self):
+        yield Task("run", mini_task=True)
+
+    def run(self):
+        import random
+
+        import h5py
+
+        tags = []
+        for path in self.hdf_files:
+            with h5py.File(path.get_path(), "r") as hdf:
+                tags += [t.decode("utf-8") if isinstance(t, bytes) else str(t)
+                         for t in hdf["seqTags"][:]]
+        tags = sorted(set(tags))
+        count = max(1, round(self.fraction * len(tags)))
+        sample = sorted(random.Random(self.seed).sample(tags, count))
+        _write_lines(self.out_segments.get_path(), sample)
+        self.out_num_segments.set(len(sample))
+        print(f"{len(sample)} of {len(tags)} tags", flush=True)
 
 
 # ----------------------------------------------------------------------- builders

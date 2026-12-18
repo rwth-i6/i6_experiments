@@ -467,6 +467,7 @@ class BackoffFBRecognizer:
         exit_offset=None,
         loop_table=None,
         duration_model=None,
+        trained_duration_model=None,
         transition_counts: bool = False,
         prune_beam: Optional[float] = None,
         prune_max_active: Optional[int] = None,
@@ -514,11 +515,20 @@ class BackoffFBRecognizer:
                     f"num_states={num_states}, but the duration model has "
                     f"{duration_model.num_states} states; num_states follows the model")
             num_states = duration_model.num_states
-            if transition_counts and not duration_model.linear_shape:
-                raise NotImplementedError(
-                    "transition counts for a duration model whose states exit "
-                    "below the last or are entered above the first are the op's "
-                    "milestone G3 (SPEC.md 16.9)")
+            # Transition counts for any duration model: the op counts every
+            # four-arc topology since its milestone O3 (SPEC.md 17.3).
+        if trained_duration_model is not None:
+            # A runtime argument of the epoch job, never in the spec: the model a
+            # previous epoch trained (optional silence, the op's SPEC.md 17.4)
+            # in place of the configured one, which keeps the job's hash.
+            if duration_model is None:
+                raise ValueError("a trained duration model replaces a configured one; "
+                                 "the spec has none")
+            if trained_duration_model.num_states != duration_model.num_states:
+                raise ValueError(
+                    f"the trained duration model has {trained_duration_model.num_states} "
+                    f"states, the configured one {duration_model.num_states}")
+            duration_model = trained_duration_model
         self.backoff_fb_root = backoff_fb_root
         self.arpa_path = arpa_path
         self.lexicon_path = lexicon_path

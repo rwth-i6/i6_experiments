@@ -437,20 +437,28 @@ def build_graph(spec: GraphSpec, device: str = "cuda"):
     from backoff_fb_ref import compile_graph
 
     symbols = lexicon_symbols(spec.lexicon_path)
+    # The op's SPEC.md 17: a duration model may name lexicon symbols that the
+    # LM leaves out (silence, for optional silence in the graph); they get
+    # probability 0 in it. Every other model names none.
+    absent = () if spec.duration_model is None else tuple(spec.duration_model.absent_symbols)
     # The label inventory and the LM's own inventory must be the same set, or
     # some column is being scored against the wrong symbol's n-grams.
     arpa_symbols = bf.phonemes_from_arpa(spec.arpa_path)
-    if set(symbols) != set(arpa_symbols):
+    if set(symbols) - set(absent) != set(arpa_symbols) or set(absent) & set(arpa_symbols):
         only_lex = sorted(set(symbols) - set(arpa_symbols))
         only_lm = sorted(set(arpa_symbols) - set(symbols))
         raise ValueError(
             f"lexicon and LM disagree on the label inventory: "
             f"{len(symbols)} lexicon labels vs {len(arpa_symbols)} LM symbols; "
-            f"only in lexicon: {only_lex}; only in LM: {only_lm}")
+            f"only in lexicon: {only_lex}; only in LM: {only_lm}"
+            + (f"; the duration model expects {list(absent)} to be absent from the LM"
+               if absent else ""))
     with _plain_arpa(spec.arpa_path) as arpa:
-        lm = bf.load_arpa(arpa, symbols)
+        lm = (bf.load_arpa(arpa, symbols) if not absent
+              else bf.load_arpa(arpa, symbols, absent=absent))
     exit_offset = None if spec.exit_offset is None else np.array(spec.exit_offset)
     topology = None
+    start = None
     if spec.duration_model is not None:
         # The op's SPEC.md 16.4: the LM compiled from the zero topology, so
         # that chain_final holds ln P(</s> | g) alone, and the model's tables
@@ -459,11 +467,17 @@ def build_graph(spec: GraphSpec, device: str = "cuda"):
         if model.num_states != spec.num_states:
             raise ValueError(f"the duration model has {model.num_states} states but the "
                              f"graph spec {spec.num_states}")
-        emis = LabelLayout(len(symbols), spec.num_states, spec.tie_states).emission_table()
+        emis = model.emission_table(symbols)
+        if emis is None:
+            emis = LabelLayout(len(symbols), spec.num_states, spec.tie_states).emission_table()
+        elif not spec.tie_states and spec.num_states > 1:
+            raise ValueError(f"{type(model).__name__} labels its states itself and needs "
+                             f"tied states (tie_states=True)")
         tables = model.tables(symbols, transition_scale=spec.transition_scale,
                               exit_offset=exit_offset, zero=spec.zero_topology)
         topology = bf.PhonemeTopology(**tables, emis=emis)
         topo = topology.zero_hmm_topology()
+        start = model.start_chain(symbols)
     else:
         if spec.loop_table is None:
             loops = dict(loop_probability=spec.loop_probability,
@@ -490,7 +504,13 @@ def build_graph(spec: GraphSpec, device: str = "cuda"):
             chain_final=topo.tau_exit[compiled.chain_last].astype(np.float64))
     # Without a duration model, the call every run before made (the op before
     # its section 16 takes no topology keyword).
-    graph = (bf.BackoffHmmGraph.from_compiled(compiled, device=device) if topology is None
-             else bf.BackoffHmmGraph.from_compiled(compiled, device=device, topology=topology))
+    if topology is None:
+        graph = bf.BackoffHmmGraph.from_compiled(compiled, device=device)
+    elif start is None:
+        graph = bf.BackoffHmmGraph.from_compiled(compiled, device=device, topology=topology)
+    else:
+        # The op's start chain (SPEC.md 17.3), on the absent symbol's dead chain.
+        graph = bf.BackoffHmmGraph.from_compiled(compiled, device=device, topology=topology,
+                                                 start=bf.StartChain(*start))
     _CACHE[key] = graph
     return graph

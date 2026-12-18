@@ -41,6 +41,7 @@ from __future__ import annotations
 
 __all__ = [
     "TYINGS",
+    "COUNT_GROUPS",
     "tying_groups",
     "StationaryTopology",
     "TopologyAccumulator",
@@ -64,6 +65,9 @@ from .models import _save_array_atomically
 #: * ``"phoneme"``: one per phoneme, shared by its ``S`` states
 #: * ``"state"``: one per (phoneme, state)
 TYINGS = ("global", "speech_silence", "phoneme", "state")
+
+#: The group whose token count :meth:`TopologyAccumulator.count_match` matches, per tying.
+COUNT_GROUPS = {"global": "all", "speech_silence": "speech"}
 
 TOPOLOGY_MANIFEST = "topology.json"
 
@@ -235,6 +239,18 @@ class TopologyAccumulator:
         duration of ``d`` frames, or ``"global"`` for the same epoch's global
         estimate, which shrinks each group toward the global value
     :param silence_symbol: what ``"speech_silence"`` calls silence
+    :param count_target: count matching instead of EM for one group (the
+        ``"speech"`` group of ``"speech_silence"``, or ``"all"`` of ``"global"``):
+        the target number of that group's tokens per frame of the batch, e.g. the
+        speech-phoneme rate of unpaired text over audio frames. Every other group
+        keeps the EM update. See :meth:`count_match`. Assumes the normalized
+        topology (transition scale 1), where the loop enters the posterior as the
+        exact tilt ``exp(beta K)``, ``beta = S log((1 - p) / p)``.
+    :param count_variance_factor: ``c`` in the step's denominator
+        ``V = c * frames_G * p (1 - p) / S^2`` (the prior variance of the group's
+        token count, scaled). Measured ``Var_q / Var_prior`` ran 0.6-1.02, so
+        ``c = 1.1`` keeps the step at or below the Newton step: no overshoot.
+    :param count_max_step: clip ``|delta beta|`` per update, in nats per token
     """
 
     def __init__(
@@ -244,6 +260,9 @@ class TopologyAccumulator:
         prior_weight: float = 0.0,
         prior_mean: Union[float, str, None] = None,
         silence_symbol: str = "<SIL>",
+        count_target: Optional[float] = None,
+        count_variance_factor: float = 1.1,
+        count_max_step: float = 1.0,
     ):
         if tying not in TYINGS:
             raise ValueError(f"unknown tying {tying!r}; expected one of {TYINGS}")
@@ -262,6 +281,23 @@ class TopologyAccumulator:
                     "set prior_weight or min_frames, not both")
         elif prior_mean is not None:
             raise ValueError(f"prior_mean={prior_mean!r} without a prior_weight does nothing")
+        if count_target is not None:
+            if tying not in COUNT_GROUPS:
+                raise ValueError(
+                    f"count matching needs one token count to match: tying 'global' or "
+                    f"'speech_silence', got {tying!r}")
+            if not 0.0 < count_target < 1.0:
+                raise ValueError(f"count_target is tokens per frame, in (0, 1); got {count_target}")
+            if prior_weight > 0.0:
+                raise ValueError("count matching and a Beta prior both set the matched "
+                                 "group's p; pick one")
+            if not count_variance_factor > 0.0:
+                raise ValueError(f"count_variance_factor must be > 0, got {count_variance_factor}")
+            if not count_max_step > 0.0:
+                raise ValueError(f"count_max_step must be > 0, got {count_max_step}")
+        self.count_target = None if count_target is None else float(count_target)
+        self.count_variance_factor = float(count_variance_factor)
+        self.count_max_step = float(count_max_step)
         self.tying = tying
         self.min_frames = float(min_frames)
         self.prior_weight = float(prior_weight)
@@ -339,10 +375,59 @@ class TopologyAccumulator:
         total = total_g.sum()
         return float(stay_g.sum() / total) if total > 0 else math.nan
 
+    def count_match(self, previous: StationaryTopology) -> Optional[Dict[str, float]]:
+        """The count-matching step for the matched group, or None without one.
+
+        With the normalized topology every frame takes one transition and every
+        token makes exactly ``S`` moves, so a path with ``K`` tokens weighs
+        ``p^T exp(beta K)``, ``beta = S log((1 - p) / p)``: the loop tilts the
+        posterior's token count exponentially, ``E_q[K]`` rises strictly with
+        ``beta`` and ``dE_q[K] / dbeta = Var_q[K]``. The step
+
+            beta' = beta + (K* - K_hat) / V,   K* = count_target * T,
+
+        with ``K_hat = (frames_G - stay_G) / S`` the posterior's expected count (the
+        group's moves over ``S``) and ``V >= Var_q[K]``, contracts toward the
+        ``beta`` with ``E_q[K] = K*`` without overshoot. That posterior is the KL
+        projection of the model's onto ``{q : E_q[K] = K*}`` (posterior
+        regularization), so the loop that matches the count is the PR E-step.
+        With speech and silence apart the speech loop also moves frames between
+        the two, so the step is the loop-only approximation of that projection;
+        the count still falls monotonically with ``p`` when
+        ``S Var(K) / (1 - p) > Cov(K, T_speech)``.
+
+        Returns ``{"p": new p, "tokens": K_hat, "target": K*, "ratio": K_hat / K*,
+        "beta": beta, "step": delta beta, "variance": V}``, or None when the group
+        is floored (fewer than ``min_frames`` frames) or there is no target.
+        """
+        if self.count_target is None:
+            return None
+        groups, names, free, stay_g, total_g = self._group_sums(previous)
+        g = names.index(COUNT_GROUPS[self.tying])
+        if not (total_g[g] > 0.0 and total_g[g] >= self.min_frames):
+            return None
+        S = previous.num_states
+        sel = (groups == g) & free
+        p_prev = previous.loop_probabilities[sel]
+        if p_prev.size == 0 or not np.all(p_prev == p_prev[0]):
+            raise ValueError(f"count matching needs one shared p in group {names[g]!r}")
+        p = float(p_prev[0])
+        frames = float(self.counts.sum())
+        tokens = float(total_g[g] - stay_g[g]) / S
+        target = self.count_target * frames
+        beta = S * math.log((1.0 - p) / p)
+        variance = self.count_variance_factor * float(total_g[g]) * p * (1.0 - p) / S ** 2
+        step = float(np.clip((target - tokens) / variance, -self.count_max_step,
+                             self.count_max_step))
+        p_new = 1.0 / (1.0 + math.exp((beta + step) / S))
+        return {"p": p_new, "tokens": tokens, "target": target,
+                "ratio": tokens / target, "beta": beta, "step": step, "variance": variance}
+
     def finalize(self, previous: StationaryTopology) -> StationaryTopology:
         """The next epoch's topology. ``previous`` is the one this epoch ran
         with: it gives the symbols, the forbidden loops, and the value a
-        floored group keeps."""
+        floored group keeps. With ``count_target`` the matched group takes
+        :meth:`count_match`'s ``p``, every other group the EM update."""
         groups, names, free, stay_g, total_g = self._group_sums(previous)
         if self.prior_weight > 0.0:
             p0 = (self.global_estimate(previous) if self.prior_mean == "global"
@@ -354,6 +439,13 @@ class TopologyAccumulator:
         else:
             update = (total_g > 0.0) & (total_g >= self.min_frames)
             p_g = np.divide(stay_g, total_g, out=np.zeros_like(stay_g), where=total_g > 0.0)
+        matched = self.count_match(previous)
+        if self.count_target is not None:
+            g = names.index(COUNT_GROUPS[self.tying])
+            if matched is None:
+                update[g] = False  # floored: keeps its p
+            else:
+                p_g[g] = matched["p"]
         if (p_g[update] >= 1.0).any():
             # Every visit to a state ends with one move, so stays can only
             # make up all of a group's frames if it was never left.
@@ -405,7 +497,18 @@ class TopologyAccumulator:
                 "updated": bool(not np.array_equal(updated.loop_probabilities[sel],
                                                    previous.loop_probabilities[sel])),
             }
+        matched = self.count_match(previous)
+        count = {} if matched is None else {
+            "topology_count_target_rate": self.count_target,
+            "topology_count_tokens": matched["tokens"],
+            "topology_count_target": matched["target"],
+            "topology_count_ratio": matched["ratio"],
+            "topology_count_beta": matched["beta"],
+            "topology_count_step": matched["step"],
+            "topology_count_variance": matched["variance"],
+        }
         return {
+            **count,
             "topology_tying": self.tying,
             "topology_transition_scale": float(transition_scale),
             "topology_min_frames": self.min_frames,

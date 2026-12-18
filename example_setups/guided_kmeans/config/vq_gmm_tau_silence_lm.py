@@ -83,6 +83,9 @@ VAD_SILENCE = SilenceModel(
     sentence_end=0.646,
     random_seed=1307,
 )
+#: No silence at all: the LM for optional silence in the graph (backoff_fb's SPEC.md
+#: 17), which gives the silence symbol probability 0 and puts silence in the graph.
+NO_SILENCE = SilenceModel(silence_token="<SIL>")
 LM_ORDERS = [5]
 
 
@@ -145,6 +148,38 @@ def vad_silence_lm(order: int = 5) -> tk.Path:
     return lm.out_lm
 
 
+def silence_free_lm(order: int = 5) -> tk.Path:
+    """The silence-free count LM of ``order`` (ARPA, gzipped): :func:`vad_silence_lm`'s
+    text, lexicon and KenLM settings with no silence inserted (``NO_SILENCE``)."""
+    g2p_lexicon = ConcatenateJob(LM_G2P_PARTS, zip_out=False, out_name="g2p.lexicon").out
+    phonemized = TextToPhonemeJob(
+        text_file=LM_TEXT,
+        bliss_lexicon=LM_LEXICON,
+        g2p_lexicon=g2p_lexicon,
+        gzip_output=True,
+        silence_model=NO_SILENCE,
+    )
+    phonemized.add_alias(f"{exp_dir}/phonemize_lm_train_silence_free")
+    tk.register_output("phon_lm/silence_free/silence_statistics.json",
+                       phonemized.out_silence_statistics)
+    kenlm = CompileKenLMJob(
+        repository=CloneGitRepositoryJob("https://github.com/kpu/kenlm").out_repository
+    ).out_binaries
+    lm = KenLMplzJob(
+        text=[phonemized.out_text],
+        order=order,
+        interpolate_unigrams=True,
+        pruning=None,
+        vocabulary=None,
+        discount_fallback=[0.5, 1.0, 1.5],
+        kenlm_binary_folder=kenlm,
+        mem=32,
+        time=8,
+    )
+    lm.add_alias(f"{exp_dir}/kenlm_lmplz_o{order}_silence_free")
+    return lm.out_lm
+
+
 def run():
     fb_lexicon = create_fb_lexicon(use_eow_phonemes=False)
     for order in LM_ORDERS:
@@ -155,6 +190,8 @@ def run():
                                     backoff_fb_root=tools.BACKOFF_FB)
             tk.register_output(f"phon_lm/vad_silence/lm_cost_{order}gram_{name}.json",
                                cost.out_summary)
+        tk.register_output(f"phon_lm/silence_free/phon_count_{order}gram.arpa.gz",
+                           silence_free_lm(order))
 
 
 def py():

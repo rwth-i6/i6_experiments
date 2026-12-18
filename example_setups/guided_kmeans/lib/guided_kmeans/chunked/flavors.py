@@ -169,6 +169,23 @@ class BackoffFBSearch:
     #: for the epoch's global estimate. Replaces the floor.
     topology_prior_weight: float = 0.0
     topology_prior_mean: Any = None
+    #: Count matching for the speech loop (``"speech_silence"``) or the one loop
+    #: (``"global"``) instead of EM: the target tokens per frame, e.g. the speech
+    #: phoneme rate of unpaired text over audio frames. Needs the normalized
+    #: topology (``transition_scale = 1``). See
+    #: :meth:`.topology.TopologyAccumulator.count_match`. Hashed only when set.
+    topology_count_target: Optional[float] = None
+    topology_count_variance_factor: float = 1.1
+    topology_count_max_step: float = 1.0
+    #: Train the rates of an ``OptionalSilence`` duration model by EM (backoff_fb's
+    #: SPEC.md 17.4): begin, inside and end, each part that is on; the speech
+    #: model and the silence loop stay fixed. False, the default, holds them.
+    train_silence: bool = False
+    #: A Beta prior on each rate: this many pseudo-trials at the rate the
+    #: epoch ran with. 0 is plain EM. See :class:`.silence.SilenceAccumulator`.
+    silence_prior_weight: float = 0.0
+    #: A rate with fewer trials than this keeps its value.
+    silence_min_trials: float = 0.0
     #: Pruned mode (the op's SPEC.md 7): the forward-backward on the support a
     #: beam of this many nats keeps, after the AM scale, with an optional cap on
     #: the surviving states per frame. None, the default, is exact mode. Both
@@ -222,6 +239,10 @@ class ClusteringFlavor:
         them, and hands the new table to the next epoch
         (``GuidedClusteringEpochJob.out_topology``). Built from
         :attr:`BackoffFBSearch.train_topology`.
+    :param silence_accumulator: spec for a :class:`.silence.SilenceAccumulator`,
+        the same for the rates of an ``OptionalSilence`` duration model
+        (``GuidedClusteringEpochJob.out_silence``). Built from
+        :attr:`BackoffFBSearch.train_silence`.
     """
 
     model: Spec
@@ -231,6 +252,7 @@ class ClusteringFlavor:
     transitions: Optional[Spec] = None
     transition_accumulator: Optional[Spec] = None
     topology_accumulator: Optional[Spec] = None
+    silence_accumulator: Optional[Spec] = None
 
     def __post_init__(self):
         if self.transition_accumulator is not None:
@@ -284,6 +306,24 @@ def _num_states(backoff_fb: BackoffFBSearch) -> int:
     return backoff_fb.num_states if model is None else model.num_states
 
 
+def _check_optional_silence(backoff_fb: BackoffFBSearch, model) -> None:
+    """What optional silence in the graph (the op's SPEC.md 17.5) does not
+    combine with, refused when the config is built rather than in a chunk."""
+    from ..duration import OptionalSilence
+
+    if not isinstance(model, OptionalSilence):
+        return
+    for name, why in [("transitions", "per-frame transition scores"),
+                      ("exit_offset", "exit offsets"),
+                      ("zero_topology", "a zero topology")]:
+        if getattr(backoff_fb, name) not in (None, False):
+            raise ValueError(f"optional silence does not combine with {why} ({name}); "
+                             f"see the op's SPEC.md 17.5")
+    if not backoff_fb.tie_states and model.num_states > 1:
+        raise ValueError("optional silence labels its states itself and needs tied states "
+                         "(tie_states=True)")
+
+
 def _recognizer_spec(
     *,
     recognition_config,
@@ -326,6 +366,7 @@ def _recognizer_spec(
                 raise ValueError(
                     f"num_states={backoff_fb.num_states}, but the duration model has "
                     f"{model.num_states} states; num_states follows the model")
+            _check_optional_silence(backoff_fb, model)
             extra["duration_model"] = model
         num_states = _num_states(backoff_fb)
         if num_states != 1:
@@ -470,12 +511,41 @@ def _transitions_spec(backoff_fb: Optional[BackoffFBSearch]) -> Optional[Spec]:
     return backoff_fb.transitions if backoff_fb is not None else None
 
 
+def _silence_spec(backoff_fb: Optional[BackoffFBSearch]) -> Optional[Spec]:
+    """The :class:`.silence.SilenceAccumulator` for ``train_silence``, or None.
+    Only the backoff_fb search has optional silence."""
+    from ..duration import OptionalSilence, SavedDuration
+    from .silence import SilenceAccumulator
+
+    if backoff_fb is None or not backoff_fb.train_silence:
+        for name in ("silence_prior_weight", "silence_min_trials"):
+            if backoff_fb is not None and getattr(backoff_fb, name) != getattr(BackoffFBSearch, name):
+                raise ValueError(f"{name} is set but train_silence is not; it would do nothing")
+        return None
+    model = backoff_fb.duration_model
+    if not isinstance(model, (OptionalSilence, SavedDuration)):
+        raise ValueError("train_silence needs an OptionalSilence duration model (backoff_fb's "
+                         "SPEC.md 17.4)")
+    if isinstance(model, OptionalSilence) and model.begin is None and not model.trailing:
+        raise ValueError("train_silence with every part of the OptionalSilence model off: "
+                         "there is no rate to train")
+    if backoff_fb.prune_beam is not None or backoff_fb.prune_max_active is not None:
+        raise ValueError("train_silence needs transition counts, which pruned mode does not "
+                         "compute (the op's SPEC.md 7.9); train in exact mode")
+    kwargs = {"prior_weight": backoff_fb.silence_prior_weight,
+              "min_trials": backoff_fb.silence_min_trials}
+    SilenceAccumulator(**kwargs)  # fails here, not in the first reduce
+    return Spec(SilenceAccumulator, kwargs)
+
+
 def _topology_spec(backoff_fb: Optional[BackoffFBSearch]) -> Optional[Spec]:
     """The :class:`.topology.TopologyAccumulator` for ``train_topology``, or
     None. Only the backoff_fb search counts transitions, so a RASR flavor
     cannot train its topology by construction."""
     if backoff_fb is None or backoff_fb.train_topology is None:
-        for name in ("topology_min_frames", "topology_prior_weight", "topology_prior_mean"):
+        for name in ("topology_min_frames", "topology_prior_weight", "topology_prior_mean",
+                     "topology_count_target", "topology_count_variance_factor",
+                     "topology_count_max_step"):
             if backoff_fb is not None and getattr(backoff_fb, name) != getattr(BackoffFBSearch, name):
                 raise ValueError(f"{name} is set but train_topology is not; it would do nothing")
         return None
@@ -509,6 +579,21 @@ def _topology_spec(backoff_fb: Optional[BackoffFBSearch]) -> Optional[Spec]:
         "prior_weight": backoff_fb.topology_prior_weight,
         "prior_mean": backoff_fb.topology_prior_mean,
     }
+    if backoff_fb.topology_count_target is not None:
+        # Only when set, so every existing topology-training job keeps its hash.
+        if backoff_fb.transition_scale != 1.0:
+            raise ValueError(
+                "count matching assumes the normalized topology, where the loop tilts the "
+                "token count by exactly exp(S log((1 - p) / p) K); set transition_scale=1.0 "
+                f"(got {backoff_fb.transition_scale})")
+        kwargs.update(
+            count_target=backoff_fb.topology_count_target,
+            count_variance_factor=backoff_fb.topology_count_variance_factor,
+            count_max_step=backoff_fb.topology_count_max_step,
+        )
+    elif (backoff_fb.topology_count_variance_factor != BackoffFBSearch.topology_count_variance_factor
+          or backoff_fb.topology_count_max_step != BackoffFBSearch.topology_count_max_step):
+        raise ValueError("topology_count_* settings without topology_count_target do nothing")
     TopologyAccumulator(**kwargs)
     return Spec(TopologyAccumulator, kwargs)
 
@@ -542,6 +627,7 @@ def euclidean_flavor(
         statistics=_statistics_spec(num_clusters, use_forward_backward, backoff_fb),
         transitions=_transitions_spec(backoff_fb),
         topology_accumulator=_topology_spec(backoff_fb),
+        silence_accumulator=_silence_spec(backoff_fb),
     )
 
 
@@ -637,6 +723,7 @@ def gaussian_flavor(
         statistics=_statistics_spec(num_clusters, use_forward_backward, backoff_fb),
         transitions=_transitions_spec(backoff_fb),
         topology_accumulator=_topology_spec(backoff_fb),
+        silence_accumulator=_silence_spec(backoff_fb),
     )
 
 
@@ -697,6 +784,7 @@ def _mixture_flavor(
         statistics=_statistics_spec(num_clusters, use_forward_backward, backoff_fb),
         transitions=_transitions_spec(backoff_fb),
         topology_accumulator=_topology_spec(backoff_fb),
+        silence_accumulator=_silence_spec(backoff_fb),
     )
 
 
@@ -894,6 +982,7 @@ def label_covariance_flavor(
         statistics=_statistics_spec(num_clusters, use_forward_backward, backoff_fb),
         transitions=_transitions_spec(backoff_fb),
         topology_accumulator=_topology_spec(backoff_fb),
+        silence_accumulator=_silence_spec(backoff_fb),
     )
 
 
@@ -956,4 +1045,5 @@ def vq_flavor(
         statistics=_statistics_spec(num_clusters, use_forward_backward, backoff_fb),
         transitions=_transitions_spec(backoff_fb),
         topology_accumulator=_topology_spec(backoff_fb),
+        silence_accumulator=_silence_spec(backoff_fb),
     )

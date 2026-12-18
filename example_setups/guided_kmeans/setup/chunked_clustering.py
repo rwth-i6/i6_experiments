@@ -356,6 +356,18 @@ class GuidedClusteringEpochJob(Job):
         previous epoch's ``out_topology``. ``None`` at the first epoch of a run,
         which recognizes with the recognizer's own loop settings. Needs a
         ``topology_accumulator``. Hash-excluded at ``None``.
+    :param silence_accumulator: optional spec for a
+        :class:`...lib.guided_kmeans.chunked.silence.SilenceAccumulator`
+        (backoff_fb's SPEC.md 17.4). Given one, the epoch also re-estimates the
+        rates of the recognizer's ``OptionalSilence`` duration model: the
+        recognizer reports transition counts, the chunks sum them with the
+        posteriors at the first and last frame, and ``reduce`` writes the
+        updated model to ``out_silence``, with what it did in
+        ``statistics.json``. Hashed, but hash-excluded at ``None``.
+    :param silence: the silence model to recognize with, as the previous
+        epoch's ``out_silence``. ``None`` at the first epoch of a run, which
+        recognizes with the recognizer spec's own model. Needs a
+        ``silence_accumulator``. Hash-excluded at ``None``.
     """
 
     __sis_hash_exclude__ = {
@@ -365,6 +377,8 @@ class GuidedClusteringEpochJob(Job):
         "transitions": None,
         "topology_accumulator": None,
         "topology": None,
+        "silence_accumulator": None,
+        "silence": None,
     }
 
     def __init__(
@@ -388,6 +402,8 @@ class GuidedClusteringEpochJob(Job):
         transitions: Optional[Spec] = None,
         topology_accumulator: Optional[Spec] = None,
         topology: Optional[tk.Path] = None,
+        silence_accumulator: Optional[Spec] = None,
+        silence: Optional[tk.Path] = None,
     ):
         if prior_state is not None and (ema is None or not ema.carries_state):
             raise TypeError(
@@ -407,6 +423,17 @@ class GuidedClusteringEpochJob(Job):
             raise NotImplementedError(
                 "training the topology under a damping EMA (alpha > 0) is not "
                 "implemented: the damping applies to the emission statistics only")
+        if silence is not None and silence_accumulator is None:
+            raise TypeError(
+                "a silence input is the previous epoch's trained model and needs a "
+                "silence_accumulator to carry on training it")
+        if silence_accumulator is not None and ema is not None and ema.alpha > 0.0:
+            raise NotImplementedError(
+                "training the silence rates under a damping EMA (alpha > 0) is not "
+                "implemented: the damping applies to the emission statistics only")
+        if silence_accumulator is not None and topology_accumulator is not None:
+            raise NotImplementedError(
+                "training the silence rates and the loops together is not implemented")
         self.features = features
         self.model = model
         self.recognizer = recognizer
@@ -424,6 +451,8 @@ class GuidedClusteringEpochJob(Job):
         self.transitions = transitions
         self.topology_accumulator = topology_accumulator
         self.topology = topology
+        self.silence_accumulator = silence_accumulator
+        self.silence = silence
 
         self.rqmt = {"cpu": 9, "mem": 16, "time": 4}
         if rqmt:
@@ -466,6 +495,13 @@ class GuidedClusteringEpochJob(Job):
         self.out_topology = (
             self.output_path("topology", directory=True)
             if topology_accumulator is not None
+            else None
+        )
+        # The silence model the next epoch recognizes with (DurationModel.save:
+        # a manifest), declared only when the job trains it.
+        self.out_silence = (
+            self.output_path("silence", directory=True)
+            if silence_accumulator is not None
             else None
         )
 
@@ -619,6 +655,12 @@ class GuidedClusteringEpochJob(Job):
             topology = self._input_topology()
             if topology is not None:
                 runtime["loop_table"] = topology.loop_probabilities
+        silence_accumulator = getattr(self, "silence_accumulator", None)
+        if silence_accumulator is not None:
+            runtime["transition_counts"] = True
+            silence_model = self._input_silence()
+            if silence_model is not None:
+                runtime["trained_duration_model"] = silence_model
         # getattr: a job pickled before parent_threads existed runs its
         # remaining tasks with this code too.
         with parent_thread_budget(
@@ -640,6 +682,8 @@ class GuidedClusteringEpochJob(Job):
                 transitions=transitions.build() if transitions is not None else None,
                 topology_accumulator=(topology_accumulator.build()
                                       if topology_accumulator is not None else None),
+                silence_accumulator=(silence_accumulator.build()
+                                     if silence_accumulator is not None else None),
                 verbosity=self.verbosity,
             )
         save_chunk(result, self._chunk_path(index))
@@ -651,6 +695,36 @@ class GuidedClusteringEpochJob(Job):
         if topology is None:
             return None
         return StationaryTopology.load(topology.get_path())
+
+    def _input_silence(self):
+        """The trained silence model this epoch recognizes with, as a
+        SavedDuration of the previous epoch's out_silence, or None for the
+        recognizer spec's own (the first epoch of a run)."""
+        silence = getattr(self, "silence", None)
+        if silence is None:
+            return None
+        from ..lib.guided_kmeans.duration import SavedDuration
+
+        num_states = self.recognizer.kwargs["duration_model"].num_states
+        return SavedDuration(silence.get_path(), num_states)
+
+    def _update_silence(self, merged_silence, statistics: Dict[str, Any]) -> None:
+        """The silence M-step (backoff_fb's SPEC.md 17.4): the summed counts
+        against the model this epoch ran with; the result is saved for the next
+        epoch, and the counts and rates go into the statistics."""
+        recognizer = self.recognizer.build()
+        previous = self._input_silence()
+        if previous is None:
+            previous = self.recognizer.kwargs["duration_model"]
+        symbols = recognizer.symbols
+        updated = merged_silence.finalize(previous, symbols)
+        updated.save(self.out_silence.get_path(), symbols)
+        summary = merged_silence.summary(previous, updated, symbols)
+        statistics.update(summary)
+        print("Silence: " + ", ".join(
+            f"{part} {summary[f'silence_{part}_previous']:.4f} -> {summary[f'silence_{part}']:.4f} "
+            f"(posterior {summary[f'silence_{part}_posterior']:.4f})"
+            for part in ("begin", "inside", "end") if f"silence_{part}" in summary), flush=True)
 
     def _update_topology(self, merged_topology, statistics: Dict[str, Any]) -> None:
         """The topology M-step: finalize the summed counts against the table
@@ -742,11 +816,16 @@ class GuidedClusteringEpochJob(Job):
 
         previous_model = self.model.build()
         topology_accumulator = getattr(self, "topology_accumulator", None)
+        silence_accumulator = getattr(self, "silence_accumulator", None)
+        merge_kwargs = {}
+        if silence_accumulator is not None:
+            merge_kwargs["silence_accumulator_factory"] = silence_accumulator.build
         merged = merge_chunks(
             chunk_paths=chunk_paths,
             accumulator_factory=self._build_accumulator,
             topology_accumulator_factory=(
                 topology_accumulator.build if topology_accumulator is not None else None),
+            **merge_kwargs,
         )
         model = self._update(merged.accumulator, previous_model, merged.totals)
         statistics, totals, hypotheses = (
@@ -757,6 +836,8 @@ class GuidedClusteringEpochJob(Job):
         statistics = dict(statistics)
         if topology_accumulator is not None:
             self._update_topology(merged.topology_accumulator, statistics)
+        if silence_accumulator is not None:
+            self._update_silence(merged.silence_accumulator, statistics)
 
         # save() writes the manifest and verifies every artifact it lists was
         # actually written, so there is nothing model-specific to check here.
@@ -2034,6 +2115,11 @@ class ChunkedClusteringExpResult:
     #: In a batched run it is the table of the epoch's last step; every step's
     #: own is ``jobs[k].out_topology``.
     out_topologies: Optional[Dict[int, tk.Path]] = None
+    #: ``{epoch: silence model directory}`` for a run that trains its optional
+    #: silence (``BackoffFBSearch(train_silence=True)``), keyed like
+    #: ``out_topologies``; a continuation passes ``out_silences[N]`` as its
+    #: ``initial_silence``.
+    out_silences: Optional[Dict[int, tk.Path]] = None
 
     def guided_score_row(self, epoch: int) -> Dict[str, Any]:
         """
@@ -2189,6 +2275,7 @@ def chunked_clustering(
     ema_alpha: float = 0.0,
     ema_minibatch_size: int = 2000,
     initial_topology: Optional[tk.Path] = None,
+    initial_silence: Optional[tk.Path] = None,
 ) -> ChunkedClusteringExpResult:
     """
     Chain ``num_epochs`` clustering epochs.
@@ -2434,6 +2521,21 @@ def chunked_clustering(
     out_topologies: Dict[int, tk.Path] = {}
     if initial_topology is not None:
         out_topologies[0] = initial_topology
+    # Optional silence (backoff_fb's SPEC.md 17.4), the same way: one spec for
+    # every step, the trained model handed on through each job's out_silence.
+    silence_spec = getattr(flavor, "silence_accumulator", None)
+    if silence_spec is not None and (ema_alpha > 0.0 or (ema is not None and ema.alpha > 0.0)):
+        raise NotImplementedError(
+            "a silence-training run takes undamped steps only: ema_alpha and an "
+            "EMAConfig with alpha > 0 are not implemented for it")
+    if initial_silence is not None and silence_spec is None:
+        raise TypeError(
+            "initial_silence continues a run that trains its optional silence; this "
+            "flavor does not (BackoffFBSearch(train_silence=True))")
+    silence = initial_silence
+    out_silences: Dict[int, tk.Path] = {}
+    if initial_silence is not None:
+        out_silences[0] = initial_silence
 
     job_rqmt = {"cpu": num_workers + parent_threads, "mem": 16, "time": 168}
     if rqmt:
@@ -2508,10 +2610,15 @@ def chunked_clustering(
                     transitions=transitions_spec,
                     topology_accumulator=topology_spec,
                     topology=topology,
+                    **({} if silence_spec is None
+                       else {"silence_accumulator": silence_spec, "silence": silence}),
                 )
                 if topology_spec is not None:
                     topology = job.out_topology
                     out_topologies[epoch] = job.out_topology
+                if silence_spec is not None:
+                    silence = job.out_silence
+                    out_silences[epoch] = job.out_silence
             # The unbatched alias is left exactly as it was, so an existing run's
             # alias tree does not move under it.
             job.add_alias(
@@ -2591,4 +2698,5 @@ def chunked_clustering(
         out_batch_models=out_batch_models if batches_per_epoch > 1 else None,
         out_accumulator_states=out_accumulator_states or None,
         out_topologies=out_topologies or None,
+        out_silences=out_silences or None,
     )

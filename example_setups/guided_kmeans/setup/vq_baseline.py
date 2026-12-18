@@ -191,9 +191,14 @@ class SegmentedFeaturesFromAlignmentJob(Job):
         (``AA SIL AA``) arrive as one uninterrupted run of ``AA`` frames. A
         search that collapses repeated labels will read that as one phoneme.
     :param min_segment_frames: drop segments shorter than this before pooling
+    :param length_tolerance: features may be up to this many frames *longer* than the
+        alignment; the surplus trailing frames are dropped. For features at the
+        alignment's frame rate but a different front end: RETURNN's log-mel (centred
+        windows) has 1-2 frames more than wav2vec2 on the same audio
+        (``setup/logmel_features``). 0 (not hashed) requires equal lengths, as before.
     """
 
-    __sis_hash_exclude__ = {"rqmt": None}
+    __sis_hash_exclude__ = {"rqmt": None, "length_tolerance": 0}
 
     def __init__(
         self,
@@ -203,6 +208,7 @@ class SegmentedFeaturesFromAlignmentJob(Job):
         pooling: str = "mean",
         min_segment_frames: int = 1,
         rqmt: Optional[Dict[str, Any]] = None,
+        length_tolerance: int = 0,
     ):
         if pooling not in ("mean", "max", "none"):
             raise ValueError(f"pooling must be 'mean', 'max' or 'none', got {pooling!r}")
@@ -211,6 +217,7 @@ class SegmentedFeaturesFromAlignmentJob(Job):
         self.exclude_labels = tuple(sorted(set(int(x) for x in exclude_labels)))
         self.pooling = pooling
         self.min_segment_frames = min_segment_frames
+        self.length_tolerance = length_tolerance
 
         self.out_features = self.output_path("features.hdf")
         self.out_labels = self.output_path("labels.pkl")
@@ -241,6 +248,8 @@ class SegmentedFeaturesFromAlignmentJob(Job):
         kept_tags, kept_lengths, labels_out = [], [], {}
         counts = {"sequences": 0, "skipped_no_alignment": 0, "frames_in": 0,
                   "segments_total": 0, "segments_kept": 0, "frames_pooled": 0}
+        if self.length_tolerance:
+            counts["frames_truncated"] = 0
 
         progress = ProgressLogger(max(len(tags), 1), bar_length=40, logging_step=256)
         progress.start()
@@ -257,7 +266,8 @@ class SegmentedFeaturesFromAlignmentJob(Job):
                     counts["skipped_no_alignment"] += 1
                     continue
                 labels = np.asarray(labels).reshape(-1)
-                if len(labels) != lengths[index]:
+                surplus = lengths[index] - len(labels)
+                if not 0 <= surplus <= self.length_tolerance:
                     raise ValueError(
                         f"{tag}: alignment has {len(labels)} frames but the features have "
                         f"{lengths[index]}. The alignment has to be frame-synchronous with "
@@ -265,8 +275,10 @@ class SegmentedFeaturesFromAlignmentJob(Job):
                         f"right input here."
                     )
                 features = np.asarray(
-                    src["inputs"][offsets[index]:offsets[index + 1]], dtype=np.float64
+                    src["inputs"][offsets[index]:offsets[index + 1] - surplus], dtype=np.float64
                 )
+                if self.length_tolerance:
+                    counts["frames_truncated"] += int(surplus)
                 counts["sequences"] += 1
                 counts["frames_in"] += len(labels)
 

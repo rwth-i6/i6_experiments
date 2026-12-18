@@ -78,6 +78,10 @@ class ChunkResult:
     #: (:meth:`.recognizers.BackoffFBRecognizer.search_stats`: what pruned mode
     #: did), else None. Older pickles read as None through the class default.
     search_stats: Optional[dict] = None
+    #: The :class:`.silence.SilenceAccumulator` state if run_chunk was given
+    #: one (training optional silence, backoff_fb's SPEC.md 17.4), else None.
+    #: Older pickles read as None through the class default.
+    silence_state: Optional[dict] = None
 
 
 def merge_search_stats(stats: Sequence[Optional[dict]]) -> Optional[dict]:
@@ -123,6 +127,7 @@ def run_chunk(
     transitions: Optional[TransitionModel] = None,
     transition_accumulator: Optional[TransitionAccumulator] = None,
     topology_accumulator: Optional[Any] = None,
+    silence_accumulator: Optional[Any] = None,
     verbosity: int = 1,
 ) -> ChunkResult:
     """
@@ -186,6 +191,11 @@ def run_chunk(
             f"{type(recognizer).__name__} does not report transition counts, which "
             f"the topology accumulator needs; only BackoffFBRecognizer("
             f"transition_counts=True) does")
+    if silence_accumulator is not None and not getattr(recognizer, "transition_counts", False):
+        raise ValueError(
+            f"{type(recognizer).__name__} does not report transition counts, which "
+            f"the silence accumulator needs; only BackoffFBRecognizer("
+            f"transition_counts=True) does")
     pending: Dict[str, Tuple[np.ndarray, Optional[np.ndarray], Optional[np.ndarray]]] = {}
     # A mixture model's E-step needs the per-density costs its label scores
     # were marginalized from. Parked with the features rather than recomputed
@@ -230,6 +240,11 @@ def run_chunk(
             if result.transition_counts is None:
                 raise ValueError(f"{seq_tag}: the recognizer reported no transition counts")
             topology_accumulator.observe(result.transition_counts)
+        if silence_accumulator is not None:
+            if result.transition_counts is None:
+                raise ValueError(f"{seq_tag}: the recognizer reported no transition counts")
+            silence_accumulator.observe(posteriors, result.transition_counts,
+                                        result.sequence_score)
         if counter is not None:
             # Which reader applies follows from what the recognizer reported,
             # not from inspecting the items inside the traceback: a search that
@@ -326,6 +341,8 @@ def run_chunk(
         topology_state=(topology_accumulator.state_dict()
                         if topology_accumulator is not None else None),
         search_stats=search_stats,
+        silence_state=(silence_accumulator.state_dict()
+                       if silence_accumulator is not None else None),
     )
 
 
@@ -362,6 +379,10 @@ class MergedChunks:
     #: :class:`.topology.TopologyAccumulator`, if merge_chunks was given its
     #: factory; else None.
     topology_accumulator: Optional[Any] = None
+    #: The chunks' silence sums merged into one
+    #: :class:`.silence.SilenceAccumulator`, if merge_chunks was given its
+    #: factory; else None.
+    silence_accumulator: Optional[Any] = None
 
 
 def merge_chunks(
@@ -369,6 +390,7 @@ def merge_chunks(
     chunk_paths: Sequence[str],
     accumulator_factory: Callable[[], Accumulator],
     topology_accumulator_factory: Optional[Callable[[], Any]] = None,
+    silence_accumulator_factory: Optional[Callable[[], Any]] = None,
 ) -> MergedChunks:
     """
     Sum every chunk's sufficient statistics, without re-estimating anything.
@@ -393,6 +415,7 @@ def merge_chunks(
 
     merged: Optional[Accumulator] = None
     merged_topology = None
+    merged_silence = None
     searches: List[Optional[dict]] = []
     for path in chunk_paths:
         result = load_chunk(path)
@@ -405,6 +428,14 @@ def merge_chunks(
                     f"task that had no topology accumulator")
             topology = topology_accumulator_factory().load_state_dict(result.topology_state)
             merged_topology = topology if merged_topology is None else merged_topology.merge(topology)
+        if silence_accumulator_factory is not None:
+            state = getattr(result, "silence_state", None)
+            if state is None:
+                raise RuntimeError(
+                    f"{path} carries no silence sums; it was written by a chunk task "
+                    f"that had no silence accumulator")
+            silence = silence_accumulator_factory().load_state_dict(state)
+            merged_silence = silence if merged_silence is None else merged_silence.merge(silence)
         counters.append(result.counter)
         searches.append(result.search_stats)
         totals["num_seqs"] += result.num_seqs
@@ -436,6 +467,7 @@ def merge_chunks(
         totals=totals,
         hypotheses=hypotheses,
         topology_accumulator=merged_topology,
+        silence_accumulator=merged_silence,
     )
 
 

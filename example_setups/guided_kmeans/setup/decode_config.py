@@ -275,19 +275,32 @@ def decode_and_score(
     corpus_key: str | None = None,
     alias_prefix: str | None = None,
     gmm_segment_ref: tk.Path | None = None,
+    reference: str = "phonemes",
 ) -> DecodeRecogResult:
+    """
+    :param reference: ``"phonemes"`` - the transcription through the lexicon,
+        segments with a word the lexicon lacks left out (they have no reference
+        pronunciation) - or ``"words"``, the transcription itself with every
+        segment, for a word-level decode: an OOV word is then an error, as in
+        any closed-vocabulary WER. The result's ``per`` fields hold the WER then.
+    """
+    if reference not in ("phonemes", "words"):
+        raise ValueError(f"reference={reference!r}; expected 'phonemes' or 'words'")
     # setup corpus
     effective_key = corpus_key if corpus_key is not None else corpus_name
     setup_result = setup_corpus(key=effective_key)
 
     filtered_corpus = FilterCorpusRemoveUnknownWordSegmentsJob(setup_result.corpus, setup_result.lexicon, all_unknown=False, delete_empty_recordings=True).out_corpus
-    phoneme_corpus = ApplyLexiconToCorpusJob(filtered_corpus, setup_result.lexicon).out_corpus
+    if reference == "words":
+        reference_corpus = setup_result.corpus
+    else:
+        reference_corpus = ApplyLexiconToCorpusJob(filtered_corpus, setup_result.lexicon).out_corpus
 
     sampled_segments = select_segments(dataset_config.sampling_method, setup_result.segments)
     if sampled_segments is not None:
-        phoneme_corpus = FilterCorpusBySegmentsJob(phoneme_corpus, sampled_segments).out_corpus
+        reference_corpus = FilterCorpusBySegmentsJob(reference_corpus, sampled_segments).out_corpus
 
-    ref_file = TaggedCorpusToTxtJob(phoneme_corpus).out_txt
+    ref_file = TaggedCorpusToTxtJob(reference_corpus).out_txt
 
     # dataset config
     whitelist_job = CreateSequenceWhitelistJob(filtered_corpus)

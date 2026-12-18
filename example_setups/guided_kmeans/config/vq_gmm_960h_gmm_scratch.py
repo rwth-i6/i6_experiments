@@ -48,6 +48,16 @@ the 960h chains - her GMM-scratch model at update 140 and this setup's weights-o
 S=2 loops-only scratch model at update 160 (15.2%) - which is what the 960h numbers
 are to be read against.
 
+**Word-level decode** (added 2026-12-16): the official sets scored by WER, which needs
+no lexicon on the reference side and so scores every utterance (the phoneme references
+leave out the 4-6% with an out-of-lexicon word). The tree search with the LibriSpeech
+word lexicon on this setup's phoneme inventory (``create_word_lexicon``) and the official
+pruned trigram ``tgsmall`` as word LM; one HMM state, since the tree search has no
+others (the 2-state training topology needs RASR work). Stage ``word_check`` decodes
+~100 dev-clean utterances; ``py`` tunes the LM scale on dev-clean and dev-other for the
+960h model (``WORD_DEV_LM_SCALES``), and once ``WORD_LM_SCALE`` is set decodes every
+model on all four sets with it.
+
 What her setup has and this one does not: her commit on ``origin/guided_kmeans``
 that reuses the Gaussian scores of the scoring step in the E-step (the full-covariance
 Mahalanobis pass is most of the parent process' work, and here it runs twice), and the
@@ -60,6 +70,7 @@ from dataclasses import dataclass
 from sisyphus import tk
 
 from i6_core.corpus.segments import ShuffleAndSplitSegmentsJob
+from i6_core.tools.download import DownloadJob
 
 from i6_experiments.example_setups.guided_kmeans import tools
 from i6_experiments.example_setups.guided_kmeans.config import vq_gmm_tau_bonus as bonus
@@ -97,6 +108,8 @@ from i6_experiments.example_setups.guided_kmeans.setup.latex_report import (
 from i6_experiments.example_setups.guided_kmeans.setup.librasr_recognition import (
     create_fb_lexicon,
     create_lexicon,
+    create_recog_rasr_config,
+    create_word_lexicon,
 )
 from i6_experiments.example_setups.guided_kmeans.setup.report import create_report
 from i6_experiments.example_setups.guided_kmeans.setup.vq_baseline import SegmentedFeaturesFromAlignmentJob
@@ -150,6 +163,45 @@ REFERENCES = [
 ]
 
 
+# --- word-level decode ----------------------------------------------------------------------
+#: The official LibriSpeech pruned trigram, "tgsmall" of Kaldi's recipe. The full 4-gram would
+#: be loaded by each of the decode's 23 workers, which does not fit; a first-pass LM, as there.
+WORD_LM_URL = "https://www.openslr.org/resources/11/3-gram.pruned.1e-7.arpa.gz"
+#: One state per phoneme and for silence, keeping the 2-state training topology's mean
+#: durations: 2 / (1 - p) frames, i.e. loop 1 - (1 - p) / 2 (speech p 0.2061, silence 0.71).
+WORD_SPEECH_LOOP = 1.0 - (1.0 - 0.2061) / 2
+WORD_SILENCE_LOOP = 1.0 - (1.0 - 0.71) / 2
+#: LM scales tried on dev-clean and dev-other with the 960h model; a word LM's costs do not
+#: transfer from the phoneme LM's, so the scale is tuned on dev and the test sets reported at it.
+WORD_DEV_LM_SCALES = (0.5, 0.7, 1.0, 1.4, 2.0)
+#: The scale picked on dev. None until then; set, every model is decoded on all four sets.
+WORD_LM_SCALE = None
+WORD_BEAM = 1024
+
+
+def word_lm() -> tk.Path:
+    job = DownloadJob(WORD_LM_URL, target_filename="3-gram.pruned.1e-7.arpa.gz")
+    job.add_alias("datasets/LibriSpeech/lm/3-gram.pruned.1e-7")
+    return job.out_file
+
+
+def word_recog_config(lm_scale: float) -> tk.Path:
+    """The 1-state word decode: tree search over the word lexicon, word trigram, AM 1.0,
+    the training's transition scale 0.35."""
+    return create_recog_rasr_config(
+        lm_scale=lm_scale,
+        emission_scale=1.0,
+        transition_scale=bonus.TRANSITION_SCALE,
+        loop_probability=WORD_SPEECH_LOOP,
+        silence_loop_probability=WORD_SILENCE_LOOP,
+        use_tree_search=True,
+        lexicon_path=create_word_lexicon(),
+        lm_path=word_lm(),
+        use_eow_phonemes=False,
+        max_beam_size=WORD_BEAM,
+    )
+
+
 @dataclass(frozen=True)
 class _Value:
     """Report column source reading ``row.values[key]`` (module level: reports are hashed)."""
@@ -177,7 +229,12 @@ def training_shard_batches():
     return [shards[i : i + SHARDS_PER_BATCH] for i in range(0, len(shards), SHARDS_PER_BATCH)]
 
 
-def run():
+def run(word_stage: str = "dev"):
+    """:param word_stage: ``"check"`` - one word decode of ~100 dev-clean utterances;
+    ``"dev"`` - the LM-scale grid on dev-clean/dev-other, plus all four sets for every
+    model once ``WORD_LM_SCALE`` is set."""
+    if word_stage not in ("check", "dev"):
+        raise ValueError(f"word_stage={word_stage!r}")
     lexicon = create_lexicon(use_eow_phonemes=False, add_unknown_phoneme=False)
     fb_lexicon = create_fb_lexicon(use_eow_phonemes=False)
     train_config = bonus._recog_config(bonus.LM_SCALE, 0.0, 1.0, use_fb=True)
@@ -395,6 +452,63 @@ def run():
     report.register(f"guided_kmeans/{exp_dir}/report_{version}.txt", required=report, update_frequency=60)
     progress_report.register(f"guided_kmeans/{exp_dir}/convergence_{version}.txt",
                              required=progress_report, update_frequency=60)
+
+    # --- word-level decode: WER on the official sets ------------------------------------
+    final_update = max(pruned_jobs)
+    final_name = f"{pruned_name}_upd-{final_update}"
+    final_model = pruned_jobs[final_update].out_model
+
+    def word_decode(model_name, model_dir, key, dataset, lm_scale):
+        res = decode_and_score(
+            f"{model_name}_words_tree-1state_tgsmall-lm-{lm_scale:g}_{key}", key,
+            DecodeConfig(centroids=uniform, model_dir=model_dir,
+                         recog_rasr_config=word_recog_config(lm_scale), distance_scale=1.0,
+                         num_workers=bonus.DECODE_WORKERS),
+            dataset, rasr_path=tools.RASR_PATH, device="cpu", corpus_key=key, reference="words")
+        tk.register_output(f"guided_kmeans/{exp_dir}/wer/{model_name}_lm-{lm_scale:g}_{key}_wer", res.per)
+        return res
+
+    if word_stage == "check":
+        check_segments = ShuffleAndSplitSegmentsJob(
+            eval_jobs["dev-clean"].out_segments, split={"check": 0.04, "rest": 0.96},
+        ).out_segments["check"]
+        check_set = DatasetConfig(audio_hdf_path=eval_jobs["dev-clean"].out_shards[0],
+                                  sampling_method=SegmentFile(check_segments), precomputed=True)
+        word_decode(final_name, final_model, "dev-clean", check_set, 1.0)
+        return
+
+    word_report = TextTableReport(
+        columns=[param("run", header=("Run",)), param("lm_scale", header=("Word LM", "scale"))]
+                + [Column(f"{key}_wer", (key, "WER [\\%]"), _Value(f"{key}_wer"), fmt="{:.1f}")
+                   for key in EVAL_SETS],
+        sort_by=["run", "lm_scale"],
+        drop_empty_rows=True,
+        title=("Word-level decode: tree search with the LibriSpeech word lexicon and the pruned "
+               "trigram (tgsmall), one state per phoneme (speech loop "
+               f"{WORD_SPEECH_LOOP:.3f}, silence loop {WORD_SILENCE_LOOP:.3f}, ts "
+               f"{bonus.TRANSITION_SCALE}), AM 1.0. WER on whole sets, OOV words included. "
+               "LM scale tuned on dev with the 960h model."),
+    )
+    for lm_scale in WORD_DEV_LM_SCALES:
+        values = {f"{key}_wer": word_decode(final_name, final_model, key, eval_sets[key], lm_scale).per
+                  for key in ("dev-clean", "dev-other")}
+        word_report.add_row(params={"run": "960h, dev tuning", "lm_scale": lm_scale}, values=values)
+    if WORD_LM_SCALE is not None:
+        models = [("960h", final_name, final_model)] + [
+            (label, "ref_" + label.split(",")[0].replace(" ", "-").replace("(", "").replace(")", ""), model_dir)
+            for label, model_dir in REFERENCES]
+        for label, model_name, model_dir in models:
+            values = {f"{key}_wer": word_decode(model_name, model_dir, key, eval_sets[key], WORD_LM_SCALE).per
+                      for key in EVAL_SETS}
+            word_report.add_row(params={"run": label, "lm_scale": WORD_LM_SCALE}, values=values)
+    word_report.register(f"guided_kmeans/{exp_dir}/word_report_{version}.txt", required=word_report,
+                         update_frequency=60)
+
+
+def word_check():
+    """One word decode of ~100 dev-clean utterances with the 960h model: the lexicon's
+    label mapping, the search's speed and the hypothesis format, before the grid."""
+    run(word_stage="check")
 
 
 def py():

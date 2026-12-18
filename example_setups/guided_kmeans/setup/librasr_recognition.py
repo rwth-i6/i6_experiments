@@ -153,6 +153,103 @@ class PhoneticLexiconFromPhonemeListJob(Job):
         
         write_xml(self.out_bliss_lexicon.get_path(), lex.to_xml())
 
+class WordLexiconOnPhonemeInventoryJob(Job):
+    """
+    A word lexicon moved onto this setup's phoneme inventory, for a word-level
+    decode with the tree search.
+
+    The searches read a label's score column as its phoneme's emission index,
+    i.e. its position in the lexicon's phoneme inventory - ``[SILENCE]`` (the
+    blank) at 0, then the phonemes in :class:`PhoneticLexiconFromPhonemeListJob`'s
+    order, which is the order the models' score columns follow. The LibriSpeech
+    lexicons list ``[SILENCE]`` and ``[UNKNOWN]`` *after* the phonemes, so used
+    as they are every label would be read one column off. This writes
+    ``phoneme_lexicon``'s inventory and special lemmas with ``word_lexicon``'s
+    words and pronunciations:
+
+    - the silence lemma is the search's blank and carries *no* LM token: a word
+      LM has no ``<SIL>``, and RASR would otherwise score it as a word;
+    - ``[UNKNOWN]`` keeps its LM token but gets no pronunciation, so the search
+      can never produce it - an OOV word is an error, as in every
+      closed-vocabulary WER;
+    - a pronunciation using a phoneme outside the inventory is dropped (none is
+      expected; counted in ``out_report``).
+    """
+
+    def __init__(self, word_lexicon: tk.Path, phoneme_lexicon: tk.Path):
+        self.word_lexicon = word_lexicon
+        self.phoneme_lexicon = phoneme_lexicon
+        self.out_bliss_lexicon = self.output_path("word.lex.xml.gz", cached=True)
+        self.out_report = self.output_path("report.json")
+
+    def tasks(self):
+        yield Task("run", mini_task=True)
+
+    def run(self):
+        import json
+
+        phonemes = lexicon.Lexicon()
+        phonemes.load(self.phoneme_lexicon.get_path())
+        inventory = list(phonemes.phonemes)
+        if not inventory or inventory[0] != "[SILENCE]":
+            raise ValueError(f"expected [SILENCE] first in the phoneme inventory, got {inventory[:3]}")
+        allowed = set(inventory) - {"[SILENCE]"}
+
+        words = lexicon.Lexicon()
+        words.load(self.word_lexicon.get_path())
+
+        out = lexicon.Lexicon()
+        for symbol, variation in phonemes.phonemes.items():
+            out.add_phoneme(symbol, variation)
+        out.add_lemma(lexicon.Lemma(orth=["[SILENCE]", ""], phon=["[SILENCE]"], synt=[],
+                                    special="blank", eval=[[]]))
+        out.add_lemma(lexicon.Lemma(orth=["[SENTENCE_BEGIN]"], synt=["<s>"], special="sentence-begin"))
+        out.add_lemma(lexicon.Lemma(orth=["[SENTENCE_END]"], synt=["</s>"], special="sentence-end"))
+        out.add_lemma(lexicon.Lemma(orth=["[UNKNOWN]"], synt=["<unk>"], special="unknown"))
+
+        report = {"words": 0, "pronunciations": 0, "pronunciations_dropped": 0,
+                  "words_without_pronunciation": 0, "special_lemmas_replaced": 0}
+        for lemma in words.lemmata:
+            if lemma.special is not None:
+                report["special_lemmas_replaced"] += 1
+                continue
+            prons = [p for p in lemma.phon if set(p.split()) <= allowed]
+            report["pronunciations_dropped"] += len(lemma.phon) - len(prons)
+            if not prons:
+                report["words_without_pronunciation"] += 1
+                continue
+            out.add_lemma(lexicon.Lemma(orth=list(lemma.orth), phon=prons, synt=lemma.synt, eval=lemma.eval))
+            report["words"] += 1
+            report["pronunciations"] += len(prons)
+        write_xml(self.out_bliss_lexicon.get_path(), out.to_xml())
+        with open(self.out_report.get_path(), "wt") as fp:
+            json.dump(report, fp, indent=2)
+        print(json.dumps(report), flush=True)
+
+
+def create_word_lexicon(use_eow_phonemes: bool = False) -> tk.Path:
+    """The official LibriSpeech lexicon on the phoneme inventory of
+    :func:`create_lexicon`, for the tree search's word decode.
+
+    Official, not the G2P-augmented one the phoneme references use: a decoding
+    vocabulary has to be the word LM's. The official lexicon's 200k words are
+    exactly the vocabulary of the openslr LibriSpeech LMs; the augmented
+    train-other-960 lexicon adds 14,291 training-set words the LMs lack, which
+    RASR would all score with the LM's ``<UNK>`` (log10 -2.75 in tgsmall - more
+    likely than most real words), offering the search 14k rare names almost for
+    free."""
+    from i6_experiments.common.datasets.librispeech.lexicon import get_bliss_lexicon
+
+    if use_eow_phonemes:
+        raise NotImplementedError("word lexicons with end-of-word phonemes")
+    job = WordLexiconOnPhonemeInventoryJob(
+        get_bliss_lexicon(use_stress_marker=False),
+        create_lexicon(use_eow_phonemes=False, add_unknown_phoneme=False),
+    )
+    tk.register_output("lexicon/word_on_phoneme_inventory.lex.xml.gz", job.out_bliss_lexicon)
+    return job.out_bliss_lexicon
+
+
 # Take list of phonemes and append EOW-augmented phonemes
 class AddEOWPhonemesToVocabListJob(Job):
     def __init__(self, phoneme_list_file):
@@ -322,6 +419,7 @@ def create_recog_rasr_config(
     tie_hmm_states=True,
     transition_score_overrides=None,
     silence_as_label=False,
+    lexicon_path=None,
 ):
     """:param num_hmm_states: left-to-right HMM states per phoneme, each looping with
         ``loop_probability``. Linear and forward-backward search; needs
@@ -334,13 +432,19 @@ def create_recog_rasr_config(
     :param silence_as_label: forward-backward search only. Silence is not the search's blank
         but an ordinary label, with its loop probability, the label transition scores and
         (with ``num_hmm_states``) all states, as the ``backoff_fb`` op models it.
-        ``silence_loop_probability`` then has no effect."""
+        ``silence_loop_probability`` then has no effect.
+    :param lexicon_path: tree search only: the lexicon to search with instead of
+        :func:`create_lexicon`'s phonemes - a word lexicon from
+        :func:`create_word_lexicon` for a word-level decode (with a word LM as
+        ``lm_path``). None keeps every existing config and hash."""
     if apply_sentence_end_score and not use_forward_backward_search:
         raise ValueError("apply_sentence_end_score is a forward-backward search option")
     if (num_hmm_states != 1 or not tie_hmm_states) and use_tree_search:
         raise ValueError("num_hmm_states/tie_hmm_states are not implemented in the tree search")
     if silence_as_label and not use_forward_backward_search:
         raise ValueError("silence_as_label is a forward-backward search option")
+    if lexicon_path is not None and not use_tree_search:
+        raise ValueError("lexicon_path is a tree search option (the word-level decode)")
     if loop_log_odds is not None:
         if transition_scale is not None:
             raise ValueError(
@@ -380,7 +484,8 @@ def create_recog_rasr_config(
 
     if use_tree_search:
         recog_config = get_tree_timesync_recog_config(
-            lexicon_file=create_lexicon(use_eow_phonemes, add_unknown_phoneme=False),
+            lexicon_file=(lexicon_path if lexicon_path is not None
+                          else create_lexicon(use_eow_phonemes, add_unknown_phoneme=False)),
             collapse_repeated_labels=True,
             label_scorer_config=get_label_scorer_config(
                 emission_scale=emission_scale,

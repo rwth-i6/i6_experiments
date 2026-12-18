@@ -25,6 +25,13 @@ order. The per-phoneme arrays exist only once the search knows its symbols
 * :class:`SavedDuration` loads a saved model from a directory, for a model that
   a job estimated (e.g. :meth:`HeadTailDuration.from_histogram` on an
   alignment).
+* :class:`OptionalSilence` (the op's SPEC.md 17): a linear speech model plus
+  optional silence that is not part of the LM -- a leading block at the start
+  (the op's start chain), a trailing silence state after every phoneme, and a
+  silence at the end -- with three probabilities that carry no transition
+  scale. The LM is then silence-free and the silence symbol has probability 0
+  in it (:attr:`DurationModel.absent_symbols`). With all three parts off it is
+  its speech model, table for table.
 
 Training (the slots and the M-step of the op's SPEC.md 16.9) is milestone G6;
 :meth:`DurationModel.m_step` raises until then.
@@ -33,7 +40,7 @@ Training (the slots and the M-step of the op's SPEC.md 16.9) is milestone G6;
 from __future__ import annotations
 
 __all__ = ["DurationModel", "LinearDuration", "HeadTailDuration", "SavedDuration",
-           "DURATION_MANIFEST", "load_duration_model"]
+           "OptionalSilence", "DURATION_MANIFEST", "load_duration_model"]
 
 import json
 import math
@@ -120,6 +127,22 @@ class DurationModel(ABC):
             ex[finite] = (ex + offset[:, None])[finite]
         return out
 
+    # ------------------------------------------------- the graph's extras (SPEC.md 17)
+    @property
+    def absent_symbols(self) -> Tuple[str, ...]:
+        """Symbols of the lexicon that the LM does not contain; the graph gives
+        them probability 0 (the op's ``load_arpa(absent=)``). None by default."""
+        return ()
+
+    def emission_table(self, symbols: Sequence[str]) -> Optional[np.ndarray]:
+        """``emis[a, j]``, or None for the search's own :class:`LabelLayout`
+        (every model before :class:`OptionalSilence`)."""
+        return None
+
+    def start_chain(self, symbols: Sequence[str]) -> Optional[Tuple[int, float]]:
+        """(symbol index, probability) of the op's start chain, or None."""
+        return None
+
     def pmf(self, symbols: Sequence[str], max_frames: int) -> np.ndarray:
         """float64 [V, max_frames]; column d-1 is P(duration = d) under the
         unscaled model, pi^T A^(d-1) e (the op's SPEC.md 16.1)."""
@@ -172,7 +195,15 @@ class DurationModel(ABC):
 
 
 def _describe(model) -> Dict[str, Any]:
-    return {f.name: getattr(model, f.name) for f in fields(model)}
+    """A model's fields; a field that is itself a model (OptionalSilence's
+    speech) becomes {"class", "description"}, so the manifest stays JSON."""
+    out = {}
+    for f in fields(model):
+        v = getattr(model, f.name)
+        if isinstance(v, DurationModel):
+            v = {"class": type(v).__name__, "description": _describe(v)}
+        out[f.name] = v
+    return out
 
 
 def _check_probability(name: str, p: float, upper_open: bool) -> None:
@@ -466,8 +497,160 @@ class SavedDuration(DurationModel):
     def log_arc_probs(self, symbols):
         return self._model().log_arc_probs(symbols)
 
+    # The saved model's own tables and graph extras: an OptionalSilence keeps
+    # its placement weights unscaled; for the other models these are the base
+    # class's, so nothing changes for them.
+    def tables(self, symbols, transition_scale=1.0, exit_offset=None, zero=False):
+        return self._model().tables(symbols, transition_scale=transition_scale,
+                                    exit_offset=exit_offset, zero=zero)
 
-_CLASSES = {c.__name__: c for c in (LinearDuration, HeadTailDuration)}
+    @property
+    def absent_symbols(self):
+        return self._model().absent_symbols
+
+    def emission_table(self, symbols):
+        return self._model().emission_table(symbols)
+
+    def start_chain(self, symbols):
+        return self._model().start_chain(symbols)
+
+
+# ======================================================== optional silence
+@dataclass(frozen=True)
+class OptionalSilence(DurationModel):
+    """Silence in the graph instead of the LM (the op's SPEC.md 17.2).
+
+    ``speech`` is a linear-shaped model with S states (in practice a
+    :class:`LinearDuration`). Each part is off with None:
+
+    * ``begin`` = s_b: an utterance starts with a silence block with this
+      probability (the op's start chain, at the LM state ``<s>``);
+    * ``inside`` = s_i: a silence after each phoneme that another phoneme
+      follows, with this probability, as a trailing state of the phoneme;
+    * ``end`` = s_e: a silence after the last phoneme.
+
+    Every silence block is one state with loop ``loop`` (q), which emits the
+    ``symbol``'s label. With ``inside`` or ``end`` on, the block of every other
+    symbol has S + 1 states. The placement probabilities replace the LM's
+    silence probabilities and carry no transition scale (17.4); the loops do.
+    The ``symbol`` is absent from the LM. With all three parts off the model is
+    ``speech``: its tables, its states, its labels.
+    """
+
+    speech: Any
+    symbol: str = "<SIL>"
+    begin: Optional[float] = None
+    inside: Optional[float] = None
+    end: Optional[float] = None
+    loop: float = 0.855
+
+    def __post_init__(self):
+        if not isinstance(self.speech, DurationModel):
+            raise TypeError(f"speech must be a DurationModel, got {type(self.speech)!r}")
+        if not self.speech.linear_shape:
+            raise ValueError("the speech model must be linear-shaped: the trailing silence "
+                             "follows its last state (SPEC.md 17.2)")
+        if self.begin is not None and not 0.0 < self.begin <= 1.0:
+            raise ValueError(f"begin must be in (0, 1] or None, got {self.begin}")
+        for name in ("inside", "end"):
+            v = getattr(self, name)
+            if v is not None and not 0.0 < v < 1.0:
+                raise ValueError(f"{name} must be in (0, 1) or None, got {v}")
+        if not 0.0 < self.loop < 1.0:
+            raise ValueError(f"loop must be in (0, 1), got {self.loop}")
+
+    @property
+    def trailing(self) -> bool:
+        """Whether the phonemes get a trailing silence state."""
+        return self.inside is not None or self.end is not None
+
+    @property
+    def num_states(self) -> int:
+        return self.speech.num_states + (1 if self.trailing else 0)
+
+    @property
+    def linear_shape(self) -> bool:
+        return not self.trailing and self.speech.linear_shape
+
+    @property
+    def absent_symbols(self):
+        return (self.symbol,)
+
+    def _index(self, symbols) -> int:
+        try:
+            return list(symbols).index(self.symbol)
+        except ValueError:
+            raise ValueError(f"the silence symbol {self.symbol!r} is not a lexicon symbol") from None
+
+    def start_chain(self, symbols):
+        return None if self.begin is None else (self._index(symbols), float(self.begin))
+
+    def emission_table(self, symbols):
+        if not self.trailing and self.begin is None:
+            return None  # the speech model's own labels
+        V, W, S = len(symbols), self.num_states, self.speech.num_states
+        f = self._index(symbols)
+        emis = np.repeat(np.arange(V, dtype=np.int64)[:, None], W, axis=1)
+        if self.trailing:
+            emis[:, S] = f
+        emis[f, :] = f
+        return emis
+
+    def parameters(self, symbols):
+        nan = float("nan")
+        out = dict(self.speech.parameters(symbols))
+        out["silence_rates"] = np.array([nan if v is None else v
+                                         for v in (self.begin, self.inside, self.end)])
+        out["silence_loop"] = np.array([self.loop])
+        return out
+
+    def log_arc_probs(self, symbols):
+        t = self.tables(symbols, transition_scale=1.0)
+        return {name: t[name] for name in ARCS}
+
+    def tables(self, symbols, transition_scale=1.0, exit_offset=None, zero=False):
+        """SPEC.md 17.2's tables: the speech model's arcs at the transition
+        scale, the silence loops at the scale too, the placement weights
+        unscaled, and ``final`` when there is a trailing state."""
+        if exit_offset is not None:
+            raise ValueError("optional silence takes no exit offset (SPEC.md 17.5)")
+        if zero:
+            raise ValueError("optional silence has no zero topology: it takes no per-frame "
+                             "transition scores (SPEC.md 17.5)")
+        sp = self.speech.tables(symbols, transition_scale=transition_scale)
+        if not self.trailing and self.begin is None:
+            return sp
+        ts = float(transition_scale)
+        V, S, W = len(symbols), self.speech.num_states, self.num_states
+        f = self._index(symbols)
+        out = {name: np.full((V, W), NEG_INF) for name in ARCS}
+        for name in ARCS:
+            out[name][:, :S] = sp[name]
+        final = np.array(out["exit"])
+        sil_loop, sil_leave = ts * math.log(self.loop), ts * math.log1p(-self.loop)
+        if self.trailing:
+            s_i = 0.0 if self.inside is None else float(self.inside)
+            s_e = 0.0 if self.end is None else float(self.end)
+            m = s_i if s_i > 0.0 else s_e
+            for a in range(V):
+                if a == f:
+                    continue
+                leave = sp["exit"][a, S - 1]
+                out["fwd"][a, S - 1] = leave + math.log(m)
+                out["exit"][a, S - 1] = leave + math.log1p(-s_i)
+                final[a, S - 1] = leave + _log1m(s_e)
+                out["loop"][a, S] = sil_loop
+                out["exit"][a, S] = sil_leave + math.log(s_i / m) if s_i > 0.0 else NEG_INF
+                final[a, S] = sil_leave + math.log(s_e / m) if s_e > 0.0 else NEG_INF
+        for name in ARCS:
+            out[name][f, :] = NEG_INF
+        out["loop"][f, 0], out["exit"][f, 0], out["entry"][f, 0] = sil_loop, sil_leave, 0.0
+        final[f, :] = NEG_INF
+        out["final"] = final
+        return out
+
+
+_CLASSES = {c.__name__: c for c in (LinearDuration, HeadTailDuration, OptionalSilence)}
 
 
 def load_duration_model(directory: str) -> Tuple[DurationModel, List[str]]:
@@ -479,9 +662,16 @@ def load_duration_model(directory: str) -> Tuple[DurationModel, List[str]]:
     if cls is None:
         raise ValueError(f"{directory}: unknown duration model class {manifest['class']!r}")
     desc = manifest["description"]
+    return _from_description(cls, desc), list(manifest["symbols"])
+
+
+def _from_description(cls, desc):
     if cls is HeadTailDuration:
         desc = dict(desc, hazards=tuple(desc["hazards"]),
                     per_symbol=tuple((s, tuple(h), q) for s, h, q in desc["per_symbol"]))
     if cls is LinearDuration and desc.get("loop_table") is not None:
         desc = dict(desc, loop_table=tuple(tuple(r) for r in desc["loop_table"]))
-    return cls(**desc), list(manifest["symbols"])
+    if cls is OptionalSilence:
+        inner = desc["speech"]
+        desc = dict(desc, speech=_from_description(_CLASSES[inner["class"]], inner["description"]))
+    return cls(**desc)
