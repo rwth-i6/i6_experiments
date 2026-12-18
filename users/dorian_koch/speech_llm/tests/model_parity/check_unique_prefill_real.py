@@ -218,7 +218,7 @@ def call(gen: PpxRolloutGenerator, U: int, T_kv: int, past: int, unique: bool, p
             snap.append(snapshot(gen, lane))
         return orig_step(lane, t, user)
 
-    @pr.decode_scoped(lambda g_: [g_.lm_gen.lm_model], lambda g_: g_.rows)
+    @pr.decode_scoped(lambda g_: [g_.lm_gen.lm_model], lambda g_: g_.rows, "knowledge")
     @torch.no_grad()
     def run(self: PpxRolloutGenerator) -> tuple[torch.Tensor, dict]:
         self.model.mimi.reset_streaming()
