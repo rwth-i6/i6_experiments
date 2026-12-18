@@ -2,8 +2,11 @@
 guards are run through the real ``run_one``: a mutant that makes the guard raise ``TypeError`` / ``ImportError`` is
 ``crashed``, an ``AssertionError`` or ``FAIL`` lines then exit 1 are ``caught``, exit 0 is ``survived``, exit 2 is
 ``error``. ``--mutant old_rule`` swaps in the old verdict (any nonzero exit but 2 = caught): the crash cases fail.
+Also: a guard's env gets ``HF_HOME`` from ``settings.py``'s ``SPEECH_LLM_HF_HOME`` when the shell has none (a JSC batch
+job: offline ``hf_hub_download`` then looked in ``~/.cache`` and every real-model guard crashed, 2026-12-18);
+``--mutant no_hf_home`` drops it again.
 
-    python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_run_guards.py [--mutant old_rule]
+    python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_run_guards.py [--mutant old_rule|no_hf_home]
 """
 
 import argparse
@@ -16,7 +19,7 @@ sys.path.insert(0, HERE)
 import run_guards  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--mutant", choices=["old_rule"])
+ap.add_argument("--mutant", choices=["old_rule", "no_hf_home"])
 MUTANT = ap.parse_args().mutant
 
 if MUTANT == "old_rule":
@@ -28,6 +31,17 @@ if MUTANT == "old_rule":
         return status
 
     run_guards.mutant_verdict = _old
+
+if MUTANT == "no_hf_home":
+    _command = run_guards.command
+
+    def _no_hf(path, spec, root):
+        argv, env = _command(path, spec, root)
+        if os.environ.get("HF_HOME") is None:
+            env.pop("HF_HOME", None)
+        return argv, env
+
+    run_guards.command = _no_hf
 
 #: fake guard body when run with ``--mutant m``, and the verdict ``run_one`` must give
 CASES = {
@@ -70,6 +84,21 @@ with tempfile.TemporaryDirectory() as tmp:
     with open(path, "w") as f:
         f.write("raise TypeError('x')\n")
     check(run_guards.run_one(path, {"env": "login"}, root)["status"] == "fail", "plain run: a crash is 'fail'")
+
+# HF_HOME: from settings.py's SPEECH_LLM_HF_HOME when the shell has none; a shell value wins
+want_hf = run_guards.cluster_paths(root).get("SPEECH_LLM_HF_HOME")
+saved = os.environ.pop("HF_HOME", None)
+try:
+    env = run_guards.command("fake.py", {"env": "login"}, root)[1]
+    got = env.get("HF_HOME")
+    check(want_hf is not None and got == want_hf, f"no HF_HOME in the shell: guard gets {got!r}")
+    os.environ["HF_HOME"] = "/shell/hf"
+    env = run_guards.command("fake.py", {"env": "login"}, root)[1]
+    check(env.get("HF_HOME") == "/shell/hf", "HF_HOME in the shell wins")
+finally:
+    os.environ.pop("HF_HOME", None)
+    if saved is not None:
+        os.environ["HF_HOME"] = saved
 
 print(f"\n{'ALL OK' if not FAILS else 'FAILED: ' + str(FAILS)}")
 sys.exit(1 if FAILS else 0)

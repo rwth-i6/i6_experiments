@@ -157,6 +157,8 @@ def command(path: str, spec: dict, root: str):
     """(argv, env) of one guard."""
     env = dict(cluster_paths(root), **os.environ)  # a value already in the environment wins, as in settings.py
     env.update(CUDA_HOME="/usr", HF_HUB_OFFLINE="1")
+    if "SPEECH_LLM_HF_HOME" in env:  # offline hf_hub_download reads HF_HOME (unset in a JSC batch job: ~/.cache misses)
+        env.setdefault("HF_HOME", env["SPEECH_LLM_HF_HOME"])
     if not spec.get("gpu"):  # a CPU spec runs on the CPU on a GPU host too (its GPU run is a gpu spec of its own)
         env["CUDA_VISIBLE_DEVICES"] = ""
     # Torch starts one thread per core in every guard; 16 guards at once then thrash. Share the cores out.
