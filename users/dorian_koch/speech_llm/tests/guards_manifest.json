@@ -2454,6 +2454,13 @@
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/test_probes_batched.py": {
   "env": "module"
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/test_probe_timings.py": {
+  "env": "module",
+  "mutants": [
+   "shared_timings",
+   "episode_pool_leak"
+  ]
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/test_probe_flush.py": {
   "env": "module",
   "mutants": [
