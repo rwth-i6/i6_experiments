@@ -2586,5 +2586,17 @@
     "--real"
    ]
   }
- ]
+ ],
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/test_ring_kv_wrap.py": {
+  "env": "module",
+  "gpu": true,
+  "timeout": 600,
+  "mutants": [
+   "allow_wrap",
+   "mimi_checked",
+   "capture_skip",
+   "pinned_unchecked",
+   "refuse_mimi_capture"
+  ]
+ }
 }
