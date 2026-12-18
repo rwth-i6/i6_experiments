@@ -2427,6 +2427,7 @@
     "skip_cow",
     "t1_outside_step",
     "keep_manager",
+    "pool_cycle",
     "abs_blocks",
     "block_64",
     "episode_cap_blocks",
@@ -2443,6 +2444,7 @@
     "skip_cow",
     "t1_outside_step",
     "keep_manager",
+    "pool_cycle",
     "abs_blocks",
     "block_64",
     "wrap_chunk"
