@@ -2640,5 +2640,14 @@
    "proxy_uncounted",
    "score_uncounted"
   ]
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/asr/test_parakeet_batch_policy.py": {
+  "env": "module",
+  "mutants": [
+   "always_8",
+   "policy_off",
+   "rt_ignores_perf",
+   "shared_default"
+  ]
  }
 }
