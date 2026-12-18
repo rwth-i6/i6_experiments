@@ -2,7 +2,7 @@
 
 Set up 2026-12-18; backoff_fb's SPEC.md 17.8, the profile, the go/no-go before any run
 trains the rates. Silence leaves the LM (the silence-free 5-gram of
-``vq_gmm_tau_silence_lm.silence_free_lm``, with ``<SIL>`` at probability 0) and enters the
+``lm/vad_silence.silence_free_lm``, with ``<SIL>`` at probability 0) and enters the
 graph as ``OptionalSilence``: a leading block (start chain) with probability s_b, a
 trailing silence state after every phoneme with s_i before another phoneme and s_e
 before the end, every block one state with loop q = 0.855 (decided 2026-12-14). The
@@ -19,12 +19,12 @@ phonemes), 13 points per model.
 
 **Models.**
 
-- VAD: ``vq_gmm_tau_silence_am``'s S=2 loops-only arm from scratch, its pruned branch
+- VAD: ``gmm_weights/silence_am_scale``'s S=2 loops-only arm from scratch, its pruned branch
   after update 160 (converged: 15.2% training-topology PER, 16.6% standard on VAD cv),
   speech loop 0.2061 at ts 0.35, on the VAD frames with their silence (the count
   calibration's 2% sample of them). It was trained with silence in the LM (the VAD LM,
   two-state silence at q 0.71), so this profile is conditional on its emissions.
-- Control: ``vq_gmm_tau_bonus``'s converged S=2 bonus-0.5 arm at epoch 200, on the
+- Control: ``gmm_weights/boundary_bonus``'s converged S=2 bonus-0.5 arm at epoch 200, on the
   silence-free frames (the same 2% as the loop profiles), where the data hold no
   silence. Its ``<SIL>`` label had absorbed ~3.4% of the frames under the LM's random
   silence.
@@ -106,7 +106,7 @@ SILENCE_LOOP = 0.855
 VAD_UPDATE = 160
 CONTROL_FRACTION = 0.5
 CONTROL_EPOCH = 200
-#: As vq_gmm_tau_count_calibration, so the same sequences.
+#: As gmm_weights/count_calibration, so the same sequences.
 CALIBRATION_FRACTION = 0.02
 #: Unhashed.
 NUM_CHUNKS = 2
@@ -247,7 +247,7 @@ def run():
                         "inside": inside, "end": end},
                 epoch=1, statistics=statistics)
 
-    # --- VAD frames: vq_gmm_tau_silence_am's S=2 loops-only arm, pruned, update 160 ----
+    # --- VAD frames: gmm_weights/silence_am_scale's S=2 loops-only arm, pruned, update 160 ----
     vad = silence.vad_frames()
     vad_covs = ScaleCovsJob(
         DuplicateCovsJob(GlobalCovarianceJob(vad.out_features).out_cov,
@@ -274,7 +274,7 @@ def run():
     profile(f"VAD S=2 loops-only, upd. {VAD_UPDATE}", f"{pruned_name}_upd{VAD_UPDATE}",
             p_vad, vad_model, vad.out_features, vad_segments)
 
-    # --- silence-free frames: vq_gmm_tau_bonus's S=2 bonus-0.5 arm, epoch 200 ---------
+    # --- silence-free frames: gmm_weights/boundary_bonus's S=2 bonus-0.5 arm, epoch 200 ---
     ls100 = frame_level_ls100()
     covs = ScaleCovsJob(
         DuplicateCovsJob(GlobalCovarianceJob(ls100.out_features).out_cov,

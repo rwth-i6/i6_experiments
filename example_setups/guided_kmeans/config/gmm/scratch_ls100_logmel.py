@@ -2,13 +2,13 @@
 The GMM from scratch on log-mel features instead of wav2vec-U (2026-12-16): how much of
 the result is the features.
 
-The recipe is ``vq_gmm_960h_gmm_scratch``'s (= a colleague's ``vq_gmm_silence_gmm_scratch``:
+The recipe is ``gmm/scratch_960h``'s (= a colleague's ``vq_gmm_silence_gmm_scratch``:
 random means from the data, one tied full covariance from the data's global covariance,
 uniform weights, all re-estimated; loops-only S=2 with silence kept, re-silenced 5-gram,
 ts = AM = 0.35, online EM over quarters of ls-100h, EMA 0, mixture floor 1e-2), with the
 features swapped out. Her w2v ls-100h model reads (training topology, AM 1.0) 10.6 on cv,
 8.6 / 14.2 / 8.8 / 14.0 on dev-clean / dev-other / test-clean / test-other
-(``vq_gmm_960h_gmm_scratch``'s ``ref_`` rows) - what these arms are to be read against.
+(``gmm/scratch_960h``'s ``ref_`` rows) - what these arms are to be read against.
 
 **Features** (``setup/logmel_features``): the rVAD-cut audio the w2v features are made
 from, as lossless FLAC, through RETURNN's ``db_mel_filterbank`` (80 filters, 25 / 10 ms, peak-
@@ -101,7 +101,7 @@ from i6_experiments.example_setups.guided_kmeans.setup.w2vu_features import LS96
 exp_dir = "vq_gmm_logmel_gmm_scratch"
 version = 1
 
-# --- the recipe, as vq_gmm_960h_gmm_scratch -----------------------------------------------
+# --- the recipe, as gmm/scratch_960h ------------------------------------------------------
 SEED = 42
 BONUS_FRACTION = 0.5
 SILENCE_LOOP = silence.SILENCE_LOOP  # 0.71
@@ -251,7 +251,7 @@ def run():
             alias_prefix=f"guided_kmeans/{exp_dir}/{name}",
         )
 
-    # --- decoding, as vq_gmm_960h_gmm_scratch -------------------------------------------------
+    # --- decoding, as gmm/scratch_960h --------------------------------------------------------
     cv_segments = silence_free_cv_features().out_segments
     free_seg_segments = ShuffleAndSplitSegmentsJob(
         cv_segments,
