@@ -10,6 +10,8 @@ would score the model on prompts it trained on (or tells it not to answer). Each
   2. STABLE. The same seed gives the same file; a clip keeps its prompt in a file of fewer clips; another seed moves
      some prompts.
   3. KEYS. Duplicate clip keys are refused.
+  4. WORKER. ``run`` in a fresh process where the top-level ``speech_llm`` package cannot be imported (a Sisyphus
+     worker: recipe imports resolve against the cwd = the job dir; the first real job died on this, 2026-12-19).
   CAN FAIL: ``--mutant split`` runs item 1 with the runtime ``load_pool`` ignoring the split and the label: it must
   fail (an ``AssertionError``, exit 1).
 
@@ -21,6 +23,7 @@ Setup venv, login node, seconds:
 import argparse
 import json
 import os
+import subprocess
 import sys
 import tempfile
 
@@ -31,7 +34,27 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 from sisyphus import tk  # noqa: E402
 
 import i6_experiments.users.dorian_koch.speech_llm.system_prompts.clip_prompts as cp  # noqa: E402
-import speech_llm.full_duplex.moshi_family.rl.data.system_prompts as rt  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.common import moshi_family_lib_parent  # noqa: E402
+
+sys.path.insert(0, moshi_family_lib_parent())
+import moshi_family.rl.data.system_prompts as rt  # noqa: E402  (the module ``run`` imports)
+
+WORKER = """
+import importlib.abc, json, sys
+class NoSpeechLlm(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path=None, target=None):
+        if name == "speech_llm":
+            raise ModuleNotFoundError("No module named 'speech_llm'")
+sys.meta_path.insert(0, NoSpeechLlm())
+sys.path[:0] = [sys.argv[1], sys.argv[1] + "/sisyphus"]
+from sisyphus import tk
+import i6_experiments.users.dorian_koch.speech_llm.system_prompts.clip_prompts as cp
+d = sys.argv[2]
+j = cp.PoolClipPrompts(prompts=tk.Path(d + "/pool.jsonl"), questions=tk.Path(d + "/q3.jsonl"))
+j.out_prompts, j.out_stats = tk.Path(d + "/w_prompts.json"), tk.Path(d + "/w_stats.json")
+j.run()
+print(len(json.load(open(d + "/w_prompts.json"))))
+"""
 
 
 def pool_rows() -> list[dict]:
@@ -87,6 +110,15 @@ def main() -> None:
         else:
             raise AssertionError("duplicate clip keys accepted")
         print("[3] keys: duplicates refused")
+        run_job(d, ["a", "b", "c"])  # writes q3.jsonl
+        recipe = os.path.abspath("recipe")
+        r = subprocess.run(
+            [sys.executable, "-c", WORKER, recipe, d], cwd=d, capture_output=True, text=True, check=False
+        )
+        assert r.returncode == 0 and r.stdout.split()[-1] == "3", (
+            f"run() in a worker-like process: rc {r.returncode} out {r.stdout[-300:]!r} err {r.stderr[-1500:]}"
+        )
+        print("[4] worker: run() needs no top-level speech_llm")
     print("OK")
 
 
