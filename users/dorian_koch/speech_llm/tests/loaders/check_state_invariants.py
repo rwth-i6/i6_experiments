@@ -124,6 +124,12 @@ steps = [(r["step"], r.get("r")) for r in got if "kind" not in r]
 check("the resumed run's records replace the re-logged ones", steps == [(1, None), (2, 1), (3, 1)], steps)
 check("another kind is untouched", [r for r in got if r.get("kind") == "sample"] == [{"kind": "sample", "step": 2}])
 check("a monotone stream is unchanged", evalstats.drop_relogged(rows[:4]) == rows[:4])
+two = [{"step": 1}, {"kind": "sample", "step": 2, "r": 0}, {"kind": "sample", "step": 2, "r": 1}, {"step": 2}]
+got = evalstats.drop_relogged(two)
+check("CAN FAIL: two distinct samples at one step are both kept", got == two, got)
+relog = [{"kind": "sample", "step": 2, "r": 0}, {"step": 3}, {"kind": "sample", "step": 2, "r": 1}]
+got = evalstats.drop_relogged(relog)
+check("a sample re-logged after the stream moved past its step replaces the earlier one", got == relog[1:], got)
 
 print("[6] ingest part numbering")
 from moshi_family.ingest.podcast_ingest_main import next_part_index  # noqa: E402

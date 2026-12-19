@@ -920,6 +920,9 @@
   "env": "module",
   "timeout": 900
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/judge/check_judge_selftest_trace.py": {
+  "env": "module"
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/test_checkpoint_commit.py": {
   "env": "module"
  },
@@ -2530,6 +2533,7 @@
   "mutants": [
    "default_on",
    "full_batch",
+   "gates_bypassed",
    "no_tail_copy"
   ]
  },
@@ -2603,7 +2607,11 @@
    "inverse_ratio",
    "reset_vector",
    "sin_zero_div",
-   "partial_reset"
+   "partial_reset",
+   "text_linear_device",
+   "schedule_ignored",
+   "cross_kept",
+   "fw_cuda"
   ]
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/test_ring_kv_wrap.py": {

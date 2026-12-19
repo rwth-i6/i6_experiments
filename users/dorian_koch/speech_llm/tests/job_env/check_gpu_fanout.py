@@ -40,6 +40,7 @@ from i6_experiments.users.dorian_koch.speech_llm import common  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.common import (  # noqa: E402
     contiguous_slice,
     job_progress_fraction,
+    merge_hf_parts,
     merge_jsonl_parts,
     nested_shard,
     run_worker_script_per_gpu,
@@ -482,6 +483,27 @@ def check_jsonl_merge_restores_clip_order(tmp):
     print("PASS  merge_jsonl_parts restores clip order across parts and refuses an overlap")
 
 
+def check_hf_merge_sums_every_counter(tmp):
+    """``merge_hf_parts`` sums ``stats.json`` over the union of the parts' keys: a counter only an earlier part has
+    is kept (a part without it counts 0)."""
+    import json
+
+    from datasets import Dataset
+
+    parts = []
+    for k, st in enumerate([{"rows": 2, "llm_fail": 1}, {"rows": 3, "user_words": 4}, {"rows": 1}]):
+        p = Path(tmp, f"hf.part{k}")
+        Dataset.from_dict({"id": [f"{k}_{i}" for i in range(st["rows"])]}).save_to_disk(str(p))
+        Path(p, "stats.json").write_text(json.dumps(st))
+        parts.append(p)
+    out = Path(tmp, "hf_merged")
+    n = merge_hf_parts(out, parts)
+    got = json.loads(Path(out, "stats.json").read_text())
+    want = {"rows": 6, "llm_fail": 1, "user_words": 4}
+    assert n == 6 and got == want, f"merged stats {got}, expected {want}"
+    print("PASS  merge_hf_parts sums stats.json over the union of the parts' counters")
+
+
 def check_progress_sums_every_worker(tmp):
     import json
 
@@ -709,6 +731,7 @@ if __name__ == "__main__":
         check_contiguous_slice_matches_datasets()
         check_nested_shard_partitions_the_outer_shard()
         check_jsonl_merge_restores_clip_order(tmp)
+        check_hf_merge_sums_every_counter(tmp)
         check_progress_sums_every_worker(tmp)
     check_wiring()
     check_training_ranks()

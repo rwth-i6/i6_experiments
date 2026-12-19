@@ -960,7 +960,8 @@ def merge_hf_parts(out_path, parts) -> int:
     """Concatenate per-GPU HF dataset parts -- written from CONTIGUOUS sub-shards, in order -- into
     ``out_path``, so the result has the row order a single worker would have produced. Rows keep
     their ids untouched (unlike ``HfMergeShards``, which prefixes Sisyphus-shard ids). A
-    ``stats.json`` of integer counters, if the parts carry one, is summed. The parts are deleted
+    ``stats.json`` of integer counters, if the parts carry one, is summed over the union of the
+    parts' keys (a part without a counter counts 0). The parts are deleted
     after a successful write. Returns the row count."""
     import shutil
 
@@ -976,7 +977,7 @@ def merge_hf_parts(out_path, parts) -> int:
         if os.path.isfile(sp):
             with open(sp) as f:
                 d = json.load(f)
-            stats = d if stats is None else {k: stats.get(k, 0) + v for k, v in d.items()}
+            stats = d if stats is None else {k: stats.get(k, 0) + d.get(k, 0) for k in {**stats, **d}}
     if stats is not None:
         with open(os.path.join(str(out_path), "stats.json"), "w") as f:
             json.dump(stats, f, indent=2)
