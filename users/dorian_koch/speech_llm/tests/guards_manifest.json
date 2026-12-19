@@ -2834,5 +2834,15 @@
    "ignore_fast_probe",
    "wrong_probe_order"
   ]
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/test_paged_kv_restart_rows.py": {
+  "env": "module",
+  "mutants": [
+   "refuse_paged",
+   "no_prepare_restart",
+   "no_free_blocks",
+   "keep_seq_len",
+   "reallocate_table"
+  ]
  }
 }
