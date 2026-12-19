@@ -2736,6 +2736,17 @@
    "shared_default"
   ]
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/asr/parakeet/test_parakeet_fast.py": {
+  "env": "module",
+  "mutants": [
+   "drop_unsort",
+   "no_isolated_restore",
+   "no_reset_cg_on_oom",
+   "pool_serializes",
+   "skip_force_partial_cg",
+   "toggle_timestamps_false"
+  ]
+ },
  "recipe/speech_llm/full_duplex/moshi_family/haru/tests/check_haru_codec_graph_workspace.py": {
   "env": "venv:moshi_family_venv_v1",
   "gpu": true,
