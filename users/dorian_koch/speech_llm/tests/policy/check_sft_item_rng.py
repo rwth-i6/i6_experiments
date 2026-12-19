@@ -459,7 +459,10 @@ _RUN_DIRS = tempfile.TemporaryDirectory(prefix="sft_item_rng_")
 def make_sft_rt(item_rng: str, start_step: int):
     import moshi_family.personaplex.finetune_launcher as fl
     import moshi_family.personaplex.heldout_loss as hl
+    import pyarrow as pa
+
     import moshi_family.personaplex.train_data as ptd
+    import moshi_family.training.train_data_common as tdc
     from moshi_family.rl.sft_anchor import SftAnchorRt
 
     spec = types.SimpleNamespace(
@@ -478,14 +481,18 @@ def make_sft_rt(item_rng: str, start_step: int):
         micro_batch=1,
         item_rng=item_rng,
         name=None,
+        strip_prompt_prefix=None,
     )
     # the run dir (rl.v2.build.Ctx.out_dir) holds the loader's failed-row ledger: a temp dir here
     run_dir = tempfile.mkdtemp(dir=_RUN_DIRS.name)
+    tok = types.SimpleNamespace(cfg=types.SimpleNamespace(default_system_prompt=""))  # the prompt callback's default
     ctx = types.SimpleNamespace(device="cpu", log=lambda *a: None, out_dir=run_dir)
     with (
-        patched(hl, make_tokenizer=lambda *a: None, make_loss_step=lambda *a, **k: None),
+        patched(hl, make_tokenizer=lambda *a: tok, make_loss_step=lambda *a, **k: None),
         patched(fl, _ForwardTrain=lambda lm: None),
         patched(ptd, read_arrow_table=lambda p: Table(N_ROWS), persona_item_builder=lambda t, tok, **k: toy_item()),
+        # the runtime's own codes-or-waveform probe (a waveform corpus here)
+        patched(tdc, read_arrow_table=lambda p: pa.table({"x": list(range(N_ROWS))})),
     ):
         rt = SftAnchorRt(spec, ctx, lm=types.SimpleNamespace(dep_q=16), start_step=start_step)
         first = next(rt.loader)  # the loader reads its table lazily: inside the stubs

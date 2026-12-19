@@ -29,6 +29,7 @@ moshi_family venv, CPU, ~1 min, from the setup root::
         recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_live_voice_audio.py'
 """
 
+import argparse
 import asyncio
 import contextlib
 import hashlib
@@ -96,8 +97,9 @@ def build_core(td: str):
     m.mimi, m.other_mimi = RecMimi(), RecMimi()
     m.mimi.streaming_forever(2)
     m.hf_repo = "tiny"
-    args = types.SimpleNamespace(hf_repo="tiny", overlay=None, lora_rank=None, lora_scaling=2.0, temp_text=0.7,
-                                 temp_audio=0.8, voice_prompt_dir=None)  # fmt: skip
+    p = argparse.ArgumentParser()
+    pl.add_live_args(p)  # the real flags and defaults, so a new flag reaches build_live_core here too
+    args = p.parse_args(["--hf_repo", "tiny"])
     with (patched(engine, "PersonaPlexModel", lambda *a, **k: m), patched(engine, "resolve_voice_dir", lambda *a: td),
           patched(PersonaPlexDuplex, "voice_mimi", lambda self: VOICE_MIMI)):  # fmt: skip
         return pl.build_live_core(args, jre_voices={}, voice_index=None), m

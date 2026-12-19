@@ -72,8 +72,12 @@ def build(mutant: str | None = None) -> dict:
             return out
 
         ti.iwslt_data = rewired
-    flags = ti.RL_IWSLT_IF_HARU, ti.RL_IWSLT_IF_PERSONAPLEX
+    # the two arms this guard is about on; the later SFT-init arms off (they need MT v8's sft_anchor in `train`)
+    sft_flags = ("RL_IWSLT_IF_HARU_SFT", "RL_IWSLT_IF_HARU_SFT50", "RL_IWSLT_IF_HARU_SFT_S2TT")
+    flags = ti.RL_IWSLT_IF_HARU, ti.RL_IWSLT_IF_PERSONAPLEX, {f: getattr(ti, f) for f in sft_flags}
     ti.RL_IWSLT_IF_HARU = ti.RL_IWSLT_IF_PERSONAPLEX = True
+    for f in sft_flags:
+        setattr(ti, f, False)
     ppx = PersonaPlexModel(hf_repo="nvidia/personaplex-7b-v1", sampler=T1Sampler(), perf=FastTrainPerf(), lora_rank=128,
                            context_frames=2000, stable_softmax=True)  # fmt: skip
     train = Train(max_steps=1000, lr=3e-6, grad_accum=8, num_samples=16, loss_norm=ConstantNorm(seconds=10.0),
@@ -81,7 +85,9 @@ def build(mutant: str | None = None) -> dict:
     try:
         runs = ti.register_iwslt_if_arms(RL2_POLICY_2026_11_06, ppx, train)
     finally:
-        ti.RL_IWSLT_IF_HARU, ti.RL_IWSLT_IF_PERSONAPLEX = flags
+        ti.RL_IWSLT_IF_HARU, ti.RL_IWSLT_IF_PERSONAPLEX = flags[:2]
+        for f, v in flags[2].items():
+            setattr(ti, f, v)
         ti.iwslt_data = data_fn
     return {name: (job, _deps(job, {})) for name, job in runs.items()}
 

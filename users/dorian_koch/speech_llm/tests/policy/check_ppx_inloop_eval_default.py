@@ -75,7 +75,10 @@ HELD = str(held.heldout_sets()["heldout"])
 CAD = runs.PPX_INLOOP_EVAL_HPARAMS
 EN = {k: str(v) for k, v in en.en_sft_sets().items()}
 #: ``{arm: its own in-loop eval set}`` for ``tp.PPX_INLOOP_EVAL_OWN_SET`` (an arm missing here fails [1])
-OWN_SET_OF = {a: EN["en_sft_heldout"] for a in (en.PPX_EN_SFT_ARM, en.PPX_EN_SFT_SALAD_ARM)}
+OWN_SET_OF = {
+    a: EN["en_sft_heldout"]
+    for a in (en.PPX_EN_SFT_ARM, en.PPX_EN_SFT_SALAD_ARM, en.PPX_EN_SFT_PASSES_ARM, en.PPX_EN_SFT_SPEECH_BRANCH_ARM)
+}
 #: what an in-loop eval must never read: the arms' training data and train samples
 NOT_EVAL = {EN["train"], EN["en_sft_train_sample"]}
 

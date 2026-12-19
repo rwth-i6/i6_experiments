@@ -83,6 +83,9 @@ ok(f"pick_free_port      {port} in range and bindable", _n)
 
 _n = len(failures)
 captured = {}
+# a job inherits the manager's env, which has no HF_HOME / HF_HUB_CACHE (run_guards sets HF_HOME for other guards)
+for _k in ("HF_HOME", "HF_HUB_CACHE"):
+    os.environ.pop(_k, None)
 
 
 def _fake_run(cmd, env=None, check=None):

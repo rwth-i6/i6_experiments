@@ -54,6 +54,7 @@ def full_pass(policy):
     run = T._arm(
         T.HARU_ISFT_V1_ARM,
         T.HARU_ISFT_V1_CORPUS,
+        short=None,  # a throwaway arm: link only (run_names.register_run)
         policy=policy,
         steps=T.HARU_ISFT_V1_STEPS,
         gpus=4,

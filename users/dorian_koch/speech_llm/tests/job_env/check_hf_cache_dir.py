@@ -20,6 +20,9 @@ SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_d
 sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
 os.environ.setdefault("CUDA_HOME", "/usr")
+# a job inherits the manager's env, which has no HF_HOME / HF_HUB_CACHE (run_guards sets HF_HOME for other guards)
+for _k in ("HF_HOME", "HF_HUB_CACHE"):
+    os.environ.pop(_k, None)
 
 from sisyphus import tk  # noqa: E402
 
