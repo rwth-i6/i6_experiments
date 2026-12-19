@@ -2825,5 +2825,14 @@
    "no_per_row_lens_skip",
    "wrong_delay_run"
   ]
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/test_probe_speed.py": {
+  "env": "module",
+  "mutants": [
+   "drop_precomputed_words",
+   "ignore_priority",
+   "ignore_fast_probe",
+   "wrong_probe_order"
+  ]
  }
 }
