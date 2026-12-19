@@ -15,6 +15,9 @@ and what they were for:
     python3 .../awaited.py claim 3 --session <your session id> [--by "<label>"]   # "I am reading this": others see it
                                         # for 2 h; done clears it. The reader is the session id (a name changes)
 
+The open-items view ends with one hint per <= 30 min single-GPU job of ours PENDING over an hour on RWTH (``squeue``):
+the GPU test node runs it now, with the exact command (sessions sat idle for hours behind such jobs).
+
 A ``--tag`` is a result tag as ``read_results.py`` prints it (the output name; ``fnmatch`` patterns allowed);
 ``--expect N`` = how many tags the patterns must match in total (default: one per ``--tag``). An item is READY once that
 many have landed. ``AWAITED.jsonl`` (setup root) is an append-only event log:
@@ -46,6 +49,65 @@ import read_results
 DEFAULT_FILE = "AWAITED.jsonl"
 DEFAULT_SINKED = "RESULTS_SINKED.json"
 CLAIM_TTL_S = 2 * 3600
+TESTNODE = "login23-g-1"
+TESTNODE_MAX_S = 30 * 60  # the GPU test node kills GPU processes at 30 min
+TESTNODE_PENDING_S = 3600
+SQUEUE_FMT = "%i|%j|%l|%b|%V|%Z|%o"
+
+
+def pending_jobs() -> list[str]:
+    """Our pending SLURM jobs as ``SQUEUE_FMT`` lines; none off RWTH (no test node) or without squeue."""
+    if not os.path.isdir("/rwthfs") or not shutil.which("squeue"):
+        return []
+    import subprocess
+
+    r = subprocess.run(["squeue", "-u", getpass.getuser(), "-h", "-t", "PD", "-o", SQUEUE_FMT],
+                       capture_output=True, text=True, timeout=30, check=False)  # fmt: skip
+    return r.stdout.splitlines() if r.returncode == 0 else []
+
+
+def limit_s(timelimit: str) -> int | None:
+    """Seconds of a SLURM time limit (``30:00``, ``01:30:00``, ``1-00:00:00``); None for UNLIMITED."""
+    m = re.fullmatch(r"(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)", timelimit.strip())
+    if not m:
+        return None
+    d, h, mi, se = (int(x or 0) for x in m.groups())
+    return ((d * 24 + h) * 60 + mi) * 60 + se
+
+
+def testnode_hints(lines: list[str], now: float | None = None) -> list[str]:
+    """One line per <= 30 min 1-GPU job pending over an hour: the command that runs it on the GPU test node."""
+    now = time.time() if now is None else now
+    out = []
+    for line in lines:
+        f = line.split("|")
+        if len(f) < 7:
+            continue
+        jid, name, lim, gres, submit, workdir, command = f[0], f[1], limit_s(f[2]), f[3], f[4], f[5], "|".join(f[6:])
+        gpus = re.search(r"gpu(?::[A-Za-z]\w*)?[:=](\d+)", gres)
+        try:
+            waited = now - time.mktime(time.strptime(submit, "%Y-%m-%dT%H:%M:%S"))
+        except ValueError:
+            continue
+        if lim is None or lim > TESTNODE_MAX_S or not gpus or gpus.group(1) != "1" or waited < TESTNODE_PENDING_S:
+            continue
+        parts = name.split(".")
+        if len(parts) >= 4:  # Sisyphus: <module.path>.<JobClass>.<hash>.<task>, parsed from the end
+            job = "/".join([*parts[:-3], f"{parts[-3]}.{parts[-2]}"])
+            task = "" if parts[-1] == "run" else f" --task {parts[-1]}"
+            cmd = (
+                f"./hpc-test-job.py work/{job}{task} --setup-dir {workdir} --timeout 1680 (cancel the queued copy "
+                "first: a STEWARD cancel request when a steward runs)"
+            )
+        else:
+            cmd = (
+                f"./hpc-scancel.py --cluster i6-rz {jid} && ./hpc-run.py --cluster i6-rz --shell "
+                f"'ssh {TESTNODE} \"cd {workdir} && timeout 1680 bash {command}\"'"
+            )
+        out.append(
+            f"hint: {jid} ({lim // 60} min, 1 GPU) pending {waited / 3600:.1f} h; the GPU test node runs it now: {cmd}"
+        )
+    return out
 
 
 def events(path: str) -> list[dict]:
@@ -408,6 +470,8 @@ def main(argv=None) -> int:
     )
     summary = f"{ready} of {len(sel)} ready"
     print(fit(summary, width) if args.brief else summary)
+    for hint in testnode_hints(pending_jobs())[:5]:
+        print(hint)
     return 0
 
 

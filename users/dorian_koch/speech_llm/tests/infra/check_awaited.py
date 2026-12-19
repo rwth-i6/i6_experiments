@@ -11,7 +11,8 @@ the sinked tags containing it (MT v4's item, 2026-11-07). ``--brief`` is one lin
 read by X" for ``CLAIM_TTL_S`` (a second reader is refused, ``--force`` overrides, ``done`` clears it); readers are told
 apart by ``--session`` id, not by the label (session names are titles that get renamed: a renamed session renews its
 own claim, another session under the same title is refused); a refusal says how old the sink manifest is (it is
-rewritten about a minute after a manager restart).
+rewritten about a minute after a manager restart). The open-items view ends with the GPU test node command for each
+<= 30 min 1-GPU job pending over an hour, and for no other job (agent review III, R7).
 Mutants (``--mutant``): each must make this guard fail.
 
     python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_awaited.py
@@ -45,6 +46,8 @@ MUTANTS = (
     "refusal_no_age",
     "claim_reader_by_name",
     "claim_label_over_session",
+    "testnode_hint_any_wait",
+    "testnode_hint_any_gpus",
 )
 
 
@@ -75,6 +78,11 @@ def apply_mutant(name: str) -> None:
         awaited.same_reader = lambda c, by, session: (
             session == c["session"] if session and c.get("session") else bool(by) and by == c.get("by")
         )
+    elif name == "testnode_hint_any_wait":
+        awaited.TESTNODE_PENDING_S = 0
+    elif name == "testnode_hint_any_gpus":
+        orig_hints = awaited.testnode_hints
+        awaited.testnode_hints = lambda lines, now=None: orig_hints([x.replace("gpu:2", "gpu:1") for x in lines], now)
 
 
 def run(*argv, rc=0) -> str:
@@ -205,6 +213,38 @@ def check_log_robustness(d: str) -> None:
     assert "closed meanwhile" in err.getvalue() and open(aw).read() == before, err.getvalue()  # noqa: SIM115
 
 
+def check_testnode_hint(base: list[str]) -> None:
+    """The open-items view names the test-node command for a short 1-GPU job pending > 1 h, only for that one."""
+    t0 = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 7200))
+    fresh = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 600))
+    sis = "i6_experiments.users.x.speech_inference.SpeechInference.f9K6Ssj3cs2g.run"
+    lines = [
+        f"101_[1]|{sis}|30:00|gres/gpu:1|{t0}|/rwthfs/setup|/x/sis worker",
+        f"102|lr_probe|20:00|gres/gpu:1|{t0}|/hpcwork/u/sbatch/lr|/hpcwork/u/sbatch/lr/run.sh",
+        f"103|two_gpus|20:00|gres/gpu:2|{t0}|/x|/x/run.sh",
+        f"104|long|02:00:00|gres/gpu:1|{t0}|/x|/x/run.sh",
+        f"105|fresh|20:00|gres/gpu:1|{fresh}|/x|/x/run.sh",
+        f"106|cpu|20:00|(null)|{t0}|/x|/x/run.sh",
+    ]
+    orig = awaited.pending_jobs
+    awaited.pending_jobs = lambda: lines
+    try:
+        out = run(*base)
+    finally:
+        awaited.pending_jobs = orig
+    hints = [x for x in out.splitlines() if x.startswith("hint: ")]
+    assert len(hints) == 2, f"want hints for 101 and 102 only:\n{out}"
+    assert (
+        "./hpc-test-job.py work/i6_experiments/users/x/speech_inference/SpeechInference.f9K6Ssj3cs2g "
+        "--setup-dir /rwthfs/setup --timeout 1680"
+    ) in hints[0], hints[0]
+    assert (
+        "./hpc-scancel.py --cluster i6-rz 102 && ./hpc-run.py --cluster i6-rz --shell 'ssh login23-g-1 "
+        '"cd /hpcwork/u/sbatch/lr && timeout 1680 bash /hpcwork/u/sbatch/lr/run.sh"\''
+    ) in hints[1], hints[1]
+    assert awaited.limit_s("1-00:00:00") == 86400 and awaited.limit_s("UNLIMITED") is None
+
+
 def land(log: str, tag: str, acc: float, produced_at: str | None = None) -> None:
     """Append one result record to the results log."""
     rec = {"tag": tag, "summary": {"overall": {"accuracy": acc, "n": 1000}}}
@@ -219,6 +259,8 @@ def main(mutant: str | None = None) -> None:
     if mutant:
         apply_mutant(mutant)
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)  # --session's default: the cases pass it explicitly
+    real_pending = awaited.pending_jobs
+    awaited.pending_jobs = lambda: []  # the real queue's hints are no part of the other cases
     with tempfile.TemporaryDirectory() as d:
         aw, log = os.path.join(d, "AWAITED.jsonl"), os.path.join(d, "RESULTS.jsonl")
         # no manifest here (the default RESULTS_SINKED.json of a setup root would refuse these made-up tags)
@@ -270,6 +312,8 @@ def main(mutant: str | None = None) -> None:
         check_sinks(d)
         check_brief_claim(d)
         check_log_robustness(d)
+        awaited.pending_jobs = real_pending
+        check_testnode_hint(base)
     print("check_awaited: ALL PASS")
 
 
