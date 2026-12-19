@@ -2457,7 +2457,7 @@
   "timeout": 1800
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/rollouts/test_web_channel_proc_pool.py": {
-  "env": "module"
+  "env": "venv:moshi_family_venv_v1"
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/selfplay/test_selfplay_reward_parallel.py": {
   "env": "module"
