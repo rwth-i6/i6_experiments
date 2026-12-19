@@ -1579,7 +1579,17 @@
   "mutants": [
    "ignore_flag",
    "wrong_step",
-   "strided"
+   "strided",
+   "max_autotune",
+   "mark_dynamic"
+  ]
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/modules/tests/check_rms_norm_compile.py": {
+  "env": "module",
+  "timeout": 300,
+  "mutants": [
+   "shared_grad_cache",
+   "wrong_norm"
   ]
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/test_skip_user_depformer.py": {
