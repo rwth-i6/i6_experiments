@@ -2482,9 +2482,10 @@
    "issue_past_bound",
    "duplicate_group",
    "lost_row",
-   "tis_behaviour",
+   "prox_version",
    "ess_linear",
-   "lag_bypass"
+   "lag_bypass",
+   "publish_every_step"
   ]
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/knowledge/test_knowledge_reward_parallel.py": {
@@ -2623,7 +2624,8 @@
    "hashed_at_0",
    "nodes_hashed",
    "full_ft_hashed_off",
-   "full_ft_unchecked"
+   "full_ft_unchecked",
+   "async_screens"
   ]
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/rollouts/test_web_channel_main_parity.py": {
@@ -2856,6 +2858,20 @@
    "no_free_blocks",
    "keep_seq_len",
    "reallocate_table"
+  ]
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/check_row_assembly.py": {
+  "env": "module",
+  "timeout": 600,
+  "mutants": [
+   "join_unscored",
+   "join_reversed",
+   "unpacked",
+   "unit_split",
+   "whole_split",
+   "join_prepad",
+   "partial_take",
+   "slot_unmarked"
   ]
  }
 }
