@@ -929,7 +929,8 @@
   "timeout": 900
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/judge/check_judge_selftest_trace.py": {
-  "env": "module"
+  "env": "module",
+  "sisyphus": true
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/test_checkpoint_commit.py": {
   "env": "module"
@@ -1009,10 +1010,6 @@
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/judge/test_judge_failures.py": {
   "env": "module"
- },
- "recipe/speech_llm/full_duplex/moshi_family/rl/tests/judge/check_judge_selftest_trace.py": {
-  "env": "module",
-  "sisyphus": true
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/judge/test_judge_reasoning_tokens.py": {
   "env": "module"
@@ -2787,5 +2784,18 @@
     "new_arm"
    ]
   }
- ]
+ ],
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/test_rollout_pipeline_speed.py": {
+  "env": "module",
+  "mutants": [
+   "ignore_verdict",
+   "always_pad64",
+   "no_fx_guard",
+   "ignore_parakeet_batch_env",
+   "process_dummy_rows",
+   "no_length_bucket",
+   "no_per_row_lens_skip",
+   "wrong_delay_run"
+  ]
+ }
 }
