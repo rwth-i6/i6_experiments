@@ -928,8 +928,9 @@ def check_overlap():
         if shifted:  # the reference: the plain channel, one frame more, fed (silence, inactive) then each output late
             o_start, o_step, buf = pc.start, pc.step, {}
 
-            def start(call, steps, *, group=1, web=False, prime=None):
-                o_start(call, steps + 1, group=group, web=web)
+            def start(call, steps, *, group=1, web=False, prime=None, nb=None):
+                kw = {"nb": nb} if nb is not None else {}
+                o_start(call, steps + 1, group=group, web=web, **kw)
                 if prime is None:  # the plain channel gets none: the silence codes, as the generator primes with
                     prime = gen.players[0].lm_gen._encode_zero_frame().expand(gen.C, 8, 1).contiguous()
                 off = torch.zeros(prime.shape[0], dtype=torch.bool)
