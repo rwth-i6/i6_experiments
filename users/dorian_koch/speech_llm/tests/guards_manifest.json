@@ -2625,7 +2625,9 @@
    "nodes_hashed",
    "full_ft_hashed_off",
    "full_ft_unchecked",
-   "async_screens"
+   "async_episode_screens",
+   "async_lean_2gpu",
+   "async_lean_unhashed"
   ]
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/rollouts/test_web_channel_main_parity.py": {
@@ -2872,6 +2874,22 @@
    "join_prepad",
    "partial_take",
    "slot_unmarked"
+  ]
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/test_async_screens.py": {
+  "env": "module",
+  "timeout": 900,
+  "mutants": [
+   "stage1_early",
+   "update_order",
+   "screen_scored",
+   "shared_seed",
+   "fifo_rows",
+   "learner_rolls",
+   "no_release",
+   "lean_colocated",
+   "rewind_screens",
+   "records_now"
   ]
  }
 }
