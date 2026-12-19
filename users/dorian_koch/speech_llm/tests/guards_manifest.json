@@ -1096,6 +1096,22 @@
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/rollouts/test_turn_early.py": {
   "env": "module"
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/test_startup_speed.py": {
+  "env": "module",
+  "sisyphus": true,
+  "mutants": [
+   "worker_runs_selftest",
+   "multinode_skips_selftest",
+   "serial_selftest",
+   "swallow_selftest_fail",
+   "async_asr_ignores_crash",
+   "inductor_env_missing",
+   "asr_before_vllm_ready",
+   "serial_vllm_wait",
+   "hang_on_dead_vllm",
+   "early_worker_no_bind"
+  ]
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/test_v2_rewards.py": {
   "env": "module"
  },

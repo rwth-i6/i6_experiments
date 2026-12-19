@@ -10,6 +10,7 @@ import socket
 import random
 import getpass
 from contextlib import ExitStack, contextmanager
+from pathlib import Path
 from typing import ClassVar
 
 from .workers.worker_io import write_progress  # the workers' marker writer (no sisyphus import)
@@ -80,6 +81,72 @@ def _terminate_process_group(proc, log_prefix: str, kind: str = "server") -> Non
         proc.wait()
 
 
+def _write_server_status(path: str | os.PathLike | None, payload: dict) -> None:
+    """Atomically write a server status JSON (pid, state, port, boot_s / returncode) for non-blocking callers."""
+    if not path:
+        return
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(f"{p.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(payload))
+    os.replace(tmp, p)
+
+
+def _wait_server_ready(proc, port: int, ready: dict, log_prefix: str, max_wait: int) -> float:
+    """Poll until ``proc`` logs a ready substring and accepts TCP connections on ``port`` -> boot seconds."""
+    start_time = time.time()
+    while time.time() - start_time < max_wait:
+        if proc.poll() is not None:
+            # the reader thread owns stdout and has printed the server's log above
+            raise RuntimeError(f"{log_prefix} server died during startup (exit {proc.returncode}); its log is above")
+        try:
+            sock = socket.create_connection(("localhost", port), timeout=1)
+            sock.close()
+            if ready["flag"]:
+                print(f"{log_prefix} server is ready and accepting connections", flush=True)
+                return time.time() - start_time
+            print(f"{log_prefix} server port is open but server not ready yet", flush=True)
+        except OSError:  # refused, timed out, reset, address not available: not up yet
+            pass
+        time.sleep(0.5)
+    raise TimeoutError(f"{log_prefix} server not ready after {max_wait} seconds")
+
+
+def _start_ready_monitor(proc, port: int, ready: dict, log_prefix: str, max_wait: int, status_file, on_ready):
+    """Background readiness monitor for ``managed_subprocess_server(..., wait=False)`` -> stop event."""
+    stop = threading.Event()
+
+    def _monitor() -> None:
+        t0 = time.time()
+        while not stop.is_set() and time.time() - t0 < max_wait:
+            if proc.poll() is not None:
+                _write_server_status(
+                    status_file, {"state": "dead", "pid": proc.pid, "port": port, "returncode": proc.returncode}
+                )
+                return
+            if ready["flag"]:
+                try:
+                    sock = socket.create_connection(("localhost", port), timeout=1)
+                    sock.close()
+                except OSError:
+                    pass
+                else:
+                    boot_s = time.time() - t0
+                    _write_server_status(
+                        status_file, {"state": "ready", "pid": proc.pid, "port": port, "boot_s": boot_s}
+                    )
+                    print(f"{log_prefix} server is ready and accepting connections", flush=True)
+                    if on_ready is not None:
+                        on_ready(boot_s)
+                    return
+            stop.wait(0.25)
+        if not stop.is_set():
+            _write_server_status(status_file, {"state": "dead", "pid": proc.pid, "port": port, "returncode": -1})
+
+    threading.Thread(target=_monitor, name=f"{log_prefix}-ready", daemon=True).start()
+    return stop
+
+
 @contextmanager
 def managed_subprocess_server(
     cmd,
@@ -91,6 +158,9 @@ def managed_subprocess_server(
     env: dict | None = None,
     drop_line: str | None = None,
     max_wait: int = 15 * 60,
+    wait: bool = True,
+    status_file: str | os.PathLike | None = None,
+    on_ready=None,
 ):
     """Run ``cmd`` as a model server, yield once it is ready, tear it down after.
 
@@ -128,35 +198,29 @@ def managed_subprocess_server(
 
     threading.Thread(target=read_server_output, daemon=True).start()
 
-    start_time = time.time()
-    try:
-        while time.time() - start_time < max_wait:
-            if proc.poll() is not None:
-                # the reader thread owns stdout and has printed the server's log above
-                raise RuntimeError(
-                    f"{log_prefix} server died during startup (exit {proc.returncode}); its log is above"
-                )
-            try:
-                sock = socket.create_connection(("localhost", port), timeout=1)
-                sock.close()
-                if ready["flag"]:
-                    print(f"{log_prefix} server is ready and accepting connections")
-                    break
-                print(f"{log_prefix} server port is open but server not ready yet")
-            except OSError:  # refused, timed out, reset, address not available: not up yet
-                pass
-            time.sleep(0.5)
-        else:
-            raise TimeoutError(f"{log_prefix} server not ready after {max_wait} seconds")
-    except BaseException:
-        # a failed start must not leave the server's process group (e.g. vLLM holding its GPU memory) running
-        _terminate_process_group(proc, log_prefix)
-        raise
-    print(f"{log_prefix} server started successfully")
+    _write_server_status(status_file, {"state": "starting", "pid": proc.pid, "port": port})
+    if wait:
+        try:
+            boot_s = _wait_server_ready(proc, port, ready, log_prefix, max_wait)
+        except BaseException:
+            _write_server_status(
+                status_file, {"state": "dead", "pid": proc.pid, "port": port, "returncode": proc.poll()}
+            )
+            # a failed start must not leave the server's process group (e.g. vLLM holding its GPU memory) running
+            _terminate_process_group(proc, log_prefix)
+            raise
+        _write_server_status(status_file, {"state": "ready", "pid": proc.pid, "port": port, "boot_s": boot_s})
+        if on_ready is not None:
+            on_ready(boot_s)
+        print(f"{log_prefix} server started successfully", flush=True)
+    else:
+        stop_monitor = _start_ready_monitor(proc, port, ready, log_prefix, max_wait, status_file, on_ready)
 
     try:
         yield port
     finally:
+        if not wait:
+            stop_monitor.set()
         _terminate_process_group(proc, log_prefix)
 
 
@@ -333,7 +397,11 @@ def vllm_server(
     gpu_memory_utilization: float = 0.9,
     enforce_eager: bool = False,
     extra_args: list[str] | None = None,
+    *,
+    wait: bool = True,
+    status_file: str | os.PathLike | None = None,
 ):
+    """Boot a local vLLM OpenAI-compatible server for ``hf_model`` -> base URL (``wait=False`` yields immediately)."""
     # `max_model_len` override: a short-context caller (e.g. LLMGrading, whose prompts measure ~2.5k
     # tokens worst case over the real data, median 249) can pass a small value so the judge's KV cache
     # fits c25g's 80 GB H100 at TP=1 -- otherwise the
@@ -421,7 +489,13 @@ def vllm_server(
     # slow" when in fact the model spent most of it loading. One line, so any future caller can see
     # its own split without re-deriving it from vLLM's own log.
     _t0 = time.time()
-    print(f"[vllm-timing] starting server for {hf_model} (enforce_eager={enforce_eager})", flush=True)
+    _boot_box: list[float] = []
+    print(f"[vllm-timing] starting server for {hf_model} (enforce_eager={enforce_eager}, wait={wait})", flush=True)
+
+    def _on_ready(_s: float) -> None:
+        b = time.time() - _t0
+        _boot_box.append(b)
+        print(f"[vllm-timing] server ready after {b:.1f}s", flush=True)
 
     def _server(c):
         return managed_subprocess_server(
@@ -435,18 +509,20 @@ def vllm_server(
             # page cache is cold, though warm c23g nodes booted fine. Give cold loads generous headroom;
             # a genuinely dead server is still caught immediately by the proc.poll() check.
             max_wait=30 * 60,
+            wait=wait,
+            status_file=status_file,
+            on_ready=_on_ready,
         )
 
     stack = ExitStack()
     stack.enter_context(_server(cmd))
     with stack:
-        _boot = time.time() - _t0
-        print(f"[vllm-timing] server ready after {_boot:.1f}s", flush=True)
         try:
             yield f"http://localhost:{port}/v1"
         finally:
             _total = time.time() - _t0
-            _work = _total - _boot
+            _boot = _boot_box[0] if _boot_box else _total
+            _work = max(0.0, _total - _boot)
             _pct = 100.0 * _boot / _total if _total > 0 else 0.0
             print(
                 f"[vllm-timing] boot {_boot:.1f}s + work {_work:.1f}s = {_total:.1f}s "

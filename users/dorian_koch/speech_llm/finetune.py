@@ -299,6 +299,19 @@ def training_hf_env(job: "SpeechFinetune") -> dict:
     return env
 
 
+def inductor_cache_env(env: dict) -> None:
+    """Persist torch.compile Inductor/FX caches across SLURM jobs (per-job $TMPDIR wipes them)."""
+    if not env.get("TORCHINDUCTOR_CACHE_DIR"):
+        for sibling in ("TRITON_CACHE_DIR", "VLLM_CACHE_ROOT"):
+            if env.get(sibling):
+                env["TORCHINDUCTOR_CACHE_DIR"] = str(Path(env[sibling]).parent / "inductor")
+                break
+        else:
+            env["TORCHINDUCTOR_CACHE_DIR"] = os.path.join(os.path.expanduser("~"), ".cache", "torch", "inductor")
+    env.setdefault("TORCHINDUCTOR_FX_GRAPH_CACHE", "1")
+    env.setdefault("TORCHINDUCTOR_AUTOGRAD_CACHE", "1")
+
+
 def launch_training(job: "SpeechFinetune", adapter: FinetuneAdapter, hold: HoldPolicy | None = None) -> None:
     """Shared ``run`` body: single-node ``torch.distributed.run`` of the adapter's
     launcher module, with the fork on ``PYTHONPATH`` and the HF cache wired. A crash holds the
@@ -314,6 +327,7 @@ def launch_training(job: "SpeechFinetune", adapter: FinetuneAdapter, hold: HoldP
     # common.HF_HOME_DIR), or at the job's own hf_cache_dir (training_hf_env). PYTHONPATH is built below (the adapter's
     # fork dirs).
     env = training_hf_env(job)
+    inductor_cache_env(env)
     # The in-loop knowledge probe generates on the SAME model training uses. moshi's generation and
     # training forward share torch.compile'd fns (``torch_compile_lazy``, e.g. ``apply_rope``) + CUDA
     # graphs; letting the probe's generation shapes into the compile cache poisons the guards
@@ -375,19 +389,22 @@ def launch_training(job: "SpeechFinetune", adapter: FinetuneAdapter, hold: HoldP
     # moshi_finetune; importing here crashed personaplex). If the fork is a normal site-packages
     # install (e.g. the personaplex `moshi`), the launcher imports it directly anyway, so a failed
     # lookup is non-fatal: skip the prepend with a warning.
+    lib_parent = moshi_family_lib_parent()
     top_level_file = None
-    try:
-        package = importlib.import_module(adapter.pythonpath_package)  # fast path: worker venv has it
-        top_level_file = package.__file__
-    except ModuleNotFoundError:
-        probe = subprocess.run(
-            [job.venv_python_path.get(), "-c", f"import {adapter.pythonpath_package} as m; print(m.__file__)"],
-            capture_output=True,
-            text=True,
-            env=env,
-            check=False,
-        )
-        top_level_file = probe.stdout.strip() or None
+    # moshi_family lives under moshi_family_lib_parent() (added below): skip the throwaway job-venv subprocess probe
+    if not (adapter.pythonpath_package == "moshi_family" and os.path.isdir(lib_parent)):
+        try:
+            package = importlib.import_module(adapter.pythonpath_package)  # fast path: worker venv has it
+            top_level_file = package.__file__
+        except ModuleNotFoundError:
+            probe = subprocess.run(
+                [job.venv_python_path.get(), "-c", f"import {adapter.pythonpath_package} as m; print(m.__file__)"],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            top_level_file = probe.stdout.strip() or None
 
     # Build the torchrun subprocess's PYTHONPATH. It is a fresh job-venv python, so neither the recipe
     # tree nor (for non-site-packages forks) the fork dir is on its path:
@@ -401,7 +418,7 @@ def launch_training(job: "SpeechFinetune", adapter: FinetuneAdapter, hold: HoldP
     extra_paths: list[str] = []
     if top_level_file:
         extra_paths += [str(Path(top_level_file).parent.parent), str(Path(top_level_file).parent)]
-    else:
+    elif not (adapter.pythonpath_package == "moshi_family" and os.path.isdir(lib_parent)):
         print(
             f"[launch_training] package {adapter.pythonpath_package!r} not locatable for PYTHONPATH; "
             f"relying on the job venv site-packages + launcher sys.path guard",
@@ -417,7 +434,6 @@ def launch_training(job: "SpeechFinetune", adapter: FinetuneAdapter, hold: HoldP
     # Lib launchers (``-m moshi_family.<...>``) live under recipe/speech_llm/full_duplex, which is
     # NOT the recipe root; add it so the owned moshi_family package imports (harmless for fork
     # launchers -- it is just one more importable dir on the path).
-    lib_parent = moshi_family_lib_parent()
     if os.path.isdir(lib_parent):
         extra_paths.append(lib_parent)
     if env.get("PYTHONPATH"):
