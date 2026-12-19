@@ -38,8 +38,11 @@ Run from the setup root, never for long on the login node: ``--sbatch`` submits 
 On a shared node (the GPU test nodes) a plain run sizes itself: workers and threads per guard from the cores this
 process may really use (its cgroup's CPU quota, 4 cores on login25-g-1, not the 128 it sees; sized by the 128,
 three guards at once starved and 19 of 113 timed out, 2026-12-11), and with ``--gpu N`` and no
-``CUDA_VISIBLE_DEVICES`` the first N cards nobody uses. ``--testnode [HOST]`` starts that run on a test node
-(``TEST_NODES``, the first that answers) detached from this shell, so it survives the SSH call.
+``CUDA_VISIBLE_DEVICES`` the first N cards nobody uses. With ``--gpu``, each GPU guard gets its own card(s) of the
+run's ``CUDA_VISIBLE_DEVICES`` while it runs (``CardPool``; a guard waits for a free card), never all of them: 8
+real-model guards at once all loaded onto card 0 of a 4-card JSC node and 7 died of OOM (2026-12-19).
+``--testnode [HOST]`` starts that run on a test node (``TEST_NODES``, the first that answers) detached from this
+shell, so it survives the SSH call.
 
 Standard library only (the login node's python3, 3.9).
 """
@@ -56,6 +59,7 @@ import os
 import re
 import shlex
 import subprocess
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -119,6 +123,30 @@ def free_gpus() -> list:
         if mode == "Default" and util.isdigit() and mem.isdigit() and int(mem) < 1000:
             free.append(idx)
     return free
+
+
+class CardPool:
+    """The run's cards, handed to one GPU guard at a time (``take`` blocks until enough are free)."""
+
+    def __init__(self, cards: list):
+        self.free = list(cards)
+        self.cv = threading.Condition()
+
+    def take(self, n: int) -> list:
+        with self.cv:
+            while len(self.free) < n:
+                self.cv.wait()
+            got, self.free = self.free[:n], self.free[n:]
+            return got
+
+    def give(self, cards: list) -> None:
+        with self.cv:
+            self.free += cards
+            self.cv.notify_all()
+
+
+#: set by ``run`` with ``--gpu`` and a known ``CUDA_VISIBLE_DEVICES``; None: GPU guards see every card (old behaviour)
+CARDS = None
 
 
 def setup_root() -> str:
@@ -250,6 +278,9 @@ def run_one(path: str, spec: dict, root: str) -> dict:
         return {"guard": label, "status": "skip", "seconds": 0.0, "env": spec["env"],
                 "tail": f"venv {venv} is not built on this cluster (no finished CreateVenv.{venv})"}  # fmt: skip
     argv, env = command(path, spec, root)
+    cards = CARDS.take(spec.get("gpus", 1)) if spec.get("gpu") and CARDS is not None else None
+    if cards is not None:
+        env["CUDA_VISIBLE_DEVICES"] = ",".join(cards)
     t0 = time.time()
     try:
         p = subprocess.run(argv, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -266,6 +297,9 @@ def run_one(path: str, spec: dict, root: str) -> dict:
         tail = "".join(out)[-3000:]
     except OSError as e:  # e.g. a missing interpreter
         status, tail = "error", repr(e)
+    finally:
+        if cards is not None:
+            CARDS.give(cards)
     return {"guard": label, "status": status, "seconds": round(time.time() - t0, 1), "env": spec["env"], "tail": tail}
 
 
@@ -296,7 +330,7 @@ def select(root: str, manifest: dict, only, gpu: int):
 
 
 def run(root: str, args) -> int:
-    global THREADS_PER_GUARD
+    global THREADS_PER_GUARD, CARDS
     cpus = usable_cpus()
     if args.jobs is None:
         args.jobs = min(16, cpus)
@@ -306,6 +340,8 @@ def run(root: str, args) -> int:
         if len(free) < args.gpu:
             raise SystemExit(f"run_guards: --gpu {args.gpu}, but the idle cards here are {free}")
         os.environ["CUDA_VISIBLE_DEVICES"] = ",".join(free[: args.gpu])
+    visible = [c.strip() for c in os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",") if c.strip()]
+    CARDS = CardPool(visible) if args.gpu and visible else None
     manifest = load_manifest()
     todo, skipped, unlisted, missing = select(root, manifest, args.only, args.gpu)
     if args.mutants:

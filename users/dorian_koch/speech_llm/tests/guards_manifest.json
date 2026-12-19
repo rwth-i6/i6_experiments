@@ -2003,7 +2003,8 @@
   "env": "login",
   "mutants": [
    "old_rule",
-   "no_hf_home"
+   "no_hf_home",
+   "shared_cards"
   ]
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_testlib.py": {

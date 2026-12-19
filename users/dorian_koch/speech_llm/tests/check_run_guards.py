@@ -4,12 +4,16 @@ guards are run through the real ``run_one``: a mutant that makes the guard raise
 ``error``. ``--mutant old_rule`` swaps in the old verdict (any nonzero exit but 2 = caught): the crash cases fail.
 Also: a guard's env gets ``HF_HOME`` from ``settings.py``'s ``SPEECH_LLM_HF_HOME`` when the shell has none (a JSC batch
 job: offline ``hf_hub_download`` then looked in ``~/.cache`` and every real-model guard crashed, 2026-12-18);
-``--mutant no_hf_home`` drops it again.
+``--mutant no_hf_home`` drops it again. And: concurrent GPU guards each see only their own card (``CardPool``: 3 fake
+GPU guards on a 2-card pool, one needing 2 cards), never a card another one holds; ``--mutant shared_cards`` hands
+every guard all cards again (the 2026-12-19 JSC OOMs).
 
-    python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_run_guards.py [--mutant old_rule|no_hf_home]
+    python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_run_guards.py [--mutant M]
+    (M: old_rule, no_hf_home, shared_cards)
 """
 
 import argparse
+import concurrent.futures as cf
 import os
 import sys
 import tempfile
@@ -19,7 +23,7 @@ sys.path.insert(0, HERE)
 import run_guards  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--mutant", choices=["old_rule", "no_hf_home"])
+ap.add_argument("--mutant", choices=["old_rule", "no_hf_home", "shared_cards"])
 MUTANT = ap.parse_args().mutant
 
 if MUTANT == "old_rule":
@@ -99,6 +103,48 @@ finally:
     os.environ.pop("HF_HOME", None)
     if saved is not None:
         os.environ["HF_HOME"] = saved
+
+# GPU cards: each concurrent GPU guard sees only the cards it holds
+with tempfile.TemporaryDirectory() as tmp:
+    log = os.path.join(tmp, "cards.log")
+    body = (
+        "import os, time\n"
+        f"open({log!r}, 'a').write('start %s %f\\n' % (os.environ.get('CUDA_VISIBLE_DEVICES'), time.time()))\n"
+        "time.sleep(1.0)\n"
+        f"open({log!r}, 'a').write('end %s %f\\n' % (os.environ.get('CUDA_VISIBLE_DEVICES'), time.time()))\n"
+    )
+    path = os.path.join(tmp, "fake_gpu.py")
+    with open(path, "w") as f:
+        f.write(body)
+    run_guards.CARDS = None if MUTANT == "shared_cards" else run_guards.CardPool(["0", "1"])
+    saved = os.environ.get("CUDA_VISIBLE_DEVICES")
+    os.environ["CUDA_VISIBLE_DEVICES"] = "0,1"
+    try:
+        specs = [{"env": "login", "gpu": True}, {"env": "login", "gpu": True}, {"env": "login", "gpu": True, "gpus": 2}]
+        with cf.ThreadPoolExecutor(3) as pool:
+            res = list(pool.map(lambda sp: run_guards.run_one(path, sp, root), specs))
+    finally:
+        run_guards.CARDS = None
+        if saved is None:
+            os.environ.pop("CUDA_VISIBLE_DEVICES", None)
+        else:
+            os.environ["CUDA_VISIBLE_DEVICES"] = saved
+    check(all(r["status"] == "pass" for r in res), f"fake GPU guards ran ({[r['status'] for r in res]})")
+    with open(log) as f:
+        ev = [ln.split() for ln in f.read().splitlines()]
+    spans = {}
+    for kind, cards, t in ev:
+        spans.setdefault(cards, []).append((kind, float(t)))
+    widths = sorted(len(cards.split(",")) for kind, cards, t in ev if kind == "start")
+    check(widths == [1, 1, 2], f"each guard saw only the cards it asked for: {sorted(spans)} (card counts {widths})")
+    # no two guards held a common card at the same time
+    iv = []
+    for cards, evs in spans.items():
+        starts = sorted(t for k, t in evs if k == "start")
+        ends = sorted(t for k, t in evs if k == "end")
+        iv += [(set(cards.split(",")), a, b) for a, b in zip(starts, ends)]
+    clash = [(x[0], y[0]) for i, x in enumerate(iv) for y in iv[i + 1:] if x[0] & y[0] and x[1] < y[2] and y[1] < x[2]]
+    check(not clash, f"no card shared by two running guards ({clash})")
 
 print(f"\n{'ALL OK' if not FAILS else 'FAILED: ' + str(FAILS)}")
 sys.exit(1 if FAILS else 0)
