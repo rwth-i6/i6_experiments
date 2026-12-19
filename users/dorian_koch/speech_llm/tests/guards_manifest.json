@@ -2656,5 +2656,13 @@
    "rt_ignores_perf",
    "shared_default"
   ]
+ },
+ "recipe/speech_llm/full_duplex/moshi_family/haru/tests/check_haru_codec_graph_workspace.py": {
+  "env": "venv:moshi_family_venv_v1",
+  "gpu": true,
+  "timeout": 1200,
+  "mutants": [
+   "no_own_workspace"
+  ]
  }
 }
