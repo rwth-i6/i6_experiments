@@ -2524,6 +2524,18 @@
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/test_compile_train_transformer.py": {
   "env": "module"
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/test_learner_speed.py": {
+  "env": "module",
+  "mutants": [
+   "lora_skip_zero",
+   "fast_not_pad_bypass",
+   "masked_text_skip",
+   "sft_per_row_mean_off",
+   "sft_adaptive_off",
+   "split_compile_bypass",
+   "ref_cadence_allow_kl"
+  ]
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/test_fp16_lm.py": {
   "env": "module",
   "mutants": [
