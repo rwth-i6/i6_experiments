@@ -13,7 +13,13 @@ What would go wrong without this guard:
   * a run SLURM killed at its walltime (sacct TIMEOUT) whose usage file is older than the last 6 min comes back
     with the same walltime and times out again (old hook fails "sacct TIMEOUT doubles")
   * the hook renames its first parameter: every resubmission raises inside the manager's submit loop
-``--settings PATH`` loads another settings file (e.g. the pre-fix one) to show this guard can fail.
+  * a multi-node RL run (``RLFinetuneV2(nodes=2)``: sisyphus's ``multi_node_slots``, rl_distributed.md P5) is not
+    submitted as 2 nodes of 4 GPUs each (the real engine's ``options``), or loses its nodes on a resubmission, or keeps
+    them after the recipe went back to one node (the interrupted run's ``requested_resources`` carry the old count;
+    pre-P5 hook), or its start-estimate probe asks SLURM about a 1-node job (pre-P5 ``_estimated_start``)
+``--settings PATH`` loads another settings file (e.g. the pre-fix one) to show this guard can fail. ``--live`` also asks
+this cluster's SLURM (``sbatch --test-only``) whether it grants the 2-node submission as composed. ``--setup DIR``: the
+setup whose ``recipe/`` to import (default: the one holding this file).
 
 Run from the setup root:
     CUDA_HOME=/usr .venv/bin/python
@@ -26,10 +32,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 ap = argparse.ArgumentParser()
-ap.add_argument("--settings", default=str(SETUP / "settings.py"))
+ap.add_argument("--setup", type=Path)
+ap.add_argument("--settings")
+ap.add_argument("--live", action="store_true", help="also ask this cluster's sbatch --test-only")
+ap.add_argument("--multi-node-only", action="store_true", help="only the multi-node checks (any cluster's settings)")
 args = ap.parse_args()
+SETUP = (args.setup or next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())).absolute()
+args.settings = args.settings or str(SETUP / "settings.py")
 os.environ["SIS_GLOBAL_SETTINGS_FILE"] = os.path.abspath(args.settings)
 os.environ.setdefault("CUDA_HOME", "/usr")
 sys.path.insert(0, str(SETUP / "recipe"))
@@ -106,6 +116,66 @@ def routed(rqmt, cpus=4, gpus=1, mem=64.0, time=8.0, extra=None):
     return out
 
 
+def multi_node() -> None:
+    """Multi-node (rl_distributed.md P5): ``RLFinetuneV2(nodes=2)`` asks sisyphus's own ``multi_node_slots``, gpu /
+    cpu / mem per node. Cluster-agnostic (``--multi-node-only`` runs just these, e.g. with JSC's settings)."""
+    multi = {"cpu": 8, "gpu": 4, "mem": 160, "time": 11, "gpu_mem_gb": 80, "multi_node_slots": 2}
+    single = {k: v for k, v in multi.items() if k != "multi_node_slots"}
+    slurm = gs.engine().engines["long"]  # this settings file's own engine: its options() are the sbatch flags
+    fresh = _Engine([], {}).get_rqmt(_Train("multi_fresh", dict(multi))._sis_tasks()[0], 1, update=True)
+    opts = slurm.options(fresh)
+    check("2 nodes: --nodes=2 --ntasks=2 (one task per node)", "--nodes=2" in opts and "--ntasks=2" in opts, opts)
+    check("2 nodes: 4 GPUs on each", "--gres=gpu:4" in opts and "--ntasks-per-node=1" not in opts, opts)
+    two = routed(single, cpus=8, gpus=4, mem=160.0, time=11.0, extra={"multi_node_slots": 2})  # the interrupted run
+    got = resubmit(multi, [two], used_time=2.0)
+    check("2 nodes: a resubmission keeps them", got.get("multi_node_slots") == 2, got)
+    got = resubmit(single, [two], used_time=2.0)
+    check("recipe back to 1 node: the resubmission asks for 1", got.get("multi_node_slots", 1) == 1 and
+          "--nodes=2" not in slurm.options(got), got)  # fmt: skip
+    if hasattr(gs, "_estimated_start"):  # the start-estimate probe asks slurm about the job's real shape
+        import subprocess
+
+        probes, real_run = [], subprocess.run
+
+        def fake_run(cmd, **kw):
+            if cmd[:2] != ["sbatch", "--test-only"]:
+                return real_run(cmd, **kw)
+            probes.append(list(cmd))
+            return subprocess.CompletedProcess(cmd, 0, "", "sbatch: Job 1 to start at 2030-01-01T00:00:00 using 1 node")
+
+        subprocess.run = fake_run
+        gs._start_cache.clear()
+        try:
+            part = next(iter(gs.GPU_PARTITIONS))
+            gs._estimated_start(part, dict(multi))
+            gs._estimated_start(part, dict(single))
+        finally:
+            subprocess.run = real_run
+        check("start probe: the 2-node shape asks for 2 nodes, the 1-node one for 1 (own cache keys)",
+              len(probes) == 2 and "--nodes=2" in probes[0] and "--nodes=2" not in probes[1], probes)  # fmt: skip
+    if args.live:  # this cluster's scheduler on the composed submission (partition, account, exclusions included)
+        import subprocess
+
+        live = _Engine([], {}).get_rqmt(_Train("multi_live", dict(multi))._sis_tasks()[0], 1, update=True)
+        cmd = ["sbatch", "--test-only", *slurm.options(live), "--wrap", "true"]
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False)
+        reply = " ".join((out.stderr + out.stdout).split())
+        ok = out.returncode == 0 and "to start at" in reply
+        check("live: SLURM grants the 2-node submission", ok, f"{cmd}: {reply}")
+        print(f"[live] {' '.join(cmd)}\n[live] {reply}")
+
+
+def finish() -> None:
+    if FAILS:
+        raise SystemExit(f"FAIL: {len(FAILS)} check(s): {FAILS}")
+    print("\nALL CHECKS PASSED")
+
+
+if args.multi_node_only:
+    multi_node()
+    finish()
+    sys.exit(0)
+
 R = {"cpu": 4, "gpu": 1, "mem": 64, "time": 8}
 S = routed(R)
 
@@ -173,6 +243,8 @@ check("stale account replaced", args_[args_.index("-A") + 1] == gs.GPU_ACCOUNT, 
 got = resubmit(dict(R, gpu_mem_gb=90), [routed(R)], used_time=1.0)
 check("a requirement key still routes (gpu_mem_gb 90 -> c23g)", got["sbatch_args"][1] == "c23g", got["sbatch_args"])
 
+multi_node()
+
 # The calling convention: sisyphus passes last_rqmt= by keyword; the legacy initial_rqmt= keeps working.
 try:
     out = gs.update_engine_rqmt(initial_rqmt={"time": 2, "mem": 4}, last_usage={"used_time": 0.5})
@@ -180,6 +252,4 @@ try:
 except TypeError as e:
     check("legacy initial_rqmt= accepted", False, e)
 
-if FAILS:
-    raise SystemExit(f"FAIL: {len(FAILS)} check(s): {FAILS}")
-print("\nALL CHECKS PASSED")
+finish()

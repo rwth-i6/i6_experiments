@@ -2403,6 +2403,18 @@
    "keep_future"
   ]
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/test_multinode.py": {
+  "env": "module",
+  "timeout": 900,
+  "mutants": [
+   "restart_ranks",
+   "judge_wrong_node",
+   "broadcast_skips_remote",
+   "rpc_via_learner",
+   "node_counts_dropped",
+   "hosts_untracked"
+  ]
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/test_pool.py": {
   "env": "module",
   "timeout": 900,
@@ -2537,7 +2549,8 @@
   "env": "setup",
   "mutants": [
    "rqmt_layout",
-   "hashed_at_0"
+   "hashed_at_0",
+   "nodes_hashed"
   ]
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/rollouts/test_web_channel_main_parity.py": {
