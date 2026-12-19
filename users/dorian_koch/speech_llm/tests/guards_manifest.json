@@ -1528,6 +1528,18 @@
   "env": "venv:moshi_family_venv_v1",
   "timeout": 900
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/test_per_call_merged_lora.py": {
+  "env": "module",
+  "sisyphus": true,
+  "mutants": [
+   "ignore_per_call",
+   "always_ungated",
+   "no_gate_assert",
+   "keep_row_gate_when_ungated",
+   "single_graph_slot",
+   "per_call_without_merge"
+  ]
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/test_decode_merged_lora.py": [
   {
    "env": "module",
