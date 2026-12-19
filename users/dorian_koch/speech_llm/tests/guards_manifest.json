@@ -2415,6 +2415,17 @@
    "hosts_untracked"
   ]
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/test_full_ft.py": {
+  "env": "module",
+  "timeout": 900,
+  "mutants": [
+   "bf16_masters",
+   "stale_copy",
+   "skip_group",
+   "colocated_rolls",
+   "no_ref_check"
+  ]
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/test_pool.py": {
   "env": "module",
   "timeout": 900,
@@ -2550,7 +2561,9 @@
   "mutants": [
    "rqmt_layout",
    "hashed_at_0",
-   "nodes_hashed"
+   "nodes_hashed",
+   "full_ft_hashed_off",
+   "full_ft_unchecked"
   ]
  },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/rollouts/test_web_channel_main_parity.py": {
