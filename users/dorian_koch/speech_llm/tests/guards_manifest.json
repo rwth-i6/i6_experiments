@@ -2185,6 +2185,12 @@
  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_system_prompt_pool.py": {
   "env": "setup"
  },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_pool_clip_prompts.py": {
+  "env": "setup",
+  "mutants": [
+   "split"
+  ]
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/knowledge/test_system_prompts.py": {
   "env": "module",
   "mutants": [
