@@ -1884,6 +1884,28 @@
    ]
   }
  ],
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/check_lane_refill.py": [
+  {
+   "env": "module",
+   "mutants": [
+    "global_t_prompt",
+    "no_kv_reset",
+    "no_row_init",
+    "unreset_mimi",
+    "web_by_call",
+    "web_shallow",
+    "web_stats_replaced"
+   ]
+  },
+  {
+   "env": "venv:moshi_family_venv_v1",
+   "gpu": true,
+   "timeout": 1500,
+   "args": [
+    "--real"
+   ]
+  }
+ ],
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/knowledge/check_text_sampler.py": {
   "env": "module"
  },
