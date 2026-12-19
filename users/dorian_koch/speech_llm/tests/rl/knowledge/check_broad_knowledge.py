@@ -8,7 +8,8 @@ options, or time-dependent NQ questions, passing the rule filter; the decontamin
 duplicate, or flagging an unrelated question (a filter that drops everything also "decontaminates").
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_broad_knowledge.py
+    CUDA_HOME=/usr .venv/bin/python \\
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/knowledge/check_broad_knowledge.py
 """
 
 import os

@@ -23,7 +23,7 @@ other. On tiny random models (real LMModel + LMGen, float64, CPU, sampling on, s
 
 moshi_family venv, CPU, about a minute:
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'CUDA_VISIBLE_DEVICES= python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_duplex_rl_parity.py'
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/rollouts/check_duplex_rl_parity.py'
 """
 
 import contextlib
@@ -52,7 +52,7 @@ from moshi_family.rl.rollouts.ppx_rollout import TARGET_ROW
 from moshi_family.rl.rollout import AXES, AXIS_KNOWLEDGE, Segment
 from moshi_family.rl.tests.trainer import check_ppx_rollout_parity as kg
 from moshi_family.training.train_data_common import TEXT_PADDING_ID
-sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
+sys.path.insert(0, __file__.rsplit("/", 3)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import patched
 
 torch.set_default_dtype(torch.float64)

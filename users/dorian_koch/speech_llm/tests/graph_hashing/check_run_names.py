@@ -13,7 +13,8 @@ Asserted:
   [3] with ``--graph`` (run first; one config load, ~1 min): the real graph has no training run without a name
       (the config's own ``run_names.check_graph`` and ``unnamed_runs`` agree), more than 100 named runs, every
       category used, and the report the manager writes is that map as JSON, each RL run with its ``init``
-      (``rl_init.init_evals``; what the tags are: ``tests/rl/check_rl_init_evals.py``), every other run with None.
+      (``rl_init.init_evals``; what the tags are: ``tests/rl/policy/check_rl_init_evals.py``), every other run with
+      None.
 
 CAN FAIL: ``--mutant long_name`` (the length check dropped: [1] fails), ``--mutant forgot_name`` (with ``--graph``: the
 MT v8 arm registered without its short name; the config load refuses it).

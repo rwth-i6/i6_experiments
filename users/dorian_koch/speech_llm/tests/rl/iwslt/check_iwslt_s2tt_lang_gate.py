@@ -27,7 +27,7 @@ judge credits English: mean judge / 4 0.50-0.59), else 0; chrF is real; the ASR 
 Setup venv, CPU, < 1 min, from the setup root or a worktree view::
 
     CUDA_HOME=/usr .venv/bin/python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_iwslt_s2tt_lang_gate.py [--mutant M]
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/iwslt/check_iwslt_s2tt_lang_gate.py [--mutant M]
 """
 
 import argparse
@@ -37,7 +37,7 @@ import sys
 import types
 from pathlib import Path
 
-TESTS = Path(__file__).absolute().parent.parent
+TESTS = Path(__file__).absolute().parent.parent.parent
 sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe/speech_llm/full_duplex", str(TESTS)]
 os.environ.setdefault("CUDA_HOME", "/usr")
 

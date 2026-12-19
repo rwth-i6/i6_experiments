@@ -24,7 +24,7 @@ Fixtures: primary = p4's corpus (persona_v4/p1_data) with a seeded 20k-row subse
 
 moshi_family venv, CPU, ~3 min (setup root):
     ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd <setup> && HF_HUB_OFFLINE=1 python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_aux_mix.py'
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/knowledge/check_aux_mix.py'
 """
 
 import os

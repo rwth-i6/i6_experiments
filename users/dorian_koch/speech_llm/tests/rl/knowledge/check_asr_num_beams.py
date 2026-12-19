@@ -5,7 +5,8 @@ Every ASR-graded RL arm up to 2026-10-11 judged beam-5 Whisper text; greedy (1) 
 re-hash (two arms judged on different text sharing one identity); the value never reaches the rendered config.
 
 Run from the setup root:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_asr_num_beams.py
+    CUDA_HOME=/usr .venv/bin/python \\
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/knowledge/check_asr_num_beams.py
 """
 
 import os

@@ -23,7 +23,8 @@ PersonaPlex's T 1 rows ([1]: the runs evaluated at T 1 lose their baseline); ``-
 run without knowledge evals of its own an undeclared init tag ([1]).
 
 Run from the setup root (or a worktree view):
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_rl_init_evals.py
+    CUDA_HOME=/usr .venv/bin/python \\
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/policy/check_rl_init_evals.py
     --graph [--mutant M]
 """
 

@@ -18,7 +18,7 @@ stateless stub Mimi), 2 questions x G=2 per engine call of 4 rows, questions of 
 
 moshi_family venv, CPU, seconds (no checkpoint download):
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_ppx_rl_logprob.py'
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/rollouts/check_ppx_rl_logprob.py'
 """
 
 import contextlib

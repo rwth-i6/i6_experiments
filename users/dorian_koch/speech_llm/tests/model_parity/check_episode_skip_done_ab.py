@@ -36,7 +36,7 @@ from moshi_family.rl.rollouts import web_channel as W  # noqa: E402
 from moshi_family.training.train_data_common import TEXT_PADDING_ID  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("check_ppx_rl_logprob", os.path.join(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))), "rl", "check_ppx_rl_logprob.py"))  # fmt: skip
+    os.path.abspath(__file__))), "rl", "rollouts", "check_ppx_rl_logprob.py"))  # fmt: skip
 tiny = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(tiny)
 

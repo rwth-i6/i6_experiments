@@ -31,7 +31,8 @@ back to ``str.split``; ``text_scoring``'s regex drifts to ``[A-Za-z0-9]+``; ``re
 own ``len(reply.split())``; ``cond_acc.py`` gets a private ``len(i["reply"].split())``.
 
 Run from the setup root, no GPU, ~5 s:
-    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_spoke_words.py
+    CUDA_HOME=/usr .venv/bin/python \\
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/knowledge/check_spoke_words.py
     [--selftest]
 """
 

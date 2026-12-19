@@ -10,7 +10,7 @@ measurements: rl_v2.md "Judge card memory". Mutants (``--mutant M``, each must f
 Setup venv, CPU, ~2 s, from the setup root or a worktree view::
 
     CUDA_HOME=/usr .venv/bin/python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_rlv2_judge_share.py
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/knowledge/check_rlv2_judge_share.py
 """
 
 import argparse
@@ -23,7 +23,7 @@ import types
 from pathlib import Path
 from unittest import mock
 
-TESTS = Path(__file__).absolute().parent.parent
+TESTS = Path(__file__).absolute().parent.parent.parent
 sys.path[:0] = ["recipe", "recipe/sisyphus", str(TESTS)]
 os.environ.setdefault("CUDA_HOME", "/usr")
 

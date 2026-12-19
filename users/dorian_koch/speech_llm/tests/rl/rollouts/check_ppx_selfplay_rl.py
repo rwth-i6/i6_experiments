@@ -48,7 +48,8 @@ then refused (an unforced prompt frame cannot be prefilled).
 
 moshi_family venv, CPU, ~1 min:
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_ppx_selfplay_rl.py [--prompt-prefill]'
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/rollouts/check_ppx_selfplay_rl.py \\
+        [--prompt-prefill]'
 """
 
 import ast
@@ -78,7 +79,7 @@ from moshi_family.rl.rewards.selfplay.judge_message import render_message
 from moshi_family.rl.rewards.selfplay.reward import SelfPlayJudgeReward, parse_reply
 from moshi_family.rl.rewards.selfplay.transcript import two_sided_transcript
 from moshi_family.training.train_data_common import TEXT_PADDING_ID
-sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
+sys.path.insert(0, __file__.rsplit("/", 3)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import source_mutant
 
 torch.set_default_dtype(torch.float64)

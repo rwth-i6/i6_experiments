@@ -28,7 +28,7 @@ codebook (``q`` sits at column ``f + 1 + delay_q``). Prompts of different length
 
 moshi_family venv, CPU, ~2 min:
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_ppx_selfplay_aligned.py'
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/rollouts/check_ppx_selfplay_aligned.py'
 """
 
 import contextlib
@@ -36,8 +36,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tests/rl: the tiny-model fixture
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/: _guardlib
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tests/rl/rollouts: the tiny-model fixture
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # tests/: _guardlib
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402

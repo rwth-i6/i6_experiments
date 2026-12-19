@@ -25,7 +25,7 @@ that restores the old behaviour and must fail (``--mutant M``).
 Setup venv, CPU, ~20 s, from the setup root or a worktree view::
 
     CUDA_HOME=/usr .venv/bin/python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_iwslt_clean_references.py [--mutant M]
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/iwslt/check_iwslt_clean_references.py [--mutant M]
 """
 
 import argparse
@@ -36,7 +36,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-TESTS = Path(__file__).absolute().parent.parent
+TESTS = Path(__file__).absolute().parent.parent.parent
 sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe/speech_llm/full_duplex", str(TESTS)]
 os.environ.setdefault("CUDA_HOME", "/usr")
 os.environ["WORLD_SIZE"] = "1"

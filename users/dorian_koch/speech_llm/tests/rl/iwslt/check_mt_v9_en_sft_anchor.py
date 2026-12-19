@@ -22,7 +22,7 @@ the ablation does not follow (or the other way round) trips here.
 
 Run from the setup root (or a worktree view; loads the graph, ~2 min):
     CUDA_HOME=/usr .venv/bin/python
-    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_mt_v9_en_sft_anchor.py
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/iwslt/check_mt_v9_en_sft_anchor.py
 """
 
 import importlib

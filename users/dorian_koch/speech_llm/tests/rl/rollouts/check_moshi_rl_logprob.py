@@ -19,7 +19,7 @@ questions of different lengths:
 
 moshi_family venv, CPU, seconds (no checkpoint download):
     ./hpc-venv.py --cluster i6-rz moshi_family --sh 'python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/check_moshi_rl_logprob.py'
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/rollouts/check_moshi_rl_logprob.py'
 """
 
 import contextlib
