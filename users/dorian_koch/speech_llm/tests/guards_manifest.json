@@ -2474,6 +2474,19 @@
    "local_speaker_sim"
   ]
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/test_async_rows.py": {
+  "env": "module",
+  "timeout": 900,
+  "mutants": [
+   "unbounded_admission",
+   "issue_past_bound",
+   "duplicate_group",
+   "lost_row",
+   "tis_behaviour",
+   "ess_linear",
+   "lag_bypass"
+  ]
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/knowledge/test_knowledge_reward_parallel.py": {
   "env": "module"
  },
