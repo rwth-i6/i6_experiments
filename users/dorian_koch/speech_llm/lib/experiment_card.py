@@ -5,8 +5,9 @@ from their hash unconditionally (like ``compute``), so writing or rewording a ca
 ``write_config`` task writes it to ``<job>/output/experiment_card.json`` + ``.md``, so a future reader can open any
 run and see what it was for and what to compare it against without digging through docs.
 
-Only ``why`` and ``change`` are required. The card is written once, when ``write_config`` runs: editing the dict
-of a job whose ``write_config`` already ran changes nothing on disk (the card records why the run was LAUNCHED).
+Only ``why`` and ``change`` are required; ``inherits`` is a dict (aspect -> str), every other value a str or a
+list of str. The card is written once, when ``write_config`` runs: editing the dict of a job whose ``write_config``
+already ran changes nothing on disk (the card records why the run was LAUNCHED).
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ CARD_KEYS = {
     "evals": "where its results land (tags / output paths)",
     "asked_by": "who asked for it, with the date (e.g. 'the lead, 2026-10-11')",
     "notes": "anything else a future reader needs",
+    "inherits": "per policy aspect, the current policy the arm inherits or 'opt-out: <reason>' (a dict)",
 }
 REQUIRED_KEYS = ("why", "change")
 
@@ -35,9 +37,16 @@ def check_card(card: dict | None) -> dict | None:
     assert not unknown, f"card: unknown keys {sorted(unknown)} (allowed: {list(CARD_KEYS)})"
     missing = [k for k in REQUIRED_KEYS if not str(card.get(k) or "").strip()]
     assert not missing, f"card: missing {missing}"
+    inherits = card.get("inherits", {})
+    assert isinstance(inherits, dict) and all(isinstance(v, str) for v in inherits.values()), (
+        f"card['inherits']: a dict of aspect -> str, got {inherits!r}"
+    )
     for k, v in card.items():
-        assert isinstance(v, (str, list, tuple)), f"card[{k!r}]: str or list of str, got {type(v).__name__}"
-    return {k: (list(v) if isinstance(v, (list, tuple)) else v) for k, v in card.items()}
+        ok = isinstance(v, (str, list, tuple)) or k == "inherits"
+        assert ok, f"card[{k!r}]: str or list of str, got {type(v).__name__}"
+    return {
+        k: (list(v) if isinstance(v, (list, tuple)) else dict(v) if isinstance(v, dict) else v) for k, v in card.items()
+    }
 
 
 def write_card(job, json_path: str, md_path: str) -> None:
@@ -52,7 +61,10 @@ def write_card(job, json_path: str, md_path: str) -> None:
             continue
         v = card[k]
         lines += [f"**{k}**", ""]
-        lines += [f"- {x}" for x in v] if isinstance(v, list) else [v]
+        if isinstance(v, dict):
+            lines += [f"- {a}: {x}" for a, x in v.items()]
+        else:
+            lines += [f"- {x}" for x in v] if isinstance(v, list) else [v]
         lines.append("")
     with open(md_path, "w") as f:
         f.write("\n".join(lines))

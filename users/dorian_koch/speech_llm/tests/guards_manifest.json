@@ -2721,5 +2721,25 @@
    "no_own_workspace",
    "no_capture_lock"
   ]
- }
+ },
+ "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_new_arm_policy.py": [
+  {
+   "env": "setup",
+   "mutants": [
+    "any_text",
+    "no_check"
+   ]
+  },
+  {
+   "args": [
+    "--graph"
+   ],
+   "env": "setup",
+   "graph": true,
+   "timeout": 600,
+   "mutants": [
+    "new_arm"
+   ]
+  }
+ ]
 }
