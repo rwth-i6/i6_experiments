@@ -244,7 +244,12 @@ def call(gen: PpxRolloutGenerator, U: int, T_kv: int, past: int, unique: bool, p
     try:
         with patched(tf, "paged_kv_unique_prefill", unique), counted_unique() as n_unique:
             torch.manual_seed(SEED)
-            sampled, pool_end = run(gen)
+            try:
+                sampled, pool_end = run(gen)
+            except RuntimeError as e:
+                if "prefill wrote" not in str(e):
+                    raise
+                raise AssertionError(f"T={T_kv} U={U} unique={unique}: prefill KV-frame check: {e}") from e
     finally:
         lg.top_k_text, lg.top_k = saved
     assert snap, "no stepped frame after the prefix"

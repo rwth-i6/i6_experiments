@@ -303,7 +303,12 @@ def check_a(kgen: PpxRolloutGenerator, sgen: PpxSelfPlayGenerator, segs: list[Se
         with no_sync():
             t0 = time.perf_counter()
             torch.manual_seed(SEED)
-            todo[name]()
+            try:
+                todo[name]()
+            except RuntimeError as e:
+                if "synchronizing CUDA operation" not in str(e):
+                    raise
+                raise AssertionError(f"[a] {name}: host sync in the frame loop: {e}") from e
         print(f"[a] {name}: no host sync in the frame loop ({time.perf_counter() - t0:.1f} s call)", flush=True)
 
 
