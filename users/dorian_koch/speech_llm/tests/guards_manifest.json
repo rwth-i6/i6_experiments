@@ -3113,7 +3113,9 @@
       "enable_compile_backbone",
       "policy_not_default",
       "bi_gated_unmerged",
-      "dep_gated_unmerged"
+      "dep_gated_unmerged",
+      "train_merge_unmerged",
+      "ref_cadence_bad_default"
     ]
   }
 }
