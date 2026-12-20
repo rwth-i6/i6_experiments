@@ -23,7 +23,12 @@ sys.path.insert(0, HERE)
 import run_guards  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--mutant", choices=["old_rule", "no_hf_home", "shared_cards", "allow_dup_manifest"])
+ap.add_argument(
+    "--mutant",
+    choices=[
+        "old_rule", "no_hf_home", "shared_cards", "allow_dup_manifest", "signal_as_caught", "allow_undersized_pool",
+    ],
+)
 MUTANT = ap.parse_args().mutant
 
 if MUTANT == "old_rule":
@@ -55,6 +60,25 @@ if MUTANT == "allow_dup_manifest":
             return _json.load(f)
 
     run_guards._load_json_no_dup_keys = _plain_load
+
+if MUTANT == "signal_as_caught":
+    _orig_mv = run_guards.mutant_verdict
+    run_guards.mutant_verdict = lambda rc, out: "caught" if rc < 0 else _orig_mv(rc, out)
+
+if MUTANT == "allow_undersized_pool":
+    _orig_run = run_guards.run
+
+    def _run_no_check(r, a):
+        saved_cvd = os.environ.get("CUDA_VISIBLE_DEVICES")
+        if a.gpu and saved_cvd:
+            os.environ["CUDA_VISIBLE_DEVICES"] = ",".join(str(i) for i in range(a.gpu))
+        try:
+            return _orig_run(r, a)
+        finally:
+            if saved_cvd is not None:
+                os.environ["CUDA_VISIBLE_DEVICES"] = saved_cvd
+
+    run_guards.run = _run_no_check
 
 #: fake guard body when run with ``--mutant m``, and the verdict ``run_one`` must give
 CASES = {
@@ -168,6 +192,30 @@ with tempfile.TemporaryDirectory() as tmp:
     except ValueError:
         refused_dup = True
     check(refused_dup, "load_manifest refuses duplicate keys in guards_manifest.json")
+
+# Signal-killed mutant (e.g. OOM SIGKILL -9) must be classified as crashed, not caught
+sig_v = run_guards.mutant_verdict(-9, "")
+check(sig_v == "crashed", f"signal-killed mutant (-9): verdict {sig_v!r}, want 'crashed'")
+
+# --gpu N exceeding CUDA_VISIBLE_DEVICES must fail fast instead of deadlocking CardPool.take
+saved_cvd = os.environ.get("CUDA_VISIBLE_DEVICES")
+os.environ["CUDA_VISIBLE_DEVICES"] = "0"
+refused_pool = False
+with tempfile.TemporaryDirectory() as tmp_out:
+    try:
+        from types import SimpleNamespace
+
+        run_guards.run(
+            root, SimpleNamespace(jobs=1, gpu=2, only=["__nonexistent_guard__"], mutants=False, out=tmp_out)
+        )
+    except SystemExit as e:
+        refused_pool = "CUDA_VISIBLE_DEVICES" in str(e)
+    finally:
+        if saved_cvd is None:
+            os.environ.pop("CUDA_VISIBLE_DEVICES", None)
+        else:
+            os.environ["CUDA_VISIBLE_DEVICES"] = saved_cvd
+check(refused_pool, "run_guards --gpu 2 under CUDA_VISIBLE_DEVICES=0 fails fast (no CardPool deadlock)")
 
 print(f"\n{'ALL OK' if not FAILS else 'FAILED: ' + str(FAILS)}")
 sys.exit(1 if FAILS else 0)

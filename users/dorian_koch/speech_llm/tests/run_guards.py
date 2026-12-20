@@ -268,6 +268,8 @@ def mutant_verdict(returncode: int, output: str) -> str:
     """``caught`` / ``survived`` / ``error`` / ``crashed`` of one ``--mutant`` run (see the module docstring)."""
     if returncode == 0:
         return "survived"
+    if returncode < 0:
+        return "crashed"
     if returncode == 2 or any(s in output for s in NOT_A_CATCH):
         return "error"
     lines = [ln for ln in output.splitlines() if ln.strip()]
@@ -353,6 +355,10 @@ def run(root: str, args) -> int:
             raise SystemExit(f"run_guards: --gpu {args.gpu}, but the idle cards here are {free}")
         os.environ["CUDA_VISIBLE_DEVICES"] = ",".join(free[: args.gpu])
     visible = [c.strip() for c in os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",") if c.strip()]
+    if args.gpu and visible and len(visible) < args.gpu:
+        raise SystemExit(
+            f"run_guards: --gpu {args.gpu}, but CUDA_VISIBLE_DEVICES exposes only {len(visible)} card(s): {visible}"
+        )
     CARDS = CardPool(visible) if args.gpu and visible else None
     manifest = load_manifest()
     todo, skipped, unlisted, missing = select(root, manifest, args.only, args.gpu)

@@ -147,7 +147,9 @@
       "old_rule",
       "no_hf_home",
       "shared_cards",
-      "allow_dup_manifest"
+      "allow_dup_manifest",
+      "signal_as_caught",
+      "allow_undersized_pool"
     ]
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_channel_collisions.py": {
@@ -2438,7 +2440,8 @@
       "screen_episodes",
       "seek_nominal",
       "per_call_floor",
-      "no_refusal"
+      "no_refusal",
+      "drop_screen_queue"
     ]
   },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/rollouts/test_episode_stamps.py": {
