@@ -222,6 +222,8 @@ TRAIN_PERF_KEYS = {
     "fused_causal_attention": bool,
     "fused_lora_add": bool,
     "depformer_skip_masked": bool,
+    "sft_bmm_depformer": bool,
+    "triton_stable_ce": bool,
     "prefetch_batches": int,
     "length_bucket_pool": int,
 }
@@ -997,7 +999,14 @@ knowledge_probe_audio_n: {hp.get("knowledge_probe_audio_n", 0)}
 
 #: Training-speed keys the base-Moshi launcher reads (``prefetch_batches`` is rendered above, default 2
 #: since before these switches existed; the loader has no length bucketing).
-MOSHI_LIB_PERF_KEYS = ("contiguous_step_inputs", "fused_causal_attention", "fused_lora_add", "depformer_skip_masked")
+MOSHI_LIB_PERF_KEYS = (
+    "contiguous_step_inputs",
+    "fused_causal_attention",
+    "fused_lora_add",
+    "depformer_skip_masked",
+    "sft_bmm_depformer",
+    "triton_stable_ce",
+)
 
 
 # Base Moshi on the OWNED moshi_family lib (Phase 5): fork-free LoRA finetune of moshiko via
@@ -1066,7 +1075,15 @@ log_every: 10
 seed: {getattr(job, "seed", 0)}
 """
         + render_train_perf_keys(
-            hp, ("contiguous_step_inputs", "fused_causal_attention", "fused_lora_add"), who="MoshiRAG lib"
+            hp,
+            (
+                "contiguous_step_inputs",
+                "fused_causal_attention",
+                "fused_lora_add",
+                "sft_bmm_depformer",
+                "triton_stable_ce",
+            ),
+            who="MoshiRAG lib",
         )
         + render_launcher_fix_keys(
             hp,

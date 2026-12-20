@@ -1196,6 +1196,18 @@
     "env": "setup",
     "timeout": 600
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy_dated/check_policy_2026_12_20.py": {
+    "env": "setup",
+    "mutants": [
+      "rl2_drops_12_20",
+      "rl2_leaks_to_12_18",
+      "sft_drops_rule",
+      "sft_leaks_to_12_14",
+      "renderer_drops_key",
+      "launcher_guard_skips_bmm",
+      "moshirag_drops_triton"
+    ]
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_defaults.py": {
     "env": "setup"
   },
