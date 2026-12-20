@@ -41,7 +41,7 @@ FAILS: list[str] = []
 MUTANTS = {
     "no_share": ("placement", "plan", '"speaker_sim": speaker_sim}', '"speaker_sim": 0}'),
     "no_detect": ("placement", "measures_speaker_sim", "return selfplay and", "return False and"),
-    "static_share": ("job", "run", "gpu_memory_utilization=slot.utilization(card_gib)",
+    "static_share": ("job", "_start_judges", "gpu_memory_utilization=slot.utilization(card_gib)",
                      "gpu_memory_utilization=slot.gpu_memory_utilization"),
     "duplicate_probe": (
         "placement",
@@ -77,7 +77,7 @@ def mutated(mutant: str | None):
     if mutant is None:
         return contextlib.nullcontext()
     mod, fn, old, new = MUTANTS[mutant]
-    owner = {"placement": P, "job": J.RLFinetuneV2 if fn == "run" else J}[mod]
+    owner = {"placement": P, "job": J.RLFinetuneV2 if fn in ("run", "_start_judges") else J}[mod]
     return source_mutant(owner, fn, old, new)
 
 
