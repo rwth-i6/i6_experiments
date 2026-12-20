@@ -1689,6 +1689,7 @@
       "no_enc_double_buffer",
       "no_inductor_env",
       "no_merge_lora",
+      "no_finally_stream_join_in_pipeline",
       "no_mimi_reset_after_pipeline",
       "no_overlapped_read",
       "no_prompt_kv_reuse",
@@ -1912,6 +1913,7 @@
       "no_set_device",
       "no_word_conf_guard",
       "pool_serializes",
+      "restore_tmp_before_lock",
       "skip_force_partial_cg",
       "toggle_timestamps_false"
     ]
@@ -2848,7 +2850,9 @@
       "sft_per_row_mean_off",
       "sft_adaptive_off",
       "split_compile_bypass",
-      "ref_cadence_allow_kl"
+      "ref_cadence_allow_kl",
+      "token_ce_empty_detached",
+      "empty_slice_logp_detached"
     ]
   },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/test_paged_kv_restart_rows.py": {
@@ -2938,6 +2942,8 @@
       "bmm_drop_lora",
       "bmm_wrong_step_order",
       "ce_drop_ignore",
+      "ce_host_sync_all_valid",
+      "ce_ignore_nan_grad",
       "triton_always_off",
       "lower_drops_bmm",
       "recorder_stats_bad_temp",
