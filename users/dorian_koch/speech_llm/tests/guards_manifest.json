@@ -2255,6 +2255,15 @@
       "keep_future"
     ]
   },
+  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/test_worker_capture_mode.py": {
+    "env": "module",
+    "timeout": 900,
+    "mutants": [
+      "drop_partner_init_thread_local",
+      "drop_partner_stream_wait",
+      "drop_remote_thread_local"
+    ]
+  },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/rollouts/check_partner_graph_workspace.py": {
     "env": "venv:moshi_family_venv_v1",
     "gpu": true,
