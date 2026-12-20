@@ -1883,8 +1883,11 @@
     "env": "module",
     "mutants": [
       "drop_unsort",
+      "no_apply_empty_cache",
+      "no_idle_cache_trim",
       "no_isolated_restore",
       "no_reset_cg_on_oom",
+      "no_set_device",
       "pool_serializes",
       "skip_force_partial_cg",
       "toggle_timestamps_false"
