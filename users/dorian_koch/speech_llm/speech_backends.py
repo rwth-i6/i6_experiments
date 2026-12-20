@@ -181,7 +181,10 @@ def personaplex_backend_spec() -> BackendSpec:
 
 
 def moshi_family_backend_spec(
-    lora_rank: int | None = None, lora_scaling: float = 2.0, max_truncated_frac: float | None = None
+    lora_rank: int | None = None,
+    lora_scaling: float = 2.0,
+    max_truncated_frac: float | None = None,
+    eval_perf: str | None = None,
 ) -> BackendSpec:
     """Base Moshi via the local ``moshi_family`` library (latest torch, owned code).
 
@@ -212,6 +215,9 @@ def moshi_family_backend_spec(
         extra = ("--lora_rank", str(lora_rank), "--lora_scaling", str(lora_scaling))
     if max_truncated_frac is not None:
         extra += ("--max_truncated_frac", str(max_truncated_frac))
+    if eval_perf is not None:
+        assert eval_perf in ("off", "fast"), eval_perf
+        extra += ("--eval_perf", eval_perf)
 
     return BackendSpec(
         name="moshi_family" if lora_rank is None else f"moshi_family_lora{lora_rank}",
@@ -254,6 +260,7 @@ def personaplex_family_backend_spec(
     voice: str | None = None,
     voice_prompt_dir=None,
     extra_inputs: tuple = (),
+    eval_perf: str | None = None,
 ) -> BackendSpec:
     """PersonaPlex via the local ``moshi_family.personaplex`` sub-package (latest torch, owned code).
 
@@ -295,6 +302,9 @@ def personaplex_family_backend_spec(
             is_job_output or (os.path.isabs(voice_prompt_dir) and "/work/" not in voice_prompt_dir)
         ), (voice, voice_prompt_dir)
         extra = (*extra, "--voice_prompt_dir", voice_prompt_dir)
+    if eval_perf is not None:
+        assert eval_perf in ("off", "fast"), eval_perf
+        extra = (*extra, "--eval_perf", eval_perf)
     return BackendSpec(
         name="personaplex_family" if lora_rank is None else f"personaplex_family_lora{lora_rank}",
         server=None,  # end-to-end + causal: offline driver, no websocket server
@@ -390,6 +400,7 @@ def haru_family_backend_spec(
     temp_text: float | None = None,
     top_k_text: int | None = None,
     dry: bool | None = None,
+    eval_perf: str | None = None,
 ) -> BackendSpec:
     """Haru-4B (``higurashi-ai/Haru-4B``) via ``moshi_family.haru`` and the architecture-neutral reply driver
     (``moshi_family.duplex.reply``): ``python -m moshi_family.haru.offline_inference``.
@@ -415,6 +426,9 @@ def haru_family_backend_spec(
         extra += ("--top_k_text", str(top_k_text))
     if dry is not None:
         extra += ("--dry", "on" if dry else "off")
+    if eval_perf is not None:
+        assert eval_perf in ("off", "fast"), eval_perf
+        extra += ("--eval_perf", eval_perf)
     return BackendSpec(
         name="haru_family" if lora_rank is None else f"haru_family_lora{lora_rank}",
         server=None,  # end-to-end + causal: offline driver, no websocket server
