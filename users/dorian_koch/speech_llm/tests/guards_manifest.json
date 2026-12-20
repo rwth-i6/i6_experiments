@@ -2217,6 +2217,18 @@
       "slot_unmarked"
     ]
   },
+  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/test_async_never_idle.py": {
+    "env": "module",
+    "mutants": [
+      "old_max_lag",
+      "drop_without_backlog",
+      "ignore_threshold",
+      "drop_high_signal",
+      "per_comp_max_only",
+      "ignore_env_max_lag",
+      "ignore_env_drop"
+    ]
+  },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/test_async_rows.py": {
     "env": "module",
     "timeout": 900,
