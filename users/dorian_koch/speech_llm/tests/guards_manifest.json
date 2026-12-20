@@ -1910,6 +1910,7 @@
       "no_isolated_restore",
       "no_reset_cg_on_oom",
       "no_set_device",
+      "no_word_conf_guard",
       "pool_serializes",
       "skip_force_partial_cg",
       "toggle_timestamps_false"
