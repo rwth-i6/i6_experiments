@@ -1734,7 +1734,7 @@
       "fused_restore_clears_row_offset",
       "fused_restore_stale_offset_host",
       "fused_row_offset_blocks_snap",
-      "ignore_kb_fast_decode",
+      "ignore_eval_perf_off",
       "no_auto_context",
       "no_enc_double_buffer",
       "no_inductor_env",
@@ -2238,9 +2238,7 @@
       "drop_without_backlog",
       "ignore_threshold",
       "drop_high_signal",
-      "per_comp_max_only",
-      "ignore_env_max_lag",
-      "ignore_env_drop"
+      "per_comp_max_only"
     ]
   },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/test_async_rows.py": {
@@ -2988,7 +2986,6 @@
       "ignore_verdict",
       "always_pad64",
       "no_fx_guard",
-      "ignore_parakeet_batch_env",
       "process_dummy_rows",
       "no_length_bucket",
       "no_per_row_lens_skip",

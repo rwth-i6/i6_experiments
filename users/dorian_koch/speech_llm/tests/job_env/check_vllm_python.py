@@ -203,9 +203,8 @@ def run() -> None:
     )
     assert _compilation_configs(cmd_eq_comp) == [{"max_cudagraph_capture_size": 64}], cmd_eq_comp
 
-    with mock.patch.dict(os.environ, {"KB_FAST_JUDGE_BOOT": "1"}, clear=False):
-        kb_args_qwen, _ = kb._judge_fast_boot_options("Qwen/Qwen3.8-27B")
-        kb_args_gemma, _ = kb._judge_fast_boot_options("google/gemma-4-31B-it")
+    kb_args_qwen, _ = kb._judge_fast_boot_options("Qwen/Qwen3.8-27B")
+    kb_args_gemma, _ = kb._judge_fast_boot_options("google/gemma-4-31B-it")
     cmd_kb_qwen = _capture_vllm_cmd("Qwen/Qwen3.8-27B", extra_args=kb_args_qwen)
     assert _compilation_configs(cmd_kb_qwen) == [{"max_cudagraph_capture_size": kb.JUDGE_CONCURRENCY}], cmd_kb_qwen
     cmd_kb_gemma = _capture_vllm_cmd("google/gemma-4-31B-it", extra_args=kb_args_gemma)

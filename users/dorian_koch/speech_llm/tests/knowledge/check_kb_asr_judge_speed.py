@@ -9,10 +9,10 @@ Drives the real ``parakeet_benchmark_inference.main`` / ``configure_decoding`` /
        called at most once per valid >= 10 ms clip, zero on sub-10 ms), sorts longest-first in fp32 direct
        batches, and writes ``out_json`` in exact reference order.
   [1b] ``configure_decoding`` pins ``CudaGraphsMode.NO_WHILE_LOOPS`` (refuses ``FULL_GRAPH``), disables CUDA
-       graphs when ``fast=False`` (``KB_FAST_PARAKEET=0``), and ``_transcribe_chunk`` resets CUDA graphs + halves
+       graphs when ``fast=False``, and ``_transcribe_chunk`` resets CUDA graphs + halves
        batch cap on OOM.
   [2a] ``LLMGrading.run`` passes ``--limit-mm-per-prompt``, capped ``max_cudagraph_capture_size``, and
-       ``VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0`` (honoring ``KB_FAST_JUDGE_BOOT=0``) while keeping
+       ``VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0`` while keeping
        ``JUDGE_MAX_MODEL_LEN >= 5120``; ``common.vllm_server`` forwards ``extra_env`` to the server subprocess.
   [2b] ``LLMGrading.run`` builds ONE shared ``OpenAI`` client across concurrent worker threads (with fallback if
        a mock refuses ``http_client``), preserves exact row order, ``progress.ticks``, ``JUDGE_SAMPLING``, and the
@@ -198,7 +198,6 @@ def check_parakeet_fast_asr() -> None:
                     mock.patch.object(PK, "load_model", return_value=fm),
                     mock.patch.object(PK, "load_audio", side_effect=_spy_load),
                     mock.patch.object(sys, "argv", argv),
-                    mock.patch.dict(os.environ, {"KB_FAST_PARAKEET": "1"}, clear=False),
                 ):
                     PK.main()
             finally:
@@ -356,7 +355,6 @@ def check_judge_boot_and_shared_client() -> None:
                 mock.patch.object(common, "vllm_server", side_effect=_spy_vllm_server),
                 mock.patch.object(openai, "OpenAI", _SpyOpenAI),
                 mock.patch.object(kb, "JUDGE_RETRY_BACKOFF_S", 0.0),
-                mock.patch.dict(os.environ, {"KB_FAST_JUDGE_BOOT": "1"}, clear=False),
             ):
                 job.run()
         finally:
@@ -373,13 +371,10 @@ def check_judge_boot_and_shared_client() -> None:
             and f'{{"max_cudagraph_capture_size": {kb.JUDGE_CONCURRENCY}}}' in ea
             and ee.get("VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS") == "0"
         )
-        # Verify KB_FAST_JUDGE_BOOT=0 opt-out
-        with mock.patch.dict(os.environ, {"KB_FAST_JUDGE_BOOT": "0"}, clear=False):
-            opt_args, opt_env = kb._judge_fast_boot_options("google/gemma-4-31B-it")
         check(
             "2a LLMGrading passes text-only mm limit, capped cudagraph size, no mem-prof capture, max_model_len>=5120",
-            boot_ok and opt_args is None and opt_env is None,
-            f"call={call}, opt_out=({opt_args}, {opt_env})",
+            boot_ok,
+            f"call={call}",
         )
 
         ev = [json.loads(ln) for ln in Path(td, "eval.jsonl").read_text().splitlines()]
@@ -443,7 +438,7 @@ MUTANTS = {
     "double_decode": (
         PK,
         "main",
-        "(probe_clip_size_16k(clips, i) if fast else load_audio(clips[i]).size)",
+        "probe_clip_size_16k(clips, i)",
         "load_audio(clips[i]).size",
     ),
     "skip_length_sort": (PK, "main", "todo.sort(key=lambda i: sizes[i], reverse=True)", "pass"),

@@ -31,13 +31,7 @@ except ImportError:  # run as a script under the job venv: the shared helpers si
 TARGET_SR = 16000
 # full attention is quadratic in length; past this, switch to local attention (NeMo's long-form setting)
 LOCAL_ATTN_ABOVE_S = 600
-FAST_DEFAULT_BATCH = 32
-LEGACY_DEFAULT_BATCH = 16
-
-
-def _fast_enabled() -> bool:
-    """Whether fast fp32 benchmark mode is enabled (opt-out via ``KB_FAST_PARAKEET=0`` for A/B)."""
-    return os.environ.get("KB_FAST_PARAKEET", "1").strip().lower() not in ("0", "false", "no", "off")
+DEFAULT_BATCH = 32
 
 
 def _decoding_computer(model):
@@ -72,13 +66,10 @@ def configure_decoding(model, *, fast: bool) -> None:
         )
 
 
-def load_model(name: str, device: str, *, fast: bool | None = None):
+def load_model(name: str, device: str, *, fast: bool = True):
     """Restore the ``.nemo`` from the HF cache without network (jobs run offline) and configure safe decoding."""
     import nemo.collections.asr as nemo_asr
     from huggingface_hub import snapshot_download
-
-    if fast is None:
-        fast = _fast_enabled()
     snap = snapshot_download(name, local_files_only=True)
     nemo_files = glob.glob(os.path.join(snap, "*.nemo"))
     assert len(nemo_files) == 1, (name, snap, nemo_files)
@@ -233,14 +224,11 @@ def main():
     args = parser.parse_args()
     mine = (lambda i: True) if args.num_shards is None else (lambda i: i % args.num_shards == args.shard)
 
-    fast = _fast_enabled()
-    batch_size = (
-        args.batch_size if args.batch_size is not None else (FAST_DEFAULT_BATCH if fast else LEGACY_DEFAULT_BATCH)
-    )
+    batch_size = args.batch_size if args.batch_size is not None else DEFAULT_BATCH
     device = "cuda" if torch.cuda.is_available() else "cpu"
     t0 = time.time()
     model = load_model(args.model, device)
-    print(f"Loaded {args.model} on {device} in {time.time() - t0:.1f}s (fast={fast})", flush=True)
+    print(f"Loaded {args.model} on {device} in {time.time() - t0:.1f}s", flush=True)
 
     ref_ds = load_from_disk(args.reference_data)
     clips = open_clips(args.in_dir)
@@ -253,11 +241,11 @@ def main():
             f"evalstats warns on the short file and refuses to pair it",
             flush=True,
         )
-    print(f"Transcribing {len(valid)}/{len(ref_ds)} clips (batch_size={batch_size}, fast={fast})", flush=True)
+    print(f"Transcribing {len(valid)}/{len(ref_ds)} clips (batch_size={batch_size})", flush=True)
 
     # Lengths from metadata first, audio decoded per batch: avoids both double FLAC decode/resample and holding
     # every reply in RAM (~6 GB for 90 s clips at n1000).
-    sizes = {i: (probe_clip_size_16k(clips, i) if fast else load_audio(clips[i]).size) for i, _ in valid}
+    sizes = {i: probe_clip_size_16k(clips, i) for i, _ in valid}
     longest = max(sizes.values(), default=0) / TARGET_SR
     if longest > LOCAL_ATTN_ABOVE_S:
         print(f"longest clip {longest:.0f}s > {LOCAL_ATTN_ABOVE_S}s: local attention", flush=True)
@@ -265,15 +253,14 @@ def main():
 
     # Sub-10 ms / empty audio: an empty hypothesis (a benchmark miss), as in the Whisper worker.
     todo = [i for i, _ in valid if sizes[i] >= TARGET_SR // 100]
-    if fast:
-        # Longest-first groups similar lengths AND captures NO_WHILE_LOOPS CUDA graphs once on batch 0.
-        todo.sort(key=lambda i: sizes[i], reverse=True)
+    # Longest-first groups similar lengths AND captures NO_WHILE_LOOPS CUDA graphs once on batch 0.
+    todo.sort(key=lambda i: sizes[i], reverse=True)
     texts = {i: "" for i, _ in valid}
     audio_s = sum(sizes[i] for i in todo) / TARGET_SR
     t1 = time.time()
     base = len(valid) - len(todo)  # clips under 10 ms are done at once: empty hypotheses
     write_progress(base, len(valid))
-    texts.update(_transcribe_all(model, clips, todo, device, batch_size, fast=fast, base=base, total=len(valid)))
+    texts.update(_transcribe_all(model, clips, todo, device, batch_size, fast=True, base=base, total=len(valid)))
     dt = time.time() - t1
     print(
         f"[asr-speed] {args.model}: {audio_s:.0f}s audio in {dt:.1f}s = {audio_s / max(dt, 1e-9):.0f}x real time",

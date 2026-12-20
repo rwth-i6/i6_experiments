@@ -841,9 +841,7 @@ JUDGE_CONCURRENCY = 64
 
 
 def _judge_fast_boot_options(llm_name: str) -> tuple[list[str] | None, dict[str, str] | None]:
-    """Text-only fast vLLM boot args/env for ``LLMGrading`` (opt-out via ``KB_FAST_JUDGE_BOOT=0``)."""
-    if os.environ.get("KB_FAST_JUDGE_BOOT", "1").strip().lower() in ("0", "false", "no", "off"):
-        return None, None
+    """Text-only fast vLLM boot args/env for ``LLMGrading``."""
     from .common import _VLLM_MODEL_ARGS
 
     model_args = _VLLM_MODEL_ARGS.get(llm_name, ())
