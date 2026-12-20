@@ -2214,7 +2214,8 @@
       "whole_split",
       "join_prepad",
       "partial_take",
-      "slot_unmarked"
+      "slot_unmarked",
+      "mix_episode_calls"
     ]
   },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/test_async_never_idle.py": {
@@ -2257,7 +2258,8 @@
       "no_release",
       "lean_colocated",
       "rewind_screens",
-      "records_now"
+      "records_now",
+      "mix_episode_and_screen_calls"
     ]
   },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/test_full_ft.py": {
@@ -3035,7 +3037,6 @@
       "nodes_hashed",
       "full_ft_hashed_off",
       "full_ft_unchecked",
-      "async_episode_screens",
       "async_lean_2gpu",
       "async_lean_unhashed"
     ]
