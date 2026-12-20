@@ -6,8 +6,9 @@ prefix is derived from ``RingKVCache.end_offset`` instead of the positions + mas
 too few after the ring wraps, a skipped row counted as stepped) still produces fluent audio -- only a direct
 comparison can tell.
 
-  [1] kernel == float64 reference on random tensors: lengths 0 / 1 / partial / full, a strided q, fp32 (rel < 1e-5)
-      and bf16 (no worse than SDPA's own error against the same reference)
+  [1] ``decode_attention`` and ``paged_decode_attention`` default to ``num_warps=2`` (signature and actual Triton
+      launch) and match float64 reference on random tensors: lengths 0 / 1 / partial / full, a strided q, fp32
+      (rel < 1e-5) and bf16 (no worse than SDPA's own error against the same reference), paged bit-exact with ring
   [2] real ``StreamingTransformer`` (rope, causal, context 40) streamed 130 steps, fp32: flag on == flag off at
       every step (abs < 1e-4), across 3 ring wraps, rows with exec_mask off on some steps, and a per-row reset; the
       fast path really ran (spy), the default is off, and a module whose context != capacity keeps SDPA
@@ -16,11 +17,14 @@ comparison can tell.
   [4] the comparison can fail: two one-line mutations of the live ``complete_decode`` source are rejected (slot
       count capped one short of capacity; exec_mask ignored)
 
+--mutant NAME: ``num_warps_4`` / ``paged_num_warps_4`` (revert ``num_warps`` default 2 -> 4): the guard must FAIL.
+
 Run from the setup root on a GPU (Triton), ~1 min:
     CUDA_HOME=/usr output/venv/moshi_family/bin/python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_decode_attention.py
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_decode_attention.py [--mutant NAME]
 """
 
+import argparse
 import contextlib
 import inspect
 import os
@@ -28,13 +32,15 @@ import sys
 import textwrap
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/: _guardlib
 
-import torch
-import torch.nn.functional as F
+import torch  # noqa: E402
+import torch.nn.functional as F  # noqa: E402
 
-from moshi_family.modules import decode_attention as da
-from moshi_family.modules import transformer as tr
-from moshi_family.utils.compile import CUDAGraphed
+from _guardlib import patched, source_mutant  # noqa: E402
+from moshi_family.modules import decode_attention as da  # noqa: E402
+from moshi_family.modules import transformer as tr  # noqa: E402
+from moshi_family.utils.compile import CUDAGraphed  # noqa: E402
 
 assert torch.cuda.is_available(), "check_decode_attention needs a GPU (Triton kernel)"
 DEV = "cuda"
@@ -50,26 +56,79 @@ def reference(q, k, v, lengths):
     return torch.where(lengths.view(-1, 1, 1, 1) > 0, out, torch.zeros_like(out))
 
 
+class _SpyKernel:
+    """Records the ``num_warps`` passed to a Triton kernel launch while running the real kernel."""
+
+    def __init__(self, orig):
+        self._orig = orig
+        self.warps: list[int | None] = []
+
+    def __getitem__(self, grid):
+        launcher = self._orig[grid]
+
+        def _call(*args, **kwargs):
+            self.warps.append(kwargs.get("num_warps"))
+            return launcher(*args, **kwargs)
+
+        return _call
+
+
 def check_kernel():
     g = torch.Generator(DEV).manual_seed(0)
     Bk, H, S, D = 5, 6, 300, 128
+    block_n = inspect.signature(da.decode_attention).parameters["block_n"].default
+    max_blks = (S + block_n - 1) // block_n
     lengths = torch.tensor([0, 1, 77, 299, 300], device=DEV)
-    for dtype, tol in ((torch.float32, 1e-5), (torch.bfloat16, None)):
-        cache = torch.randn(2, Bk, H, S, D, device=DEV, dtype=dtype, generator=g)
-        q = torch.randn(Bk, 1, 3, H, D, device=DEV, dtype=dtype, generator=g)[:, :, 0].transpose(1, 2)
-        assert not q.is_contiguous()
-        ref = reference(q, cache[0], cache[1], lengths)
-        out = da.decode_attention(q, cache[0], cache[1], lengths)
-        err = ((out.double() - ref).abs().max() / ref.abs().max()).item()
-        if tol is not None:
-            assert err < tol, f"kernel != reference in {dtype}: rel {err:.2e}"
-        else:
-            mask = (torch.arange(S, device=DEV)[None] < lengths[:, None])[:, None, None]
-            sd = F.scaled_dot_product_attention(q[1:], cache[0][1:], cache[1][1:], mask[1:])
-            sdpa_err = ((sd.double() - ref[1:]).abs().max() / ref.abs().max()).item()
-            assert err <= 1.5 * sdpa_err, f"bf16 kernel rel err {err:.2e} vs SDPA's {sdpa_err:.2e}"
-        assert (out[0] == 0).all(), "a row with no valid slot must give zeros"
-        print(f"[1] kernel vs float64 reference, {dtype!s:15s} rel err {err:.2e}")
+    ring_spy = _SpyKernel(da._decode_attention_kernel)
+    paged_spy = _SpyKernel(da._paged_decode_attention_kernel)
+    with (
+        patched(da, "_decode_attention_kernel", ring_spy),
+        patched(da, "_paged_decode_attention_kernel", paged_spy),
+    ):
+        for dtype, tol in ((torch.float32, 1e-5), (torch.bfloat16, None)):
+            cache = torch.randn(2, Bk, H, S, D, device=DEV, dtype=dtype, generator=g)
+            q = torch.randn(Bk, 1, 3, H, D, device=DEV, dtype=dtype, generator=g)[:, :, 0].transpose(1, 2)
+            assert not q.is_contiguous()
+            ref = reference(q, cache[0], cache[1], lengths)
+            out = da.decode_attention(q, cache[0], cache[1], lengths)
+
+            # Build a shuffled paged pool matching cache[0]/cache[1] at the default block size
+            n_phys = Bk * max_blks
+            perm = torch.randperm(n_phys, generator=g, device=DEV).to(torch.int32)
+            bt = perm.view(Bk, max_blks).contiguous()
+            k_pool = torch.randn(n_phys, H, block_n, D, device=DEV, dtype=dtype, generator=g)
+            v_pool = torch.randn(n_phys, H, block_n, D, device=DEV, dtype=dtype, generator=g)
+            for b in range(Bk):
+                for blk in range(max_blks):
+                    s0 = blk * block_n
+                    s1 = min(s0 + block_n, S)
+                    phys = int(bt[b, blk])
+                    k_pool[phys, :, : s1 - s0] = cache[0][b, :, s0:s1]
+                    v_pool[phys, :, : s1 - s0] = cache[1][b, :, s0:s1]
+            out_paged = da.paged_decode_attention(q, k_pool, v_pool, bt, lengths)
+
+            ring_def = inspect.signature(da.decode_attention).parameters["num_warps"].default
+            paged_def = inspect.signature(da.paged_decode_attention).parameters["num_warps"].default
+            assert ring_def == 2 and ring_spy.warps[-1] == 2, (
+                f"decode_attention default num_warps must be 2 (signature={ring_def}, launched={ring_spy.warps})"
+            )
+            assert paged_def == 2 and paged_spy.warps[-1] == 2, (
+                f"paged_decode_attention default num_warps != 2 (signature={paged_def}, launched={paged_spy.warps})"
+            )
+            for label, got in (("ring", out), ("paged", out_paged)):
+                err = ((got.double() - ref).abs().max() / ref.abs().max()).item()
+                if tol is not None:
+                    assert err < tol, f"{label} kernel != reference in {dtype}: rel {err:.2e}"
+                else:
+                    mask = (torch.arange(S, device=DEV)[None] < lengths[:, None])[:, None, None]
+                    sd = F.scaled_dot_product_attention(q[1:], cache[0][1:], cache[1][1:], mask[1:])
+                    sdpa_err = ((sd.double() - ref[1:]).abs().max() / ref.abs().max()).item()
+                    assert err <= 1.5 * sdpa_err, f"bf16 {label} kernel rel err {err:.2e} vs SDPA's {sdpa_err:.2e}"
+                assert (got[0] == 0).all(), f"{label}: a row with no valid slot must give zeros"
+            assert torch.equal(out, out_paged), f"paged != ring in {dtype}: max abs {(out - out_paged).abs().max():.2e}"
+            err = ((out.double() - ref).abs().max() / ref.abs().max()).item()
+            print(f"[1] ring == paged vs float64 reference, {dtype!s:15s} rel err {err:.2e}")
+    print(f"[1] default num_warps=2 verified (ring={ring_spy.warps}, paged={paged_spy.warps})")
 
 
 # [2] / [3] ---------------------------------------------------------------------------------------------------------
@@ -197,7 +256,24 @@ def check_mutants():
         print(f"[4] mutant detected: {name:34s} max abs diff {err:.2e}")
 
 
-check_kernel()
-check_streaming()
-check_mutants()
-print("\nall decode-attention checks passed")
+MUTANTS = {
+    "num_warps_4": (da, "decode_attention", "num_warps: int = 2", "num_warps: int = 4"),
+    "paged_num_warps_4": (da, "paged_decode_attention", "num_warps: int = 2", "num_warps: int = 4"),
+}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mutant", choices=sorted(MUTANTS))
+    a = ap.parse_args()
+    ctx = source_mutant(*MUTANTS[a.mutant]) if a.mutant else contextlib.nullcontext()
+    with ctx:
+        check_kernel()
+        check_streaming()
+        if not a.mutant:
+            check_mutants()
+    print("\nall decode-attention checks passed")
+
+
+if __name__ == "__main__":
+    main()
