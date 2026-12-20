@@ -1670,6 +1670,7 @@
     "env": "module",
     "sisyphus": true,
     "mutants": [
+      "compile_in_warmup",
       "ignore_kb_fast_decode",
       "no_auto_context",
       "no_inductor_env",
