@@ -3111,7 +3111,8 @@
       "wrong_silu_bwd",
       "skip_exec_mask_prefill",
       "enable_compile_backbone",
-      "policy_not_default"
+      "policy_not_default",
+      "bi_gated_unmerged"
     ]
   }
 }
