@@ -1845,7 +1845,8 @@
     "timeout": 300,
     "mutants": [
       "shared_grad_cache",
-      "wrong_norm"
+      "wrong_norm",
+      "shared_code_object"
     ]
   },
   "recipe/speech_llm/full_duplex/moshi_family/moshirag/tests/check_moshirag_dedup_parity.py": {
