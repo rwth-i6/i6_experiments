@@ -27,10 +27,11 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from typing import ClassVar
 
 from sisyphus import Job, Task, tk
 
-from .common import merge_jsonl_parts, run_worker_script, run_worker_script_per_gpu
+from .common import merge_jsonl_parts, run_worker_script, run_worker_script_per_gpu, vllm_server
 from .knowledge_benchmark import (
     resolve_lora,
     resolve_personaplex_weights,
@@ -61,6 +62,8 @@ SUBSET_SPEC = {
 
 # Knowledge-focused default subset set (all rule-based -> zero judge dependency, fully reproducible).
 KNOWLEDGE_SUBSETS = ("openbookqa", "mmsu", "bbh", "ifeval")
+# Open-ended, QA, and safety subsets (open/qa use the local vLLM judge; advbench is rule-based).
+OPEN_SUBSETS = ("alpacaeval", "commoneval", "sd-qa", "advbench")
 
 
 class VoiceBenchClone(Job):
@@ -219,6 +222,8 @@ class VoiceBenchScore(Job):
     logic is theirs, imported/executed unchanged (`voicebench_score_runner.py` imports
     `src.evaluator.evaluator_mapping`)."""
 
+    __sis_hash_exclude__: ClassVar[dict] = {"local_judge_model": None}
+
     def __init__(
         self,
         *,
@@ -228,6 +233,7 @@ class VoiceBenchScore(Job):
         subset: str,
         judge_base_url: str | None = None,
         judge_model: str = "gpt-4o-mini",
+        local_judge_model: str | None = None,
     ):
         self.venv_python_path = venv_python_path
         self.repo = repo
@@ -236,8 +242,12 @@ class VoiceBenchScore(Job):
         self.evaluator, self.needs_judge, _ = SUBSET_SPEC[subset]
         self.judge_base_url = judge_base_url
         self.judge_model = judge_model
+        self.local_judge_model = local_judge_model if self.needs_judge else None
         self.out_summary = self.output_path("summary.json")
-        self.rqmt = {"cpu": 4, "mem": 8, "time": 4}
+        if self.needs_judge and not self.judge_base_url and self.local_judge_model:
+            self.rqmt = {"cpu": 4, "mem": 24, "gpu": 1, "gpu_mem_gb": 80, "time": 4}
+        else:
+            self.rqmt = {"cpu": 4, "mem": 8, "time": 4}
 
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
@@ -258,6 +268,20 @@ class VoiceBenchScore(Job):
             args += ["--run_judge"]
             if self.judge_base_url:
                 args += ["--judge_base_url", self.judge_base_url, "--judge_model", self.judge_model]
+            elif self.local_judge_model:
+                with vllm_server(
+                    self.local_judge_model,
+                    max_model_len=8192,
+                    extra_args=["--served-model-name", self.judge_model],
+                ) as base_url:
+                    run_worker_script(
+                        self.venv_python_path.get(),
+                        script_path,
+                        [*args, "--judge_base_url", base_url, "--judge_model", self.judge_model],
+                        log_label=f"VoiceBench score [{self.subset}/{self.evaluator}]",
+                        with_hf_home=False,
+                    )
+                return
         run_worker_script(
             self.venv_python_path.get(),
             script_path,
@@ -353,6 +377,7 @@ def voicebench_benchmark_py(
     pplex_step: int | None = None,
     whisper_model: str = "large-v3-turbo",
     judge_base_url: str | None = None,
+    local_judge_model: str | None = None,
     code_version: int = 1,
     batch_size: int | None = None,
     monologue: bool = False,
@@ -411,6 +436,7 @@ def voicebench_benchmark_py(
             responses=responses,
             subset=subset,
             judge_base_url=judge_base_url,
+            local_judge_model=local_judge_model,
         )
         tk.register_output(f"voicebench/{tag}/{subset}/summary", score.out_summary)
         summaries[subset] = score.out_summary
@@ -428,6 +454,7 @@ def voicebench_benchmark_py(
                 responses=mono_responses,
                 subset=subset,
                 judge_base_url=judge_base_url,
+                local_judge_model=local_judge_model,
             )
             tk.register_output(f"voicebench/{tag}_monologue/{subset}/summary", mono_score.out_summary)
     return summaries
