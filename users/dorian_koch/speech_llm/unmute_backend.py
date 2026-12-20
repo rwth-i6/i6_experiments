@@ -38,7 +38,7 @@ import numpy as np
 # Unmute streams the *same* 24 kHz mono audio in 80 ms Opus frames as Moshi
 # (kyutai_constants.py: SAMPLE_RATE=24000, SAMPLES_PER_FRAME=1920), so we reuse
 # Moshi's framing/encoding helpers verbatim.
-from .common import HF_HOME_DIR, _terminate_process_group, managed_subprocess_server, pick_free_port
+from .common import HF_HOME_DIR, _hf_model_cached, _terminate_process_group, managed_subprocess_server, pick_free_port
 from .common import worker_env as job_worker_env
 from .moshi_client import (
     FRAME_SAMPLES,
@@ -223,7 +223,9 @@ def unmute_servers(
                 port=llm_port,
                 ready_substrings=("Uvicorn running on", "Application startup complete"),
                 log_prefix="vLLM",
-                env=base_env,
+                # A cached model loads offline, as in common.vllm_server: compute nodes without internet (JSC) die
+                # listing the repo on the hub otherwise.
+                env={**base_env, "HF_HUB_OFFLINE": "1"} if _hf_model_cached(llm) else base_env,
             )
         )
         _wait_port(stt_port, stt, "moshi-server STT")
