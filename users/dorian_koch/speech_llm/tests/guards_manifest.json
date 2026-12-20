@@ -2188,7 +2188,8 @@
       "prox_version",
       "ess_linear",
       "lag_bypass",
-      "publish_every_step"
+      "publish_every_step",
+      "ess_frozen"
     ]
   },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/test_async_screens.py": {
