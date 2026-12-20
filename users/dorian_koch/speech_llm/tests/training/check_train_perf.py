@@ -200,7 +200,8 @@ done = apply_train_perf(base)
 ck(
     done == {"contiguous_step_inputs": False, "fused_causal_attention": 0, "fused_lora_add": 0, "decode_attention": 0,
              "static_depformer": 0, "compile_depformer": False, "skip_user_depformer": False,
-             "compile_train_transformer": False, "paged_kv_cache": 0},
+             "compile_train_transformer": False, "compile_train_split": False,
+             "sft_bmm_depformer": False, "triton_stable_ce": False, "paged_kv_cache": 0},
     "apply_train_perf() with no switch sets nothing",
     str(done),
 )
