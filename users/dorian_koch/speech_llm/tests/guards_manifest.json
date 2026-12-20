@@ -2643,7 +2643,8 @@
         "inplace_alone",
         "mem_no_workers",
         "stale_backup",
-        "invalidate_keeps_backup"
+        "invalidate_keeps_backup",
+        "wide_row_gate"
       ]
     },
     {
