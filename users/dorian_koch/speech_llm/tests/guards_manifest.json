@@ -2530,7 +2530,11 @@
       "cascaded_side_b_trains",
       "cascaded_validator_allows_missing_spec",
       "full_history_on_barge_in",
+      "park_drops_kv_blocks",
+      "parked_never_parks",
       "skip_barge_in_yield",
+      "slot_load_skips_ring_roll",
+      "turn_async_ignores_delay",
       "vad_always_silent"
     ]
   },
