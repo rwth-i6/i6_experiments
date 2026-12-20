@@ -1671,12 +1671,14 @@
     "sisyphus": true,
     "mutants": [
       "ignore_kb_fast_decode",
+      "no_auto_context",
       "no_inductor_env",
       "no_merge_lora",
       "no_prompt_kv_reuse",
       "no_run_frames",
       "sort_batch_cut",
-      "stale_prompt_kv_key"
+      "stale_prompt_kv_key",
+      "stale_shrunk_context"
     ]
   },
   "recipe/speech_llm/full_duplex/moshi_family/duplex/tests/check_selfplay_bench_driver.py": {
