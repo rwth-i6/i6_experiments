@@ -2520,6 +2520,18 @@
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/rollout_channels/test_web_channel_proc_pool.py": {
     "env": "venv:moshi_family_venv_v1"
   },
+  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/selfplay/test_cascaded_partner.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "mutants": [
+      "async_blocks_main_thread",
+      "cascaded_audio_dropped",
+      "cascaded_side_b_trains",
+      "cascaded_validator_allows_missing_spec",
+      "full_history_on_barge_in",
+      "skip_barge_in_yield",
+      "vad_always_silent"
+    ]
+  },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/selfplay/test_one_side_adherence.py": {
     "env": "module"
   },
