@@ -13,8 +13,11 @@ Setup venv, CPU, ~2 s, from the setup root or a worktree view::
         recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/knowledge/check_rlv2_judge_share.py
 """
 
+from __future__ import annotations
+
 import argparse
 import contextlib
+from typing import TYPE_CHECKING
 import os
 import pickle
 import sys
@@ -29,6 +32,9 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 
 from _guardlib import patched, source_mutant  # noqa: E402
 
+if TYPE_CHECKING:
+    from speech_llm.full_duplex.rl_spec.job import RLFinetuneV2
+
 FAILS: list[str] = []
 #: name -> (module, function, old source, new source): no reserve for the measurer, the measurer never detected, the
 #: share fixed at graph time
@@ -37,6 +43,22 @@ MUTANTS = {
     "no_detect": ("placement", "measures_speaker_sim", "return selfplay and", "return False and"),
     "static_share": ("job", "run", "gpu_memory_utilization=slot.utilization(card_gib)",
                      "gpu_memory_utilization=slot.gpu_memory_utilization"),
+    "duplicate_probe": (
+        "placement",
+        "speaker_sim_measurers",
+        "return int(any(measures_speaker_sim(t) for t in tasks))",
+        'return sum(1 + (getattr(t.probe, "selfplay_eval", None) is not None) '
+        "for t in tasks if measures_speaker_sim(t))",
+    ),
+    "stale_worker_reserve": (
+        "placement",
+        "with_worker_reserve",
+        "return p",
+        "return dataclasses.replace("
+        "p, judges=(dataclasses.replace(p.judges[0], reserve_gib=p.judges[0].reserve_gib + 3.5 * workers), "
+        "*p.judges[1:])) if (workers and p.judges and p.asr_card == p.judges[0].card "
+        "and p.judges[0].reserve_gib) else p",
+    ),
 }  # fmt: skip
 C25G, C23G = 79.18, 93.1  # GiB, as torch counts the two judge cards
 
@@ -59,7 +81,7 @@ def mutated(mutant: str | None):
     return source_mutant(owner, fn, old, new)
 
 
-def build(arm: dict, runtime: str = "native"):
+def build(arm: dict, runtime: str = "native", rollout_workers: int = 0) -> RLFinetuneV2:
     """The real ``RLFinetuneV2`` of a reference arm (a fresh object: Sisyphus returns a cached job of the same id)."""
     import sisyphus.job
     from sisyphus import tk
@@ -69,7 +91,9 @@ def build(arm: dict, runtime: str = "native"):
 
     sisyphus.job.created_jobs.clear()
     venv = tk.Path("/dev/null/venv", hash_overwrite="judge_share_guard_venv")
-    return RLFinetuneV2(venv_python_path=venv, policy=refs.POL, runtime=runtime, **arm)
+    return RLFinetuneV2(
+        venv_python_path=venv, policy=refs.POL, runtime=runtime, rollout_workers=rollout_workers, **arm
+    )
 
 
 def run_shares(job, card_gib: float) -> list[float]:
@@ -130,10 +154,10 @@ def main() -> int:
     mt_rate = {**mt, "tasks": (know, rate)}
     with mutated(mutant):
         jobs = {"mt_v2": build(mt), "mt_v2_parakeet": build(mt_parakeet), "mt_v2_probe": build(mt_probe),
-                "mt_v2_rate": build(mt_rate, "lowered"),
+                "mt_v2_4gpu": build(mt_probe, rollout_workers=2), "mt_v2_rate": build(mt_rate, "lowered"),
                 "know_asr": build(refs.know_asr_greedy_b04()), "sp_mono": build(refs.sp_mono_v2())}  # fmt: skip
         shares = {name: (run_shares(j, C25G), run_shares(j, C23G)) for name, j in jobs.items()}
-    for name, n in (("mt_v2", 1), ("mt_v2_parakeet", 1), ("mt_v2_probe", 2), ("mt_v2_rate", 1)):
+    for name, n in (("mt_v2", 1), ("mt_v2_parakeet", 1), ("mt_v2_probe", 1), ("mt_v2_4gpu", 1), ("mt_v2_rate", 1)):
         want = [round(1 - (R["asr"] + n * R["speaker_sim"]) / c, 3) for c in (C25G, C23G)]
         got = [s[0] for s in shares[name]]
         check(got == want, f"1 {name} (self-play + ASR, {n} measurer(s)): vLLM leaves ASR + speaker-sim free: {got} on "
