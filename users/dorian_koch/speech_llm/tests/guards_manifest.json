@@ -2910,7 +2910,12 @@
       "process_dummy_rows",
       "no_length_bucket",
       "no_per_row_lens_skip",
-      "wrong_delay_run"
+      "wrong_delay_run",
+      "overlap_no_dec_stream",
+      "overlap_no_enc_stream",
+      "overlap_realloc_bufs",
+      "overlap_drop_first_masks",
+      "overlap_skip_side_reset"
     ]
   },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/test_selftest_mix_overlap.py": {
