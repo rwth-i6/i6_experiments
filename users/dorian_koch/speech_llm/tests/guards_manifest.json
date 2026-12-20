@@ -3096,5 +3096,20 @@
   },
   "recipe/speech_llm/full_duplex/rl_spec/tests/check_rlv2_v1_parity.py": {
     "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer_perf/test_batch_invariant.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "mutants": [
+      "skip_validate_fp16",
+      "skip_temporal_wire",
+      "wire_depformer",
+      "wrong_da_scale",
+      "wrong_init_merge",
+      "wrong_rmsnorm_bwd",
+      "enable_compile_split",
+      "wrong_silu_bwd",
+      "skip_exec_mask_prefill",
+      "enable_compile_backbone"
+    ]
   }
 }
