@@ -837,6 +837,39 @@ def check_judge_error_rate(n_errors: int, n: int, max_frac: float = JUDGE_MAX_ER
 #: LLMGrading.run(). 4096 / 0.85 until 2026-10-12 (one 218-alias question overflowed it).
 JUDGE_MAX_MODEL_LEN = 5120
 JUDGE_GPU_MEM_UTIL = 0.86
+JUDGE_CONCURRENCY = 64
+
+
+def _judge_fast_boot_options(llm_name: str) -> tuple[list[str] | None, dict[str, str] | None]:
+    """Text-only fast vLLM boot args/env for ``LLMGrading`` (opt-out via ``KB_FAST_JUDGE_BOOT=0``)."""
+    if os.environ.get("KB_FAST_JUDGE_BOOT", "1").strip().lower() in ("0", "false", "no", "off"):
+        return None, None
+    from .common import _VLLM_MODEL_ARGS
+
+    model_args = _VLLM_MODEL_ARGS.get(llm_name, ())
+    extra_args: list[str] = []
+    if "--limit-mm-per-prompt" not in model_args:
+        extra_args += ["--limit-mm-per-prompt", '{"image": 0, "video": 0}']
+    if "--compilation-config" not in model_args:
+        extra_args += ["--compilation-config", f'{{"max_cudagraph_capture_size": {JUDGE_CONCURRENCY}}}']
+    return extra_args or None, {"VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS": "0"}
+
+
+def _make_judge_client(openai_cls, base_url: str):
+    """Create one shared keep-alive ``OpenAI`` client for concurrent judge threads (falls back if mocked)."""
+    http_client = None
+    try:
+        import httpx
+
+        http_client = httpx.Client(
+            limits=httpx.Limits(max_connections=96, max_keepalive_connections=JUDGE_CONCURRENCY),
+            timeout=httpx.Timeout(600.0, connect=30.0),
+        )
+        return openai_cls(api_key="EMPTY", base_url=base_url, http_client=http_client), http_client
+    except TypeError:
+        if http_client is not None:
+            http_client.close()
+        return openai_cls(api_key="EMPTY", base_url=base_url), None
 
 
 def eval_result_row(r: dict, *, binary, quality, reasoning: str) -> dict:
@@ -965,7 +998,7 @@ class LLMGrading(Job):
     def run(self):
         """Judge every transcription row (vLLM server, 64 workers, retries); a judge failure is kept as a wrong
         answer and counted in ``judge_errors``. Rows keep the reference ``index`` (``eval_result_row``)."""
-        from datasets import Dataset
+        from concurrent.futures import ThreadPoolExecutor
 
         from .common import start_ticks, tick_progress, vllm_server
         from openai import OpenAI
@@ -1009,75 +1042,66 @@ class LLMGrading(Job):
         # measurement that withdrew it. On a WARM node compile is only ~11 s and capture ~8 s, so
         # eager would buy ~19 s of boot and pay it back in slower decoding over ~1,000 requests,
         # which is very likely a net loss. The [vllm-timing] line is what will settle it.
-        with vllm_server(
-            self.llm_name,
-            max_model_len=JUDGE_MAX_MODEL_LEN,
-            gpu_memory_utilization=JUDGE_GPU_MEM_UTIL,
-        ) as llm_url:
-            _client = OpenAI(api_key="EMPTY", base_url=llm_url)
-            _client.models.list()  # block until the server is ready to serve
+        extra_args, extra_env = _judge_fast_boot_options(self.llm_name)
+        vllm_kw: dict = {
+            "max_model_len": JUDGE_MAX_MODEL_LEN,
+            "gpu_memory_utilization": JUDGE_GPU_MEM_UTIL,
+        }
+        if extra_args:
+            vllm_kw["extra_args"] = extra_args
+        if extra_env:
+            vllm_kw["extra_env"] = extra_env
+        with vllm_server(self.llm_name, **vllm_kw) as llm_url:
+            client, http_client = _make_judge_client(OpenAI, llm_url)
+            try:
+                client.models.list()  # block until the server is ready to serve
 
-            def grade_fn(r):
-                client = OpenAI(api_key="EMPTY", base_url=llm_url)
-                aliases = stored_aliases(r["aliases"], bare_as_list=getattr(self, "bare_alias_as_list", False))
-                prompt = GRADING_PROMPT_TEMPLATE.format(
-                    question=r["question"],
-                    answer=r["answer"],
-                    aliases=", ".join(aliases),
-                    transcription=r["transcription"],
-                )
-                # RETRY, because a failure here is recorded as a WRONG ANSWER (binary 0), not as a
-                # missing measurement -- so every transient blip biases the arm's accuracy downward.
-                # There was no retry at all until 2026-09-18 and the exception was discarded, so the
-                # cause was unknowable; 18 of 78 tags carried 1-2 such rows per 1000. The load makes
-                # transients likely: `datasets.map(num_proc=64)` below points 64 workers at one vLLM
-                # server, so a busy/timeout response is ordinary, and a malformed JSON body happens
-                # even under response_format.
-                #
-                # The row is still KEPT (scored 0) rather than dropped if every attempt fails: `n` is
-                # part of the registered output path now, and silently shrinking the denominator would
-                # make the path lie about the sample size. The count is reported as `judge_errors` in
-                # the summary instead, and the exception is recorded so the next failure is
-                # diagnosable rather than anonymous.
-                grade = None
-                last_err = ""
-                for attempt in range(JUDGE_MAX_ATTEMPTS):
-                    try:
-                        resp = client.chat.completions.create(
-                            model=self.llm_name,
-                            messages=[{"role": "user", "content": prompt}],
-                            response_format={"type": "json_object"},
-                            **JUDGE_SAMPLING,
-                        )
-                        # raises on an invalid verdict -> retried, then counted (schema v2)
-                        grade = parse_judge_reply(resp.choices[0].message.content, numeric_quality=True)
-                        break
-                    except Exception as e:  # any failure is retryable here
-                        last_err = f"{type(e).__name__}: {e}"[:200]
-                        if attempt + 1 < JUDGE_MAX_ATTEMPTS:
-                            time.sleep(JUDGE_RETRY_BACKOFF_S * (2**attempt))
-                if grade is None:
-                    grade = {
-                        "binary": 0,
-                        "quality": 1,
-                        "reasoning": f"{JUDGE_ERROR_PREFIX} {JUDGE_MAX_ATTEMPTS} attempts -- {last_err}",
-                    }
-                tick_progress(ticks)
-                return {
-                    "binary_correct": grade["binary"],
-                    "quality_score": grade.get("quality", 1),
-                    "reasoning": grade.get("reasoning", ""),
-                }
+                def grade_fn(r):
+                    aliases = stored_aliases(r["aliases"], bare_as_list=getattr(self, "bare_alias_as_list", False))
+                    prompt = GRADING_PROMPT_TEMPLATE.format(
+                        question=r["question"],
+                        answer=r["answer"],
+                        aliases=", ".join(aliases),
+                        transcription=r["transcription"],
+                    )
+                    # Retry transient HTTP / malformed-JSON errors; rows that still fail stay scored 0 (preserving n)
+                    # and are counted in summary['judge_errors'].
+                    grade = None
+                    last_err = ""
+                    for attempt in range(JUDGE_MAX_ATTEMPTS):
+                        try:
+                            resp = client.chat.completions.create(
+                                model=self.llm_name,
+                                messages=[{"role": "user", "content": prompt}],
+                                response_format={"type": "json_object"},
+                                **JUDGE_SAMPLING,
+                            )
+                            # raises on an invalid verdict -> retried, then counted (schema v2)
+                            grade = parse_judge_reply(resp.choices[0].message.content, numeric_quality=True)
+                            break
+                        except Exception as e:  # any failure is retryable here
+                            last_err = f"{type(e).__name__}: {e}"[:200]
+                            if attempt + 1 < JUDGE_MAX_ATTEMPTS:
+                                time.sleep(JUDGE_RETRY_BACKOFF_S * (2**attempt))
+                    if grade is None:
+                        grade = {
+                            "binary": 0,
+                            "quality": 1,
+                            "reasoning": f"{JUDGE_ERROR_PREFIX} {JUDGE_MAX_ATTEMPTS} attempts -- {last_err}",
+                        }
+                    tick_progress(ticks)
+                    return eval_result_row(
+                        r,
+                        binary=grade["binary"],
+                        quality=grade.get("quality", 1),
+                        reasoning=grade.get("reasoning", ""),
+                    )
 
-            # Concurrency via datasets.map(num_proc=...), matching the other vLLM jobs
-            # (e.g. LLMPreprocess): each worker opens its own client and the vLLM server
-            # multiplexes the requests, instead of the old one-request-at-a-time loop.
-            graded = Dataset.from_list(results).map(grade_fn, num_proc=64)
-
-        eval_results = [
-            eval_result_row(r, binary=r["binary_correct"], quality=r["quality_score"], reasoning=r["reasoning"])
-            for r in graded
-        ]
+                with ThreadPoolExecutor(max_workers=JUDGE_CONCURRENCY) as pool:
+                    eval_results = list(pool.map(grade_fn, results))
+            finally:
+                if http_client is not None:
+                    http_client.close()
 
         with open(str(self.out_eval.get()), "w") as f:
             for er in eval_results:

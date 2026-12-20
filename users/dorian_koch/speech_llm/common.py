@@ -400,6 +400,7 @@ def vllm_server(
     *,
     wait: bool = True,
     status_file: str | os.PathLike | None = None,
+    extra_env: dict[str, str] | None = None,
 ):
     """Boot a local vLLM OpenAI-compatible server for ``hf_model`` -> base URL (``wait=False`` yields immediately)."""
     # `max_model_len` override: a short-context caller (e.g. LLMGrading, whose prompts measure ~2.5k
@@ -429,6 +430,8 @@ def vllm_server(
     # judges starting together hit HF's 1000-requests-per-5-min limit (429; two LLMGrading jobs died, 2026-12-14).
     if _hf_model_cached(hf_model):
         server_env["HF_HUB_OFFLINE"] = os.environ.get("HF_HUB_OFFLINE", "1")
+    if extra_env:
+        server_env.update({str(k): str(v) for k, v in extra_env.items()})
     # Tensor-parallel over every GPU the job was handed. On a 1-GPU allocation this is
     # exactly the old command; on a 4-GPU one the weights are split 4 ways, which is both faster
     # and what makes the big judges fit a 80 GB card WITHOUT the max_model_len workaround (kept as

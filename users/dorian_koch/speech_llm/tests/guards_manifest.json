@@ -694,6 +694,17 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_instruct_threads.py": {
     "env": "setup"
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_kb_asr_judge_speed.py": {
+    "env": "setup",
+    "mutants": [
+      "double_decode",
+      "no_oom_reset",
+      "per_row_client",
+      "skip_fast_boot",
+      "skip_length_sort",
+      "skip_no_while_loops"
+    ]
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_concat_junctions.py": {
     "env": "setup",
     "pythonpath": true,
