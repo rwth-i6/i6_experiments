@@ -390,6 +390,32 @@ def _hf_model_cached(hf_model: str) -> bool:
     return os.path.isdir(snapshots) and bool(os.listdir(snapshots))
 
 
+#: vLLM's default CUDA graph capture ceiling; capping to a smaller ``--max-num-seqs`` skips unreachable graph sizes.
+_VLLM_DEFAULT_CUDAGRAPH_MAX = 512
+
+
+def _vllm_cudagraph_cap_args(cmd: list[str]) -> list[str]:
+    """Cap CUDA graph capture size to ``--max-num-seqs`` (< 512) unless eager or ``--compilation-config`` is set."""
+    has_comp = any(a == "--compilation-config" or a.startswith("--compilation-config=") for a in cmd)
+    if "--enforce-eager" in cmd or has_comp:
+        return []
+    raw: str | None = None
+    for i, arg in enumerate(cmd):
+        if arg == "--max-num-seqs" and i + 1 < len(cmd):
+            raw = cmd[i + 1]
+        elif arg.startswith("--max-num-seqs="):
+            raw = arg.split("=", 1)[1]
+    if raw is None:
+        return []
+    try:
+        max_seqs = int(raw)
+    except ValueError:
+        return []
+    if 0 < max_seqs < _VLLM_DEFAULT_CUDAGRAPH_MAX:
+        return ["--compilation-config", json.dumps({"max_cudagraph_capture_size": max_seqs})]
+    return []
+
+
 @contextmanager
 def vllm_server(
     hf_model: str,
@@ -487,6 +513,7 @@ def vllm_server(
     # `extra_args`: appended last (e.g. ["--quantization", "fp8", "--kv-cache-dtype", "fp8"] for a writer whose
     # bf16 weights leave too little KV cache on one card: gemma-4-31B ran at 96% KV with ~20 requests in flight)
     cmd += list(extra_args or [])
+    cmd += _vllm_cudagraph_cap_args(cmd)
 
     # Boot cost is invisible unless it is recorded: this job's wall time reads as "grading was
     # slow" when in fact the model spent most of it loading. One line, so any future caller can see

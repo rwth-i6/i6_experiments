@@ -673,7 +673,12 @@
     "env": "setup"
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_vllm_python.py": {
-    "env": "setup"
+    "env": "setup",
+    "mutants": [
+      "cap_when_eager",
+      "dup_compilation_config",
+      "skip_cudagraph_cap"
+    ]
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_worker_lazy_imports.py": {
     "env": "setup"
