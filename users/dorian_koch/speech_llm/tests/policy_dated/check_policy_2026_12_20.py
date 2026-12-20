@@ -3,9 +3,9 @@ standalone SFT arms and move no earlier epoch.
 
   [1] epochs: ``RL2_POLICY_2026_12_18 < RL2_POLICY_2026_12_20 <= RL2_POLICY_LATEST`` and
       ``POLICY_2026_12_14 < POLICY_2026_12_20 <= POLICY_LATEST`` (both known, ``RULE_SFT_BMM_TRITON_CE`` dated 12-20).
-  [2] RL v2 ``train_perf``: ``rl2-2026-12-20`` enables all 15 verified full-precision speedups (and
-      ``presets.personaplex`` uses it; explicit ``.replace(...)`` opt-out is kept); ``rl2-2026-12-18`` and every
-      earlier epoch leave all 15 at their ``FastTrainPerf`` defaults.
+  [2] RL v2 ``train_perf``: ``rl2-2026-12-20`` enables all 14 default full-precision speedups (keeping
+      ``parakeet_procs=1`` so 2-GPU 80 GB runs fit GPU 0; ``presets.personaplex`` uses it and explicit
+      ``.replace(...)`` overrides are kept); ``rl2-2026-12-18`` and earlier leave all 14 at defaults.
   [3] SFT ``fast_train_hparams``: ``2026-12-20`` adds ``sft_bmm_depformer`` and ``triton_stable_ce`` for PersonaPlex
       LoRA/Full, base-Moshi LoRA/Full, and MoshiRAG (and NOT for Audex or V1 RL); ``2026-12-14`` and every earlier
       epoch omit both.
@@ -65,7 +65,7 @@ from speech_llm.full_duplex.sis_recipe.doriank.train_config import (  # noqa: E4
     Corpus,
 )
 
-#: The 15 verified full-precision Wave 1-7 RL speedups turned on at RL2_POLICY_2026_12_20.
+#: The 14 default full-precision Wave 1-7 RL speedups turned on at RL2_POLICY_2026_12_20.
 RL2_1220_EXPECTED = {
     "decode_merged_lora_per_call": True,
     "decode_compile_backbone": True,
@@ -73,7 +73,6 @@ RL2_1220_EXPECTED = {
     "parakeet_partial_cuda_graph": True,
     "parakeet_bf16": True,
     "parakeet_direct": True,
-    "parakeet_procs": 2,
     "fast_not_pad_logmass": True,
     "sft_adaptive_release": True,
     "compile_train_split": True,
@@ -201,13 +200,14 @@ def check_epochs() -> None:
 def check_rl2_policy() -> None:
     r_new = rl_policy.RL2_POLICY_2026_12_20
     perf_new = rl_policy.train_perf(r_new)
-    assert len(RL2_1220_EXPECTED) == 15
+    assert len(RL2_1220_EXPECTED) == 14
     for field, want in RL2_1220_EXPECTED.items():
         got = getattr(perf_new, field)
         assert got == want, f"rl2-12-20 {field}: got {got!r}, want {want!r}"
+    assert perf_new.parakeet_procs == 1, f"rl2-12-20 parakeet_procs: got {perf_new.parakeet_procs!r}, want 1"
     assert rl_presets.personaplex(r_new).perf == perf_new
-    opted_out = perf_new.replace(sft_bmm_depformer=False, parakeet_procs=1)
-    assert opted_out.sft_bmm_depformer is False and opted_out.parakeet_procs == 1
+    overridden = perf_new.replace(sft_bmm_depformer=False, parakeet_procs=2)
+    assert overridden.sft_bmm_depformer is False and overridden.parakeet_procs == 2
 
     for pol in rl_policy.KNOWN_POLICIES:
         if pol < r_new:
@@ -215,7 +215,7 @@ def check_rl2_policy() -> None:
             for field, default_val in RL2_1220_DEFAULTS.items():
                 got = getattr(perf_old, field)
                 assert got == default_val, f"pre-12-20 policy {pol} leaked {field}={got!r} (default {default_val!r})"
-    print("[2] ok rl2 train_perf: all 15 speedups on at rl2-12-20, untouched at rl2-12-18 and older")
+    print("[2] ok rl2 train_perf: all 14 speedups on (parakeet_procs=1) at rl2-12-20, untouched at <= 12-18")
 
 
 def check_sft_policy_hparams() -> None:
