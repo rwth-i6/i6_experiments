@@ -102,51 +102,103 @@ class FisherSphToWav(Job):
 
         return job_progress_fraction(self)
 
-    def _list_sphs(self) -> list[str]:
-        sphs: list[str] = []
-        for d in self.sph_dirs:
+    def _list_sources(self) -> tuple[list[tuple[str, str | None]], dict]:
+        """List ``(path_or_call_id, arrow_dir_or_None)`` items for this shard across LDC dirs and Arrow datasets."""
+        from speech_llm.full_duplex.moshi_family.ingest.fisher_arrow import (
+            FisherArrowStore,
+            infer_ldc_part,
+            resolve_fisher_arrow,
+        )
+
+        stores: dict[str, FisherArrowStore] = {}
+        # stem -> ((part, relpath), src, arrow_path_or_None); raw takes precedence over Arrow on duplicates
+        by_stem: dict[str, tuple[tuple[int, str], str, str | None]] = {}
+        seen_ids: set[str] = set()
+        raw_roots: list[tuple[int, str]] = []
+        arrow_roots: list[tuple[str, int | None]] = []
+        for dir_idx, d in enumerate(self.sph_dirs):
             root = d.get_path()
+            resolved = resolve_fisher_arrow(root)
+            if resolved is not None:
+                arrow_roots.append(resolved)
+            else:
+                raw_roots.append((dir_idx, root))
+
+        if not arrow_roots:
+            raw_paths: list[str] = []
+            for _, root in raw_roots:
+                for pat in ("**/*.sph", "**/*.SPH"):
+                    raw_paths.extend(glob.glob(os.path.join(root, pat), recursive=True))
+            items: list[tuple[str, str | None]] = [(p, None) for p in sorted(set(raw_paths))]
+            if self.num_shards is not None:
+                items = items[self.shard :: self.num_shards]
+            return items, stores
+
+        for dir_idx, root in raw_roots:
+            raw_part = infer_ldc_part(root) or (dir_idx + 1)
+            matches: list[str] = []
             for pat in ("**/*.sph", "**/*.SPH"):
-                sphs.extend(glob.glob(os.path.join(root, pat), recursive=True))
-        sphs = sorted(set(sphs))
+                matches.extend(glob.glob(os.path.join(root, pat), recursive=True))
+            for p in sorted(set(matches)):
+                stem = Path(p).stem
+                if stem not in seen_ids:
+                    seen_ids.add(stem)
+                    rel = Path(p).relative_to(root).as_posix()
+                    by_stem[stem] = ((raw_part, rel), p, None)
+
+        for arrow_path, part in arrow_roots:
+            store = stores.setdefault(arrow_path, FisherArrowStore(arrow_path))
+            for entry in store.entries(part=part):
+                if entry.call_id not in seen_ids:
+                    seen_ids.add(entry.call_id)
+                    by_stem[entry.call_id] = ((entry.part, entry.sph_relpath), entry.call_id, arrow_path)
+
+        ordered = sorted(by_stem.values(), key=lambda x: x[0])
+        items = [(src, arr) for _, src, arr in ordered]
         if self.num_shards is not None:
-            sphs = sphs[self.shard :: self.num_shards]
-        return sphs
+            items = items[self.shard :: self.num_shards]
+        return items, stores
+
+    def _list_sphs(self) -> list[str]:
+        return [src for src, _ in self._list_sources()[0]]
 
     def run(self):
         """Convert this shard's Fisher .sph files to wav, with a progress marker the manager reads."""
         sph2pipe = os.path.join(self.sph2pipe_path.get_path(), "sph2pipe")
         out = Path(self.out_audio.get_path())
-        sphs = self._list_sphs()
-        total = len(sphs)
+        items, stores = self._list_sources()
+        total = len(items)
         assert total > 0, f"no .sph files found under {[d.get_path() for d in self.sph_dirs]}"
         print(f"[fisher-sph2wav] {total} .sph files to split with {sph2pipe}", flush=True)
 
-        def convert(sph: str) -> tuple[str, str | None]:
-            stem = Path(sph).stem  # e.g. fe_03_00001
+        def convert(item: tuple[str, str | None]) -> tuple[str, str | None]:
+            src, arrow_path = item
+            stem = src if arrow_path is not None else Path(src).stem  # e.g. fe_03_00001
             a, b = out / f"{stem}A.wav", out / f"{stem}B.wav"
             if a.exists() and b.exists():
-                return sph, None
+                return src, None
             try:
-                for ch, dst in ((1, a), (2, b)):
-                    # to a temp name, renamed when complete: a kill mid-file must not leave a short wav that the
-                    # existence check above then takes as done
-                    tmp = dst.with_suffix(".tmp.wav")
-                    subprocess.run(
-                        [sph2pipe, "-p", "-f", "wav", "-c", str(ch), sph, str(tmp)],
-                        check=True,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.PIPE,
-                    )
-                    os.replace(tmp, dst)
-                return sph, None
+                ctx = stores[arrow_path].sph_temp_path(src) if arrow_path is not None else contextlib.nullcontext(src)
+                with ctx as sph_path:
+                    for ch, dst in ((1, a), (2, b)):
+                        # to a temp name, renamed when complete: a kill mid-file must not leave a short wav that the
+                        # existence check above then takes as done
+                        tmp = dst.with_suffix(".tmp.wav")
+                        subprocess.run(
+                            [sph2pipe, "-p", "-f", "wav", "-c", str(ch), sph_path, str(tmp)],
+                            check=True,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.PIPE,
+                        )
+                        os.replace(tmp, dst)
+                return src, None
             except subprocess.CalledProcessError as e:
-                return sph, (e.stderr or b"").decode("utf-8", "replace")[-300:]
+                return src, (e.stderr or b"").decode("utf-8", "replace")[-300:]
 
         done = 0
         failures: list[str] = []
         with ThreadPoolExecutor(max_workers=self.rqmt["cpu"]) as ex:
-            futs = {ex.submit(convert, s): s for s in sphs}
+            futs = {ex.submit(convert, s): s for s in items}
             for fut in as_completed(futs):
                 sph, err = fut.result()
                 done += 1
