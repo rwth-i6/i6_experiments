@@ -165,9 +165,21 @@ def discover(root: str) -> list:
     return out
 
 
+def _load_json_no_dup_keys(path: str) -> dict:
+    def _no_dups(pairs):
+        out = {}
+        for k, v in pairs:
+            if k in out:
+                raise ValueError(f"{path}: duplicate JSON key {k!r}")
+            out[k] = v
+        return out
+
+    with open(path) as f:
+        return json.load(f, object_pairs_hook=_no_dups)
+
+
 def load_manifest() -> dict:
-    with open(MANIFEST) as f:
-        return json.load(f)
+    return _load_json_no_dup_keys(MANIFEST)
 
 
 def cluster_paths(root: str) -> dict:

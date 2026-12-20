@@ -9,7 +9,7 @@ GPU guards on a 2-card pool, one needing 2 cards), never a card another one hold
 every guard all cards again (the 2026-12-19 JSC OOMs).
 
     python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_run_guards.py [--mutant M]
-    (M: old_rule, no_hf_home, shared_cards)
+    (M: old_rule, no_hf_home, shared_cards, allow_dup_manifest)
 """
 
 import argparse
@@ -23,7 +23,7 @@ sys.path.insert(0, HERE)
 import run_guards  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--mutant", choices=["old_rule", "no_hf_home", "shared_cards"])
+ap.add_argument("--mutant", choices=["old_rule", "no_hf_home", "shared_cards", "allow_dup_manifest"])
 MUTANT = ap.parse_args().mutant
 
 if MUTANT == "old_rule":
@@ -46,6 +46,15 @@ if MUTANT == "no_hf_home":
         return argv, env
 
     run_guards.command = _no_hf
+
+if MUTANT == "allow_dup_manifest":
+    import json as _json
+
+    def _plain_load(path: str) -> dict:
+        with open(path) as f:
+            return _json.load(f)
+
+    run_guards._load_json_no_dup_keys = _plain_load
 
 #: fake guard body when run with ``--mutant m``, and the verdict ``run_one`` must give
 CASES = {
@@ -145,6 +154,20 @@ with tempfile.TemporaryDirectory() as tmp:
         iv += [(set(cards.split(",")), a, b) for a, b in zip(starts, ends)]
     clash = [(x[0], y[0]) for i, x in enumerate(iv) for y in iv[i + 1:] if x[0] & y[0] and x[1] < y[2] and y[1] < x[2]]
     check(not clash, f"no card shared by two running guards ({clash})")
+
+# Manifest loader refuses duplicate keys (real manifest is clean too)
+real_m = run_guards.load_manifest()
+check(bool(real_m), f"real guards_manifest.json loads with zero duplicate keys ({len(real_m)} entries)")
+with tempfile.TemporaryDirectory() as tmp:
+    dup_path = os.path.join(tmp, "dup_manifest.json")
+    with open(dup_path, "w") as f:
+        f.write('{"a.py": {"env": "login"}, "a.py": {"env": "setup"}}\n')
+    refused_dup = False
+    try:
+        run_guards._load_json_no_dup_keys(dup_path)
+    except ValueError:
+        refused_dup = True
+    check(refused_dup, "load_manifest refuses duplicate keys in guards_manifest.json")
 
 print(f"\n{'ALL OK' if not FAILS else 'FAILED: ' + str(FAILS)}")
 sys.exit(1 if FAILS else 0)
