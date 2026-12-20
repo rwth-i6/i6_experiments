@@ -24,6 +24,24 @@ except ImportError:  # run as a script under the job venv: the shared helpers si
     from worker_io import TARGET_SR, load_audio, open_clips, write_progress
 
 
+def _load_ref_items(ref_ds_path: str, *, packed: bool) -> tuple[list[tuple[int, str | None, dict]], int]:
+    """Load ``(clip_idx, subset_or_none, row_dict)`` items from a single or packed ``ref_ds``."""
+    if not packed:
+        ref_ds = load_from_disk(ref_ds_path)
+        return [(i, None, ex) for i, ex in enumerate(ref_ds)], len(ref_ds)
+    with open(os.path.join(ref_ds_path, "manifest.json")) as f:
+        manifest = json.load(f)
+    items = []
+    for entry in manifest["subsets"]:
+        subset, start, count = entry["subset"], int(entry["start"]), int(entry["count"])
+        sub_ref = load_from_disk(os.path.join(ref_ds_path, subset))
+        if len(sub_ref) != count:
+            raise RuntimeError(f"packed ref_ds {subset}: manifest count {count} != dataset len {len(sub_ref)}")
+        for local_i, ex in enumerate(sub_ref):
+            items.append((start + local_i, subset, ex))
+    return items, int(manifest["total"])
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--in_dir", required=True, help="Model replies: a dir of {i}.wav or an arrow clip store")
@@ -35,6 +53,11 @@ def main():
         "--shard", type=int, default=None, help="per-GPU fan-out: clips i with i %% num_shards == shard"
     )
     p.add_argument("--num_shards", type=int, default=None)
+    p.add_argument(
+        "--packed",
+        action="store_true",
+        help="ref_ds is a packed manifest dir; emit [subset, record_json] lines for splitting by the job",
+    )
     args = p.parse_args()
     mine = (lambda i: True) if args.num_shards is None else (lambda i: i % args.num_shards == args.shard)
 
@@ -43,17 +66,17 @@ def main():
     model = WhisperModel(args.model_size, device=device, compute_type=compute_type)
     batched = BatchedInferencePipeline(model)
 
-    ref_ds = load_from_disk(args.ref_ds)
+    all_items, total_refs = _load_ref_items(args.ref_ds, packed=args.packed)
     clips = open_clips(args.in_dir)
-    valid = [(i, ex) for i, ex in enumerate(ref_ds) if i in clips and mine(i)]
-    print(f"Transcribing {len(valid)}/{len(ref_ds)} replies", flush=True)
+    valid = [(i, subset, ex) for i, subset, ex in all_items if i in clips and mine(i)]
+    print(f"Transcribing {len(valid)}/{total_refs} replies", flush=True)
 
     n = 0
     write_progress(0, len(valid))
     # The .idx sidecar carries each record's clip index in file order so the job can merge per-GPU
     # parts back into clip order without touching the record schema.
     with open(args.out_jsonl, "w") as f, open(args.out_jsonl + ".idx", "w") as idx:
-        for i, example in valid:
+        for i, subset, example in valid:
             idx.write(f"{i}\n")
             audio = load_audio(clips[i])
             if audio.size < TARGET_SR // 100:
@@ -71,7 +94,11 @@ def main():
                 )
                 text = "".join(s.text for s in segments).strip()
             record = {**example, "response": text}  # example already excludes audio
-            f.write(json.dumps(record, default=str) + "\n")
+            record_line = json.dumps(record, default=str)
+            if args.packed:
+                f.write(json.dumps([subset, record_line]) + "\n")
+            else:
+                f.write(record_line + "\n")
             n += 1
             if n % 10 == 0 or n == len(valid):
                 write_progress(n, len(valid))

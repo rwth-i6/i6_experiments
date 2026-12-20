@@ -122,6 +122,16 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_voice_study_length.py": {
     "env": "setup"
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_voicebench_packed.py": {
+    "env": "setup",
+    "mutants": [
+      "boot_per_subset",
+      "drop_packed_flag",
+      "gpu_on_rule_only",
+      "packed_default_true",
+      "wrong_slice_offset"
+    ]
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_dir_size.py": {
     "env": "login"
   },
