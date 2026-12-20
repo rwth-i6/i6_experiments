@@ -1096,6 +1096,17 @@
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/rollouts/test_turn_early.py": {
   "env": "module"
  },
+ "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/test_selftest_mix_overlap.py": {
+  "env": "module",
+  "mutants": [
+   "always_run_probe_selftest",
+   "skip_different_probe_selftest",
+   "serial_one_side_selftest",
+   "drop_trace_context",
+   "serial_asr_mix",
+   "drop_mix_priority"
+  ]
+ },
  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/test_startup_speed.py": {
   "env": "module",
   "sisyphus": true,
