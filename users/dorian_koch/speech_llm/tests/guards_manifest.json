@@ -1655,6 +1655,19 @@
     "timeout": 1500,
     "all_mutants": true
   },
+  "recipe/speech_llm/full_duplex/moshi_family/duplex/tests/check_kb_inference_speed.py": {
+    "env": "module",
+    "sisyphus": true,
+    "mutants": [
+      "ignore_kb_fast_decode",
+      "no_inductor_env",
+      "no_merge_lora",
+      "no_prompt_kv_reuse",
+      "no_run_frames",
+      "sort_batch_cut",
+      "stale_prompt_kv_key"
+    ]
+  },
   "recipe/speech_llm/full_duplex/moshi_family/duplex/tests/check_selfplay_bench_driver.py": {
     "env": "venv:moshi_family_venv_v1",
     "timeout": 900,

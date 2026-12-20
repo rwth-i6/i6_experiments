@@ -305,6 +305,9 @@ def run_offline_driver(
 
     # HF_HOME/HF_HUB_CACHE as every job (settings.py sets HF_HOME; HF_HUB_CACHE = its hub/), offline per driver
     env = worker_env(offline=module in HF_OFFLINE_DRIVERS, pythonpath=pythonpath or None)
+    from ..finetune import inductor_cache_env
+
+    inductor_cache_env(env)
     if extra_env:
         env.update({k: str(v) for k, v in extra_env.items()})
     if collect is not None:
