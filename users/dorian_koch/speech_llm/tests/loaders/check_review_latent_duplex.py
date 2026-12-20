@@ -60,7 +60,7 @@ import soundfile as sf  # noqa: E402
 import torch  # noqa: E402
 
 # check_ppx_batch_parity
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "model_parity"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "personaplex"))
 import check_ppx_batch_parity as bp  # noqa: E402  (the tiny float64 PersonaPlex; sets float64 as the default dtype)
 from moshi_family.personaplex import engine  # noqa: E402
 

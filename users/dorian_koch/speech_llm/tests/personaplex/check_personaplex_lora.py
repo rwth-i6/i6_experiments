@@ -14,7 +14,7 @@ WHY. The PersonaPlex launcher and the PersonaPlex inference engine are built bes
 
 Tiny random PersonaPlex LMModel (real class, real delays / dep_q=16), CPU, a few seconds:
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && python \
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_personaplex_lora.py'
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/personaplex/check_personaplex_lora.py'
 """
 
 import copy

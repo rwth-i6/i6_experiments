@@ -26,7 +26,7 @@ awaited.
 
 Run from the setup root, no GPU needed:
     CUDA_HOME=/usr .venv/bin/python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_result_notify.py [--graph]
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/workflow_tools/check_result_notify.py [--graph]
 """
 
 import json

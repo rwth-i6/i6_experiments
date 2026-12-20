@@ -11,7 +11,7 @@ CAN FAIL: the pre-fix detector (embedded below) returns (0, 0) on the 1.2 s edge
 
 Run from the setup root, no GPU, ~1 s:
     CUDA_HOME=/usr .venv/bin/python
-    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_mtr_pause_detect.py
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/mtr/check_mtr_pause_detect.py
 """
 
 import sys

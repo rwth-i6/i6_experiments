@@ -9,7 +9,7 @@ verdict, [4] ``--all`` adds ended jobs but not the past attempts of a live job, 
 sidecar names are the ones the trainer and ``train_loop`` write today (read from their sources).
 Mutants (``--mutant``): each must make this guard fail.
 
-    python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_rl_progress.py
+    python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/workflow_tools/check_rl_progress.py
 """
 
 from __future__ import annotations

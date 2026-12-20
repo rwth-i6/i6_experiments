@@ -14,7 +14,7 @@ frames of random user codes:
 
 moshi_family venv, CPU, seconds:
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && python \
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_ppx_batched_prompts.py'
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/personaplex/check_ppx_batched_prompts.py'
 """
 
 import contextlib

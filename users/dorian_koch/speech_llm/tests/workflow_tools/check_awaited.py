@@ -15,7 +15,7 @@ rewritten about a minute after a manager restart). The open-items view ends with
 <= 30 min 1-GPU job pending over an hour, and for no other job (agent review III, R7).
 Mutants (``--mutant``): each must make this guard fail.
 
-    python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_awaited.py
+    python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/workflow_tools/check_awaited.py
 """
 
 from __future__ import annotations

@@ -8,7 +8,8 @@
   [4] CAN FAIL: with ``policy.max_staleness`` mutated to return 0, [2] fails.
 
 Run from the setup root (seconds, no config load, no GPU):
-    .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_rl2_2026_11_02.py
+    .venv/bin/python \
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy_dated/check_policy_rl2_2026_11_02.py
 """
 
 import sys

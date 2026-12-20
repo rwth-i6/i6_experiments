@@ -14,7 +14,7 @@ KV cache (p0/p1 knowledge fell from ~0.2 in the first batch group to 0.00 by gro
 
 moshi_family venv, CPU, seconds (no checkpoint download):
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && python \
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_ppx_reset.py'
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/personaplex/check_ppx_reset.py'
 """
 
 import contextlib

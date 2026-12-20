@@ -16,7 +16,7 @@ On the tiny random PersonaPlex LM of ``check_ppx_rollout_parity`` (real LMModel 
      the softmax ties tokens 1 and 2 at probability 0).
 
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_ppx_loss_report.py [--mutant M]'
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/personaplex/check_ppx_loss_report.py [--mutant M]'
 
 CAN FAIL: the pre-fix code (1 fails: IndexError at the first report step), ``--mutant shift`` (codebook k scored
 against codebook k - 1's target: 2 fails), ``half`` (no float32 promotion: 3 fails), ``softmax_rank`` (ranks from

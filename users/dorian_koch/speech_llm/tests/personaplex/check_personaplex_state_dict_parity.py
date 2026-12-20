@@ -17,7 +17,7 @@ on the ``meta`` device, so no GPU and no real memory.
 
 Run from the setup root:
     CUDA_HOME=/usr .venv/bin/python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_personaplex_state_dict_parity.py
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/personaplex/check_personaplex_state_dict_parity.py
 """
 
 import os

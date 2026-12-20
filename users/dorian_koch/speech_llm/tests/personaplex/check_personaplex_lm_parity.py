@@ -23,7 +23,7 @@ random init.
 
 Run from the setup root, no GPU needed:
     CUDA_HOME=/usr .venv/bin/python \\
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_personaplex_lm_parity.py
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/personaplex/check_personaplex_lm_parity.py
 """
 
 import os

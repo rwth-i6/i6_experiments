@@ -9,7 +9,8 @@
   [4] CAN FAIL: the pre-12-14 ``train_perf`` body, passed to [2]'s check, fails it.
 
 Run from the setup root (seconds, no config load, no GPU):
-    .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_rl2_2026_12_14.py
+    .venv/bin/python \
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy_dated/check_policy_rl2_2026_12_14.py
 """
 
 import sys

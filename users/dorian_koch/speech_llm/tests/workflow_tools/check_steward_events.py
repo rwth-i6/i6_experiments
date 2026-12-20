@@ -28,7 +28,7 @@ Mutants (``--mutant``): ``no_dedupe`` (key changes every call), ``no_mtime`` (er
 
 Run from the setup root:
     CUDA_HOME=/usr .venv/bin/python
-    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_steward_events.py
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/workflow_tools/check_steward_events.py
 """
 
 import argparse

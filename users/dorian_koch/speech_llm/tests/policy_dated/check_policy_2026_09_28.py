@@ -21,7 +21,7 @@ corpus's registered episode-time source (``register_edge_source``); ``ablation_2
 
 Run from the setup root (~2 min, one config load, no GPU):
     CUDA_HOME=/usr .venv/bin/python
-    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_2026_09_28.py
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy_dated/check_policy_2026_09_28.py
 """
 
 import logging

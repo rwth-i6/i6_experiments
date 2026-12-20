@@ -14,7 +14,7 @@ round timing is dumped up front. What must hold, so that only the MODEL's random
 
 moshi_family venv (numpy, soundfile, sphn, torch), CPU, a few seconds, from the setup root:
     PYTHONPATH=recipe/speech_llm/full_duplex <moshi_family venv python> \
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_mtr_batched_driver.py
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/mtr/check_mtr_batched_driver.py
 """
 
 import hashlib

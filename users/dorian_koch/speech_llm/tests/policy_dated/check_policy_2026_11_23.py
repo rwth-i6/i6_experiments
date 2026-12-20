@@ -13,7 +13,7 @@ new Haru instruction-SFT arms and no existing one.
 
 Run from the setup root (setup venv, ~1 min: builds the corpus jobs, no manager, no GPU):
     CUDA_HOME=/usr .venv/bin/python
-    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_policy_2026_11_23.py
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy_dated/check_policy_2026_11_23.py
 """
 
 import logging

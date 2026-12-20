@@ -24,7 +24,7 @@ finetuned under a prompt it never sees at inference. Nothing in a loss curve sho
 
 Runs in moshi_family_venv (sphn/sentencepiece), CPU, ~1 min (loads the mimi + spm from the HF cache):
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && python \
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_persona_prompt_prefix.py'
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/personaplex/check_persona_prompt_prefix.py'
 """
 
 import os
