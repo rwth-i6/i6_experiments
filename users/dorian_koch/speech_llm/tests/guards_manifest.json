@@ -1771,7 +1771,8 @@
         "gpu_wav_voice_lmgen_encode",
         "gpu_wav_voice_always_reencode",
         "gpu_wav_voice_b1_keeps_override",
-        "gpu_wav_voice_forget_strips_override"
+        "gpu_wav_voice_forget_strips_override",
+        "gpu_wav_voice_kept_unconverted"
       ],
       "sisyphus": true,
       "timeout": 1800
