@@ -40,6 +40,10 @@ def main():
         # basename in a directory of this job's own (two judged scores at once shared one file inside the clone job's
         # output) and point the OpenAI client at our judge via env.
         env = {**os.environ}
+        # Upstream mode (no --judge_base_url) must grade at OpenAI, as the summary says: drop any endpoint override
+        # the client would honour from the caller's environment.
+        for var in ("OPENAI_BASE_URL", "OPENAI_API_BASE"):
+            env.pop(var, None)
         if args.judge_base_url:
             env["OPENAI_BASE_URL"] = args.judge_base_url
             env.setdefault("OPENAI_API_KEY", "EMPTY")

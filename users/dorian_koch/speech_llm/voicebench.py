@@ -36,6 +36,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from typing import ClassVar
+from urllib.parse import quote
 
 from sisyphus import Job, Task, tk
 
@@ -95,19 +96,28 @@ def judge_name(judge_base_url: str | None, local_judge_model: str | None, endpoi
     return local_judge_model or UPSTREAM_JUDGE
 
 
+def _judge_dirname(judge: str) -> str:
+    """Filesystem-safe, injective directory name for a judge model id: percent-encoding (``/`` becomes ``%2F``,
+    case is kept), so two endpoints serving ``org-a/model`` and ``org-b/model`` never share a root."""
+    if not judge:
+        raise ValueError("empty judge model id")
+    return quote(judge, safe="")
+
+
 def output_name(
     tag: str, subset: str, kind: str, *, judge: str = UPSTREAM_JUDGE, packed_key: str | None = None, judged=None
 ) -> str:
     """Registered output name ``<root>/<tag>[/packed_<key>]/<subset>/<kind>``.
 
-    ``root`` is ``voicebench``, or ``voicebench-judge_<model>`` for the ``summary`` of a score job with a judged
-    subset (``judged``, default: ``subset`` is judged) graded by a judge other than upstream's (not
-    leaderboard-comparable). Packed mode adds its own level, so a tag run in both modes never registers one name twice.
+    ``root`` is ``voicebench``, or ``voicebench-judge_<model>`` (``/`` as ``%2F``) for the
+    ``summary`` of a score job with a judged subset (``judged``, default: ``subset`` is judged) graded by a judge
+    other than upstream's (not leaderboard-comparable). Packed mode adds its own level, so a tag run in both
+    modes never registers one name twice.
     """
     judged = SUBSET_SPEC[subset][1] if judged is None else judged
     root = "voicebench"
     if kind == "summary" and judged and judge != UPSTREAM_JUDGE:
-        root = f"voicebench-judge_{judge.rsplit('/', 1)[-1].lower()}"
+        root = f"voicebench-judge_{_judge_dirname(judge)}"
     level = f"/packed_{packed_key}" if packed_key else ""
     return f"{root}/{tag}{level}/{subset}/{kind}"
 

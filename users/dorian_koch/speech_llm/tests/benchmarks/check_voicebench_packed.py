@@ -10,13 +10,15 @@ Proves:
    ``packed=True`` wires 1 data + 1 inference (``num_shards=1``, ``storage="hf"``, ``time >= 4``) + 1 ASR + 1 score.
 4. Judge provenance: a local judge (Gemma) enters the ``VoiceBenchScore`` hash while no judge keeps the old hash;
    a rule-based subset's score job is one job whichever judge the call names; its judged summaries register under
-   ``voicebench-judge_<model>/`` (rule-based ones and upstream's gpt-4o-mini under ``voicebench/``); an external
+   ``voicebench-judge_<model>/`` (``/`` as ``%2F``, case kept; rule-based ones and upstream's
+   gpt-4o-mini under ``voicebench/``); an external
    ``judge_base_url`` without ``judge_model`` is refused, with one its summaries register and record that model;
    the real ``voicebench_score_runner.py`` (fake upstream repo) writes the grading model as ``judge_model``; one tag
    run packed and unpacked, with Gemma, an external judge and upstream's, never registers one name for two paths.
 5. Source mutants (``--mutant``): ``boot_per_subset``, ``gpu_on_rule_only``, ``wrong_slice_offset``,
    ``drop_packed_flag``, ``packed_default_true``, ``judge_root_dropped``, ``summary_no_judge``,
-   ``packed_shared_names``, ``endpoint_as_upstream``, ``rule_hash_judged``, ``packed_rule_root`` all fail.
+   ``packed_shared_names``, ``endpoint_as_upstream``, ``rule_hash_judged``, ``packed_rule_root``,
+   ``judge_root_collision``, ``upstream_env_leak`` all fail.
 
 Run from the setup root (or worktree view), setup venv, CPU-only (~2 s):
     CUDA_HOME=/usr .venv/bin/python \\
@@ -59,6 +61,8 @@ MUTANTS = (
     "endpoint_as_upstream",
     "rule_hash_judged",
     "packed_rule_root",
+    "judge_root_collision",
+    "upstream_env_leak",
 )
 #: An external OpenAI-compatible judge endpoint and the model it serves.
 EXT_URL, EXT_MODEL = "http://judge.example:8000/v1", "Qwen/Qwen3-32B"
@@ -464,9 +468,11 @@ def check_graph_wiring(mutant: str | None) -> None:
 GEMMA = "google/gemma-4-31B-it"
 
 #: Fake upstream repo: ``api_judge.py`` copies the responses with a score, the evaluator counts rows.
-_FAKE_API_JUDGE = """import argparse, json
+_FAKE_API_JUDGE = """import argparse, json, os
 p = argparse.ArgumentParser(); p.add_argument("--src_file"); a = p.parse_args()
 rows = [json.loads(x) for x in open(a.src_file)]
+if "VB_GUARD_ENV_OUT" in os.environ:
+    open(os.environ["VB_GUARD_ENV_OUT"], "w").write(os.environ.get("OPENAI_BASE_URL", "<unset>"))
 with open("result-" + a.src_file, "w") as f:
     for r in rows:
         f.write(json.dumps({**r, "score": ["5"]}) + "\\n")
@@ -478,7 +484,9 @@ evaluator_mapping = {"open": _Ev, "mcq": _Ev}
 """
 
 
-def _run_real_runner(root: Path, mutant: str | None, *, evaluator: str, judge: str | None) -> dict:
+def _run_real_runner(
+    root: Path, mutant: str | None, *, evaluator: str, judge: str | None, upstream: bool = False
+) -> dict:
     """``voicebench_score_runner.main()`` in-process on a fake upstream repo -> the summary it wrote."""
     from i6_experiments.users.dorian_koch.speech_llm.workers.eval import voicebench_score_runner as runner
 
@@ -503,10 +511,14 @@ def _run_real_runner(root: Path, mutant: str | None, *, evaluator: str, judge: s
     ]
     if judge:
         argv += ["--run_judge", "--judge_model", judge, "--judge_base_url", "http://127.0.0.1:9/v1"]
+    if upstream:
+        argv += ["--run_judge"]
     saved_argv, saved_cwd, saved_path = sys.argv, os.getcwd(), list(sys.path)
     with contextlib.ExitStack() as st:
         if mutant == "summary_no_judge":
             st.enter_context(source_mutant(runner, "main", 'summary["judge_model"] = args.judge_model', "pass"))
+        if mutant == "upstream_env_leak":
+            st.enter_context(source_mutant(runner, "main", "env.pop(var, None)", "pass"))
         try:
             sys.argv = argv
             os.chdir(root)
@@ -555,6 +567,24 @@ def check_judge_provenance(root: Path, mutant: str | None) -> None:
     rule = _run_real_runner(root, mutant, evaluator="mcq", judge=None)
     check("judge_model" not in rule, f"[4] rule-based summary has no judge_model: {rule}")
 
+    # upstream mode grades at OpenAI whatever endpoint the caller's environment names; external mode at its own
+    seen_file = root / "env_seen.txt"
+    saved_env = {k: os.environ.get(k) for k in ("OPENAI_BASE_URL", "VB_GUARD_ENV_OUT")}
+    os.environ["OPENAI_BASE_URL"], os.environ["VB_GUARD_ENV_OUT"] = "http://leak.example/v1", str(seen_file)
+    try:
+        _run_real_runner(root, mutant, evaluator="open", judge=None, upstream=True)
+        seen_upstream = seen_file.read_text()
+        _run_real_runner(root, mutant, evaluator="open", judge=GEMMA)
+        seen_external = seen_file.read_text()
+    finally:
+        for k, val in saved_env.items():
+            if val is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = val
+    check(seen_upstream == "<unset>", f"[4] upstream-mode judge does not inherit OPENAI_BASE_URL: {seen_upstream}")
+    check(seen_external == "http://127.0.0.1:9/v1", f"[4] external-mode judge uses its own URL: {seen_external}")
+
     registered: dict = {}
     worker_args: list = []
     dup: list = []
@@ -575,6 +605,10 @@ def check_judge_provenance(root: Path, mutant: str | None) -> None:
                 source_mutant(
                     vb, "output_name", 'if kind == "summary" and judged and judge != UPSTREAM_JUDGE:', "if False:"
                 )
+            )
+        if mutant == "judge_root_collision":
+            st.enter_context(
+                source_mutant(vb, "_judge_dirname", 'return quote(judge, safe="")', "return judge.replace('/', '--')")
             )
         if mutant == "endpoint_as_upstream":
             st.enter_context(source_mutant(vb, "judge_name", "if judge_base_url:", "if False:"))
@@ -611,7 +645,7 @@ def check_judge_provenance(root: Path, mutant: str | None) -> None:
             return next((n for n, p in registered.items() if str(p) == str(path)), None)
 
         check(
-            name_of(gem["alpacaeval"]) == "voicebench-judge_gemma-4-31b-it/g/alpacaeval/summary"
+            name_of(gem["alpacaeval"]) == "voicebench-judge_google%2Fgemma-4-31B-it/g/alpacaeval/summary"
             and name_of(gem["openbookqa"]) == "voicebench/g/openbookqa/summary",
             f"[4] Gemma-judged summary under voicebench-judge_*, rule-based under voicebench/: "
             f"{name_of(gem['alpacaeval'])}, {name_of(gem['openbookqa'])}",
@@ -621,9 +655,24 @@ def check_judge_provenance(root: Path, mutant: str | None) -> None:
             f"[4] upstream gpt-4o-mini summary keeps voicebench/: {name_of(upstream['alpacaeval'])}",
         )
         check(
-            name_of(ext["alpacaeval"]) == "voicebench-judge_qwen3-32b/g/alpacaeval/summary"
+            name_of(ext["alpacaeval"]) == "voicebench-judge_Qwen%2FQwen3-32B/g/alpacaeval/summary"
             and ext["openbookqa"] is gem["openbookqa"],
             f"[4] external judge's summary under its model, rule-based shared: {name_of(ext['alpacaeval'])}",
+        )
+        cs = (
+            vb.voicebench_benchmark_py(tag="c", subsets=("alpacaeval",), judge_base_url=EXT_URL, judge_model=m)
+            for m in (
+                "organization-a/model",
+                "organization-b/model",
+                "org-/model",
+                "org/-model",
+                "Organization-A/Model",
+            )
+        )
+        cnames = [name_of(x["alpacaeval"]) for x in cs]
+        check(
+            len(set(cnames)) == 5 and all(n and n.startswith("voicebench-judge_") for n in cnames),
+            f"[4] endpoint models differing in namespace or case get distinct output roots: {cnames}",
         )
         check(not dup, f"[4] one tag, three judges, packed + unpacked: no name registered for two paths ({dup})")
 

@@ -135,7 +135,9 @@
       "summary_no_judge",
       "endpoint_as_upstream",
       "rule_hash_judged",
-      "packed_rule_root"
+      "packed_rule_root",
+      "judge_root_collision",
+      "upstream_env_leak"
     ]
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_dir_size.py": {
