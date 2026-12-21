@@ -423,6 +423,17 @@ def _usable_scratch(path: str) -> bool:
         return False
 
 
+def collect_eval_perf(scratch: Path, final_dir: Path) -> None:
+    """The offline drivers' ``eval_perf.<first clip>.json`` (``moshi_family.offline_cli.write_eval_perf``: the decode
+    preset each worker ran) -> one ``eval_perf.json`` in ``final_dir``. Workers that disagree fail the job: an
+    output is one preset. A driver that writes none (no ``--eval_perf`` seam) leaves no file."""
+    parts = [json.loads(p.read_text()) for p in sorted(scratch.glob("eval_perf.*.json"))]
+    if not parts:
+        return
+    assert all(p == parts[0] for p in parts), f"workers ran different eval_perf presets: {parts}"
+    (final_dir / "eval_perf.json").write_text(json.dumps({**parts[0], "workers": len(parts)}, indent=2))
+
+
 class SpeechInference(BackendInferenceMixin, Job):
     """Unified speech-LLM inference for the knowledge benchmark and Full-Duplex-Bench.
 
@@ -867,6 +878,7 @@ class SpeechInference(BackendInferenceMixin, Job):
             total["truncated_fraction"] = total["truncated"] / total["clips"] if total["clips"] else 0.0
             total["workers"] = len(parts)
             (final_dir / "truncation.json").write_text(json.dumps(total, indent=2))
+        collect_eval_perf(scratch, final_dir)
         shutil.rmtree(scratch, ignore_errors=True)
 
     def _driver_shards(self) -> list:

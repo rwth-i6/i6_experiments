@@ -1720,19 +1720,41 @@
   "recipe/speech_llm/full_duplex/moshi_family/duplex/tests/check_duplex_resample.py": {
     "env": "venv:moshi_family_venv_v1"
   },
-  "recipe/speech_llm/full_duplex/moshi_family/duplex/tests/check_eval_perf_transfer.py": {
-    "env": "module",
-    "mutants": [
-      "backend_spec_emits_default_eval_perf",
-      "moshi_no_compile_backbone",
-      "moshi_no_compile_depformer",
-      "moshi_run_frames_wrong_slice",
-      "ppx_no_compile_backbone",
-      "ppx_no_fused_frame_graph",
-      "reply_sort_drops_per_lane_seed"
-    ],
-    "sisyphus": true
-  },
+  "recipe/speech_llm/full_duplex/moshi_family/duplex/tests/check_eval_perf_transfer.py": [
+    {
+      "env": "module",
+      "mutants": [
+        "backend_spec_emits_default_eval_perf",
+        "moshi_no_compile_backbone",
+        "moshi_no_compile_depformer",
+        "moshi_run_frames_wrong_slice",
+        "ppx_no_compile_backbone",
+        "ppx_no_fused_frame_graph",
+        "reply_sort_drops_per_lane_seed",
+        "no_eval_perf_collect",
+        "auto_context_stale_prompt_cache_attr",
+        "auto_context_crash_on_fileless",
+        "haru_driver_presorts"
+      ],
+      "sisyphus": true
+    },
+    {
+      "args": [
+        "--device",
+        "cuda"
+      ],
+      "env": "venv:moshi_family_venv_v1",
+      "gpu": true,
+      "mutants": [
+        "gpu_merge_drops_scaling",
+        "gpu_auto_context_too_short",
+        "gpu_mimi_graph_no_reset",
+        "gpu_decode_kernel_unset"
+      ],
+      "sisyphus": true,
+      "timeout": 1800
+    }
+  ],
   "recipe/speech_llm/full_duplex/moshi_family/duplex/tests/check_haru_benchmarks.py": {
     "all_mutants": true,
     "env": "venv:moshi_family_venv_v1",
@@ -1760,7 +1782,11 @@
       "sort_batch_cut",
       "stale_prompt_kv_key",
       "stale_shrunk_context",
-      "swallow_write_error"
+      "swallow_write_error",
+      "no_eval_perf_record",
+      "probe_sorted_after_prefix",
+      "ppx_mimi_graph_ignored",
+      "eval_perf_default_off"
     ],
     "sisyphus": true
   },

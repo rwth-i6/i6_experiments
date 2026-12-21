@@ -302,6 +302,9 @@ def personaplex_family_backend_spec(
             is_job_output or (os.path.isabs(voice_prompt_dir) and "/work/" not in voice_prompt_dir)
         ), (voice, voice_prompt_dir)
         extra = (*extra, "--voice_prompt_dir", voice_prompt_dir)
+    # ``eval_perf`` (None = the driver default "fast"; args unchanged so no eval re-hashes): "fast" =
+    # ``moshi_family.training.train_perf.EvalPerf``'s preset (merged LoRA, compiled / fused decode, prompt prefill,
+    # length-sorted batches), "off" = the stepped decode path; the output's ``eval_perf.json`` records the preset.
     if eval_perf is not None:
         assert eval_perf in ("off", "fast"), eval_perf
         extra = (*extra, "--eval_perf", eval_perf)
