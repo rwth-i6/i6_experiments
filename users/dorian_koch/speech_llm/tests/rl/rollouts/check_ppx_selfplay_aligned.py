@@ -271,7 +271,7 @@ def check_mutants() -> None:
          "heard column one column late"),
         (ax.AlignedExchange, "_read_passed", "self.P[s][:, qs, pos - d] = col", "self.P[s][:, qs, pos] = col", {},
          None, "codebooks stored without their delay"),
-        (ax.AlignedExchange, "_read_passed", "if self.rec is None:", "if True:", {}, "recorded",
+        (ax.AlignedExchange, "_read_passed", "if self.rec is not None:", "if False:", {}, "recorded",
          "recorded partner dropped"),
         (ax.AlignedExchange, "_corrupted", 'self.cor["mask"][s][:, f]', 'self.cor["mask"][s][:, max(f - 1, 0)]',
          {"partner": SPAN}, None, "corruption one frame late"),

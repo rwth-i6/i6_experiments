@@ -2532,22 +2532,50 @@
     ],
     "timeout": 1800
   },
-  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/selfplay/test_cascaded_partner.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "mutants": [
-      "async_blocks_main_thread",
-      "cascaded_audio_dropped",
-      "cascaded_side_b_trains",
-      "cascaded_validator_allows_missing_spec",
-      "full_history_on_barge_in",
-      "park_drops_kv_blocks",
-      "parked_never_parks",
-      "skip_barge_in_yield",
-      "slot_load_skips_ring_roll",
-      "turn_async_ignores_delay",
-      "vad_always_silent"
-    ]
-  },
+  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/selfplay/test_cascaded_partner.py": [
+    {
+      "env": "venv:moshi_family_venv_v1",
+      "mutants": [
+        "cascaded_side_b_trains",
+        "cascaded_validator_allows_missing_spec",
+        "full_history_on_barge_in",
+        "park_drops_kv_blocks",
+        "parked_never_parks",
+        "skip_barge_in_yield",
+        "slot_load_skips_ring_roll",
+        "vad_always_silent",
+        "reply_delay_ignored",
+        "barge_in_rerolls_per_burst",
+        "turn_buffer_unbounded",
+        "failed_reply_drops_user_words",
+        "failures_not_budgeted",
+        "turn_error_swallowed",
+        "llm_refused_not_transport",
+        "selftest_skips_tts",
+        "parked_blocks_in_place",
+        "partner_audio_dropped",
+        "b_words_unmarked",
+        "parked_scope_before_reopen",
+        "final_turn_outage_dropped",
+        "http_cut_off_uncaught",
+        "http_fault_counts_as_outage",
+        "turn_buffer_keeps_silence",
+        "evicted_speech_still_counted",
+        "pure_mixed_skips_reopen"
+      ]
+    },
+    {
+      "args": [
+        "--cuda"
+      ],
+      "env": "venv:moshi_family_venv_v1",
+      "gpu": true,
+      "mutants": [
+        "parked_scope_before_reopen_cuda"
+      ],
+      "timeout": 1200
+    }
+  ],
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/selfplay/test_one_side_adherence.py": {
     "env": "module"
   },
