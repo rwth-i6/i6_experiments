@@ -6,7 +6,7 @@
 Drives the real ``parakeet_benchmark_inference.main`` / ``configure_decoding`` / ``_transcribe_chunk``,
 ``common.vllm_server`` and ``knowledge_benchmark.LLMGrading.run`` on CPU (< 3 s):
   [1a] ``parakeet_benchmark_inference.main`` probes FLAC Arrow and WAV lengths via metadata only (``load_audio``
-       called at most once per valid >= 10 ms clip, zero on sub-10 ms), sorts longest-first in fp32 direct
+       called at most once per valid >= 10 ms clip, zero on sub-10 ms), keeps clip order in fp32 direct
        batches, and writes ``out_json`` in exact reference order.
   [1b] ``configure_decoding`` pins ``CudaGraphsMode.NO_WHILE_LOOPS`` (refuses ``FULL_GRAPH``), disables CUDA
        graphs when ``fast=False``, and ``_transcribe_chunk`` resets CUDA graphs + halves
@@ -18,7 +18,7 @@ Drives the real ``parakeet_benchmark_inference.main`` / ``configure_decoding`` /
        a mock refuses ``http_client``), preserves exact row order, ``progress.ticks``, ``JUDGE_SAMPLING``, and the
        error-rate gate.
 
-Mutants: ``double_decode`` [1a], ``skip_length_sort`` [1a], ``skip_no_while_loops`` [1b], ``no_oom_reset`` [1b],
+Mutants: ``double_decode`` [1a], ``longest_first`` [1a], ``skip_no_while_loops`` [1b], ``no_oom_reset`` [1b],
 ``skip_fast_boot`` [2a], ``per_row_client`` [2b].
 """
 
@@ -149,7 +149,7 @@ def _flac_bytes(samples: np.ndarray, sr: int) -> bytes:
 
 
 def check_parakeet_fast_asr() -> None:
-    """Verify [1a] single-decode metadata probe, longest-first fp32 batching, and exact reference output order."""
+    """Verify [1a] single-decode metadata probe, clip-order fp32 batching, and exact reference output order."""
     sr = 24000
     # 5 clips: 3.0s, 0.5s (<1s symmetric pad), 0.004s (<10ms skipped), 6.0s, 1.5s
     durs = [3.0, 0.5, 0.004, 6.0, 1.5]
@@ -204,12 +204,12 @@ def check_parakeet_fast_asr() -> None:
                 os.chdir(cwd)
 
             rows = [json.loads(ln) for ln in Path(out_json).read_text().splitlines()]
-            # Longest-first batch_size=2: batch 0 = [6.0s=96000, 3.0s=48000] -> (2, 96000);
-            # batch 1 = [1.5s=24000, 0.5s->16000] -> (2, 24000).
-            want_shapes = [(2, 96000), (2, 24000)]
+            # Clip order (the batching model.transcribe used), batch_size=2: batch 0 = [3.0s=48000, 0.5s->16000]
+            # -> (2, 48000); batch 1 = [6.0s=96000, 1.5s=24000] -> (2, 96000).
+            want_shapes = [(2, 48000), (2, 96000)]
             want_texts = ["clip1_len48000", "clip2_len16000", "", "clip4_len96000", "clip5_len24000"]
             check(
-                f"1a {layout}: single load_audio per valid clip, longest-first fp32 batches, exact order",
+                f"1a {layout}: single load_audio per valid clip, clip-order fp32 batches, exact order",
                 load_calls == 4
                 and fm.batch_shapes == want_shapes
                 and fm.dtypes == [torch.float32, torch.float32]
@@ -441,7 +441,12 @@ MUTANTS = {
         "probe_clip_size_16k(clips, i)",
         "load_audio(clips[i]).size",
     ),
-    "skip_length_sort": (PK, "main", "todo.sort(key=lambda i: sizes[i], reverse=True)", "pass"),
+    "longest_first": (
+        PK,
+        "main",
+        "todo = [i for i, _ in valid if sizes[i] >= TARGET_SR // 100]",
+        "todo = sorted((i for i, _ in valid if sizes[i] >= TARGET_SR // 100), key=lambda i: -sizes[i])",
+    ),
     "skip_no_while_loops": (PK, "configure_decoding", "dc.force_cuda_graphs_mode(mode)", "pass"),
     "no_oom_reset": (PK, "_transcribe_chunk", "_reset_cuda_graphs(model)", "pass"),
     "skip_fast_boot": (

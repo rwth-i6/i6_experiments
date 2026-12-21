@@ -31,7 +31,10 @@ except ImportError:  # run as a script under the job venv: the shared helpers si
 TARGET_SR = 16000
 # full attention is quadratic in length; past this, switch to local attention (NeMo's long-form setting)
 LOCAL_ATTN_ABOVE_S = 600
-DEFAULT_BATCH = 32
+#: The batch composition decides a few transcripts (padding shapes): batch 16 in clip order is what ``model.transcribe``
+#: ran before 2026-12-20, and with it this path reproduces those transcripts 2000/2000 (two n1000 tags, two cards);
+#: longest-first or batch 32 changed 1-3 of 1000. Keep both, or old and new transcripts stop being comparable.
+DEFAULT_BATCH = 16
 
 
 def _decoding_computer(model):
@@ -252,9 +255,7 @@ def main():
         model.change_attention_model("rel_pos_local_attn", [256, 256])
 
     # Sub-10 ms / empty audio: an empty hypothesis (a benchmark miss), as in the Whisper worker.
-    todo = [i for i, _ in valid if sizes[i] >= TARGET_SR // 100]
-    # Longest-first groups similar lengths AND captures NO_WHILE_LOOPS CUDA graphs once on batch 0.
-    todo.sort(key=lambda i: sizes[i], reverse=True)
+    todo = [i for i, _ in valid if sizes[i] >= TARGET_SR // 100]  # clip order, see DEFAULT_BATCH
     texts = {i: "" for i, _ in valid}
     audio_s = sum(sizes[i] for i in todo) / TARGET_SR
     t1 = time.time()

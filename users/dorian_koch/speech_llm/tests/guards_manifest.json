@@ -129,7 +129,13 @@
       "drop_packed_flag",
       "gpu_on_rule_only",
       "packed_default_true",
-      "wrong_slice_offset"
+      "wrong_slice_offset",
+      "judge_root_dropped",
+      "packed_shared_names",
+      "summary_no_judge",
+      "endpoint_as_upstream",
+      "rule_hash_judged",
+      "packed_rule_root"
     ]
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_dir_size.py": {
@@ -682,9 +688,19 @@
       "no_oom_reset",
       "per_row_client",
       "skip_fast_boot",
-      "skip_length_sort",
-      "skip_no_while_loops"
+      "skip_no_while_loops",
+      "longest_first"
     ]
+  },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_kb_parakeet_exact.py": {
+    "env": "venv:fdb_asr_venv_v1",
+    "gpu": true,
+    "mutants": [
+      "ignore_lengths",
+      "batch32_longest_first",
+      "drop_rows"
+    ],
+    "timeout": 1200
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_concat_junctions.py": {
     "env": "setup",

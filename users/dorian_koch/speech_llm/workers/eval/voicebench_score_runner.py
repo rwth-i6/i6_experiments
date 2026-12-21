@@ -1,9 +1,11 @@
 """Score a VoiceBench response JSONL using VoiceBench's OWN scorers (imported/executed verbatim).
 
 For open/qa subsets: run their `api_judge.py` (unmodified) as a subprocess with the OpenAI client env
-pointed at our judge endpoint (served under the `gpt-4o-mini` alias), producing the `result-*.jsonl`
-with per-item judge `score`. Then instantiate their `evaluator_mapping[evaluator]` and call `.evaluate()`.
-Rule-based subsets skip the judge. The scoring logic is 100% theirs — we only import and invoke it.
+pointed at the judge endpoint (a local judge is served under their hard-coded `gpt-4o-mini` alias), producing the
+`result-*.jsonl` with per-item judge `score`. Then instantiate their `evaluator_mapping[evaluator]` and call
+`.evaluate()`. Rule-based subsets skip the judge. The scoring logic is 100% theirs — we only import and invoke it.
+A judged summary records the model that really graded (``--judge_model``) as ``judge_model``; one written before
+that key existed was graded by OpenAI's gpt-4o-mini (no reader keys on it: ``ResultNotify`` copies the summary).
 """
 
 import argparse
@@ -28,7 +30,7 @@ def main():
     p.add_argument("--out_summary", required=True)
     p.add_argument("--run_judge", action="store_true")
     p.add_argument("--judge_base_url", default=None)
-    p.add_argument("--judge_model", default="gpt-4o-mini")
+    p.add_argument("--judge_model", default="gpt-4o-mini", help="the model that grades (written to the summary)")
     args = p.parse_args()
 
     sys.path.insert(0, args.repo)
@@ -57,6 +59,8 @@ def main():
     result = evaluator.evaluate(data)
 
     summary = {"evaluator": args.evaluator, "n": len(data), "result": result}
+    if args.run_judge:
+        summary["judge_model"] = args.judge_model
     with open(args.out_summary, "w") as f:
         json.dump(summary, f, indent=2, default=str)
     print("VB_SCORE", json.dumps(summary, default=str), flush=True)

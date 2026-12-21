@@ -9,9 +9,14 @@ trust-critical parts — and add only the inference glue that is inherently ours
 
 Nothing from their repo is reimplemented or copied into our tree; `VoiceBenchScore` imports/executes their
 code. The rule-based subsets (mcq -> mmsu/openbookqa, ifeval, harm -> advbench, bbh) are torch-free and
-deterministic -> 100% faithful. Only the open-ended subsets (open/qa) use the LLM judge, which we point at
-our local `gpt-oss-120b` served under the alias `gpt-4o-mini` (so their `api_judge.py` stays byte-verbatim);
-documented deviation, switchable to real OpenAI gpt-4o-mini via env.
+deterministic -> 100% faithful. Only the open-ended subsets (open/qa) use the LLM judge: upstream's gpt-4o-mini
+(OpenAI's own API), an OpenAI-compatible endpoint (``judge_base_url``, with ``judge_model`` naming the model it
+serves), or a ``local_judge_model`` served by vLLM. Their `api_judge.py` asks for `gpt-4o-mini` by name and stays
+byte-verbatim, so the other judges answer to that alias. Any judge but OpenAI's gpt-4o-mini is a deviation: its scores
+are not leaderboard-comparable, so its name is in the job hash, in ``summary.json`` (``judge_model``; a judged summary
+without the key predates it and was graded by OpenAI's gpt-4o-mini) and in the registered output root
+(``voicebench-judge_<model>/...``, see ``output_name``). Rule-based subsets ignore the judge: their score job and
+output name are the same whichever judge the call names.
 
 Response convention: ASR-of-reply (reuse our SpeechInference + faster-whisper), uniform across ALL our
 backends (moshiko / our FT / RL / PersonaPlex / MoshiRAG / AudexDuplex / HF baselines). VoiceBench's own
@@ -69,6 +74,74 @@ KNOWLEDGE_SUBSETS = ("openbookqa", "mmsu", "bbh", "ifeval")
 OPEN_SUBSETS = ("alpacaeval", "commoneval", "sd-qa", "advbench")
 # Full 8-subset standard suite (~6,346 items total) for single-shot packed runs.
 ALL_SUBSETS = (*OPEN_SUBSETS, *KNOWLEDGE_SUBSETS)
+
+#: The judge model their ``api_judge.py`` calls (hard-coded there); a local judge is served under this alias.
+UPSTREAM_JUDGE = "gpt-4o-mini"
+_SCORE_RUNNER = Path(__file__).resolve().parent / "workers" / "eval" / "voicebench_score_runner.py"
+#: A score job's judge arguments as for upstream's judge: a job without a judged subset hashes with these.
+_NO_JUDGE = {"judge_base_url": None, "judge_model": UPSTREAM_JUDGE, "local_judge_model": None, "endpoint_model": None}
+
+
+def judge_name(judge_base_url: str | None, local_judge_model: str | None, endpoint_model: str | None = None) -> str:
+    """The model that grades the judged subsets: the model behind ``judge_base_url`` (``endpoint_model``, required),
+    else the local vLLM judge, else upstream's (OpenAI's API)."""
+    if judge_base_url:
+        if not endpoint_model or endpoint_model == UPSTREAM_JUDGE:
+            raise ValueError(
+                f"judge_base_url={judge_base_url!r} needs judge_model naming the model it serves (not "
+                f"{UPSTREAM_JUDGE!r}: only OpenAI's own API counts as upstream's judge)"
+            )
+        return endpoint_model
+    return local_judge_model or UPSTREAM_JUDGE
+
+
+def output_name(
+    tag: str, subset: str, kind: str, *, judge: str = UPSTREAM_JUDGE, packed_key: str | None = None, judged=None
+) -> str:
+    """Registered output name ``<root>/<tag>[/packed_<key>]/<subset>/<kind>``.
+
+    ``root`` is ``voicebench``, or ``voicebench-judge_<model>`` for the ``summary`` of a score job with a judged
+    subset (``judged``, default: ``subset`` is judged) graded by a judge other than upstream's (not
+    leaderboard-comparable). Packed mode adds its own level, so a tag run in both modes never registers one name twice.
+    """
+    judged = SUBSET_SPEC[subset][1] if judged is None else judged
+    root = "voicebench"
+    if kind == "summary" and judged and judge != UPSTREAM_JUDGE:
+        root = f"voicebench-judge_{judge.rsplit('/', 1)[-1].lower()}"
+    level = f"/packed_{packed_key}" if packed_key else ""
+    return f"{root}/{tag}{level}/{subset}/{kind}"
+
+
+@contextlib.contextmanager
+def _judge_endpoint(judge_base_url: str | None, local_judge_model: str | None, served_name: str):
+    """Base URL for their ``api_judge.py``: ``judge_base_url``, a local vLLM judge served as ``served_name``, or None
+    (the OpenAI default from the environment)."""
+    if judge_base_url or not local_judge_model:
+        yield judge_base_url
+        return
+    with vllm_server(local_judge_model, max_model_len=8192, extra_args=["--served-model-name", served_name]) as url:
+        yield url
+
+
+def _run_score(job: Job, *, responses: str, subset: str, out_summary: str, judge_url: str | None) -> None:
+    """Run ``voicebench_score_runner.py`` (their evaluator; their judge first for open/qa) on one subset."""
+    evaluator, needs_judge, _ = SUBSET_SPEC[subset]
+    args = ["--repo", job.repo.get(), "--responses", responses, "--evaluator", evaluator, "--out_summary", out_summary]
+    if needs_judge:
+        args += [
+            "--run_judge",
+            "--judge_model",
+            judge_name(job.judge_base_url, job.local_judge_model, job.endpoint_model),
+        ]
+        if judge_url:
+            args += ["--judge_base_url", judge_url]
+    run_worker_script(
+        job.venv_python_path.get(),
+        _SCORE_RUNNER,
+        args,
+        log_label=f"VoiceBench score [{subset}/{evaluator}]",
+        with_hf_home=False,
+    )
 
 
 class VoiceBenchClone(Job):
@@ -242,12 +315,15 @@ class VoiceBenchResponses(Job):
 class VoiceBenchScore(Job):
     """Run VoiceBench's OWN scorers (verbatim) on our response JSONL -> per-subset score + summary.json.
 
-    open/qa subsets: first run their `api_judge.py` (judge endpoint via env -> our served gpt-4o-mini
-    alias), then their evaluator. Rule-based subsets: their evaluator directly. In all cases the scoring
-    logic is theirs, imported/executed unchanged (`voicebench_score_runner.py` imports
-    `src.evaluator.evaluator_mapping`)."""
+    open/qa subsets: first run their `api_judge.py` (judge endpoint via env, see ``_judge_endpoint``), then their
+    evaluator. Rule-based subsets: their evaluator directly. In all cases the scoring logic is theirs,
+    imported/executed unchanged (`voicebench_score_runner.py` imports `src.evaluator.evaluator_mapping`).
 
-    __sis_hash_exclude__: ClassVar[dict] = {"local_judge_model": None}
+    ``local_judge_model`` / ``endpoint_model`` (the model behind ``judge_base_url``) are hashed whenever set
+    (sisyphus drops them only at None), so another judge never shares a job with upstream's. A rule-based subset
+    hashes as for upstream's judge (``hash``): one job whichever judge the call names."""
+
+    __sis_hash_exclude__: ClassVar[dict] = {"local_judge_model": None, "endpoint_model": None}
 
     def __init__(
         self,
@@ -259,61 +335,49 @@ class VoiceBenchScore(Job):
         judge_base_url: str | None = None,
         judge_model: str = "gpt-4o-mini",
         local_judge_model: str | None = None,
+        endpoint_model: str | None = None,
     ):
         self.venv_python_path = venv_python_path
         self.repo = repo
         self.responses = responses
         self.subset = subset
         self.evaluator, self.needs_judge, _ = SUBSET_SPEC[subset]
-        self.judge_base_url = judge_base_url
+        self.judge_base_url = judge_base_url if self.needs_judge else None
         self.judge_model = judge_model
         self.local_judge_model = local_judge_model if self.needs_judge else None
+        self.endpoint_model = endpoint_model if self.needs_judge else None
+        judge_name(self.judge_base_url, self.local_judge_model, self.endpoint_model)  # refuses an unnamed endpoint
         self.out_summary = self.output_path("summary.json")
         if self.needs_judge and not self.judge_base_url and self.local_judge_model:
             self.rqmt = {"cpu": 4, "mem": 24, "gpu": 1, "gpu_mem_gb": 80, "time": 4}
         else:
             self.rqmt = {"cpu": 4, "mem": 8, "time": 4}
 
+    @classmethod
+    def hash(cls, parsed_args):
+        """A rule-based subset hashes as for upstream's judge (``_NO_JUDGE``)."""
+        d = dict(**parsed_args)
+        if not SUBSET_SPEC[d["subset"]][1]:
+            d.update(_NO_JUDGE)
+        return super().hash(d)
+
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
 
     def run(self):
-        script_path = Path(__file__).resolve().parent / "workers" / "eval" / "voicebench_score_runner.py"
-        args = [
-            "--repo",
-            self.repo.get(),
-            "--responses",
-            self.responses.get(),
-            "--evaluator",
-            self.evaluator,
-            "--out_summary",
-            self.out_summary.get(),
-        ]
-        if self.needs_judge:
-            args += ["--run_judge"]
-            if self.judge_base_url:
-                args += ["--judge_base_url", self.judge_base_url, "--judge_model", self.judge_model]
-            elif self.local_judge_model:
-                with vllm_server(
-                    self.local_judge_model,
-                    max_model_len=8192,
-                    extra_args=["--served-model-name", self.judge_model],
-                ) as base_url:
-                    run_worker_script(
-                        self.venv_python_path.get(),
-                        script_path,
-                        [*args, "--judge_base_url", base_url, "--judge_model", self.judge_model],
-                        log_label=f"VoiceBench score [{self.subset}/{self.evaluator}]",
-                        with_hf_home=False,
-                    )
-                return
-        run_worker_script(
-            self.venv_python_path.get(),
-            script_path,
-            args,
-            log_label=f"VoiceBench score [{self.subset}/{self.evaluator}]",
-            with_hf_home=False,
+        endpoint = (
+            _judge_endpoint(self.judge_base_url, self.local_judge_model, self.judge_model)
+            if self.needs_judge
+            else contextlib.nullcontext(None)
         )
+        with endpoint as url:
+            _run_score(
+                self,
+                responses=self.responses.get(),
+                subset=self.subset,
+                out_summary=self.out_summary.get(),
+                judge_url=url,
+            )
 
 
 def _inference_out_dir(
@@ -583,7 +647,11 @@ class VoiceBenchPackedMonologueResponses(Job):
 
 
 class VoiceBenchPackedScore(Job):
-    """Score multiple VoiceBench subsets in ONE job, booting the local vLLM judge at most once."""
+    """Score multiple VoiceBench subsets in ONE job, booting the local vLLM judge at most once.
+
+    Judge arguments as in ``VoiceBenchScore``; a job without a judged subset hashes as for upstream's judge."""
+
+    __sis_hash_exclude__: ClassVar[dict] = {"endpoint_model": None}
 
     def __init__(
         self,
@@ -594,15 +662,20 @@ class VoiceBenchPackedScore(Job):
         judge_base_url: str | None = None,
         judge_model: str = "gpt-4o-mini",
         local_judge_model: str | None = None,
+        endpoint_model: str | None = None,
     ):
+        """``judge_model``: the alias a local judge is served as; ``endpoint_model``: the model behind
+        ``judge_base_url`` (required with it). Judge arguments are dropped unless a subset is judged."""
         assert responses_by_subset and all(s in SUBSET_SPEC for s in responses_by_subset), list(responses_by_subset)
         self.venv_python_path = venv_python_path
         self.repo = repo
         self.responses_by_subset = dict(responses_by_subset)
-        self.judge_base_url = judge_base_url
         self.judge_model = judge_model
         self.any_needs_judge = any(SUBSET_SPEC[s][1] for s in self.responses_by_subset)
+        self.judge_base_url = judge_base_url if self.any_needs_judge else None
         self.local_judge_model = local_judge_model if self.any_needs_judge else None
+        self.endpoint_model = endpoint_model if self.any_needs_judge else None
+        judge_name(self.judge_base_url, self.local_judge_model, self.endpoint_model)  # refuses an unnamed endpoint
         self.out_summaries = {s: self.output_path(f"{s}_summary.json") for s in self.responses_by_subset}
         if self.any_needs_judge and not self.judge_base_url and self.local_judge_model:
             self.rqmt = {"cpu": 4, "mem": 24, "gpu": 1, "gpu_mem_gb": 80, "time": 4}
@@ -612,52 +685,34 @@ class VoiceBenchPackedScore(Job):
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
 
-    def _score_subset(self, script_path: Path, subset: str, judge_url: str | None) -> None:
-        evaluator, needs_judge, _ = SUBSET_SPEC[subset]
-        args = [
-            "--repo",
-            self.repo.get(),
-            "--responses",
-            self.responses_by_subset[subset].get(),
-            "--evaluator",
-            evaluator,
-            "--out_summary",
-            self.out_summaries[subset].get(),
-        ]
-        if needs_judge:
-            args += ["--run_judge"]
-            if judge_url:
-                args += ["--judge_base_url", judge_url, "--judge_model", self.judge_model]
-        run_worker_script(
-            self.venv_python_path.get(),
-            script_path,
-            args,
-            log_label=f"VoiceBench packed score [{subset}/{evaluator}]",
-            with_hf_home=False,
+    @classmethod
+    def hash(cls, parsed_args):
+        """Without a judged subset, hashes as for upstream's judge (``_NO_JUDGE``)."""
+        d = dict(**parsed_args)
+        if not any(SUBSET_SPEC[s][1] for s in d["responses_by_subset"]):
+            d.update(_NO_JUDGE)
+        return super().hash(d)
+
+    def _score_subset(self, subset: str, judge_url: str | None) -> None:
+        _run_score(
+            self,
+            responses=self.responses_by_subset[subset].get(),
+            subset=subset,
+            out_summary=self.out_summaries[subset].get(),
+            judge_url=judge_url,
         )
 
     def run(self):
-        """Run rule-based subsets directly, then boot local vLLM once for all judged subsets."""
-        script_path = Path(__file__).resolve().parent / "workers" / "eval" / "voicebench_score_runner.py"
+        """Run rule-based subsets directly, then every judged subset under ONE judge endpoint (vLLM booted once)."""
         rule_subsets = [s for s in self.responses_by_subset if not SUBSET_SPEC[s][1]]
         judged_subsets = [s for s in self.responses_by_subset if SUBSET_SPEC[s][1]]
-
         for subset in rule_subsets:
-            self._score_subset(script_path, subset, None)
-
-        if not judged_subsets:
-            return
-        if not self.judge_base_url and self.local_judge_model:
-            with vllm_server(
-                self.local_judge_model,
-                max_model_len=8192,
-                extra_args=["--served-model-name", self.judge_model],
-            ) as base_url:
+            self._score_subset(subset, None)
+        if judged_subsets:
+            endpoint = _judge_endpoint(self.judge_base_url, self.local_judge_model, self.judge_model)
+            with endpoint as url:
                 for subset in judged_subsets:
-                    self._score_subset(script_path, subset, base_url)
-            return
-        for subset in judged_subsets:
-            self._score_subset(script_path, subset, self.judge_base_url)
+                    self._score_subset(subset, url)
 
 
 def _voicebench_packed_py(
@@ -670,6 +725,7 @@ def _voicebench_packed_py(
     lora_config: tk.Path | None,
     whisper_model: str,
     judge_base_url: str | None,
+    judge_model: str | None,
     local_judge_model: str | None,
     code_version: int,
     batch_size: int | None,
@@ -709,8 +765,10 @@ def _voicebench_packed_py(
         whisper_model=whisper_model,
     )
     resp_job.model_tag = tag
+    judge = judge_name(judge_base_url, local_judge_model, judge_model)
+    judged = any(SUBSET_SPEC[s][1] for s in subsets)
     for subset, resp_path in resp_job.out_jsonls.items():
-        tk.register_output(f"voicebench/{tag}/{subset}/responses", resp_path)
+        tk.register_output(output_name(tag, subset, "responses", packed_key=pack_key), resp_path)
 
     score_job = VoiceBenchPackedScore(
         venv_python_path=voicebench_venv(),
@@ -718,24 +776,29 @@ def _voicebench_packed_py(
         responses_by_subset=resp_job.out_jsonls,
         judge_base_url=judge_base_url,
         local_judge_model=local_judge_model,
+        endpoint_model=judge_model,
     )
     for subset, sum_path in score_job.out_summaries.items():
-        tk.register_output(f"voicebench/{tag}/{subset}/summary", sum_path)
+        tk.register_output(
+            output_name(tag, subset, "summary", judge=judge, packed_key=pack_key, judged=judged), sum_path
+        )
 
     if monologue:
         mono_job = VoiceBenchPackedMonologueResponses(in_dir=reply_dir, ref_ds=data.out_ref, subsets=subsets)
         mono_job.model_tag = tag
         for subset, mresp_path in mono_job.out_jsonls.items():
-            tk.register_output(f"voicebench/{tag}_monologue/{subset}/responses", mresp_path)
+            tk.register_output(output_name(f"{tag}_monologue", subset, "responses", packed_key=pack_key), mresp_path)
         mono_score = VoiceBenchPackedScore(
             venv_python_path=voicebench_venv(),
             repo=repo,
             responses_by_subset=mono_job.out_jsonls,
             judge_base_url=judge_base_url,
             local_judge_model=local_judge_model,
+            endpoint_model=judge_model,
         )
         for subset, msum_path in mono_score.out_summaries.items():
-            tk.register_output(f"voicebench/{tag}_monologue/{subset}/summary", msum_path)
+            name = output_name(f"{tag}_monologue", subset, "summary", judge=judge, packed_key=pack_key, judged=judged)
+            tk.register_output(name, msum_path)
 
     return dict(score_job.out_summaries)
 
@@ -754,6 +817,8 @@ def voicebench_benchmark_py(
     pplex_step: int | None = None,
     whisper_model: str = "large-v3-turbo",
     judge_base_url: str | None = None,
+    #: The model ``judge_base_url`` serves (required with it; it answers to the alias ``gpt-4o-mini``).
+    judge_model: str | None = None,
     local_judge_model: str | None = None,
     code_version: int = 1,
     batch_size: int | None = None,
@@ -762,8 +827,8 @@ def voicebench_benchmark_py(
     num_shards: int | None = None,
 ) -> dict:
     """Full VoiceBench pipeline for ONE model over `subsets`. Data stages are model-independent
-    (shared under `voicebench/data/<subset>`); model stages are namespaced by `tag`. Returns
-    `{subset: summary_path}`."""
+    (shared under `voicebench/data/<subset>`); model stages are namespaced by `tag` (names: ``output_name``).
+    Returns `{subset: summary_path}`."""
     from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import (
         whisper_venv,
         voicebench_venv,
@@ -787,6 +852,7 @@ def voicebench_benchmark_py(
             lora_config=lora_config,
             whisper_model=whisper_model,
             judge_base_url=judge_base_url,
+            judge_model=judge_model,
             local_judge_model=local_judge_model,
             code_version=code_version,
             batch_size=batch_size,
@@ -797,6 +863,7 @@ def voicebench_benchmark_py(
         )
 
     summaries = {}
+    judge = judge_name(judge_base_url, local_judge_model, judge_model)
     for subset in subsets:
         _, _, split = SUBSET_SPEC[subset]
         # 1. Data (shared across models)
@@ -836,8 +903,9 @@ def voicebench_benchmark_py(
             subset=subset,
             judge_base_url=judge_base_url,
             local_judge_model=local_judge_model,
+            endpoint_model=judge_model,
         )
-        tk.register_output(f"voicebench/{tag}/{subset}/summary", score.out_summary)
+        tk.register_output(output_name(tag, subset, "summary", judge=judge), score.out_summary)
         summaries[subset] = score.out_summary
 
         # Optional: ALSO score the INNER-MONOLOGUE TEXT (VoiceBench-paper protocol) under {tag}_monologue,
@@ -854,8 +922,9 @@ def voicebench_benchmark_py(
                 subset=subset,
                 judge_base_url=judge_base_url,
                 local_judge_model=local_judge_model,
+                endpoint_model=judge_model,
             )
-            tk.register_output(f"voicebench/{tag}_monologue/{subset}/summary", mono_score.out_summary)
+            tk.register_output(output_name(f"{tag}_monologue", subset, "summary", judge=judge), mono_score.out_summary)
     return summaries
 
 

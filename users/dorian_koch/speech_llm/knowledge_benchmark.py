@@ -794,8 +794,8 @@ def parse_judge_reply(content: str, *, numeric_quality: bool = False) -> dict:
 
     ``numeric_quality`` (``LLMGrading``): ``quality``, when present, must also be an int (not bool), as the rubric asks
     and as every finished row holds (468,892 of 468,892, 2026-12-05). A string or null crashed the job in
-    ``avg_quality``, a float or bool already in the ``datasets.map`` merge (its shards' column types disagree; inf
-    would also write non-JSON ``Infinity``), all after every row was graded; now each is retried like any invalid
+    ``avg_quality``, a float or bool in the old ``datasets.map`` shard merge (column types disagreed; inf would
+    also write non-JSON ``Infinity``), all after every row was graded; now each is retried like any invalid
     verdict. Its range is not checked (quality is a style statistic). Off for the other callers (the audio judge
     stores the verdict without averaging it).
     """
@@ -841,7 +841,12 @@ JUDGE_CONCURRENCY = 64
 
 
 def _judge_fast_boot_options(llm_name: str) -> tuple[list[str] | None, dict[str, str] | None]:
-    """Text-only fast vLLM boot args/env for ``LLMGrading``."""
+    """Text-only fast vLLM boot args/env for ``LLMGrading``.
+
+    ``VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0`` leaves the CUDA-graph pool out of the KV budget, so real use exceeds
+    ``JUDGE_GPU_MEM_UTIL`` by that pool. Measured on c25g (2026-12-21, gemma-4-31B, capture sizes <= 64): pool 0.08 GiB
+    (vLLM's estimate 0.18), KV 5.79 GiB with the setting vs 5.61 without: it takes ~0.1 GiB of the 11.1 GiB headroom.
+    """
     from .common import _VLLM_MODEL_ARGS
 
     model_args = _VLLM_MODEL_ARGS.get(llm_name, ())
@@ -987,8 +992,7 @@ class LLMGrading(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def completed_fraction(self):
-        """Rows done / rows: ``progress.json`` + the ``.ticks`` of the ``datasets.map`` workers
-        (``common.tick_progress``)."""
+        """Rows done / rows: ``progress.json`` + the ``.ticks`` of the judge threads (``common.tick_progress``)."""
         from .common import job_progress_fraction
 
         return job_progress_fraction(self, ("progress.json",))
@@ -1029,6 +1033,8 @@ class LLMGrading(Job):
         # vLLM refuses to start unless KV holds one max_model_len sequence.
         #     4096 @ 0.85: needs 3.76, has 4.25, headroom (1-util)*79.18 = 11.9 GiB  (until 2026-10-12)
         #     5120 @ 0.86: needs 4.71, has 5.04 (~5,490 tokens), headroom 11.1 GiB   <- current
+        #                  (fast boot, 2026-12-21: has 5.79, minus a 0.08 GiB graph pool outside the budget,
+        #                  _judge_fast_boot_options)
         #     6144:        needs 5.65 -> util >= 0.868 -> headroom <= 10.5 GiB: too little
         #     8192:        needs 7.53 -> util >= 0.891 -> headroom 8.6 GiB: does NOT fit
         # The headroom must cover the 10.8 GiB of someone else's memory that killed this job on

@@ -8,8 +8,15 @@ Proves:
    subsets are rule-based, and produces identical per-subset ``summary.json`` outputs.
 3. ``ALL_SUBSETS`` covers all 8 standard subsets; ``packed=False`` remains the default and preserves unpacked wiring;
    ``packed=True`` wires 1 data + 1 inference (``num_shards=1``, ``storage="hf"``, ``time >= 4``) + 1 ASR + 1 score.
-4. Source mutants (``--mutant``): ``boot_per_subset``, ``gpu_on_rule_only``, ``wrong_slice_offset``,
-   ``drop_packed_flag``, ``packed_default_true`` all fail.
+4. Judge provenance: a local judge (Gemma) enters the ``VoiceBenchScore`` hash while no judge keeps the old hash;
+   a rule-based subset's score job is one job whichever judge the call names; its judged summaries register under
+   ``voicebench-judge_<model>/`` (rule-based ones and upstream's gpt-4o-mini under ``voicebench/``); an external
+   ``judge_base_url`` without ``judge_model`` is refused, with one its summaries register and record that model;
+   the real ``voicebench_score_runner.py`` (fake upstream repo) writes the grading model as ``judge_model``; one tag
+   run packed and unpacked, with Gemma, an external judge and upstream's, never registers one name for two paths.
+5. Source mutants (``--mutant``): ``boot_per_subset``, ``gpu_on_rule_only``, ``wrong_slice_offset``,
+   ``drop_packed_flag``, ``packed_default_true``, ``judge_root_dropped``, ``summary_no_judge``,
+   ``packed_shared_names``, ``endpoint_as_upstream``, ``rule_hash_judged``, ``packed_rule_root`` all fail.
 
 Run from the setup root (or worktree view), setup venv, CPU-only (~2 s):
     CUDA_HOME=/usr .venv/bin/python \\
@@ -46,7 +53,15 @@ MUTANTS = (
     "wrong_slice_offset",
     "drop_packed_flag",
     "packed_default_true",
+    "judge_root_dropped",
+    "summary_no_judge",
+    "packed_shared_names",
+    "endpoint_as_upstream",
+    "rule_hash_judged",
+    "packed_rule_root",
 )
+#: An external OpenAI-compatible judge endpoint and the model it serves.
+EXT_URL, EXT_MODEL = "http://judge.example:8000/v1", "Qwen/Qwen3-32B"
 SR = 16000
 FAILS: list[str] = []
 
@@ -295,24 +310,14 @@ def check_packed_score(root: Path, mutant: str | None) -> None:
                 source_mutant(
                     vb.VoiceBenchPackedScore,
                     "run",
-                    "        if not self.judge_base_url and self.local_judge_model:\n"
-                    "            with vllm_server(\n"
-                    "                self.local_judge_model,\n"
-                    "                max_model_len=8192,\n"
-                    '                extra_args=["--served-model-name", self.judge_model],\n'
-                    "            ) as base_url:\n"
-                    "                for subset in judged_subsets:\n"
-                    "                    self._score_subset(script_path, subset, base_url)\n"
-                    "            return",
-                    "        if not self.judge_base_url and self.local_judge_model:\n"
+                    "        with endpoint as url:\n"
                     "            for subset in judged_subsets:\n"
-                    "                with vllm_server(\n"
-                    "                    self.local_judge_model,\n"
-                    "                    max_model_len=8192,\n"
-                    '                    extra_args=["--served-model-name", self.judge_model],\n'
-                    "                ) as base_url:\n"
-                    "                    self._score_subset(script_path, subset, base_url)\n"
-                    "            return",
+                    "                self._score_subset(subset, url)",
+                    "        for subset in judged_subsets:\n"
+                    "            with _judge_endpoint(\n"
+                    "                self.judge_base_url, self.local_judge_model, self.judge_model\n"
+                    "            ) as url:\n"
+                    "                self._score_subset(subset, url)",
                 )
             )
 
@@ -456,6 +461,190 @@ def check_graph_wiring(mutant: str | None) -> None:
         )
 
 
+GEMMA = "google/gemma-4-31B-it"
+
+#: Fake upstream repo: ``api_judge.py`` copies the responses with a score, the evaluator counts rows.
+_FAKE_API_JUDGE = """import argparse, json
+p = argparse.ArgumentParser(); p.add_argument("--src_file"); a = p.parse_args()
+rows = [json.loads(x) for x in open(a.src_file)]
+with open("result-" + a.src_file, "w") as f:
+    for r in rows:
+        f.write(json.dumps({**r, "score": ["5"]}) + "\\n")
+"""
+_FAKE_EVALUATOR = """class _Ev:
+    def evaluate(self, data):
+        return {"rows": len(data)}
+evaluator_mapping = {"open": _Ev, "mcq": _Ev}
+"""
+
+
+def _run_real_runner(root: Path, mutant: str | None, *, evaluator: str, judge: str | None) -> dict:
+    """``voicebench_score_runner.main()`` in-process on a fake upstream repo -> the summary it wrote."""
+    from i6_experiments.users.dorian_koch.speech_llm.workers.eval import voicebench_score_runner as runner
+
+    repo = root / "fake_vb_repo"
+    (repo / "src" / "evaluator").mkdir(parents=True, exist_ok=True)
+    (repo / "src" / "__init__.py").write_text("")
+    (repo / "src" / "evaluator" / "__init__.py").write_text(_FAKE_EVALUATOR)
+    (repo / "api_judge.py").write_text(_FAKE_API_JUDGE)
+    resp = root / f"runner_resp_{evaluator}.jsonl"
+    resp.write_text(json.dumps({"prompt": "p", "response": "r"}) + "\n")
+    out = root / f"runner_sum_{evaluator}.json"
+    argv = [
+        "runner",
+        "--repo",
+        str(repo),
+        "--responses",
+        str(resp),
+        "--evaluator",
+        evaluator,
+        "--out_summary",
+        str(out),
+    ]
+    if judge:
+        argv += ["--run_judge", "--judge_model", judge, "--judge_base_url", "http://127.0.0.1:9/v1"]
+    saved_argv, saved_cwd, saved_path = sys.argv, os.getcwd(), list(sys.path)
+    with contextlib.ExitStack() as st:
+        if mutant == "summary_no_judge":
+            st.enter_context(source_mutant(runner, "main", 'summary["judge_model"] = args.judge_model', "pass"))
+        try:
+            sys.argv = argv
+            os.chdir(root)
+            runner.main()
+        finally:
+            sys.argv, sys.path[:] = saved_argv, saved_path
+            os.chdir(saved_cwd)
+            for k in [k for k in sys.modules if k == "src" or k.startswith("src.")]:
+                del sys.modules[k]
+    return json.loads(out.read_text())
+
+
+def check_judge_provenance(root: Path, mutant: str | None) -> None:
+    """[4] The real judge is in the hash, the registered name and summary.json; packed/unpacked names are disjoint."""
+    import speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data as std
+
+    def score(**kw):
+        return vb.VoiceBenchScore(
+            venv_python_path=tk.Path("/guard/vpy"), repo=tk.Path("/guard/repo"), responses=tk.Path("/guard/r"), **kw
+        )
+
+    with contextlib.ExitStack() as st:
+        if mutant == "rule_hash_judged":
+            st.enter_context(source_mutant(vb.VoiceBenchScore, "hash", "d.update(_NO_JUDGE)", "pass"))
+        base = score(subset="alpacaeval")._sis_id()
+        check(
+            score(subset="alpacaeval", local_judge_model=None)._sis_id() == base, "[4] no local judge: hash unchanged"
+        )
+        check(
+            score(subset="alpacaeval", local_judge_model=GEMMA)._sis_id() != base, "[4] a local judge enters the hash"
+        )
+        ext = score(subset="alpacaeval", judge_base_url=EXT_URL, endpoint_model=EXT_MODEL)._sis_id()
+        check(
+            ext not in (base, score(subset="alpacaeval", local_judge_model=GEMMA)._sis_id()), "[4] external judge hash"
+        )
+        rule_ids = {
+            score(subset="openbookqa")._sis_id(),
+            score(subset="openbookqa", local_judge_model=GEMMA)._sis_id(),
+            score(subset="openbookqa", judge_base_url=EXT_URL, endpoint_model=EXT_MODEL)._sis_id(),
+        }
+        check(len(rule_ids) == 1, f"[4] a rule-based score job is one job for every judge: {sorted(rule_ids)}")
+
+    # the real runner on a fake upstream repo: judged summary names the grading model, rule-based has no judge
+    judged = _run_real_runner(root, mutant, evaluator="open", judge=GEMMA)
+    check(judged.get("judge_model") == GEMMA and judged["n"] == 1, f"[4] judged summary records judge_model: {judged}")
+    rule = _run_real_runner(root, mutant, evaluator="mcq", judge=None)
+    check("judge_model" not in rule, f"[4] rule-based summary has no judge_model: {rule}")
+
+    registered: dict = {}
+    worker_args: list = []
+    dup: list = []
+
+    def _register(name, path):
+        if name in registered and str(registered[name]) != str(path):  # re-registering one path is fine
+            dup.append(name)
+        registered.setdefault(name, path)
+
+    with contextlib.ExitStack() as st:
+        st.enter_context(patched(std, "whisper_venv", lambda: tk.Path("/guard/wpy")))
+        st.enter_context(patched(std, "voicebench_venv", lambda: tk.Path("/guard/vpy")))
+        st.enter_context(patched(tk, "register_output", _register))
+        inf = lambda **kw: tk.Path(f"/guard/inf_{kw['tag']}_{kw['prompts_dir']}")  # noqa: E731
+        st.enter_context(patched(vb, "_inference_out_dir", inf))
+        if mutant == "judge_root_dropped":
+            st.enter_context(
+                source_mutant(
+                    vb, "output_name", 'if kind == "summary" and judged and judge != UPSTREAM_JUDGE:', "if False:"
+                )
+            )
+        if mutant == "endpoint_as_upstream":
+            st.enter_context(source_mutant(vb, "judge_name", "if judge_base_url:", "if False:"))
+        if mutant == "rule_hash_judged":
+            st.enter_context(source_mutant(vb.VoiceBenchScore, "hash", "d.update(_NO_JUDGE)", "pass"))
+        if mutant == "packed_rule_root":
+            old = "judged = SUBSET_SPEC[subset][1] if judged is None else judged"
+            st.enter_context(source_mutant(vb, "output_name", old, "judged = SUBSET_SPEC[subset][1]"))
+        if mutant == "packed_shared_names":
+            st.enter_context(
+                source_mutant(vb, "output_name", 'level = f"/packed_{packed_key}" if packed_key else ""', 'level = ""')
+            )
+        subsets = ("alpacaeval", "openbookqa")
+        gem = vb.voicebench_benchmark_py(tag="g", subsets=subsets, local_judge_model=GEMMA)
+        upstream = vb.voicebench_benchmark_py(tag="u", subsets=subsets)
+        vb.voicebench_benchmark_py(tag="g", subsets=subsets, local_judge_model=GEMMA, packed=True)
+        # the same tag under upstream's and an external judge, both modes: no name may get a second path
+        vb.voicebench_benchmark_py(tag="g", subsets=subsets)
+        vb.voicebench_benchmark_py(tag="g", subsets=subsets, packed=True)
+        ext = vb.voicebench_benchmark_py(tag="g", subsets=subsets, judge_base_url=EXT_URL, judge_model=EXT_MODEL)
+        vb.voicebench_benchmark_py(tag="g", subsets=subsets, judge_base_url=EXT_URL, judge_model=EXT_MODEL, packed=True)
+        refused = []
+        for model in (None, vb.UPSTREAM_JUDGE):
+            try:
+                vb.voicebench_benchmark_py(tag="x", subsets=subsets, judge_base_url=EXT_URL, judge_model=model)
+            except ValueError:
+                refused.append(model)
+        check(
+            refused == [None, vb.UPSTREAM_JUDGE],
+            f"[4] an external judge_base_url without its real model (or named gpt-4o-mini) is refused: {refused}",
+        )
+
+        def name_of(path):
+            return next((n for n, p in registered.items() if str(p) == str(path)), None)
+
+        check(
+            name_of(gem["alpacaeval"]) == "voicebench-judge_gemma-4-31b-it/g/alpacaeval/summary"
+            and name_of(gem["openbookqa"]) == "voicebench/g/openbookqa/summary",
+            f"[4] Gemma-judged summary under voicebench-judge_*, rule-based under voicebench/: "
+            f"{name_of(gem['alpacaeval'])}, {name_of(gem['openbookqa'])}",
+        )
+        check(
+            name_of(upstream["alpacaeval"]) == "voicebench/u/alpacaeval/summary",
+            f"[4] upstream gpt-4o-mini summary keeps voicebench/: {name_of(upstream['alpacaeval'])}",
+        )
+        check(
+            name_of(ext["alpacaeval"]) == "voicebench-judge_qwen3-32b/g/alpacaeval/summary"
+            and ext["openbookqa"] is gem["openbookqa"],
+            f"[4] external judge's summary under its model, rule-based shared: {name_of(ext['alpacaeval'])}",
+        )
+        check(not dup, f"[4] one tag, three judges, packed + unpacked: no name registered for two paths ({dup})")
+
+        # the score job passes the grading model to the runner
+        @contextlib.contextmanager
+        def _fake_vllm(model, **kw):
+            yield "http://127.0.0.1:9999/v1"
+
+        with (
+            patched(vb, "vllm_server", _fake_vllm),
+            patched(vb, "run_worker_script", lambda _p, _s, a, **k: worker_args.append(a)),
+        ):
+            for summary, model in ((gem["alpacaeval"], GEMMA), (ext["alpacaeval"], EXT_MODEL)):
+                summary.creator.run()
+                a = worker_args[-1] if worker_args else []
+                check(
+                    "--judge_model" in a and a[a.index("--judge_model") + 1] == model,
+                    f"[4] VoiceBenchScore passes --judge_model {model} to the runner: {a}",
+                )
+
+
 def run_selftest() -> int:
     """Verify the baseline passes and every mutant fails."""
     script = str(Path(__file__).resolve())
@@ -482,6 +671,7 @@ def main() -> int:
         check_responses_and_monologue(root, args.mutant)
         check_packed_score(root, args.mutant)
         check_graph_wiring(args.mutant)
+        check_judge_provenance(root, args.mutant)
     if FAILS:
         print(f"\nFAILED ({len(FAILS)}): {FAILS}", flush=True)
         return 1
