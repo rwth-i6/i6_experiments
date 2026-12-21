@@ -83,18 +83,3 @@ else:
 #: different tool and recomputes. Rebuilding in place does not, which is the
 #: same bargain RASR_PATH makes.
 BACKOFF_FB = tk.Path("/work/asr4/mann/tools/backoff_fb")
-#: The same source (copied 2026-11-10 from the checkout above, whose release build dates
-#: from 10-18, after its last source change), built in lkleppel's job image (python
-#: 3.12 / torch 2.12 / CUDA 13.2; mann's _ext is a cpython-311 module). CUDA 13 no
-#: longer targets sm_61/sm_70, so it covers sm_75 to sm_89 only: no GTX 1080 (gpu_11gb),
-#: no V100 (gpu_32gb). Its test suite passes on an L40S as mann's does (886 passed, 9
-#: skipped). Unused so far: lkleppel's GPU epochs run in mann's image with BACKOFF_FB
-#: instead (settings.py:worker_wrapper), to get the 11 GB cards.
-BACKOFF_FB_PY312 = tk.Path("/work/asr4/lkleppel/tools/backoff_fb")
-#: mann's op (same source) plus LM-transparent silence states (2026-11-16, lkleppel):
-#: backoff_fb_ref.SilenceTopology, used through backoff_fb_graph.SilenceSpec. Built in
-#: mann's image (python 3.11, CUDA 12, sm_61 to sm_89) like BACKOFF_FB, for the GPU
-#: epochs; the op's whole suite plus tests/test_silence.py pass on a GTX 1080 and an
-#: RTX 2080 (999 passed, 9 skipped). The untouched source it started from is
-#: /work/asr4/lkleppel/tools/backoff_fb_silence_base.
-BACKOFF_FB_SILENCE = tk.Path("/work/asr4/lkleppel/tools/backoff_fb_silence")

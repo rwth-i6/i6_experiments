@@ -505,11 +505,10 @@ def create_recog_rasr_config(
         (``label * num_hmm_states + state``) instead of one per label.
     :param transition_score_overrides: raw transition scores over the derived ones,
         :func:`get_label_scorer_config`'s ``score_overrides``.
-    :param silence_as_label: forward-backward and linear search. Silence is not the search's
-        blank but an ordinary label, with its loop probability, the label transition scores,
-        its LM token ``<SIL>`` and (with ``num_hmm_states``) all states, as the ``backoff_fb``
-        op models it. ``silence_loop_probability`` then has no effect. In the linear search it
-        needs ``tools.RASR_PATH_HMM_STATES``, which runs without a blank.
+    :param silence_as_label: forward-backward search only. Silence is not the search's blank
+        but an ordinary label, with its loop probability, the label transition scores and
+        (with ``num_hmm_states``) all states, as the ``backoff_fb`` op models it.
+        ``silence_loop_probability`` then has no effect.
     :param lexicon_path: tree search only: the lexicon to search with instead of
         :func:`create_lexicon`'s phonemes - a word lexicon from
         :func:`create_word_lexicon` for a word-level decode (with a word LM as
@@ -522,13 +521,11 @@ def create_recog_rasr_config(
         raise ValueError("tie_hmm_states=False is not implemented in the tree search")
     if num_hmm_states != 1 and use_tree_search and not hmm_tree:
         raise ValueError("num_hmm_states in the tree search needs hmm_tree")
-    if silence_as_label and use_tree_search:
-        raise ValueError("silence_as_label is not implemented in the tree search")
-    # num_silence_hmm_states: states of silence as the blank label, linear search only so
-    # far (RASR_PATH_HMM_STATES built 2026-11-17); with silence as a label it would be
-    # ignored, silence then having num_hmm_states like every phoneme.
-    if num_silence_hmm_states != 1 and ((use_tree_search and not hmm_tree) or use_forward_backward_search
-                                        or silence_as_label):
+    if silence_as_label and not use_forward_backward_search:
+        raise ValueError("silence_as_label is a forward-backward search option")
+    # num_silence_hmm_states: states of silence as the blank label, linear search and HMM
+    # tree only (RASR_PATH_HMM_STATES).
+    if num_silence_hmm_states != 1 and ((use_tree_search and not hmm_tree) or use_forward_backward_search):
         raise ValueError("num_silence_hmm_states is implemented for the linear search with "
                          "silence as blank only")
     if transition_scores is not None and (use_tree_search or use_forward_backward_search):
@@ -536,7 +533,7 @@ def create_recog_rasr_config(
     use_topology = phoneme_topology is not None or silence_topology is not None
     if use_topology and (phoneme_topology is None or silence_topology is None):
         raise ValueError("phoneme_topology and silence_topology go together")
-    if use_topology and (use_tree_search or use_forward_backward_search or silence_as_label
+    if use_topology and (use_tree_search or use_forward_backward_search
                          or transition_scores is not None or transition_score_overrides
                          or num_hmm_states != 1 or num_silence_hmm_states != 1):
         raise ValueError("topologies: linear search with silence as blank, without "
@@ -636,11 +633,7 @@ def create_recog_rasr_config(
         )
     else:
         recog_config = get_linear_search_recog_config(
-            # Silence as a label: the training search's lexicon, so decoding sees the topology
-            # it trained with. The linear search takes its labels from the phonemes' state
-            # tying, not the lemma order, so the two lexicons label alike.
-            lexicon_file=(create_fb_lexicon(use_eow_phonemes, silence_as_label=True) if silence_as_label
-                          else create_lexicon(use_eow_phonemes, add_unknown_phoneme=False)),
+            lexicon_file=create_lexicon(use_eow_phonemes, add_unknown_phoneme=False),
             collapse_repeated_labels=True,
             label_scorer_config=_emission_only_scorer_config(emission_scale) if use_topology else get_label_scorer_config(
                 emission_scale=emission_scale,
@@ -653,7 +646,7 @@ def create_recog_rasr_config(
                 **({} if transition_scores is None else {"transition_scores": transition_scores}),
             ),
             lm_config=lm_config,
-            blank_index=None if silence_as_label else 0,
+            blank_index=0,
             max_beam_size=max_beam_size,
             score_threshold=score_threshold,
             log_statistics=False,

@@ -37,7 +37,7 @@ __all__ = [
 ]
 
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Sequence, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from ..statistics import FBStatisticsCounter
 from .accumulators import (
@@ -155,11 +155,6 @@ class BackoffFBSearch:
     #: it, and so does pruned mode. Hashed, but only when set. Not with
     #: ``train_topology`` (G6) or ``frame_labels``.
     duration_model: Any = None
-    #: Silence outside the LM: a :class:`..backoff_fb_graph.SilenceSpec`. The LM
-    #: (``arpa_path``) must then be over the phonemes only, and
-    #: ``backoff_fb_root`` an op with LM-transparent silence
-    #: (``tools.BACKOFF_FB_SILENCE``). Hashed, but only when set.
-    silence_outside_lm: Any = None
     #: Re-estimate the loop probabilities every epoch from the expected
     #: transition counts (EM, the op's SPEC.md 15.6), under one of the tyings of
     #: :data:`.topology.TYINGS`: ``"global"``, ``"speech_silence"``,
@@ -198,8 +193,8 @@ class BackoffFBSearch:
     #: posteriors per frame; a run from the codebook should start in exact mode
     #: and branch into pruning once its posterior has sharpened (epoch 20 on the
     #: bonus-0.5 run; ``bench/report_pruned.md`` in the op repo). Stationary
-    #: only: refused with transitions, zero_topology, frame_labels,
-    #: train_topology and silence outside the LM.
+    #: only: refused with transitions, zero_topology, frame_labels and
+    #: train_topology.
     prune_beam: Optional[float] = None
     prune_max_active: Optional[int] = None
     #: The pruned store in GB, unhashed: a batch whose support does not fit
@@ -426,14 +421,6 @@ def _recognizer_spec(
                     "zero_topology=True sets every static transition weight to 0, "
                     "the exit included; an exit offset would be ignored")
             extra["exit_offset"] = backoff_fb.exit_offset
-        if backoff_fb.silence_outside_lm is not None:
-            if (backoff_fb.zero_topology or backoff_fb.train_topology is not None
-                    or backoff_fb.duration_model is not None):
-                raise ValueError(
-                    "silence outside the LM is implemented for the static scalar "
-                    "topology only (no zero_topology, no train_topology, no "
-                    "duration_model)")
-            extra["silence_outside_lm"] = backoff_fb.silence_outside_lm
         unhashed_fb = {}
         if backoff_fb.prune_beam is not None or backoff_fb.prune_max_active is not None:
             # Same bargain: hashed only when set, so every exact-mode job keeps
@@ -442,8 +429,7 @@ def _recognizer_spec(
             # like the batch size.
             for name, why in [("frame_labels", "the oracle-segment recognizer"),
                               ("transitions", "per-frame transition scores"),
-                              ("train_topology", "transition counts"),
-                              ("silence_outside_lm", "silence outside the LM")]:
+                              ("train_topology", "transition counts")]:
                 if getattr(backoff_fb, name) is not None:
                     raise ValueError(
                         f"pruned mode does not support {why} ({name}); the op's "
@@ -761,7 +747,6 @@ def _mixture_flavor(
     task_timeout: Optional[float],
     backoff_fb: Optional[BackoffFBSearch] = None,
     over_relaxation: float = 1.0,
-    frozen_labels: Sequence[int] = (),
 ) -> ClusteringFlavor:
     # Both mixture layouts wire up identically - same artifacts, same
     # accumulator, same search - and differ only in the model class, because
@@ -783,8 +768,6 @@ def _mixture_flavor(
         accumulator_args["update_covariances"] = update_covariances
     if over_relaxation != 1.0:
         accumulator_args["over_relaxation"] = over_relaxation
-    if frozen_labels:
-        accumulator_args["frozen_labels"] = tuple(int(label) for label in frozen_labels)
     return ClusteringFlavor(
         model=Spec(model_cls, {"centroids": centroids, "covs": covs, "mixtures": mixtures}),
         accumulator=Spec(MixtureGaussianAccumulator, accumulator_args),
@@ -824,7 +807,6 @@ def mixture_flavor(
     task_timeout: Optional[float] = 1800.0,
     backoff_fb: Optional[BackoffFBSearch] = None,
     over_relaxation: float = 1.0,
-    frozen_labels: Sequence[int] = (),
 ) -> ClusteringFlavor:
     """
     A shared codebook of densities, with per-label weights over all of them
@@ -853,9 +835,6 @@ def mixture_flavor(
         ``update_densities=False`` and a nonzero ``mixture_floor``. Enters the
         accumulator spec only when it is not 1.0, so every existing run keeps its
         job hashes.
-    :param frozen_labels: labels whose weights stay at their start rows; see
-        :class:`.accumulators.MixtureGaussianAccumulator`. Enters the spec only
-        when nonempty.
     """
     return _mixture_flavor(
         GaussianMixtureModel,
@@ -876,7 +855,6 @@ def mixture_flavor(
         task_timeout=task_timeout,
         backoff_fb=backoff_fb,
         over_relaxation=over_relaxation,
-        frozen_labels=frozen_labels,
     )
 
 

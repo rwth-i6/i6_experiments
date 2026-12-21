@@ -29,7 +29,7 @@ __all__ = [
 ]
 
 from dataclasses import dataclass
-from typing import Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Dict, List, Mapping, Optional, Tuple, Union
 
 import numpy as np
 
@@ -985,15 +985,6 @@ class MixtureGaussianAccumulator:
         also re-estimates the densities would mix over-relaxed weights with
         plain-EM densities, so ``update_densities=True`` is refused. Each
         finalize leaves the step it took in ``step_statistics``.
-    :param frozen_labels: labels whose mixture weights are not updated: their
-        rows come through from the previous model unchanged, after EM and
-        after over-relaxation alike. Their statistics are still accumulated
-        (and still enter the step's posteriors through the search), only the
-        M-step skips them. Used to hold a label at its start row while the
-        others form - e.g. <SIL> initialized from utterance edges
-        (``setup/silence_init.py``) - and released by continuing the run from
-        the frozen phase's last model without it. Weights only, so it is
-        refused with ``update_densities=True``.
     """
 
     # observe() takes the density costs the sequence was scored with
@@ -1011,21 +1002,10 @@ class MixtureGaussianAccumulator:
         update_densities: bool = True,
         update_covariances: Optional[bool] = None,
         over_relaxation: float = 1.0,
-        frozen_labels: Sequence[int] = (),
         **runtime_args,
     ):
         if over_relaxation <= 0.0:
             raise ValueError(f"over_relaxation must be positive, got {over_relaxation}")
-        frozen_labels = tuple(int(label) for label in frozen_labels)
-        if frozen_labels and update_densities:
-            raise ValueError(
-                "frozen_labels holds mixture rows fixed; with update_densities=True the "
-                "densities under them would still move. Freeze the densities "
-                "(update_densities=False)"
-            )
-        if any(not 0 <= label < num_clusters for label in frozen_labels):
-            raise ValueError(f"frozen_labels {frozen_labels} out of range for {num_clusters} labels")
-        self.frozen_labels = frozen_labels
         if over_relaxation != 1.0 and mixture_floor <= 0.0:
             raise ValueError(
                 "over_relaxation extrapolates in log space and needs every weight "
@@ -1257,16 +1237,8 @@ class MixtureGaussianAccumulator:
         # and zeroing it would leave the label with no emission probability at
         # all. Same rule as the means, on the axis that actually applies.
         mixtures[~alive] = previous.mixtures[~alive]
-        frozen = list(self.frozen_labels)
-        if frozen:
-            # Before over-relaxation too, so its step statistics see no step there.
-            mixtures[frozen] = previous.mixtures[frozen]
         if self.over_relaxation != 1.0:
             mixtures = self._over_relax(previous.mixtures, mixtures, alive, label_mass)
-        if frozen:
-            # Exactly the previous row: over-relaxation clips at the floor and
-            # renormalizes, which could still nudge it.
-            mixtures[frozen] = previous.mixtures[frozen]
 
         # type(previous), not a named class: the next model is the same kind
         # of model as the one this epoch recognized with, whichever mixture
