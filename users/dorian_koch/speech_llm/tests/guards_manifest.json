@@ -2587,7 +2587,8 @@
         "http_fault_counts_as_outage",
         "turn_buffer_keeps_silence",
         "evicted_speech_still_counted",
-        "pure_mixed_skips_reopen"
+        "pure_mixed_skips_reopen",
+        "recorder_nan_logq"
       ]
     },
     {
