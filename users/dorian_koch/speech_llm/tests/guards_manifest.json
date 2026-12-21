@@ -3137,7 +3137,8 @@
         "context_recompiles",
         "ref_lse_absolute",
         "ref_bwd_subnormal_flush",
-        "shared_context_flag"
+        "shared_context_flag",
+        "entropy_masked_nan"
       ]
     },
     {
@@ -3146,7 +3147,8 @@
       "mutants": [
         "ce_bwd_subnormal_flush",
         "ce_target_unbounded",
-        "ce_lse_absolute"
+        "ce_lse_absolute",
+        "recorder_kernel_masked_nan"
       ],
       "timeout": 900
     },
