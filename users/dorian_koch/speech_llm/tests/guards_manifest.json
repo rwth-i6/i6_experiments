@@ -2839,8 +2839,29 @@
       "bi_gated_unmerged",
       "dep_gated_unmerged",
       "train_merge_unmerged",
-      "ref_cadence_bad_default"
+      "ref_cadence_all_epochs",
+      "fallback_uncounted",
+      "masked_attn_uncounted",
+      "plain_linear_allowed",
+      "bmm_ignores_bi",
+      "bi_compile_allowed"
     ]
+  },
+  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer_perf/test_batch_invariant_gpu.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "mutants": [
+      "decode_gemm_cublas",
+      "gemm_kernel_small_tile_fp32",
+      "merged_lora_unfused",
+      "rmsnorm_eager_decode",
+      "rope_eager_decode",
+      "decode_attn_bn32",
+      "decode_kernel_p_fp32",
+      "prefill_masked",
+      "fallback_uncounted"
+    ],
+    "timeout": 900
   },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer_perf/test_compile_backbone.py": {
     "env": "module",
@@ -3074,21 +3095,34 @@
       "drop_mix_priority"
     ]
   },
-  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/test_sft_bmm_triton.py": {
-    "env": "module",
-    "mutants": [
-      "bmm_disabled",
-      "bmm_drop_lora",
-      "bmm_wrong_step_order",
-      "ce_drop_ignore",
-      "ce_host_sync_all_valid",
-      "ce_ignore_nan_grad",
-      "triton_always_off",
-      "lower_drops_bmm",
-      "recorder_stats_bad_temp",
-      "context_recompiles"
-    ]
-  },
+  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/test_sft_bmm_triton.py": [
+    {
+      "env": "module",
+      "mutants": [
+        "bmm_disabled",
+        "bmm_drop_lora",
+        "bmm_wrong_step_order",
+        "ce_drop_ignore",
+        "ce_host_sync_all_valid",
+        "ce_ignore_nan_grad",
+        "triton_always_off",
+        "lower_drops_bmm",
+        "recorder_stats_bad_temp",
+        "context_recompiles",
+        "ref_lse_absolute"
+      ]
+    },
+    {
+      "env": "venv:moshi_family_venv_v1",
+      "gpu": true,
+      "mutants": [
+        "ce_bwd_subnormal_flush",
+        "ce_target_unbounded",
+        "ce_lse_absolute"
+      ],
+      "timeout": 900
+    }
+  ],
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/test_startup_speed.py": {
     "env": "module",
     "mutants": [
