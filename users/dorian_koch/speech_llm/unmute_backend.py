@@ -68,7 +68,7 @@ def unmute_dir() -> str:
 SIF_STT_CONFIG = "/opt/unmute/configs/stt.toml"
 SIF_TTS_CONFIG = "/opt/unmute/configs/tts.toml"
 
-# Shared HF cache the workers/vLLM pull model weights from (compute nodes have net).
+# Shared HF cache the workers/vLLM pull model weights from (offline when cached: `_hf_model_cached`).
 HF_HOME = HF_HOME_DIR.get()
 
 
