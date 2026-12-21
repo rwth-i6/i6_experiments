@@ -3109,7 +3109,8 @@
         "lower_drops_bmm",
         "recorder_stats_bad_temp",
         "context_recompiles",
-        "ref_lse_absolute"
+        "ref_lse_absolute",
+        "ref_bwd_subnormal_flush"
       ]
     },
     {
