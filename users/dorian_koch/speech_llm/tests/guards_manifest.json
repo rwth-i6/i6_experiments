@@ -1767,7 +1767,11 @@
         "gpu_merge_drops_scaling",
         "gpu_auto_context_too_short",
         "gpu_mimi_graph_no_reset",
-        "gpu_decode_kernel_unset"
+        "gpu_decode_kernel_unset",
+        "gpu_wav_voice_lmgen_encode",
+        "gpu_wav_voice_always_reencode",
+        "gpu_wav_voice_b1_keeps_override",
+        "gpu_wav_voice_forget_strips_override"
       ],
       "sisyphus": true,
       "timeout": 1800
