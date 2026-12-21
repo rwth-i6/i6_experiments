@@ -3110,7 +3110,8 @@
         "recorder_stats_bad_temp",
         "context_recompiles",
         "ref_lse_absolute",
-        "ref_bwd_subnormal_flush"
+        "ref_bwd_subnormal_flush",
+        "shared_context_flag"
       ]
     },
     {
@@ -3122,6 +3123,19 @@
         "ce_lse_absolute"
       ],
       "timeout": 900
+    },
+    {
+      "args": [
+        "--gpu"
+      ],
+      "env": "module",
+      "gpu": true,
+      "mutants": [
+        "context_recompiles",
+        "shared_context_flag",
+        "context_fits_ignored"
+      ],
+      "timeout": 1200
     }
   ],
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/v2_reviews/test_startup_speed.py": {
