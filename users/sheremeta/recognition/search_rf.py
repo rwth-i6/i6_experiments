@@ -98,6 +98,81 @@ def recombine_candidates(
     return rf.where(keep, total, float("-inf"))
 
 
+def recombine_extensions(
+    cand: Tensor,
+    *,
+    labels: Tensor,
+    lengths: Tensor,
+    extends: Tensor,
+    beam_dim: Dim,
+    labels_dim: Dim,
+    vocab_dim: Dim,
+    mode: str,
+) -> Tensor:
+    """
+    Recombines the extensions of all hypotheses by one symbol, so of those with the same label sequence one survives and
+    the others drop to -inf.
+
+    The live hypotheses have to hold different label sequences. A hypothesis then shares its sequence among its own
+    extensions that add no label and the label extension of the hypothesis one label shorter. Within such a group the
+    best member survives, ties go to the first hypothesis and then to the first symbol. Its score is the group's maximum
+    or its log-sum-exp depending on ``mode``.
+
+    :param cand: [..., beam, vocab] scores of the extensions, those of a dead hypothesis at -inf
+    :param labels: [..., beam, labels] label sequences of the hypotheses, 0 past their lengths
+    :param lengths: [..., beam] their lengths
+    :param extends: [vocab] whether a symbol adds a label, the others keep the label sequence
+    :param beam_dim: the hypotheses
+    :param labels_dim: the label positions
+    :param vocab_dim: the symbols
+    :param mode: "max" keeps the best score, "sum" adds the group's probabilities
+    :return: [..., beam, vocab] the scores with every extension that does not survive at -inf
+    """
+    assert mode in ("max", "sum"), mode
+    num_symbols = vocab_dim.dimension
+    assert beam_dim.dimension is not None and num_symbols is not None, "hypotheses and symbols need static sizes"
+    source_dim = Dim(beam_dim.dimension, name=f"{beam_dim.name}_source")
+    hyps, sources = [rf.range_over_dim(dim, device=cand.device) for dim in (beam_dim, source_dim)]
+
+    # the source of a hypothesis holds its labels without the last one
+    last_pos = rf.clip_by_value(lengths - 1, clip_value_min=0)
+    last = rf.gather(labels, indices=last_pos, axis=labels_dim)
+    at_last = rf.compare_bc(rf.range_over_dim(labels_dim, device=cand.device), "==", last_pos)
+    without_last = rf.where(at_last, 0, labels)
+    source_labels, _ = rf.replace_dim(labels, in_dim=beam_dim, out_dim=source_dim)
+    source_lengths, _ = rf.replace_dim(lengths, in_dim=beam_dim, out_dim=source_dim)
+    is_source = rf.logical_and(
+        rf.compare_bc(source_lengths + 1, "==", lengths),
+        rf.reduce_all(rf.compare_bc(source_labels, "==", without_last), axis=labels_dim),
+    )
+
+    # a live hypothesis groups its extensions that add no label with the one of its source by its last label
+    own = rf.where(extends, float("-inf"), cand)
+    best_own = rf.reduce_max(own, axis=vocab_dim)
+    is_source = rf.logical_and(is_source, rf.compare(best_own, ">", float("-inf")))
+    source_cand, _ = rf.replace_dim(cand, in_dim=beam_dim, out_dim=source_dim)
+    grown = rf.where(is_source, rf.gather(source_cand, indices=last, axis=vocab_dim), float("-inf"))
+
+    # the score and the best member of every group, its own extensions stand at the source equal to the hypothesis
+    is_own = rf.compare_bc(sources, "==", hyps)
+    total = _reduced(rf.where(is_own, _reduced(own, axis=vocab_dim, mode=mode), grown), axis=source_dim, mode=mode)
+    best_source = rf.reduce_argmax(rf.where(is_own, best_own, grown), axis=source_dim)
+    best_symbol = rf.where(rf.compare(best_source, "==", hyps), rf.reduce_argmax(own, axis=vocab_dim), last)
+
+    # the best member takes the score of its group, a label extension outside of the groups keeps its own
+    grouped = rf.scatter(
+        total,
+        indices=best_source * num_symbols + best_symbol,
+        indices_dim=beam_dim,
+        mode="max",
+        fill_value=float("-inf"),
+        out_dim=[beam_dim, vocab_dim],
+    )
+    in_group = rf.scatter(rf.cast(is_source, "int32"), indices=last, indices_dim=beam_dim, out_dim=vocab_dim)
+    in_group, _ = rf.replace_dim(in_group, in_dim=source_dim, out_dim=beam_dim)
+    return rf.where(rf.logical_and(extends, rf.compare(in_group, "==", 0)), cand, grouped)
+
+
 def length_normalized(raw: Tensor, length: Tensor, exponent: float) -> Tensor:
     """
     Divides summed log probabilities by the length raised to the exponent, exponent 0 gives them unchanged.
