@@ -3,14 +3,13 @@ This python module is fully copied from Simon Berger's setup.
 """
 __all__ = [
     "get_no_op_label_scorer_config",
-    "get_combine_label_scorer_config",
     "get_tree_timesync_recog_config",
     "get_forward_backward_recog_config",
 ]
 
 import math
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from typing import Optional, Tuple
 
 from i6_core.am.config import TdpValues, acoustic_model_config
 from i6_core.rasr.config import RasrConfig, WriteRasrConfigJob, build_config_from_mapping
@@ -62,17 +61,6 @@ def get_no_op_label_scorer_config() -> RasrConfig:
 
     return config
 
-
-def get_combine_label_scorer_config(sub_scorers: List[Tuple[RasrConfig, float]]) -> RasrConfig:
-    rasr_config = RasrConfig()
-    rasr_config.type = "combine"
-    rasr_config.num_scorers = len(sub_scorers)
-
-    for i, (sub_scorer, scale) in enumerate(sub_scorers, start=1):
-        rasr_config[f"scorer-{i}"] = sub_scorer
-        rasr_config[f"scorer-{i}.scale"] = scale
-
-    return rasr_config
 
 def _get_base_lib_rasr_config(
     lexicon_file: tk.Path,

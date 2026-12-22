@@ -5,21 +5,15 @@ __all__ = [
     "FBStatisticsCounter",
     "CombinedStatisticsCounter",
     "CounterBuilder",
-    "EpochwiseStatisticsLogger",
     "get_default_counter_builder",
-    "get_default_logger",
-    "get_fb_counter_builder",
-    "get_fb_logger",
 ]
 
-import os
-import json
 import random
 from dataclasses import dataclass
 from functools import cached_property
 from collections import Counter
 from abc import ABC, abstractmethod
-from typing import Any, Protocol, Sequence
+from typing import Protocol, Sequence
 
 import numpy as np
 
@@ -534,49 +528,6 @@ class CombinedStatisticsCounter(CounterProtocol):
 class CounterBuilder(Protocol):
     def __call__(self) -> CounterProtocol: ...
 
-class EpochwiseStatisticsLogger:
-    def __init__(
-        self,
-        counter_builder: CounterBuilder,
-        log_file: str = "epoch_statistics.json",
-    ):
-        self.counter_builder = counter_builder
-        self.counter = None
-        self.epoch_statistics: dict[int, dict[str, Any]] = {}
-
-        if os.path.exists(log_file):
-            with open(log_file, "r") as f:
-                self.epoch_statistics = json.load(f)
-        self.log_file = log_file
-    
-    def start_epoch(self):
-        self.counter = self.counter_builder()
-    
-    def read_traceback(self, traceback: list[TracebackItemProtocol]):
-        if self.counter is None:
-            raise RuntimeError("Epoch not started. Call start_epoch() before reading tracebacks.")
-        self.counter.read(traceback)
-
-    def read_soft(self, gammas: np.ndarray, log_likelihood: float) -> None:
-        """Forward-backward path: accumulate per-sequence gamma statistics."""
-        if self.counter is None:
-            raise RuntimeError("Epoch not started. Call start_epoch() before reading gammas.")
-        if hasattr(self.counter, "read_gammas"):
-            self.counter.read_gammas(gammas, log_likelihood)
-    
-    def end_epoch(self, epoch: int, print_stats: bool = False):
-        if self.counter is None:
-            raise RuntimeError("Epoch not started. Call start_epoch() before ending epoch.")
-        epoch_stats = self.counter.finalize()
-        self.epoch_statistics[epoch] = epoch_stats
-        with open(self.log_file, "w") as f:
-            json.dump(self.epoch_statistics, f, indent=4)
-        if print_stats:
-            print(f"Epoch {epoch} statistics:")
-            for key, value in epoch_stats.items():
-                print(f"  {key}: {value}")
-        self.counter = None
-
 def get_default_counter_builder(phonemes) -> CounterBuilder:
     """
     The standard counter set, as a builder that can be called once per epoch
@@ -596,17 +547,3 @@ def get_default_counter_builder(phonemes) -> CounterBuilder:
             ]
         )
     return default_counter_builder
-
-def get_default_logger(phonemes):
-    return EpochwiseStatisticsLogger(counter_builder=get_default_counter_builder(phonemes))
-
-
-def get_fb_counter_builder(num_clusters: int) -> CounterBuilder:
-    """Builder for one FB-statistics counter instance (called once per epoch or chunk)."""
-    def fb_counter_builder():
-        return FBStatisticsCounter(num_clusters=num_clusters)
-    return fb_counter_builder
-
-
-def get_fb_logger(num_clusters: int) -> EpochwiseStatisticsLogger:
-    return EpochwiseStatisticsLogger(counter_builder=get_fb_counter_builder(num_clusters))

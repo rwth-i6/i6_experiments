@@ -35,7 +35,6 @@ from .interfaces import (
     TransitionModel,
     as_dense_responsibilities,
     as_hard_labels,
-    as_responsibilities,
 )
 from .transitions import ChangePointTransitions, OracleBoundaryTransitions, boundary_transitions
 from .topology import TYINGS, StationaryTopology, TopologyAccumulator, tying_groups
@@ -59,7 +58,6 @@ from .recognizers import (
     PhonemeIdxMap,
     RasrFBRecognizer,
     RasrViterbiRecognizer,
-    SerialRasrRecognizer,
 )
 from .accumulators import (
     FixedCovarianceAccumulator,
@@ -101,7 +99,7 @@ from .runner import (
     run_chunk,
     save_chunk,
 )
-from .stats import default_stats_hooks, fb_stats_hooks, merge_counters
+from .stats import default_stats_hooks, merge_counters
 from .diagnostics import Diagnostics, FrameDiagnostics, load_diagnostics
 
 __all__ = [
@@ -126,7 +124,6 @@ __all__ = [
     "tying_groups",
     "as_dense_responsibilities",
     "as_hard_labels",
-    "as_responsibilities",
     "HDFFeatureSource",
     "cached_file",
     "plan_chunks",
@@ -147,7 +144,6 @@ __all__ = [
     "PhonemeIdxMap",
     "RasrFBRecognizer",
     "RasrViterbiRecognizer",
-    "SerialRasrRecognizer",
     "FixedCovarianceAccumulator",
     "GaussianAccumulator",
     "LabelCovarianceAccumulator",
@@ -181,7 +177,6 @@ __all__ = [
     "run_chunk",
     "save_chunk",
     "default_stats_hooks",
-    "fb_stats_hooks",
     "merge_counters",
     "Diagnostics",
     "FrameDiagnostics",

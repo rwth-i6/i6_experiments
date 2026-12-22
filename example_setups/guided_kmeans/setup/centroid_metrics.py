@@ -1,4 +1,4 @@
-__all__ = ["CentroidCosineSimilarityJob", "PhonemeL1DistanceJob", "AverageTotalScoreJob", "AverageNamedScoreJob"]
+__all__ = ["CentroidCosineSimilarityJob", "PhonemeL1DistanceJob", "AverageNamedScoreJob"]
 
 from sisyphus import tk, Job, Task
 
@@ -72,32 +72,6 @@ class PhonemeL1DistanceJob(Job):
             for p in priors
         )
         self.out_l1_dist.set(l1)
-
-
-class AverageTotalScoreJob(Job):
-    # Extract average_total_score for one recognition pass from epoch_statistics.json
-
-    def __init__(self, statistics_path: tk.Path, epoch: int):
-        self.statistics_path = statistics_path
-        self.epoch = epoch
-        self.out_avg_total_score = self.output_var("avg_total_score")
-
-    def tasks(self):
-        yield Task("run", mini_task=True)
-
-    def run(self):
-        import json
-
-        with open(str(self.statistics_path)) as f:
-            stats = json.load(f)
-
-        epoch_key = str(self.epoch)
-        if epoch_key not in stats:
-            self.out_avg_total_score.set(float("nan"))
-            return
-
-        raw = stats[epoch_key].get("average_total_score", float("nan"))
-        self.out_avg_total_score.set(round(float(raw), 1))
 
 
 class AverageNamedScoreJob(Job):

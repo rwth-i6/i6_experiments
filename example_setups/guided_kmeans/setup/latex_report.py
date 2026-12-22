@@ -78,7 +78,6 @@ __all__ = [
     "score",
     "COLUMN_LIBRARY",
     "PARAM_HEADERS",
-    "create_latex_report",
     "latex_escape",
     "TableReport",
     "TextTableReport",
@@ -1747,35 +1746,3 @@ class TextTableReport(TableReport):
         out.append("")
         return "\n".join(out) + "\n"
 
-
-def create_latex_report(
-    recog_results: Sequence[DecodeRecogResult],
-    params: Sequence[dict] | None = None,
-    epochs: Sequence[int] | None = None,
-    statistics: StatisticsSource | tk.Path | None = None,
-    **kwargs,
-) -> LatexTableReport:
-    """
-    Build a report from a flat list of decoding results, mirroring ``create_report``.
-
-    Without ``params`` every result becomes its own group, labelled by its descriptor -
-    useful as a drop-in for the plain-text report. Configs that know their
-    hyperparameters are better off calling ``LatexTableReport.add_row`` in the sweep
-    loop, which is what gives the grouped-by-hyperparameter layout.
-
-    :param recog_results: the decoding results, one per row
-    :param params: per-result hyperparameters, same length as ``recog_results``
-    :param epochs: per-result epoch, same length as ``recog_results``
-    :param statistics: statistics source shared by all rows
-    :param kwargs: forwarded to ``LatexTableReport``
-    """
-    report = LatexTableReport(**kwargs)
-    for index, result in enumerate(recog_results):
-        row_params = dict(params[index]) if params is not None else {"experiment": result.descriptor}
-        report.add_row(
-            result=result,
-            params=row_params,
-            epoch=epochs[index] if epochs is not None else None,
-            statistics=statistics,
-        )
-    return report

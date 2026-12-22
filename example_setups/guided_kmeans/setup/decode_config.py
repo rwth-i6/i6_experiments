@@ -20,7 +20,6 @@ from .dataset_config import (
     get_dataset_config,
     CreateSequenceWhitelistJob
 )
-from .librasr_recognition import RecogConfig, create_rasr_config
 from .score import JiwerScoringJob, TaggedCorpusToTxtJob, ScoreResult
 from .corpus_setup import setup_corpus
 from ..lib.serialization import HashedCode

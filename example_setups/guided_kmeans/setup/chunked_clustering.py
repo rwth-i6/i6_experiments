@@ -19,7 +19,6 @@ __all__ = [
     "ClusteringFlavor",
     "EMAConfig",
     "GuidedClusteringEpochJob",
-    "BatchedEMAEpochJob",
     "IdentityCovsJob",
     "MaterializeModelJob",
     "MergeEpochStatisticsJob",
@@ -28,11 +27,9 @@ __all__ = [
     "DuplicateCovsJob",
     "ScaleCovsJob",
     "GlobalCovarianceJob",
-    "ClusterCovarianceJob",
     "RandomMixturesJob",
     "NormalTableJob",
     "RepeatCovsJob",
-    "SelectCovJob",
     "SplitCentroidsJob",
     "UniformMixturesJob",
     "ChunkedClusteringExpResult",
@@ -80,8 +77,6 @@ from ..lib.guided_kmeans.util import (
 from ..lib.guided_kmeans.chunked import (
     ClusteringFlavor,
     EMA_MODES,
-    EuclideanModel,
-    GaussianModel,
     HDFFeatureSource,
     per_label_mixture_flavor,
     Spec,
@@ -98,7 +93,6 @@ from ..lib.guided_kmeans.chunked import (
     StationaryTopology,
     unguided_flavor,
     vq_flavor,
-    reduce_chunks,
     run_chunk,
     save_chunk,
 )
@@ -880,157 +874,6 @@ class GuidedClusteringEpochJob(Job):
         print(f"Removed {len(chunk_paths)} chunk results ({freed / 2**30:.2f} GiB)")
 
 
-class BatchedEMAEpochJob(Job):
-    """
-    One VQ epoch with within-epoch EMA table updates.
-
-    Instead of accumulating over the whole corpus and performing one update,
-    the corpus is streamed in mini-batches of ``ema_minibatch_size`` sequences.
-    After each mini-batch the table is updated as:
-
-        table <- ema_alpha * table + (1 - ema_alpha) * table_minibatch
-
-    where ``table_minibatch`` is the normalised p(codeword | label) from that
-    mini-batch alone, computed by the same :class:`.VectorQuantizedAccumulator`
-    as the full-epoch job. Centroids are never re-estimated.
-
-    Runs as a **single task** (no job array). Parallelism comes from the
-    recogniser's ``num_workers`` RASR processes, which handle each mini-batch
-    concurrently inside :func:`.run_chunk`.
-
-    :param ema_alpha: weight on the old table. 0.8 is the default; 0.0 would
-        replace the table after every mini-batch; 1.0 would never update it.
-    :param ema_minibatch_size: sequences processed per EMA update step. Memory
-        usage scales with this: at 2 000 sequences, ~120 frames each, 512-D
-        float64, expect ~1 GB in the mini-batch buffer.
-    """
-
-    def __init__(
-        self,
-        *,
-        features: Spec,
-        model: Spec,
-        recognizer: Spec,
-        accumulator: Spec,
-        num_clusters: int,
-        ema_alpha: float,
-        ema_minibatch_size: int,
-        lexicon: Optional[tk.Path] = None,
-        rasr_path: Optional[tk.Path] = None,
-        statistics: Optional[Spec] = None,
-        verbosity: int = 1,
-        rqmt: Optional[Dict[str, Any]] = None,
-        parent_threads: int = 1,
-    ):
-        if parent_threads < 1:
-            raise ValueError(f"parent_threads must be >= 1, got {parent_threads}")
-        self.features = features
-        self.model = model
-        self.recognizer = recognizer
-        self.accumulator = accumulator
-        self.num_clusters = num_clusters
-        self.ema_alpha = ema_alpha
-        self.ema_minibatch_size = ema_minibatch_size
-        self.lexicon = lexicon
-        self.rasr_path = rasr_path
-        self.statistics = statistics
-        self.verbosity = verbosity
-        self.parent_threads = parent_threads
-
-        self.rqmt = {"cpu": 9, "mem": 16, "time": 168}
-        if rqmt:
-            self.rqmt.update(rqmt)
-
-        self.out_model = self.output_path("model", directory=True)
-        self.out_statistics = self.output_path("statistics.json")
-        # Written empty: the streaming loop does not collect per-sequence
-        # transcriptions. Kept as an output so chunked_clustering() can populate
-        # out_hypotheses with the same code path as for GuidedClusteringEpochJob.
-        self.out_hypotheses = self.output_path("hyp.txt.gz")
-
-    @classmethod
-    def hash(cls, kwargs):
-        unhashed = {"statistics", "verbosity", "rqmt", "parent_threads"}
-        return super().hash(
-            {
-                k: (v.hashed() if isinstance(v, Spec) else v)
-                for k, v in kwargs.items()
-                if k not in unhashed
-            }
-        )
-
-    def artifact(self, name: str) -> tk.Path:
-        return self.out_model.join_right(f"{name}.npy")
-
-    def tasks(self):
-        yield Task("run", rqmt=self.rqmt)
-
-    def _build_accumulator(self):
-        return self.accumulator.build(num_clusters=self.num_clusters)
-
-    def run(self):
-        prepare_worker_sys_path(self.rasr_path)
-
-        current_model = self.model.build()
-        # chunk=0, num_chunks=1 -> the whole corpus in one shot, read lazily.
-        source = self.features.build(chunk=0, num_chunks=1)
-
-        totals = {"num_seqs": 0, "num_frames": 0, "num_recognized": 0}
-        num_updates = 0
-
-        # getattr: see GuidedClusteringEpochJob.recognize.
-        with parent_thread_budget(
-            getattr(self, "parent_threads", 1), self.recognizer.unhashed_kwargs.get("num_workers")
-        ):
-            batch: list = []
-            for item in source:
-                batch.append(item)
-                if len(batch) >= self.ema_minibatch_size:
-                    current_model = self._run_and_ema(batch, current_model, totals)
-                    num_updates += 1
-                    batch = []
-
-            if batch:  # trailing partial mini-batch
-                current_model = self._run_and_ema(batch, current_model, totals)
-                num_updates += 1
-
-        current_model.save(self.out_model.get_path(), sources=_artifact_sources(self.model))
-
-        with gzip.open(self.out_hypotheses.get_path(), "wt") as fp:
-            pass
-
-        statistics = dict(totals)
-        statistics["num_ema_updates"] = num_updates
-        with open(self.out_statistics.get_path(), "w") as fp:
-            json.dump(statistics, fp, indent=4, default=str)
-
-        print(f"Epoch done: {totals}, {num_updates} EMA updates", flush=True)
-
-    def _run_and_ema(self, batch, current_model, totals):
-        result = run_chunk(
-            features=batch,
-            model=current_model,
-            recognizer=self.recognizer.build(),
-            accumulator=self._build_accumulator(),
-            verbosity=self.verbosity,
-        )
-        totals["num_seqs"] += result.num_seqs
-        totals["num_frames"] += result.num_frames
-        totals["num_recognized"] += result.num_recognized
-
-        acc = self._build_accumulator().load_state_dict(result.accumulator_state)
-        pi_new = acc.finalize(current_model)
-
-        old_table = current_model.artifacts()["table"]
-        new_table = pi_new.artifacts()["table"]
-        ema_table = self.ema_alpha * old_table + (1.0 - self.ema_alpha) * new_table
-        return type(pi_new)(
-            centroids=pi_new.artifacts()["centroids"],
-            table=ema_table,
-            device=getattr(current_model, "device", None),
-        )
-
-
 class MergeEpochStatisticsJob(Job):
     """
     Combine the per-epoch statistics files into the single
@@ -1307,331 +1150,6 @@ class GlobalCovarianceJob(ArrayJob):
         return {"cov": cov, "mean": mean}
 
 
-class ClusterCovarianceJob(Job):
-    """Per-cluster covariances over a fixed partition - the plan's "stage 2".
-
-    Takes a codebook that some earlier run converged on, assigns every frame in
-    the corpus to its nearest centroid, and estimates one covariance per
-    cluster from the frames that landed there. Nothing is re-partitioned: the
-    centroids are an input and come out unchanged, so this measures the shape
-    of a partition rather than looking for one.
-
-    A separate job rather than an epoch flavor because it is not an epoch. It
-    runs once between a partition-finding stage and whatever consumes the
-    covariances, its output plugs straight into ``mixture_flavor(covs=...)`` as
-    a ``[K, D, D]`` array like any other, and re-estimating with a different
-    ``structure`` or ``ridge`` re-runs this alone rather than a clustering run.
-
-    **The point of ``structure``.** A full ``[D, D]`` covariance has D(D+1)/2
-    free parameters - 131k at D=512 - and ls-100 supplies roughly 18M frames
-    total, so at K=512 each cluster gets ~35k frames: a quarter of a parameter's
-    worth of evidence each, and the estimate is singular by construction rather
-    than by bad luck. Frames within a segment are strongly correlated too, so
-    the effective count is lower still. The three settings span what can be done
-    about that:
-
-    ``"full"``
-        Every parameter free. Included to be *shown* failing rather than
-        asserted to fail: pair it with a ``ridge`` sweep and the point at which
-        the ridge needed for invertibility is large enough to swamp the
-        estimate is the empirical statement that there was nothing to estimate.
-        ``out_diagnostics`` carries the condition numbers that make that
-        concrete.
-    ``"diagonal"``
-        Diagonal in the space ``assignment_covs`` whitens, which is the
-        "diagonal covariance plus a shared linear transform" arrangement -
-        semi-tied covariances with the transform taken from the corpus
-        covariance rather than re-estimated. D free parameters per cluster
-        instead of D(D+1)/2, a factor of ~256 at D=512, so the evidence per
-        parameter goes from a quarter of a frame to ~70. The result is still
-        written as a dense ``[K, D, D]`` stack, because a covariance of the form
-        ``L diag(v) L^T`` *is* a full covariance - the constraint is on how it
-        was estimated, not on what it can be used by, and nothing downstream
-        needs to know.
-    ``"shared"``
-        One covariance for every cluster, pooled over the corpus. The control:
-        if per-cluster estimation is worth anything, it has to beat this.
-
-    :param features_hdf: the feature file(s) the partition was found on
-    :param centroids: ``[K, D]`` codebook, e.g. an unguided run's
-        ``out_centroids[N]``
-    :param assignment_covs: ``[K, D, D]`` covariances defining the metric
-        frames are assigned under - normally the same fixed covariance the
-        partition was found with, so that this job reproduces exactly that
-        partition. Omit for squared-Euclidean assignment. Also supplies the
-        whitening transform for ``structure="diagonal"``, which is why it is
-        one argument rather than two: the space clusters are measured in should
-        be the space they were found in.
-    :param ridge: added to each covariance's diagonal as a fraction of its own
-        mean variance, i.e. ``Sigma += ridge * trace(Sigma)/D * I``. Relative
-        rather than absolute so one value means the same thing across feature
-        scalings and across clusters of very different spread. 0.0 leaves the
-        estimate untouched, which is what the ``"full"`` arm wants at the
-        bottom of its sweep.
-    :param min_frames: a cluster with fewer frames than this keeps the pooled
-        corpus covariance instead of its own. Defaults to the feature
-        dimension, below which a sample covariance is singular by rank
-        regardless of ridge; set it higher to decide by evidence rather than by
-        rank.
-    """
-
-    __sis_hash_exclude__ = {"rqmt": None}
-
-    def __init__(
-        self,
-        features_hdf: Union[tk.Path, Sequence[tk.Path]],
-        centroids: tk.Path,
-        assignment_covs: Optional[tk.Path] = None,
-        structure: str = "full",
-        ridge: float = 0.0,
-        min_frames: Optional[int] = None,
-        segments: Optional[tk.Path] = None,
-        subsampling: Optional[int] = None,
-        pooling_function: str = "maxpool_time_np",
-        rqmt: Optional[Dict[str, Any]] = None,
-    ):
-        if structure not in ("full", "diagonal", "shared"):
-            raise ValueError(
-                f"structure must be 'full', 'diagonal' or 'shared', got {structure!r}"
-            )
-        if ridge < 0:
-            raise ValueError(f"ridge must be >= 0, got {ridge}")
-        self.features_hdf = features_hdf
-        self.centroids = centroids
-        self.assignment_covs = assignment_covs
-        self.structure = structure
-        self.ridge = ridge
-        self.min_frames = min_frames
-        self.segments = segments
-        self.subsampling = subsampling
-        self.pooling_function = pooling_function
-
-        self.out_covs = self.output_path("covs.npy")
-        self.out_counts = self.output_path("counts.npy")
-        self.out_diagnostics = self.output_path("diagnostics.json")
-
-        # Dominated by reading the features (~29 GB for ls-100), as for
-        # GlobalCovarianceJob. Memory is the difference: a full second moment is
-        # K x D x D float64, which at K=512, D=512 is 1.07 GB, and the finished
-        # stack is another. A diagonal run holds K x D and needs almost nothing.
-        self.rqmt = {"cpu": 4, "mem": 8 if structure == "diagonal" else 32, "time": 6}
-        if rqmt:
-            self.rqmt.update(rqmt)
-
-    def tasks(self):
-        yield Task("run", rqmt=self.rqmt)
-
-    def run(self):
-        centroids = np.load(self.centroids.get_path())
-        if centroids.ndim != 2:
-            raise ValueError(f"expected centroids [K, D], got {centroids.shape}")
-        num_clusters, dim = centroids.shape
-
-        assignment_covs = (
-            np.load(self.assignment_covs.get_path()) if self.assignment_covs else None
-        )
-        if assignment_covs is not None and assignment_covs.shape != (num_clusters, dim, dim):
-            raise ValueError(
-                f"expected assignment covariances [{num_clusters}, {dim}, {dim}], "
-                f"got {assignment_covs.shape}"
-            )
-
-        # The same scoring the unguided epoch used, so the partition this job
-        # measures is the partition that run produced rather than a near miss.
-        model = (
-            GaussianModel(centroids, assignment_covs, device="cpu")
-            if assignment_covs is not None
-            else EuclideanModel(centroids)
-        )
-
-        # For "diagonal": the whitening the shared covariance induces. Taken
-        # from cluster 0 because the assignment covariances are one matrix
-        # duplicated - the transform is shared by definition, and a per-cluster
-        # transform would defeat the parameter saving this exists for.
-        transform = None
-        if self.structure == "diagonal":
-            shared = assignment_covs[0] if assignment_covs is not None else np.eye(dim)
-            if assignment_covs is not None and not np.allclose(
-                assignment_covs, shared[np.newaxis], atol=0, rtol=1e-10
-            ):
-                raise ValueError(
-                    "structure='diagonal' needs one shared assignment covariance to take "
-                    "the transform from, but the covariances differ between clusters; "
-                    "a per-cluster transform is a full covariance by another name"
-                )
-            # Sigma_shared = L L^T, y = L^-1 x. Cholesky rather than an
-            # eigendecomposition: it is the transform the Mahalanobis distance
-            # already factors through, so "diagonal in this space" means
-            # diagonal in the coordinates the assignment metric uses.
-            transform = np.linalg.cholesky(shared)
-
-        source = HDFFeatureSource(
-            files=[
-                f.get_path()
-                for f in (
-                    list(self.features_hdf)
-                    if isinstance(self.features_hdf, (list, tuple))
-                    else [self.features_hdf]
-                )
-            ],
-            segments=self.segments.get_path() if self.segments else None,
-            subsampling=self.subsampling,
-            pooling_function=self.pooling_function,
-        )
-
-        counts = np.zeros(num_clusters, dtype=np.float64)
-        # Accumulated about each cluster's own centroid, which is already the
-        # right order of magnitude for its mean - so the second moment needs no
-        # shift trick and the subtraction below cancels almost nothing.
-        first = np.zeros((num_clusters, dim), dtype=np.float64)
-        if self.structure == "diagonal":
-            second = np.zeros((num_clusters, dim), dtype=np.float64)
-        else:
-            second = np.zeros((num_clusters, dim, dim), dtype=np.float64)
-        pooled = np.zeros((dim, dim), dtype=np.float64)
-
-        progress = ProgressLogger(max(len(source), 1), bar_length=40, logging_step=256)
-        progress.start()
-        num_frames = 0
-        for seq_idx, (_seq_tag, features) in enumerate(source):
-            features = np.asarray(features, dtype=np.float64)
-            if features.shape[1] != dim:
-                raise ValueError(f"feature dim {features.shape[1]} != centroid dim {dim}")
-            labels = model.scores(features).argmin(axis=1)
-            num_frames += len(features)
-            for k in np.unique(labels):
-                block = features[labels == k] - centroids[k]
-                counts[k] += len(block)
-                first[k] += block.sum(axis=0)
-                if self.structure == "diagonal":
-                    # Whitened coordinates: y - L^-1 c = L^-1 (x - c).
-                    whitened = np.linalg.solve(transform, block.T).T
-                    second[k] += (whitened ** 2).sum(axis=0)
-                else:
-                    second[k] += block.T @ block
-                    pooled += block.T @ block
-            progress.progress(seq_idx)
-
-        if not num_frames:
-            raise RuntimeError("no frames read; check the segment list and the HDF files")
-
-        min_frames = self.min_frames if self.min_frames is not None else dim
-        alive = counts >= max(min_frames, 1)
-        safe = np.where(counts > 0, counts, 1.0)[:, np.newaxis]
-        offset = first / safe                       # mean - centroid
-
-        if self.structure == "diagonal":
-            # Var along each whitened axis, then back: Sigma = L diag(v) L^T.
-            whitened_offset = np.linalg.solve(transform, offset.T).T
-            variances = second / safe - whitened_offset ** 2
-            variances = np.maximum(variances, 0.0)
-            covs = np.einsum("ij,kj,lj->kil", transform, variances, transform)
-            # Pooled fallback in the same family, so a starved cluster does not
-            # silently get a differently-shaped covariance from its neighbours.
-            pooled_cov = (
-                transform
-                @ np.diag((second[alive].sum(0) / max(counts[alive].sum(), 1.0)))
-                @ transform.T
-                if alive.any()
-                else np.eye(dim)
-            )
-        else:
-            covs = second / safe[:, :, np.newaxis] - offset[:, :, np.newaxis] * offset[:, np.newaxis, :]
-            pooled_cov = pooled / num_frames
-
-        covs = (covs + covs.transpose(0, 2, 1)) / 2
-        pooled_cov = (pooled_cov + pooled_cov.T) / 2
-
-        if self.structure == "shared":
-            covs = np.repeat(pooled_cov[np.newaxis], num_clusters, axis=0)
-            alive = np.ones(num_clusters, dtype=bool)
-
-        # Starved clusters take the pooled covariance rather than their own.
-        # Not a repair of a bad estimate but a refusal to make one: below D
-        # frames the sample covariance is singular by rank, and no ridge that
-        # leaves it meaningful will fix that.
-        starved = ~alive
-        if starved.any():
-            covs[starved] = pooled_cov
-
-        if self.ridge:
-            # Relative to each covariance's own mean variance, so one ridge
-            # value means the same thing for a tight cluster and a diffuse one.
-            scale = np.trace(covs, axis1=1, axis2=2) / dim
-            covs = covs + (self.ridge * scale)[:, None, None] * np.eye(dim)[None]
-
-        eigenvalues = np.linalg.eigvalsh(covs)
-        smallest = eigenvalues[:, 0]
-        largest = eigenvalues[:, -1]
-        condition = largest / np.maximum(smallest, np.finfo(np.float64).tiny)
-        threshold = largest * dim * np.finfo(np.float64).eps
-        singular = smallest <= threshold
-        _, logdet = np.linalg.slogdet(covs)
-
-        diagnostics = {
-            "structure": self.structure,
-            "ridge": self.ridge,
-            "num_clusters": int(num_clusters),
-            "dim": int(dim),
-            "num_frames": int(num_frames),
-            # The headline number for the negative-result arm: how much evidence
-            # each free parameter of a full covariance actually got.
-            "free_parameters_per_cluster": int(dim * (dim + 1) // 2)
-            if self.structure != "diagonal"
-            else int(dim),
-            "frames_per_free_parameter": float(
-                num_frames
-                / num_clusters
-                / (dim * (dim + 1) / 2 if self.structure != "diagonal" else dim)
-            ),
-            "num_singular": int(singular.sum()),
-            "num_starved": int(starved.sum()),
-            "min_frames_threshold": int(min_frames),
-            "counts": {
-                "min": float(counts.min()),
-                "median": float(np.median(counts)),
-                "max": float(counts.max()),
-                "empty_clusters": int((counts == 0).sum()),
-            },
-            "condition_number": {
-                "min": float(condition.min()),
-                "median": float(np.median(condition)),
-                "p95": float(np.percentile(condition, 95)),
-                "max": float(condition.max()),
-            },
-            "log_determinant": {
-                "min": float(logdet.min()),
-                "median": float(np.median(logdet)),
-                "max": float(logdet.max()),
-            },
-            "smallest_eigenvalue": {
-                "min": float(smallest.min()),
-                "median": float(np.median(smallest)),
-            },
-        }
-        print(
-            f"{num_frames} frames over {num_clusters} clusters, structure={self.structure}, "
-            f"ridge={self.ridge}: {diagnostics['frames_per_free_parameter']:.2f} frames per "
-            f"free parameter, {int(singular.sum())} singular, {int(starved.sum())} starved, "
-            f"median condition {np.median(condition):.3g}",
-            flush=True,
-        )
-        if singular.any() and not self.ridge:
-            print(
-                f"WARNING: {int(singular.sum())} of {num_clusters} covariances are "
-                f"numerically singular. Every model inverting them produces nonsense - "
-                f"GaussianModelNumpy uses np.linalg.inv and casts to float32, so this "
-                f"surfaces as meaningless scores rather than as an exception. Raise "
-                f"ridge, raise min_frames, or use structure='diagonal'.",
-                flush=True,
-            )
-
-        np.save(self.out_covs.get_path(), covs)
-        np.save(self.out_counts.get_path(), counts)
-        with open(self.out_diagnostics.get_path(), "w") as fp:
-            json.dump(diagnostics, fp, indent=4)
-
-
 class ScaleCovsJob(ArrayJob):
     """Multiply a covariance stack by a scalar - the softness knob of a mixture.
 
@@ -1702,31 +1220,6 @@ class ScaleCovsJob(ArrayJob):
             flush=True,
         )
         return scaled
-
-
-class SelectCovJob(ArrayJob):
-    """Pick one matrix out of a stack of covariances.
-
-    ``[K, D, D] -> [D, D]``. Exists because the covariances lying around this
-    setup are mostly stacks - ``constants.SHARED_COVS`` is the corpus-wide
-    covariance already duplicated 40 times - while the jobs that build an
-    initial state from *one* covariance want the single matrix. Composes:
-    ``SelectCovJob(SHARED_COVS) -> DuplicateCovsJob(..., 128)`` re-tiles that
-    same matrix to whatever density count a run needs.
-    """
-
-    OUTPUTS = ("cov",)
-
-    def __init__(self, covs: tk.Path, index: int = 0):
-        self.covs = covs
-        self.index = index
-        super().__init__()
-
-    def compute(self):
-        covs = self.load(self.covs, ndim=3, name="covariances")
-        if not -len(covs) <= self.index < len(covs):
-            raise IndexError(f"index {self.index} out of range for {len(covs)} covariances")
-        return covs[self.index]
 
 
 class DuplicateCovsJob(ArrayJob):
@@ -2291,8 +1784,6 @@ def chunked_clustering(
     batch_shuffle_seed: int = 0x3C5EA3E47D4E0077,
     batch_files: Optional[Sequence[Sequence[tk.Path]]] = None,
     cache_features: bool = True,
-    ema_alpha: float = 0.0,
-    ema_minibatch_size: int = 2000,
     initial_topology: Optional[tk.Path] = None,
     initial_silence: Optional[tk.Path] = None,
     fixed_topology: Optional[tk.Path] = None,
@@ -2401,11 +1892,6 @@ def chunked_clustering(
         previous run's final artifacts for a continuation to be equivalent to an
         uninterrupted run - the model alone does not determine the next step
         there, the statistic behind it does.
-    :param ema_alpha: **the older, single-task batched EMA** - routes every
-        epoch to :class:`BatchedEMAEpochJob`, which streams the corpus in
-        mini-batches inside one job instead of splitting it across jobs. Kept
-        for the configs built on it. Mutually exclusive with ``ema`` /
-        ``batches_per_epoch``, which are the chunked route to the same idea.
     :param initial_topology: the loop probabilities to start from, for a run
         whose flavor trains them (``BackoffFBSearch(train_topology=...)``):
         a previous run's ``out_topologies[N]``, to continue it. None starts
@@ -2437,11 +1923,6 @@ def chunked_clustering(
         batches_per_epoch = len(batch_files)
     elif features_hdf is None:
         raise TypeError("chunked_clustering needs features_hdf (or batch_files)")
-    if ema_alpha > 0.0 and (ema is not None or batches_per_epoch > 1):
-        raise TypeError(
-            "ema_alpha drives the single-task BatchedEMAEpochJob and ema/"
-            "batches_per_epoch drive the chunked one; pick a route, not both"
-        )
     if batches_per_epoch > 1 and segments is None and batch_files is None:
         raise TypeError(
             "batches_per_epoch > 1 needs a segments file to split into batches - "
@@ -2511,7 +1992,7 @@ def chunked_clustering(
     # only combine as a deliberate trade of speed for noise; refused until a run
     # needs that (docs/free_segmentation/findings_and_directions.md §7).
     if accumulator_spec.kwargs.get("over_relaxation", 1.0) != 1.0 and (
-        ema_alpha > 0.0 or (ema is not None and ema.alpha > 0.0)
+        ema is not None and ema.alpha > 0.0
     ):
         raise NotImplementedError(
             "over_relaxation with EMA damping (alpha > 0): the damping undoes most of "
@@ -2522,22 +2003,17 @@ def chunked_clustering(
     # model, so unlike model_spec this never moves on to a later epoch's
     # artifacts.
     transitions_spec = flavor.transitions
-    if transitions_spec is not None and ema_alpha > 0.0:
-        raise NotImplementedError(
-            "BatchedEMAEpochJob (ema_alpha) takes no transition model; use the "
-            "chunked route (ema/batches_per_epoch) or none")
     # Like the transition model, the same spec for every epoch; what moves on
     # from epoch to epoch is the table, through each job's out_topology.
     topology_spec = flavor.topology_accumulator
     # Batched (online) runs train it too: every step re-estimates the loops from
     # its own batch's counts and hands the table to the next step, as it does the
-    # model. Only damping is refused - it would act on the emissions alone - and
-    # BatchedEMAEpochJob (ema_alpha) has no topology at all.
-    if topology_spec is not None and (ema_alpha > 0.0 or (ema is not None and ema.alpha > 0.0)):
+    # model. Only damping is refused - it would act on the emissions alone.
+    if topology_spec is not None and (ema is not None and ema.alpha > 0.0):
         raise NotImplementedError(
-            "a topology-training run takes undamped steps only: ema_alpha and an "
-            "EMAConfig with alpha > 0 are not implemented for it (batches_per_epoch > 1 "
-            "with no ema or EMAConfig(alpha=0.0) is)")
+            "a topology-training run takes undamped steps only: an EMAConfig with "
+            "alpha > 0 is not implemented for it (batches_per_epoch > 1 with no ema or "
+            "EMAConfig(alpha=0.0) is)")
     if initial_topology is not None and topology_spec is None:
         raise TypeError(
             "initial_topology continues a run that trains its loop probabilities; "
@@ -2547,8 +2023,6 @@ def chunked_clustering(
         raise TypeError(
             "fixed_topology is for a run that does not train its loop probabilities; "
             "a topology-training run starts from initial_topology")
-    if fixed_topology is not None and ema_alpha > 0.0:
-        raise NotImplementedError("BatchedEMAEpochJob takes no topology")
     topology = initial_topology if fixed_topology is None else fixed_topology
     out_topologies: Dict[int, tk.Path] = {}
     if initial_topology is not None:
@@ -2556,10 +2030,10 @@ def chunked_clustering(
     # Optional silence (backoff_fb's SPEC.md 17.4), the same way: one spec for
     # every step, the trained model handed on through each job's out_silence.
     silence_spec = getattr(flavor, "silence_accumulator", None)
-    if silence_spec is not None and (ema_alpha > 0.0 or (ema is not None and ema.alpha > 0.0)):
+    if silence_spec is not None and (ema is not None and ema.alpha > 0.0):
         raise NotImplementedError(
-            "a silence-training run takes undamped steps only: ema_alpha and an "
-            "EMAConfig with alpha > 0 are not implemented for it")
+            "a silence-training run takes undamped steps only: an EMAConfig with "
+            "alpha > 0 is not implemented for it")
     if initial_silence is not None and silence_spec is None:
         raise TypeError(
             "initial_silence continues a run that trains its optional silence; this "
@@ -2609,48 +2083,32 @@ def chunked_clustering(
 
     for epoch in range(1, num_epochs + 1):
         for batch in range(batches_per_epoch):
-            if ema_alpha > 0.0:
-                job = BatchedEMAEpochJob(
-                    features=features_spec,
-                    model=model_spec,
-                    recognizer=recognizer_spec,
-                    accumulator=accumulator_spec,
-                    num_clusters=num_clusters,
-                    ema_alpha=ema_alpha,
-                    ema_minibatch_size=ema_minibatch_size,
-                    lexicon=lexicon,
-                    rasr_path=rasr_path,
-                    statistics=statistics_spec,
-                    rqmt=job_rqmt,
-                    parent_threads=parent_threads,
-                )
-            else:
-                job = GuidedClusteringEpochJob(
-                    features=batch_features[batch],
-                    model=model_spec,
-                    recognizer=recognizer_spec,
-                    accumulator=accumulator_spec,
-                    num_clusters=num_clusters,
-                    lexicon=lexicon,
-                    rasr_path=rasr_path,
-                    num_chunks=num_chunks,
-                    statistics=statistics_spec,
-                    ema=ema,
-                    prior_state=prior_state,
-                    rqmt=job_rqmt,
-                    parent_threads=parent_threads,
-                    transitions=transitions_spec,
-                    topology_accumulator=topology_spec,
-                    topology=topology,
-                    **({} if silence_spec is None
-                       else {"silence_accumulator": silence_spec, "silence": silence}),
-                )
-                if topology_spec is not None:
-                    topology = job.out_topology
-                    out_topologies[epoch] = job.out_topology
-                if silence_spec is not None:
-                    silence = job.out_silence
-                    out_silences[epoch] = job.out_silence
+            job = GuidedClusteringEpochJob(
+                features=batch_features[batch],
+                model=model_spec,
+                recognizer=recognizer_spec,
+                accumulator=accumulator_spec,
+                num_clusters=num_clusters,
+                lexicon=lexicon,
+                rasr_path=rasr_path,
+                num_chunks=num_chunks,
+                statistics=statistics_spec,
+                ema=ema,
+                prior_state=prior_state,
+                rqmt=job_rqmt,
+                parent_threads=parent_threads,
+                transitions=transitions_spec,
+                topology_accumulator=topology_spec,
+                topology=topology,
+                **({} if silence_spec is None
+                   else {"silence_accumulator": silence_spec, "silence": silence}),
+            )
+            if topology_spec is not None:
+                topology = job.out_topology
+                out_topologies[epoch] = job.out_topology
+            if silence_spec is not None:
+                silence = job.out_silence
+                out_silences[epoch] = job.out_silence
             # The unbatched alias is left exactly as it was, so an existing run's
             # alias tree does not move under it.
             job.add_alias(
@@ -2699,8 +2157,6 @@ def chunked_clustering(
                 out_models[epoch] = job.out_model
                 for name in artifact_names:
                     out_artifacts[name][epoch] = job.artifact(name)
-                # getattr, not an attribute access: BatchedEMAEpochJob is a
-                # different class on this same loop and has no state to hand on.
                 state = getattr(job, "out_accumulator_state", None)
                 if state is not None:
                     out_accumulator_states[epoch] = state

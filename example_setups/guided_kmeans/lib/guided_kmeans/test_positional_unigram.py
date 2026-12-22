@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import sys
 
+import math
+
 import numpy as np
 
 from .positional_unigram import (
@@ -36,9 +38,7 @@ from .positional_unigram import (
     build_gamma_tokens,
     kernel_width_tau,
     resolution_report,
-    suggest_num_bins,
     backoff,
-    bakis_gamma,
     band_of,
     build_gamma,
     effective_rank,
@@ -52,6 +52,35 @@ from .positional_unigram import (
 )
 
 _FAILURES = []
+
+
+# The closed-form reference the tests compare against (moved here from positional_unigram.py,
+# where nothing else used it).
+def bakis_gamma(num_frames: int, num_states: int) -> np.ndarray:
+    """
+    ``gamma[t, s]`` for a Bakis chain with pinned endpoints, in closed form.
+
+        gamma_t(s) = C(t-1, s-1) * C(T-t, S-s) / C(T-1, S-1)
+
+    Hypergeometric, and **independent of the self-loop probability** - with both
+    endpoints pinned and equal self-loops, every admissible path is equiprobable,
+    so the marginal is pure counting. This is the case §0 says not to build a
+    matrix for; it exists here as ground truth for the tests, which is the only
+    thing that validates the length handling and the position mapping at once.
+
+    Returned 0-based in both axes: ``[T, S]``.
+    """
+    if not 1 <= num_states <= num_frames:
+        raise ValueError(f"need 1 <= S <= T, got S={num_states}, T={num_frames}")
+    total = math.comb(num_frames - 1, num_states - 1)
+    out = np.zeros((num_frames, num_states))
+    for t in range(1, num_frames + 1):
+        for s in range(1, num_states + 1):
+            if s <= t and (num_frames - t) >= (num_states - s):
+                out[t - 1, s - 1] = (
+                    math.comb(t - 1, s - 1) * math.comb(num_frames - t, num_states - s)
+                ) / total
+    return out
 
 
 def _check(name, condition, extra=""):
@@ -605,13 +634,6 @@ def _test_resolution_floor(rng):
         "resolution_report flags a corpus below the floor",
         report["verdict"] in ("flat", "marginal") and report["fraction_good"] == 0.0,
         f"verdict {report['verdict']}, sd_tau median {report['sd_tau_median']:.3f}",
-    )
-    _check(
-        "suggest_num_bins follows 4 sqrt(max L) clipped to [32, 128]",
-        suggest_num_bins([10, 274]) == 66 and suggest_num_bins([4]) == 32
-        and suggest_num_bins([10_000]) == 128,
-        f"{suggest_num_bins([10, 274])}, {suggest_num_bins([4])}, "
-        f"{suggest_num_bins([10_000])}",
     )
 
 

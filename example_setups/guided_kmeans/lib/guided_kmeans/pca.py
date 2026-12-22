@@ -94,10 +94,6 @@ class StreamingPCA(SequenceBuffer):
 
         self._finalized = False
     
-    @property
-    def has_data(self):
-        return self.buffer or self.n_samples > 0
-
     def add_sample(self, x):
         """
         Add one sample vector x of shape (d,).
@@ -358,18 +354,6 @@ class StreamingPCA(SequenceBuffer):
         mean = result["mean"]
         comps = result["components"]  # (k, d)
         return comps @ (x - mean)
-
-    def inverse_transform(self, z, result):
-        """
-        Map a projected vector z back to original space approximation.
-        z: (k,)
-        returns: (d,)
-        """
-        z = np.asarray(z, dtype=self.dtype)
-        mean = result["mean"]
-        comps = result["components"]  # (k, d)
-        return mean + comps.T @ z
-
 
 class PCAUpdater(UpdaterBase_):
     def __init__(self, num_clusters):

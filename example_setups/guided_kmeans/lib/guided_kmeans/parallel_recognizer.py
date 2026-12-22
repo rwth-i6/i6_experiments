@@ -124,12 +124,10 @@ def collapse_traceback(items: list[PlainTracebackItem]) -> list[PlainTracebackIt
 
 
 _worker_search_algo = None
-_worker_lm_scale: float | None = None
-_worker_transition_scale: float | None = None
 
 
 def _init_worker(recognition_config: str):
-    global _worker_search_algo, _worker_lm_scale, _worker_transition_scale
+    global _worker_search_algo
     # Re-assert thread pinning: this runs first in each freshly forked/spawned
     # worker, before librasr's search engine (and any BLAS library it links
     # against) gets a chance to size its thread pool from the environment.
@@ -146,30 +144,14 @@ def _init_worker(recognition_config: str):
     config = Configuration()
     config.set_from_file(recognition_config)
     _worker_search_algo = SearchAlgorithm(config=config)
-    _worker_lm_scale = None
-    _worker_transition_scale = None
     print(f"[TIMING] _init_worker pid={os.getpid()} took {time.perf_counter() - t0:.3f}s", flush=True)
 
 
 def _worker_recognize(
     seq_tag: str,
     scaled_distances: np.ndarray,
-    lm_scale: float | None = None,
-    transition_scale: float | None = None,
     per_task_timeout: float | None = None,
 ):
-    global _worker_search_algo, _worker_lm_scale, _worker_transition_scale
-    lm_changed = lm_scale is not None and lm_scale != _worker_lm_scale
-    ts_changed = transition_scale is not None and transition_scale != _worker_transition_scale
-    if lm_changed or ts_changed:
-        mc = _worker_search_algo.model_combination()
-        if lm_changed:
-            mc.language_model().set_scale(lm_scale)
-            _worker_lm_scale = lm_scale
-        if ts_changed:
-            mc.label_scorer().get_sub_scorer(1).set_scale(transition_scale)
-            _worker_transition_scale = transition_scale
-
     # Watchdog: if RASR's C++ search hangs (e.g. with a high-order LM and a
     # large beam on a long sequence with uniform acoustic scores), it can run
     # indefinitely.  Python signal handling cannot interrupt a blocking C call,
@@ -290,18 +272,10 @@ class ParallelSegmentRecognizer:
         self.executor: ProcessPoolExecutor | None = None
         self.futures: deque[tuple[str, Future]] = deque()
         self._on_result: Callable[[str, list[PlainTracebackItem]], None] | None = None
-        self._pending_lm_scale: float | None = None
-        self._pending_transition_scale: float | None = None
 
         self._t_first_submit: float | None = None
         self._t_last_submit: float | None = None
         self._task_intervals: list[tuple[int, float, float]] = []  # (pid, start, end), for drain()'s stats
-
-    def set_lm_scale(self, scale: float) -> None:
-        self._pending_lm_scale = scale
-
-    def set_transition_scale(self, scale: float) -> None:
-        self._pending_transition_scale = scale
 
     def start(self, on_result: Callable[[str, list[PlainTracebackItem]], None]) -> None:
         assert self.executor is None, "already started"
@@ -402,9 +376,7 @@ class ParallelSegmentRecognizer:
 
         try:
             future = self.executor.submit(
-                _worker_recognize, seq_tag, scaled_distances,
-                self._pending_lm_scale, self._pending_transition_scale,
-                self.per_task_timeout,
+                _worker_recognize, seq_tag, scaled_distances, self.per_task_timeout,
             )
         except Exception as e:
             self._hard_abort(f"submit() for seq_tag={seq_tag!r} failed: {e!r} (worker pool likely already broken)")
@@ -481,13 +453,7 @@ class ParallelSegmentRecognizer:
             )
 
     def restart(self) -> None:
-        """Shut down the current worker pool and start a fresh one.
-
-        The pending lm_scale / transition_scale are preserved so they are
-        applied to the new workers on their first submit() call, starting
-        from a clean RASR config state rather than from a potentially
-        corrupted in-process scale state (e.g. after set_scale(0) → set_scale(X)).
-        """
+        """Shut down the current worker pool and start a fresh one."""
         on_result = self._on_result
         self.shutdown()
         self.start(on_result)

@@ -1,10 +1,8 @@
 from sisyphus import tk, Job, Task
 
-from dataclasses import dataclass, asdict
 import math
 
-from i6_core.rasr import RasrConfig, WriteRasrConfigJob
-from i6_core.am.config import acoustic_model_config
+from i6_core.rasr import RasrConfig
 from i6_core.util import uopen, write_xml
 from i6_core.text import PipelineJob
 from i6_core.lib import lexicon
@@ -273,11 +271,6 @@ class AddEOWPhonemesToVocabListJob(Job):
                 outfile.write(line + "#\n")
 
 
-def get_acoustic_model_config() -> RasrConfig:
-    return acoustic_model_config(
-        states_per_phone=1,
-    )
-
 def create_lexicon(use_eow_phonemes: bool = False, add_unknown_phoneme: bool = True) -> tk.Path:
     phoneme_list = PipelineJob(phonetic_vocabulary_path, ["cut -f1 -d ' '", "grep -vE \"'|<SIL>\""], mini_task=True).out
     if use_eow_phonemes:
@@ -322,13 +315,6 @@ def get_lm_config(lm_path, scale=3.0, image=None) -> RasrConfig:
 
     return config
 
-
-def get_cheating_lm_config() -> RasrConfig:
-    config = RasrConfig()
-    # config.scale = scale
-    config.type = "cheating-segment"
-
-    return config
 
 #: The transition scores the linear search reads (NgramLinearSearch::inferTransitionType;
 #: a phoneme's inner state steps are label-to-label too), as RasrConfig attributes.
@@ -443,23 +429,6 @@ def _emission_only_scorer_config(emission_scale) -> RasrConfig:
     config.scale = emission_scale
     return config
 
-
-def get_lexicon_config() -> RasrConfig:
-    return RasrConfig()
-
-@dataclass
-class RecogConfig:
-    lm_scale: float = 3.0
-    emission_scale: float = 1.0
-    transition_scale: float | None = None
-    loop_probability: float = 0.1
-    silence_loop_probability: float = 0.1
-    max_beam_size: int = 100_000
-    lm_path: str | tk.Path | None = None
-    # Alternative duration parameterisation: set loop_log_odds = β to use
-    # transition_scale=1 with loop_probability = sigmoid(β).  Mutually
-    # exclusive with setting transition_scale / loop_probability explicitly.
-    loop_log_odds: float | None = None
 
 def create_recog_rasr_config(
     lm_scale=3.0,
@@ -669,26 +638,6 @@ def create_recog_rasr_config(
             **({} if not apply_sentence_end_score else {"apply_sentence_end_score": True}),
         )
     return recog_config
-
-def create_rasr_config(recog_config: RecogConfig):
-    return create_recog_rasr_config(
-        **asdict(recog_config)
-    )
-
-def create_recog_rasr_file(
-    lm_scale=3.0,
-    emission_scale=1.0,
-    transition_scale=None,
-    loop_probability=0.1,
-):
-    recog_config = create_recog_rasr_config(
-        lm_scale=lm_scale,
-        emission_scale=emission_scale,
-        transition_scale=transition_scale,
-        loop_probability=loop_probability,
-    )
-    write_job = WriteRasrConfigJob(recog_config, post_config=RasrConfig())
-    return write_job.out_config
 
 def py():
     config = create_recog_rasr_config()

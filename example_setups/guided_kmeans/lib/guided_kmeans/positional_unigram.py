@@ -38,10 +38,8 @@ __all__ = [
     "binned_alignment_kernel",
     "build_gamma_tokens",
     "resolution_report",
-    "suggest_num_bins",
     "suggested_sigma_bins",
     "backoff",
-    "bakis_gamma",
     "band_of",
     "build_gamma",
     "effective_rank",
@@ -1066,12 +1064,6 @@ def build_gamma_tokens(
     )
 
 
-def suggest_num_bins(token_counts) -> int:
-    """``B ~ 4 sqrt(max L)``, clipped to ``[32, 128]`` (§9.2)."""
-    longest = int(np.max(np.asarray(token_counts)))
-    return int(np.clip(round(4 * math.sqrt(longest)), 32, 128))
-
-
 def kernel_width_tau(token_counts, frame_counts, sub_states: int = 1) -> np.ndarray:
     """
     The exact mid-segment profile width in relative position, per segment.
@@ -1181,29 +1173,3 @@ def resolution_report(
 
 # --- the closed form, for tests ---------------------------------------------
 
-
-def bakis_gamma(num_frames: int, num_states: int) -> np.ndarray:
-    """
-    ``gamma[t, s]`` for a Bakis chain with pinned endpoints, in closed form.
-
-        gamma_t(s) = C(t-1, s-1) * C(T-t, S-s) / C(T-1, S-1)
-
-    Hypergeometric, and **independent of the self-loop probability** - with both
-    endpoints pinned and equal self-loops, every admissible path is equiprobable,
-    so the marginal is pure counting. This is the case §0 says not to build a
-    matrix for; it exists here as ground truth for the tests, which is the only
-    thing that validates the length handling and the position mapping at once.
-
-    Returned 0-based in both axes: ``[T, S]``.
-    """
-    if not 1 <= num_states <= num_frames:
-        raise ValueError(f"need 1 <= S <= T, got S={num_states}, T={num_frames}")
-    total = math.comb(num_frames - 1, num_states - 1)
-    out = np.zeros((num_frames, num_states))
-    for t in range(1, num_frames + 1):
-        for s in range(1, num_states + 1):
-            if s <= t and (num_frames - t) >= (num_states - s):
-                out[t - 1, s - 1] = (
-                    math.comb(t - 1, s - 1) * math.comb(num_frames - t, num_states - s)
-                ) / total
-    return out

@@ -2,7 +2,6 @@ import time
 from time import strftime, gmtime
 import timeit
 from datetime import timedelta
-import json
 from functools import partial
 from typing import Sequence
 
@@ -80,31 +79,6 @@ class PoolingRegistry:
         # if inputs are normalized, y already is
         return y
 
-    @staticmethod
-    def sample_pool_time_np(x: np.ndarray, stride: int, kernel_size: int | None = None, rng: np.random.Generator | None = None) -> np.ndarray:
-        w = window_time_np(x, stride, kernel_size)
-        if rng is None:
-            rng = np.random.default_rng()
-        sample_idxs = rng.integers(0, kernel_size, size=x.shape[0])
-        w_sampled = np.take_along_axis(
-            w,
-            sample_idxs[:, None, None],
-            axis=-1
-        ).squeeze(-1)
-        return w_sampled
-
-    @staticmethod
-    def maxpool_time_np_pad(x: np.ndarray, stride: int, kernel_size: int | None = None, pad_value=-np.inf):
-        k = stride if kernel_size is None else kernel_size
-        T, D = x.shape
-        # pad so we can take an integer number of strides of windows
-        # enough padding so that (T_pad - k) is divisible by stride
-        rem = (T - k) % stride
-        pad = 0 if rem == 0 else (stride - rem)
-        if pad > 0:
-            x = np.pad(x, ((0, pad), (0, 0)), constant_values=pad_value)
-        return PoolingRegistry.maxpool_time_np(x, stride=stride, kernel_size=k)
-    
     @classmethod
     def select(cls, name: str, **pooling_opts):
         if not hasattr(cls, name):
@@ -118,17 +92,6 @@ class PoolingRegistry:
 # Source - https://stackoverflow.com/a
 # Posted by Aravind Voggu, modified by community. See post 'Timeline' for change history
 # Retrieved 2025-12-18, License - CC BY-SA 4.0
-def progress_bar(current, total, bar_length=20):
-    fraction = current / total
-
-    arrow = int(fraction * bar_length - 1) * '-' + '>'
-    padding = int(bar_length - len(arrow)) * ' '
-
-    ending = '\n' if current == total else '\r'
-
-    print(f'Progress: [{arrow}{padding}] {int(fraction*100)}%', end=ending)
-
-
 #: Lemmata dropped when a traceback is turned into a hypothesis string. The
 #: references these hypotheses are scored against come from
 #: ApplyLexiconToCorpusJob and contain no silence, so silence has to go.
@@ -235,30 +198,6 @@ class ProgressLogger:
         time_str = str(strftime("%H:%M:%S", gmtime(elapsed_time)))
         print(f'Progress: [{arrow}{padding}] {int(fraction*100):>3}% | {abs_str} | {time_str}', end=ending)
     
-class TracebackLogger:
-    def __init__(self):
-        self.data = []
-        self.seq_id = 0
-
-    def feed(self, traceback: list):
-        for it in traceback:
-            data_line = {
-                "seq_id": self.seq_id,
-                "lemma": it.lemma,
-                "am": it.am_score,
-                "lm": it.lm_score,
-                "start": it.start_time,
-                "end": it.end_time,
-            }
-
-            self.data.append(data_line)
-            self.seq_id += 1
-        
-    def finalize(self):
-        with open("traceback.log", "w+") as fp:
-            json.dump(self.data, fp)
-
-
 def _test_progress_logger():
     num_steps = 1_000_000
     prog = ProgressLogger(num_steps)

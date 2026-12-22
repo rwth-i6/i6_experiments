@@ -1,6 +1,5 @@
 __all__ = [
     "RunningAverageUpdater",
-    "RelativeFrequencyUpdater"
 ]
 
 import numpy as np
@@ -27,13 +26,6 @@ class RunningAverageUpdater:
         self.value = (self.value * self.counts + value) / new_count
         self.counts = new_count
     
-    def update_sequence(self, seq):
-        self.value = (
-            self.value * self.counts
-            + np.sum(seq)
-        ) / (self.counts + len(seq))
-        self.counts += len(seq)
-
     def merge(self, other: "RunningAverageUpdater") -> "RunningAverageUpdater":
         """
         Combine another updater's state into this one, in place.
@@ -70,64 +62,3 @@ class RunningAverageUpdater:
         self.counts = total_counts
         return self
 
-
-class RelativeFrequencyUpdater:
-    def __init__(self, shape):
-        self.shape = shape
-        self._counts = np.zeros(shape, dtype=float)
-        self.total = 0.0
-
-    @property
-    def value(self):
-        if self.total == 0:
-            return np.zeros_like(self._counts)
-        return self._counts / self.total
-
-    @property
-    def counts(self):
-        return self._counts
-
-    def update(self, update: list[int] | np.ndarray, update_counts=None):
-        """
-        Add raw counts for each entry.
-
-        Parameters
-        ----------
-        update : np.ndarray
-            Count increments, same shape as self._counts.
-        update_counts : ignored
-            Present only to keep the same interface as your original class.
-        """
-        self.update_sequence(update)
-        # update = np.asarray(update, dtype=float)
-        # assert update.shape == self._counts.shape
-
-        # self._counts += update
-        # self.total += np.sum(update)
-
-    def update_single(self, value: int):
-        """
-        Add one occurrence of a single index.
-        """
-        self._counts[value] += 1.0
-        self.total += 1.0
-
-    def update_sequence(self, seq):
-        """
-        Add a sequence of observed indices.
-        """
-        seq = np.asarray(seq)
-        binc = np.bincount(seq, minlength=self._counts.shape[0])
-        self._counts += binc
-        self.total += len(seq)
-
-    def merge(self, other: "RelativeFrequencyUpdater") -> "RelativeFrequencyUpdater":
-        """
-        Combine another updater's raw counts into this one, in place.
-        Trivially associative since the state is a plain count vector.
-        """
-        assert self._counts.shape == other._counts.shape, \
-            f"shape mismatch: {self._counts.shape} vs {other._counts.shape}"
-        self._counts += other._counts
-        self.total += other.total
-        return self

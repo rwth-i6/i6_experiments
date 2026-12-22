@@ -2320,138 +2320,6 @@ def main() -> int:
         )
 
 
-        # --- ClusterCovarianceJob: covariances over a partition it does not move
-        import json
-
-        from i6_experiments.example_setups.guided_kmeans.setup.chunked_clustering import (
-            ClusterCovarianceJob,
-        )
-
-        cc_centroids = stored[mix_rng.choice(len(stored), 4, replace=False)]
-        cc_cpath = os.path.join(tmp, "cc_centroids.npy")
-        np.save(cc_cpath, cc_centroids)
-        cc_shared = np.cov(stored.T, bias=True)
-        cc_vpath = os.path.join(tmp, "cc_covs.npy")
-        np.save(cc_vpath, np.repeat(cc_shared[np.newaxis], 4, axis=0))
-
-        def _cluster_covs(**kwargs):
-            job = ClusterCovarianceJob(tk.Path(hdf_path), tk.Path(cc_cpath), **kwargs)
-            out = tempfile.mkdtemp(dir=tmp)
-            job.out_covs = tk.Path(os.path.join(out, "covs.npy"))
-            job.out_counts = tk.Path(os.path.join(out, "counts.npy"))
-            job.out_diagnostics = tk.Path(os.path.join(out, "diagnostics.json"))
-            job.run()
-            with open(job.out_diagnostics.get_path()) as fp:
-                return (
-                    np.load(job.out_covs.get_path()),
-                    np.load(job.out_counts.get_path()),
-                    json.load(fp),
-                )
-
-        # The partition is an input, so it has to be exactly the one an unguided
-        # epoch with the same centroids and covariance would have produced.
-        cc_labels = (
-            GaussianModel(cc_centroids, np.repeat(cc_shared[np.newaxis], 4, axis=0), device="cpu")
-            .scores(stored)
-            .argmin(axis=1)
-        )
-        full_covs, full_counts, full_diag = _cluster_covs(
-            assignment_covs=tk.Path(cc_vpath), structure="full", min_frames=1
-        )
-        _check(
-            "the partition is reproduced, not recomputed differently",
-            np.array_equal(full_counts, np.bincount(cc_labels, minlength=4)),
-        )
-        _check(
-            "structure='full' matches numpy's covariance over each cluster's frames",
-            all(
-                np.allclose(full_covs[k], np.cov(stored[cc_labels == k].T, bias=True), atol=1e-8)
-                for k in range(4)
-                if full_counts[k] > cov_dim
-            ),
-        )
-
-        diag_covs, _, diag_diag = _cluster_covs(
-            assignment_covs=tk.Path(cc_vpath), structure="diagonal", min_frames=1
-        )
-        cc_chol = np.linalg.cholesky(cc_shared)
-        _check(
-            "structure='diagonal' is exactly diagonal in the whitened space",
-            all(
-                np.abs(
-                    (lambda b: b - np.diag(np.diag(b)))(
-                        np.linalg.solve(cc_chol, np.linalg.solve(cc_chol, diag_covs[k]).T).T
-                    )
-                ).max()
-                < 1e-8 * max(1.0, np.abs(diag_covs[k]).max())
-                for k in range(4)
-            ),
-        )
-        # The whole reason for the structure: D free parameters instead of
-        # D(D+1)/2, which is a factor of 256 at D=512.
-        _check(
-            "it declares the parameter saving it buys",
-            diag_diag["free_parameters_per_cluster"] == cov_dim
-            and full_diag["free_parameters_per_cluster"] == cov_dim * (cov_dim + 1) // 2,
-            f"{full_diag['free_parameters_per_cluster']} -> "
-            f"{diag_diag['free_parameters_per_cluster']}",
-        )
-
-        shared_covs, _, _ = _cluster_covs(
-            assignment_covs=tk.Path(cc_vpath), structure="shared", min_frames=1
-        )
-        _check(
-            "structure='shared' gives every cluster one pooled covariance",
-            np.allclose(shared_covs, shared_covs[0][np.newaxis]),
-        )
-
-        # The knob the full-covariance negative result is swept along: it has to
-        # actually move the conditioning, or the sweep says nothing.
-        _, _, no_ridge = _cluster_covs(
-            assignment_covs=tk.Path(cc_vpath), structure="full", min_frames=1, ridge=0.0
-        )
-        _, _, with_ridge = _cluster_covs(
-            assignment_covs=tk.Path(cc_vpath), structure="full", min_frames=1, ridge=1e-2
-        )
-        _check(
-            "a ridge lifts the smallest eigenvalue and lowers the condition number",
-            with_ridge["condition_number"]["max"] < no_ridge["condition_number"]["max"]
-            and with_ridge["smallest_eigenvalue"]["min"]
-            > no_ridge["smallest_eigenvalue"]["min"],
-            f"condition {no_ridge['condition_number']['max']:.3g} -> "
-            f"{with_ridge['condition_number']['max']:.3g}",
-        )
-
-        starved_covs, _, starved_diag = _cluster_covs(
-            assignment_covs=tk.Path(cc_vpath), structure="full", min_frames=10 ** 9
-        )
-        _check(
-            "a cluster below min_frames takes the pooled covariance, not a rank-poor one",
-            starved_diag["num_starved"] == 4
-            and np.allclose(starved_covs, starved_covs[0][np.newaxis]),
-        )
-
-        cc_varying = os.path.join(tmp, "cc_varying.npy")
-        np.save(cc_varying, np.stack([cc_shared * (1.0 + 0.1 * i) for i in range(4)]))
-        _check(
-            "structure='diagonal' refuses a per-cluster transform",
-            _raises(
-                lambda: _cluster_covs(
-                    assignment_covs=tk.Path(cc_varying), structure="diagonal", min_frames=1
-                ),
-                ValueError,
-            ),
-        )
-        _check(
-            "an unknown structure is refused at construction",
-            _raises(
-                lambda: ClusterCovarianceJob(
-                    tk.Path(hdf_path), tk.Path(cc_cpath), structure="tied"
-                ),
-                ValueError,
-            ),
-        )
-
         # Collinear dimensions make a singular covariance; it has to fail here
         # rather than inside np.linalg.inv two jobs later.
         flat_path = os.path.join(tmp, "flat.hdf")
@@ -3216,15 +3084,11 @@ def main() -> int:
         num_clusters=40, update_densities=False, mixture_floor=1e-2, over_relaxation=2.0,
     )
     _check(
-        "over-relaxation with EMA damping is refused, in either mode and the old route",
+        "over-relaxation with EMA damping is refused, in either mode",
         all(
             _raises(lambda e=e: _batched(flavor=_relaxed_flavor, ema=e), NotImplementedError)
             for e in (EMAConfig(alpha=0.5, mode="statistics"),
                       EMAConfig(alpha=0.5, mode="parameters"))
-        )
-        and _raises(
-            lambda: _batched(flavor=_relaxed_flavor, batches_per_epoch=1, ema_alpha=0.5),
-            NotImplementedError,
         ),
     )
     _check(
@@ -3355,10 +3219,6 @@ def main() -> int:
         _raises(lambda: chunked_clustering(
             num_epochs=1, batches_per_epoch=2,
             initial_centroids=tk.Path("/init/c.npy"), **common), TypeError),
-    )
-    _check(
-        "the two batched-EMA routes cannot be combined",
-        _raises(lambda: _batched(ema_alpha=0.8), TypeError),
     )
 
     # The same continuation property as an unbatched run, which for statistics
@@ -3966,9 +3826,6 @@ def main() -> int:
                and "/labels.pkl" in {p.get_path() for p in j._sis_inputs}
                for j in oracle_run.jobs)
            and all(j.transitions is None for j in plain_run.jobs))
-    _check("chunked_clustering: the single-task EMA route refuses a transition model",
-           _raises(lambda: chunked_clustering(num_epochs=1, flavor=oracle_flavor, ema_alpha=0.5,
-                                              **tr_common), NotImplementedError))
 
     print("stationary topology")
     _stationary_topology_checks(fb_root, fb_common, flavor_common, tr_common, plain_flavor,
@@ -4692,14 +4549,10 @@ def _stationary_topology_checks(fb_root, fb_common, flavor_common, tr_common, pl
            [j._sis_id() for j in head.jobs + tail.jobs] == [j._sis_id() for j in run3.jobs]
            and tail.out_topologies[0] == head.out_topologies[2])
     segments = tk.Path("/segments.txt")
-    _check("chunked_clustering: a topology-training run refuses damping (ema alpha > 0, "
-           "ema_alpha)",
+    _check("chunked_clustering: a topology-training run refuses damping (ema alpha > 0)",
            _raises(lambda: chunked_clustering(num_epochs=1, flavor=trained_flavor,
                                               ema=EMAConfig(0.5), batches_per_epoch=2,
-                                              segments=segments, **tr_common), NotImplementedError)
-           and _raises(lambda: chunked_clustering(num_epochs=1, flavor=trained_flavor,
-                                                  ema_alpha=0.5, **tr_common),
-                       NotImplementedError))
+                                              segments=segments, **tr_common), NotImplementedError))
     _check("epoch job: a topology accumulator under a damping EMA is refused",
            _raises(lambda: GuidedClusteringEpochJob(
                features=Spec(_PickledFeatures, {"path": "/f.pkl"}),
@@ -5571,7 +5424,7 @@ def _silence_training_checks(fb_root, fb_common, flavor_common, tr_common):
     from backoff_fb_ref import random_lm
 
     from i6_experiments.example_setups.guided_kmeans.setup.chunked_clustering import (
-        GuidedClusteringEpochJob, chunked_clustering,
+        EMAConfig, GuidedClusteringEpochJob, chunked_clustering,
     )
     from ..backoff_fb_graph import ensure_importable
     from ..duration import LinearDuration, OptionalSilence, SavedDuration, load_duration_model
@@ -5850,7 +5703,9 @@ def _silence_training_checks(fb_root, fb_common, flavor_common, tr_common):
            and _raises(lambda: chunked_clustering(num_epochs=1, flavor=held,
                                                   initial_silence=run.out_silences[3],
                                                   **tr_common), TypeError)
-           and _raises(lambda: chunked_clustering(num_epochs=1, flavor=trained, ema_alpha=0.5,
+           and _raises(lambda: chunked_clustering(num_epochs=1, flavor=trained,
+                                                  ema=EMAConfig(0.5), batches_per_epoch=2,
+                                                  segments=tk.Path("/segments.txt"),
                                                   **tr_common), NotImplementedError))
 
 

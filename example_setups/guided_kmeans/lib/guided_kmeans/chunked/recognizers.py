@@ -16,14 +16,12 @@ __all__ = [
     "ArgmaxRecognizer",
     "PhonemeIdxMap",
     "RasrViterbiRecognizer",
-    "SerialRasrRecognizer",
     "RasrFBRecognizer",
     "BackoffFBRecognizer",
     "OracleSegmentFBRecognizer",
 ]
 
 from collections import UserDict
-from dataclasses import dataclass
 from typing import Any, Callable, Iterable, List, Optional
 
 import numpy as np
@@ -32,7 +30,7 @@ from i6_core.lib.lexicon import Lexicon
 
 from ..parallel_recognizer import ParallelFBRecognizer, ParallelSegmentRecognizer, PlainTracebackItem
 from ..util import segments_to_array
-from .interfaces import Posteriors, RecognitionResult
+from .interfaces import RecognitionResult
 
 
 class PhonemeIdxMap(UserDict):
@@ -282,55 +280,6 @@ class RasrFBRecognizer:
 
     def shutdown(self) -> None:
         self._recognizer.shutdown()
-
-
-class SerialRasrRecognizer:
-    """
-    Single-process variant: same search, no worker pool, results delivered
-    synchronously from submit(). Slow by design - for debugging a chunk
-    interactively, where a process pool obscures tracebacks.
-    """
-
-    def __init__(
-        self,
-        recognition_config: str,
-        lexicon_path: str,
-        distance_scale: float = 1.0,
-    ):
-        self.recognition_config = recognition_config
-        self.phoneme_map = PhonemeIdxMap(lexicon_path)
-        self.distance_scale = distance_scale
-        self._search = None
-        self._on_result: Optional[Callable[[RecognitionResult], None]] = None
-
-    @property
-    def num_labels(self) -> int:
-        return len(self.phoneme_map)
-
-    def start(self, on_result: Callable[[RecognitionResult], None]) -> None:
-        from librasr import Configuration, SearchAlgorithm
-
-        config = Configuration()
-        config.set_from_file(self.recognition_config)
-        self._search = SearchAlgorithm(config=config)
-        self._on_result = on_result
-
-    def submit(self, seq_tag: str, scores: np.ndarray) -> None:
-        assert self._search is not None and self._on_result is not None
-        traceback = self._search.recognize_segment(scores * self.distance_scale, seq_tag)
-        self._on_result(
-            RecognitionResult(
-                seq_tag=seq_tag,
-                posteriors=traceback_to_labels(traceback, self.phoneme_map),
-                traceback=traceback,
-            )
-        )
-
-    def drain(self) -> None:
-        pass  # submit() is synchronous
-
-    def shutdown(self) -> None:
-        self._search = None
 
 
 class BackoffFBRecognizer:

@@ -19,7 +19,6 @@ __all__ = [
     "TrainableTransitionModel",
     "TransitionAccumulator",
     "as_hard_labels",
-    "as_responsibilities",
     "as_dense_responsibilities",
 ]
 
@@ -79,26 +78,6 @@ def as_hard_labels(posteriors: Posteriors) -> np.ndarray:
             )
         return idx[:, 0]
     return posteriors
-
-
-def as_responsibilities(posteriors: Posteriors) -> Tuple[np.ndarray, np.ndarray]:
-    """
-    Normalize any form to ``([T, n] idx, [T, n] weights)``. Hard labels become
-    one candidate per frame with weight 1.0; a dense ``[T, K]`` matrix becomes
-    K candidates per frame.
-
-    Prefer :func:`as_dense_responsibilities` for accumulators that contract
-    against all clusters anyway - it avoids materializing an index array the
-    dense form does not need.
-    """
-    if isinstance(posteriors, tuple):
-        return posteriors
-    posteriors = np.asarray(posteriors)
-    if posteriors.ndim == 2:
-        num_frames, num_clusters = posteriors.shape
-        idx = np.broadcast_to(np.arange(num_clusters), (num_frames, num_clusters))
-        return idx, posteriors
-    return posteriors[:, None], np.ones((len(posteriors), 1), dtype=np.float64)
 
 
 def as_dense_responsibilities(posteriors: Posteriors, num_clusters: int) -> np.ndarray:
