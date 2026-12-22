@@ -40,22 +40,14 @@ import soundfile as sf
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import FakePath  # noqa: E402
 
 import i6_experiments.users.dorian_koch.speech_llm.fisher_prep as fisher_prep
 
 JOB_DIR = "work/i6_experiments/users/dorian_koch/speech_llm/fisher_prep/FisherToMoshiTrainData.E6HnLS4wyaba"
 N_SAMPLE = 12
 SAMPLE_SEED = 0
-
-
-class FakeTkPath:
-    """Stand-in for `tk.Path`, which needs a Sisyphus job context to construct."""
-
-    def __init__(self, path):
-        self.path = path
-
-    def get_path(self):
-        return self.path
 
 
 def job_params(job_dir: str) -> dict:
@@ -82,8 +74,8 @@ def make_job(mod, params: dict, wav_dir: str):
         "JobShim", (), {k: v for k, v in mod.FisherToMoshiTrainData.__dict__.items() if not k.startswith("__")}
     )
     job = shim_cls()
-    job.cutset = FakeTkPath(params["cutset"])
-    job.wav_dir = FakeTkPath(wav_dir)  # never the deleted FisherSphToWav output
+    job.cutset = FakePath(params["cutset"])
+    job.wav_dir = FakePath(wav_dir)  # never the deleted FisherSphToWav output
     job.duration_sec = params["duration_sec"]
     job.stride_sec = params["stride_sec"] if params["stride_sec"] is not None else params["duration_sec"]
     job.min_agent_speech_sec = params["min_agent_speech_sec"]
@@ -192,7 +184,7 @@ def run_checks(mod, corpus: dict) -> list[str]:
                 conv = rng.integers(-3000, 3000, size=off + samples.shape[0] + 5 * sr, dtype=np.int16)
                 conv[off : off + samples.shape[0]] = samples
                 sf.write(os.path.join(tmp, f"fe_03_{num}{ch}.wav"), conv, sr, format="WAV", subtype="PCM_16")
-            job.wav_dir = FakeTkPath(tmp)
+            job.wav_dir = FakePath(tmp)
             try:
                 built = job._build_row(w)
             except Exception as e:  # a mutant may raise; that is a failure, not a crash

@@ -98,6 +98,22 @@ def _plain_function(obj):
     return fn
 
 
+class FakePath:
+    """A ``tk.Path`` / ``tk.Variable`` stand-in for a plain path, to call a Job's ``run()`` without Sisyphus:
+    ``get_path()``, ``get()``, ``str()`` and ``os.fspath()`` all give the path as a string."""
+
+    def __init__(self, path):
+        self.path = str(path)
+
+    def get_path(self) -> str:
+        return self.path
+
+    get = __str__ = __fspath__ = get_path
+
+    def __repr__(self) -> str:
+        return f"FakePath({self.path!r})"
+
+
 def expect_fail(fn, text):
     """``fn()`` must raise with ``text`` in the message or its cause (``datasets`` wraps generator errors)."""
     try:

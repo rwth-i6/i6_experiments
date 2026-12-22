@@ -54,7 +54,7 @@ from types import SimpleNamespace
 import numpy as np
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _launcher_readers import function_named
-from _guardlib import raises
+from _guardlib import FakePath, raises
 
 SETUP = os.path.abspath(__file__).rsplit("/recipe/", 1)[0]  # the setup or worktree view running this file
 os.chdir(SETUP)
@@ -333,34 +333,25 @@ def job_part():
     # ---- 6 ----
     lora = ft.PERSONAPLEX_LIB_LORA_ADAPTER
 
-    class _P:
-        def __init__(self, p):
-            self.p = p
-
-        def get(self):
-            return self.p
-
-        def get_path(self):
-            return self.p
-
     def render(hp):
         job = SimpleNamespace(
-            train_data=_P("/corpus"), eval_data=None, out_rundir=_P("/tmp/run"), out_config=_P("/tmp/c.yaml"), seed=0,
+            train_data=FakePath("/corpus"), eval_data=None, out_rundir=FakePath("/tmp/run"),
+                out_config=FakePath("/tmp/c.yaml"), seed=0,
             duration_sec=60, audio_jitter_sec=0.0, lora_rank=128, hparams=hp, adapter=lora,
         )  # fmt: skip
         return lora.render_config(job, lora.batch_size, 1000)
 
     hp = {"emit_epad": True, "onset_floor": True, "per_gpu_batch": 8, "grad_accum": 1, "loss_norm": "weight"}
-    plain, withw = render(hp), render({**hp, "train_row_weights": _P("/x/weights.npy")})
+    plain, withw = render(hp), render({**hp, "train_row_weights": FakePath("/x/weights.npy")})
     ck(
         "train_row_weights" not in plain
         and 'train_row_weights: "/x/weights.npy"' in withw.splitlines()
         and [ln for ln in withw.splitlines() if not ln.startswith("train_row_weights")] == plain.splitlines(),
         "[6] train_row_weights rendered only when set; the config is otherwise unchanged",
     )
-    ck(bool(raises(lambda: render({**hp, "train_row_weights": _P("/w"), "turn_tail_weight": 0.3}))),
+    ck(bool(raises(lambda: render({**hp, "train_row_weights": FakePath("/w"), "turn_tail_weight": 0.3}))),
        "[6] refused together with turn_tail_weight")  # fmt: skip
-    ck(bool(raises(lambda: render({**hp, "train_row_weights": _P("/w"), "floor_weight": 0.5}))),
+    ck(bool(raises(lambda: render({**hp, "train_row_weights": FakePath("/w"), "floor_weight": 0.5}))),
        "[6] refused together with floor_weight")  # fmt: skip
 
     # ---- 7 ----

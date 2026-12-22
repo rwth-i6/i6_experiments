@@ -30,7 +30,7 @@ SETUP = os.getcwd()
 sys.path[:0] = [f"{SETUP}/recipe/speech_llm/full_duplex", f"{SETUP}/recipe", f"{SETUP}/recipe/sisyphus"]
 os.environ.setdefault("CUDA_HOME", "/usr")
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
-from _guardlib import patched, source_mutant  # noqa: E402
+from _guardlib import FakePath, patched, source_mutant  # noqa: E402
 
 import transcript_util  # noqa: E402
 from moshi_family.rl.data import seamless_encode_main  # noqa: E402
@@ -51,14 +51,6 @@ def check(ok, what):
     print(("  ok   " if ok else "  FAIL ") + what, flush=True)
     if not ok:
         FAILS.append(what)
-
-
-class _Var:
-    def __init__(self, p):
-        self.p = str(p)
-
-    def get(self):
-        return self.p
 
 
 def n_inodes(d) -> int:
@@ -95,7 +87,7 @@ def mini_shards(root: Path) -> list[Path]:
 
 def merge(shards, out: Path, layout: str) -> Path:
     job = object.__new__(SJ.MergeSeamlessAudio)
-    job.__dict__.update(in_dirs=[_Var(s) for s in shards], layout=layout, out_dir=_Var(out))
+    job.__dict__.update(in_dirs=[FakePath(s) for s in shards], layout=layout, out_dir=FakePath(out))
     out.mkdir(parents=True)
     job.merge()
     return out

@@ -32,6 +32,8 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))
 sys.path.insert(
     0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "workers", "tts")
 )  # the TTS job's flat imports
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import FakePath  # noqa: E402
 # the row writer's module imports the TTS packages (not in this venv); stubbed as check_tts_bounded does
 for _name in ("chatterbox_fast", "chatterbox_fast_mtl", "chatterbox", "chatterbox.tts_turbo"):
     _m = types.ModuleType(_name)
@@ -56,20 +58,6 @@ def check(ok, msg):
     print(("PASS " if ok else "FAIL ") + msg)
     if not ok:
         FAILS.append(msg)
-
-
-class _P:
-    def __init__(self, p):
-        self.p = p
-
-    def get(self):
-        return self.p
-
-    def get_path(self):
-        return self.p
-
-    def __fspath__(self):  # tk.Path is os.PathLike: write_finetune_config opens out_config directly
-        return self.p
 
 
 def sft_corpus(root, lengths_s):
@@ -106,12 +94,12 @@ def sft_corpus(root, lengths_s):
 def haru_job(root, train_data, max_s):
     job = type("FakeJob", (), {})()
     job.train_data, job.eval_data = train_data, None
-    job.out_rundir = _P(os.path.join(root, f"run_{max_s}"))
-    job.out_config = _P(os.path.join(root, f"config_{max_s}.yaml"))
+    job.out_rundir = FakePath(os.path.join(root, f"run_{max_s}"))
+    job.out_config = FakePath(os.path.join(root, f"config_{max_s}.yaml"))
     job.duration_sec, job.num_epochs, job.max_steps = 100, None, 300  # SpeechFinetune's default duration_sec
     job.audio_jitter_sec, job.lora_rank, job.seed = 0.0, 128, 0
     job.hparams = {
-        "voice_dir": _P(root),
+        "voice_dir": FakePath(root),
         "lr": 1e-5,
         "warmup_steps": 30,
         "grad_accum": 8,
@@ -131,7 +119,7 @@ def haru_job(root, train_data, max_s):
 def main():
     root = tempfile.mkdtemp(prefix="check_ft_sft_")
     a, b = sft_corpus(root, [150.0, 40.0]), sft_corpus(root, [60.0])
-    train_data = [(_P(a), 0.5), (_P(b), 0.5)]
+    train_data = [(FakePath(a), 0.5), (FakePath(b), 0.5)]
 
     # 1. lengths without decoding = the decoded tracks
     durs = getattr(finetune, "corpus_durations", None)
@@ -165,12 +153,13 @@ def main():
     # 4. a corpus with a duration column; a corpus with neither
     d = os.path.join(root, "dur")
     Dataset.from_dict({"duration": [50.0, 90.0, 170.0]}).save_to_disk(d)
-    steps = finetune.resolve_max_steps(train_data=_P(d), duration_sec=200, num_epochs=2, max_steps=1, batch_size=2)
+    steps = finetune.resolve_max_steps(train_data=FakePath(d), duration_sec=200, num_epochs=2, max_steps=1,
+        batch_size=2)
     check(steps == 4, f"4a. duration column read (2 epochs x ceil(3 windows / 2) = 4 steps, got {steps})")
     x = os.path.join(root, "neither")
     Dataset.from_dict({"text": ["a"]}).save_to_disk(x)
     try:
-        finetune.resolve_max_steps(train_data=_P(x), duration_sec=100, num_epochs=None, max_steps=1, batch_size=1)
+        finetune.resolve_max_steps(train_data=FakePath(x), duration_sec=100, num_epochs=None, max_steps=1, batch_size=1)
         check(False, "4b. a corpus without lengths refused")
     except ValueError as e:
         check("not an SFT dialogue corpus" in str(e), f"4b. a corpus without lengths refused: {str(e)[:90]}")
@@ -181,7 +170,8 @@ def main():
                        "codes_user": [[1], [2], [3]]}).save_to_disk(c)  # fmt: skip
     try:
         got = finetune.corpus_durations(c)
-        steps = finetune.resolve_max_steps(train_data=_P(c), duration_sec=60, num_epochs=1, max_steps=1, batch_size=2)
+        steps = finetune.resolve_max_steps(train_data=FakePath(c), duration_sec=60, num_epochs=1, max_steps=1,
+            batch_size=2)
         check(list(got) == [60.0, 33.5, 60.0] and steps == 2,
               f"5. codes corpus read from duration_sec ({list(got)}; 1 epoch of 3 windows at batch 2 = 2 steps, got "
               f"{steps})")  # fmt: skip

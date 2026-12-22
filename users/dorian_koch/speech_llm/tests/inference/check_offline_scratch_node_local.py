@@ -25,6 +25,8 @@ from pathlib import Path
 
 SETUP = os.getcwd()
 sys.path[:0] = [f"{SETUP}/recipe", f"{SETUP}/recipe/sisyphus"]
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import FakePath  # noqa: E402
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import numpy as np  # noqa: E402
@@ -59,19 +61,6 @@ with open(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "record.js
 """
 
 
-class _Var:
-    """A tk.Variable-like holder (``get``/``get_path``) for a plain path."""
-
-    def __init__(self, p):
-        self.p = str(p)
-
-    def get(self):
-        return self.p
-
-    def get_path(self):
-        return self.p
-
-
 def wavs_under(d: Path) -> list:
     return [p for p in d.rglob("*.wav")]
 
@@ -84,11 +73,11 @@ def make_job(root: Path, mode: str, **kw) -> "SI.SpeechInference":
     vals = {
         "mode": mode,
         "storage": "hf" if mode == "knowledge" else "wav",
-        "out_dir": _Var(job_dir / "output" / "speech_output"),
+        "out_dir": FakePath(job_dir / "output" / "speech_output"),
         "offline_script": str(root / "stub" / "driver.py"),
         "offline_module": None,
         "offline_extra_args": (),
-        "venv_python_path": _Var(sys.executable),
+        "venv_python_path": FakePath(sys.executable),
         "lead_in_s": 2.0,
         "capture_s": 24.0,
         "batch_size": 32,
@@ -137,7 +126,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         x = (rng.standard_normal(2400 + 100 * i) * 0.1).astype(np.float32)
         sf.write(inp / f"{i}.wav", x, 24000)
         ref[i] = sf.read(inp / f"{i}.wav", dtype="float32")[0]
-    job, job_dir = make_job(root, "knowledge", in_dir=_Var(inp))
+    job, job_dir = make_job(root, "knowledge", in_dir=FakePath(inp))
     run_in_work(job, job_dir, job.run)
     rec = [json.loads(line) for line in record.read_text().splitlines()]
     out_dir = rec[-1]["out_dir"]
@@ -173,7 +162,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
             f"{SETUP}/projects/Full-Duplex-Bench/v1_v1.5/dataset/v1.0",
             hash_overwrite="FullDuplexBench-datasets",
         ),
-        asr_venv_python=_Var(asr),
+        asr_venv_python=FakePath(asr),
     )
     record.unlink()
     run_in_work(job, job_dir, job.run)

@@ -32,6 +32,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 RECIPE = os.path.abspath(os.path.join(HERE, *[".."] * 6))
 sys.path[:0] = [RECIPE, os.path.join(RECIPE, "sisyphus")]  # jobs/__init__ imports sisyphus
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import FakePath  # noqa: E402
 
 from i6_experiments.users.dorian_koch.jobs import sqsh_venv as sv  # noqa: E402
 
@@ -209,21 +211,13 @@ from sisyphus.job import Job  # noqa: E402
 from i6_experiments.users.dorian_koch.jobs.venv import CreateVenv  # noqa: E402
 
 
-class _P:
-    def __init__(self, p):
-        self.p = p
-
-    def get_path(self):
-        return self.p
-
-
 tmp2 = tempfile.mkdtemp(prefix="check_sqsh_venv_job_")
 try:
     env2 = os.path.join(tmp2, "output", "venv")
     os.makedirs(env2)
     sv.create_venv(env2, os.path.join(tmp2, "staging"))
     job = object.__new__(CreateVenv)
-    job.out_env_path = _P(env2)
+    job.out_env_path = FakePath(env2)
     real_verify = sv.verify
 
     def failing_verify(tree, root):
@@ -245,7 +239,7 @@ try:
     dangling = os.path.join(tmp2, "output2", "venv")
     os.makedirs(os.path.dirname(dangling))
     os.symlink(os.path.join(tmp2, "gone"), dangling)
-    job.out_env_path = _P(dangling)
+    job.out_env_path = FakePath(dangling)
     real_setup = Job._sis_setup_directory
     Job._sis_setup_directory = lambda self, force=False: None
     try:
@@ -257,7 +251,7 @@ try:
     env3 = os.path.join(tmp2, "output3", "venv")
     os.makedirs(env3)
     sv.create_venv(env3, os.path.join(tmp2, "staging3"))
-    job.out_env_path = _P(env3)
+    job.out_env_path = FakePath(env3)
     real_rename = os.rename
 
     def crash_on_swap(src, dst):

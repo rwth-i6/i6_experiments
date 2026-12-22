@@ -21,6 +21,8 @@ import sys
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))  # `sisyphus` package lives here
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import FakePath  # noqa: E402
 
 import yaml
 
@@ -51,27 +53,14 @@ ADAPTERS = {
 SUPPORTS_MIX = {"moshi_lib", "moshi_lib_full"}  # same renderer, so the same mix support
 
 
-class _FakePath:
-    """Stand-in for a tk.Path: only ``.get()``/``.get_path()`` are used by the renderers."""
-
-    def __init__(self, path):
-        self.path = path
-
-    def get(self):
-        return self.path
-
-    def get_path(self):
-        return self.path
-
-
 class _FakeJob:
     """Duck-typed SpeechFinetune: enough attributes for a renderer, no Sisyphus machinery."""
 
     def __init__(self, train_data, hparams=None, adapter=None):
         self.train_data = train_data
         self.eval_data = None
-        self.out_rundir = _FakePath("/tmp/run_dir")
-        self.out_config = _FakePath("/tmp/config.yaml")
+        self.out_rundir = FakePath("/tmp/run_dir")
+        self.out_config = FakePath("/tmp/config.yaml")
         self.seed = 0
         self.duration_sec = 160
         self.audio_jitter_sec = 2.0
@@ -84,8 +73,8 @@ class _FakeJob:
         self.adapter = adapter
 
 
-SINGLE = _FakePath("/corpus/triviaqa")
-MIX = [(_FakePath("/corpus/fisher_big"), 0.5), (_FakePath("/corpus/triviaqa_mix"), 0.5)]
+SINGLE = FakePath("/corpus/triviaqa")
+MIX = [(FakePath("/corpus/fisher_big"), 0.5), (FakePath("/corpus/triviaqa_mix"), 0.5)]
 
 # --------------------------------------------------------------------------------------------
 # 1. Every adapter renders parseable YAML for a single corpus.
@@ -228,8 +217,8 @@ P2_DIR = "work/i6_experiments/users/dorian_koch/speech_llm/finetune/SpeechFinetu
 if os.path.exists(os.path.join(P2_DIR, "config.yaml")):
     with open(os.path.join(P2_DIR, "config.yaml")) as f_real:
         real = f_real.read()
-    job = _FakeJob(_FakePath(yaml.safe_load(real)["train_data"]), hparams=P2_TRAINED_HPARAMS, adapter=ppx)
-    job.out_rundir = _FakePath(yaml.safe_load(real)["out_dir"])
+    job = _FakeJob(FakePath(yaml.safe_load(real)["train_data"]), hparams=P2_TRAINED_HPARAMS, adapter=ppx)
+    job.out_rundir = FakePath(yaml.safe_load(real)["out_dir"])
     job.duration_sec = 60
     again = ppx.render_config(job, ppx.batch_size, 3000)
     assert again == real, "the current renderer no longer reproduces p2's config.yaml byte for byte"

@@ -561,7 +561,9 @@
       "no_arrow_redirect",
       "unverified_pack",
       "duplicate_arrow_sph",
-      "mixed_raw_before_arrow"
+      "mixed_raw_before_arrow",
+      "raw_listing_by_name",
+      "index_first_wins"
     ]
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_loudness_norm.py": {
@@ -3162,6 +3164,7 @@
         "triton_always_off",
         "lower_drops_bmm",
         "recorder_stats_bad_temp",
+        "recorder_fused_ignores_top_k",
         "context_recompiles",
         "ref_lse_absolute",
         "ref_bwd_subnormal_flush",

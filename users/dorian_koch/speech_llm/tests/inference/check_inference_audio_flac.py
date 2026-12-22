@@ -47,7 +47,7 @@ from sisyphus import global_settings as gs  # noqa: E402
 from sisyphus import tk  # noqa: E402
 
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
-from _guardlib import patched, source_mutant  # noqa: E402
+from _guardlib import FakePath, patched, source_mutant  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm import knowledge_benchmark as KB  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm import speech_inference as SI  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm import voicebench as VB  # noqa: E402
@@ -81,19 +81,6 @@ for inp, out in pairs:
 """
 
 
-class _Var:
-    """A tk.Variable-like holder (``get``/``get_path``) for a plain path."""
-
-    def __init__(self, p):
-        self.p = str(p)
-
-    def get(self):
-        return self.p
-
-    def get_path(self):
-        return self.p
-
-
 def _digest(x) -> str:
     return hashlib.sha1(np.ascontiguousarray(x, dtype=np.float32).tobytes()).hexdigest()[:16]
 
@@ -112,11 +99,11 @@ def _job(root: Path, name: str, mode: str, **kw):
     vals = {
         "mode": mode,
         "storage": "wav",
-        "out_dir": _Var(job_dir / "output" / "speech_output"),
+        "out_dir": FakePath(job_dir / "output" / "speech_output"),
         "offline_script": str(root / "stub" / "driver.py"),
         "offline_module": None,
         "offline_extra_args": (),
-        "venv_python_path": _Var(sys.executable),
+        "venv_python_path": FakePath(sys.executable),
         "lead_in_s": 2.0,
         "capture_s": 24.0,
         "batch_size": 32,
@@ -207,7 +194,7 @@ def check_knowledge(root: Path, fails: list) -> None:
         [sys.executable, root / "stub" / "driver.py", "--in_dir", inp, "--out_dir", old],
         check=True,
     )
-    new = _job(root, "job_knowledge", "knowledge", in_dir=_Var(inp))
+    new = _job(root, "job_knowledge", "knowledge", in_dir=FakePath(inp))
 
     # 1a. the writer: one clip store, every row exact FLAC of the old wav's int16 PCM
     if not CS.is_clip_dataset(new) or list(new.glob("*.wav")):
@@ -247,11 +234,12 @@ def check_knowledge(root: Path, fails: list) -> None:
     mono = {}
     for tag, d in (("old", old), ("new", new)):
         out = root / f"vbmono_{tag}.jsonl"
-        _run_jobfn(VB.VoiceBenchMonologueResponses, root, in_dir=_Var(d), ref_ds=_Var(ref), model_tag="t",
-                   subset="s", out_jsonl=_Var(out))  # fmt: skip
+        _run_jobfn(VB.VoiceBenchMonologueResponses, root, in_dir=FakePath(d), ref_ds=FakePath(ref), model_tag="t",
+                   subset="s", out_jsonl=FakePath(out))  # fmt: skip
         mono[tag] = [json.loads(line)["response"] for line in out.read_text().splitlines()]
         out = root / f"mono_{tag}.jsonl"
-        _run_jobfn(KB.MonologueTranscription, root, in_dir=_Var(d), reference_data=_Var(ref), out_json=_Var(out))
+        _run_jobfn(KB.MonologueTranscription, root, in_dir=FakePath(d), reference_data=FakePath(ref),
+            out_json=FakePath(out))
         mono[tag + "_mt"] = out.read_text()
     if mono["old"] != mono["new"] or mono["new"][:2] != ["reply 0.wav", "reply 1.wav"]:
         fails.append(f"knowledge: VoiceBenchMonologueResponses old {mono['old'][:2]} new {mono['new'][:2]}")
@@ -268,11 +256,12 @@ def check_knowledge(root: Path, fails: list) -> None:
             check=True,
         )  # fmt: skip
         shards[("old", s)] = sh_old
-        shards[("new", s)] = _job(root, f"job_shard{s}", "knowledge", in_dir=_Var(inp), shard=s, num_shards=2)
+        shards[("new", s)] = _job(root, f"job_shard{s}", "knowledge", in_dir=FakePath(inp), shard=s, num_shards=2)
     for combo in (("old", "old"), ("old", "new"), ("new", "new")):
         out = root / f"merged_{'_'.join(combo)}"
-        _run_jobfn(KB.MergeMoshiOutputsViaSymlinks, root, in_dirs=[_Var(shards[(k, s)]) for s, k in enumerate(combo)],
-                   out_merged=_Var(out))  # fmt: skip
+        _run_jobfn(KB.MergeMoshiOutputsViaSymlinks, root, in_dirs=[FakePath(shards[(k, s)]) for s,
+            k in enumerate(combo)],
+                   out_merged=FakePath(out))  # fmt: skip
         try:
             m = CS.open_clips(out)
             ok = sorted(m) == list(range(6)) and all(
@@ -346,7 +335,8 @@ def check_fdb(root: Path, fails: list) -> None:
     asr.write_text("#!/bin/sh\nexit 0\n")
     asr.chmod(0o755)
     fdb_data = tk.Path(FDB_DATA, hash_overwrite="FullDuplexBench-datasets")
-    out = _job(root, "job_fdb", "fdb", fdb_task="candor_pause_handling", fdb_data=fdb_data, asr_venv_python=_Var(asr))
+    out = _job(root, "job_fdb", "fdb", fdb_task="candor_pause_handling", fdb_data=fdb_data,
+        asr_venv_python=FakePath(asr))
 
     # every output.wav row is FLAC, and each unpack path rebuilds the driver's bytes
     ds = load_from_disk(str(out))
@@ -520,9 +510,9 @@ def check_mtr_jobs(root: Path, fails: list) -> None:
         _run_jobfn(
             MTR.MTRDuplexInference,
             _work_dir(root, f"mtr_inf_{dim}"),
-            mtr_data=_Var(MTR_DATA),
+            mtr_data=FakePath(MTR_DATA),
             dimension=dim,
-            inference_venv=_Var(py),
+            inference_venv=FakePath(py),
             mtr_backend="moshi",
             hf_repo="stub",
             scenario=scen,
@@ -535,7 +525,7 @@ def check_mtr_jobs(root: Path, fails: list) -> None:
             rqmt={},
             engine_version=2,
             batch_size=1,
-            out_dir=_Var(new),
+            out_dir=FakePath(new),
         )
         subs["packed"] = new
         loose = [p.name for p in new.rglob("*") if p.suffix in (".wav", ".flac", ".mp3", ".json")]
@@ -562,10 +552,10 @@ def check_mtr_jobs(root: Path, fails: list) -> None:
             _run_jobfn(
                 MTR.MTRDuplexEval,
                 _work_dir(root, f"mtr_eval_{dim}_{layout}"),
-                submission_dir=_Var(sub),
-                mtr_data=_Var(MTR_DATA),
-                mtr_code=_Var(MTR_CODE),
-                eval_venv=_Var(ev),
+                submission_dir=FakePath(sub),
+                mtr_data=FakePath(MTR_DATA),
+                mtr_code=FakePath(MTR_CODE),
+                eval_venv=FakePath(ev),
                 dimension=dim,
                 scenario=scen,
                 whisper_model="medium.en",
@@ -573,7 +563,7 @@ def check_mtr_jobs(root: Path, fails: list) -> None:
                 code_version=1,
                 redetect_pause=dim == "conv_features",
                 _asr_only=dim != "conv_features",
-                out_file=_Var(out),
+                out_file=FakePath(out),
             )
             outs[layout] = json.loads(out.read_text())
         rows = outs["packed"]["per_round"] if dim == "conv_features" else outs["packed"]

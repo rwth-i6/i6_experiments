@@ -38,6 +38,8 @@ import tempfile
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import FakePath  # noqa: E402
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 from i6_experiments.users.dorian_koch.speech_llm import common
@@ -117,16 +119,6 @@ print("[3] SelfPlayCoherenceJudge.run (stub vLLM + client)")
 from datasets import Dataset  # noqa: E402
 
 
-class P:
-    def __init__(self, p):
-        self.p = p
-
-    def get_path(self):
-        return self.p
-
-    get = get_path
-
-
 tmp = tempfile.mkdtemp(prefix="check_json_constraint_")
 rows = [
     {
@@ -167,8 +159,8 @@ sj.vllm_server = stub_server
 
 def run_coherence(**kw):
     SEEN.clear()
-    j = sj.SelfPlayCoherenceJudge(runs={"m": P(dpath)}, **kw)
-    j.out_rows, j.out_summary = P(os.path.join(tmp, "rows.jsonl")), P(os.path.join(tmp, "summary.json"))
+    j = sj.SelfPlayCoherenceJudge(runs={"m": FakePath(dpath)}, **kw)
+    j.out_rows, j.out_summary = FakePath(os.path.join(tmp, "rows.jsonl")), FakePath(os.path.join(tmp, "summary.json"))
     cwd = os.getcwd()
     os.chdir(tmp)
     try:

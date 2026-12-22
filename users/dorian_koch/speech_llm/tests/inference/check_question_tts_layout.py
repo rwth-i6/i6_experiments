@@ -34,7 +34,7 @@ sys.path[:0] = [f"{SETUP}/recipe", f"{SETUP}/recipe/sisyphus"]
 os.environ.setdefault("CUDA_HOME", "/usr")
 os.environ.setdefault("HF_DATASETS_DISABLE_PROGRESS_BARS", "1")
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
-from _guardlib import patched, source_mutant  # noqa: E402
+from _guardlib import FakePath, patched, source_mutant  # noqa: E402
 
 import numpy as np  # noqa: E402
 import soundfile as sf  # noqa: E402
@@ -156,20 +156,12 @@ def read_all(out: Path, root: Path) -> dict:
     job = object.__new__(QKE.BuildKnowledgeProbeSet)
     probe = root / f"probe_{out.name}" / "probe.jsonl"
     probe.parent.mkdir()
-    job.__dict__.update(tts_dir=_Var(out), dataset=_Var(root / "q"), out_jsonl=_Var(probe))
+    job.__dict__.update(tts_dir=FakePath(out), dataset=FakePath(root / "q"), out_jsonl=FakePath(probe))
     job.run()
     rows = [json.loads(ln) for ln in probe.read_text().splitlines()]
     got["probe_rows"] = [{k: v for k, v in r.items() if k != "wav"} for r in rows]
     got["probe_audio"] = {r["i"]: sf.read(r["wav"], dtype="float32")[0] for r in rows}
     return got
-
-
-class _Var:
-    def __init__(self, p):
-        self.p = str(p)
-
-    def get(self):
-        return self.p
 
 
 def same(a: dict, b: dict) -> bool:

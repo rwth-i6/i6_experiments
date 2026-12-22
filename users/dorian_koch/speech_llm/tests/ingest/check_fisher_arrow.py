@@ -11,6 +11,8 @@ and verifies:
   [4] ``cutset_jobs.create_fisher_manifest`` exact CutSet parity across raw, direct Arrow, and fallback.
   [5] ``fisher_twosided_main`` exact ``calls.json``, ``call_words``, and ``_decode_call`` parity
       (including cross-mode 2-root ``calls.json`` read from a single Arrow root).
+  [6] Raw-only source order equals pinned verbatim copies of the listings (below): ``FisherSphToWav`` shards by
+      the global absolute-path sort (duplicate stems kept), ``fisher_twosided_main`` raw index lets the last dir win.
 
 Run from the setup root (setup .venv, CPU, ~10 s):
     CUDA_HOME=/usr .venv/bin/python \\
@@ -21,7 +23,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import inspect
+import glob
 import json
 import os
 import pickle
@@ -32,6 +34,7 @@ import sys
 import tempfile
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -42,6 +45,8 @@ sys.path.insert(0, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"))
 
 os.environ.setdefault("SPEECH_LLM_FISHER_ROOT", "/tmp")  # only for import; tests override _FISHER_ROOT
 
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import FakePath, patched, source_mutant  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm import fisher_prep  # noqa: E402
 from moshi_family.ingest import fisher_arrow, fisher_twosided_main as fts  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.datasets import cutset_jobs  # noqa: E402
@@ -56,14 +61,6 @@ def check(name: str, ok: bool, detail: str = "") -> bool:
     if not ok:
         FAILS.append(f"{name}: {detail}" if detail else name)
     return ok
-
-
-class _FakeTkPath:
-    def __init__(self, path: str | Path):
-        self.path = str(path)
-
-    def get_path(self) -> str:
-        return self.path
 
 
 def _write_fake_sph2pipe(bin_dir: Path) -> Path:
@@ -184,11 +181,11 @@ def _run_sph_to_wav(
         "SphToWavShim", (), {k: v for k, v in fisher_prep.FisherSphToWav.__dict__.items() if not k.startswith("__")}
     )
     job = shim_cls()
-    job.sph_dirs = [_FakeTkPath(d) for d in sph_dirs]
-    job.sph2pipe_path = _FakeTkPath(sph2pipe_dir)
+    job.sph_dirs = [FakePath(d) for d in sph_dirs]
+    job.sph2pipe_path = FakePath(sph2pipe_dir)
     job.shard = shard
     job.num_shards = num_shards
-    job.out_audio = _FakeTkPath(out_dir)
+    job.out_audio = FakePath(out_dir)
     job.rqmt = {"cpu": 4, "mem": 4, "time": 1}
     items, _ = job._list_sources()
     stems = [src if arr is not None else Path(src).stem for src, arr in items]
@@ -530,50 +527,162 @@ def _run_all_checks() -> None:
         except (FileNotFoundError, subprocess.CalledProcessError) as e:
             check("[5b] fisher_twosided_main call_words & _decode_call exact parity across all modes", False, str(e))
 
+    _check_raw_order()
 
-def _apply_mutant(name: str):
-    """Patch one module function in-memory to verify the guard catches that bug."""
+
+# --- [6] pinned verbatim copies of the listings: their order fixes finished jobs' outputs (output reference) ---
+# fisher_prep.FisherSphToWav._list_sources
+def _old_list_sources(self) -> tuple[list[tuple[str, str | None]], dict]:
+    """List ``(path_or_call_id, arrow_dir_or_None)`` items for this shard across LDC dirs and Arrow datasets."""
+    from speech_llm.full_duplex.moshi_family.ingest.fisher_arrow import (
+        FisherArrowStore,
+        infer_ldc_part,
+        resolve_fisher_arrow,
+    )
+
+    stores: dict[str, FisherArrowStore] = {}
+    # stem -> ((part, relpath), src, arrow_path_or_None); raw takes precedence over Arrow on duplicates
+    by_stem: dict[str, tuple[tuple[int, str], str, str | None]] = {}
+    seen_ids: set[str] = set()
+    raw_roots: list[tuple[int, str]] = []
+    arrow_roots: list[tuple[str, int | None]] = []
+    for dir_idx, d in enumerate(self.sph_dirs):
+        root = d.get_path()
+        resolved = resolve_fisher_arrow(root)
+        if resolved is not None:
+            arrow_roots.append(resolved)
+        else:
+            raw_roots.append((dir_idx, root))
+
+    if not arrow_roots:
+        raw_paths: list[str] = []
+        for _, root in raw_roots:
+            for pat in ("**/*.sph", "**/*.SPH"):
+                raw_paths.extend(glob.glob(os.path.join(root, pat), recursive=True))
+        items: list[tuple[str, str | None]] = [(p, None) for p in sorted(set(raw_paths))]
+        if self.num_shards is not None:
+            items = items[self.shard :: self.num_shards]
+        return items, stores
+
+    for dir_idx, root in raw_roots:
+        raw_part = infer_ldc_part(root) or (dir_idx + 1)
+        matches: list[str] = []
+        for pat in ("**/*.sph", "**/*.SPH"):
+            matches.extend(glob.glob(os.path.join(root, pat), recursive=True))
+        for p in sorted(set(matches)):
+            stem = Path(p).stem
+            if stem not in seen_ids:
+                seen_ids.add(stem)
+                rel = Path(p).relative_to(root).as_posix()
+                by_stem[stem] = ((raw_part, rel), p, None)
+
+    for arrow_path, part in arrow_roots:
+        store = stores.setdefault(arrow_path, FisherArrowStore(arrow_path))
+        for entry in store.entries(part=part):
+            if entry.call_id not in seen_ids:
+                seen_ids.add(entry.call_id)
+                by_stem[entry.call_id] = ((entry.part, entry.sph_relpath), entry.call_id, arrow_path)
+
+    ordered = sorted(by_stem.values(), key=lambda x: x[0])
+    items = [(src, arr) for _, src, arr in ordered]
+    if self.num_shards is not None:
+        items = items[self.shard :: self.num_shards]
+    return items, stores
+
+
+# fisher_twosided_main._index_corpus
+def _old_index_corpus(
+    dirs: list[str], ext: str, stores: dict[str, fisher_arrow.FisherArrowStore]
+) -> tuple[dict[str, tuple[int, str]], dict[str, str]]:
+    """Index ``.sph`` or ``.txt`` calls across unpacked LDC dirs and/or Fisher Arrow datasets."""
+    resolved = [fisher_arrow.resolve_fisher_arrow(d) for d in dirs]
+    out: dict[str, tuple[int, str]] = {}
+    arrow_by_call: dict[str, str] = {}
+    same_unfiltered = (
+        len(dirs) >= 2 and resolved[0] is not None and all(r == resolved[0] and r[1] is None for r in resolved)
+    )
+    if same_unfiltered:
+        arrow_path = resolved[0][0]
+        store = stores.setdefault(arrow_path, fisher_arrow.FisherArrowStore(arrow_path))
+        for e in store.entries():
+            rel = e.sph_relpath if ext == ".sph" else e.trans_relpath
+            if not rel.endswith(ext):
+                continue
+            root_idx = min(max(e.part - 1, 0), len(dirs) - 1)
+            out[e.call_id] = (root_idx, rel)
+            arrow_by_call[e.call_id] = arrow_path
+        return out, arrow_by_call
+
+    # index raw dirs first so a mixed [raw_part1, full_arrow] call never clobbers raw entries
+    for i, (d, res) in enumerate(zip(dirs, resolved)):
+        if res is None:
+            for p in glob.glob(os.path.join(d, "**", "*" + ext), recursive=True):
+                out[os.path.basename(p)[: -len(ext)]] = (i, os.path.relpath(p, d))
+    for i, res in enumerate(resolved):
+        if res is not None:
+            arrow_path, part = res
+            store = stores.setdefault(arrow_path, fisher_arrow.FisherArrowStore(arrow_path))
+            for e in store.entries(part=part):
+                rel = e.sph_relpath if ext == ".sph" else e.trans_relpath
+                if e.call_id not in out and rel.endswith(ext):
+                    out[e.call_id] = (i, rel)
+                    arrow_by_call[e.call_id] = arrow_path
+    return out, arrow_by_call
+
+
+def _check_raw_order() -> None:
+    """[6] Two raw dirs given out of path order (``/z``, ``/a``) plus a stem in both: today's listings must equal the
+    old ones (shard membership of a finished ``FisherSphToWav`` must never move under an unchanged hash)."""
+    with tempfile.TemporaryDirectory() as td:
+        z, a = Path(td) / "z" / "raw", Path(td) / "a" / "raw"
+        for p in (z / "fe_03_00001.sph", a / "fe_03_00002.sph", z / "d1" / "fe_03_00003.sph", a / "fe_03_00003.sph"):
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(b"")
+        dirs = [str(z), str(a)]
+        same, first = True, None
+        for shard, n in ((None, None), (0, 2), (1, 2)):
+            job = SimpleNamespace(sph_dirs=[FakePath(d) for d in dirs], shard=shard, num_shards=n)
+            got = fisher_prep.FisherSphToWav._list_sources(job)[0]
+            same &= got == _old_list_sources(job)[0] and len(got) == (4 if n is None else 2)
+            first = got[0][0] if shard == 0 else first
+        check(
+            "[6a] FisherSphToWav raw-only listing = old global path sort (shards; a stem in both dirs listed twice)",
+            same and first == str(a / "fe_03_00002.sph"),
+            f"shard 0 of 2 starts with {first}",
+        )
+        got = fts._index_corpus(dirs, ".sph", {})[0]
+        check(
+            "[6b] fisher_twosided_main raw index = old one (a stem in both dirs: the last dir wins)",
+            got == _old_index_corpus(dirs, ".sph", {})[0] and got["fe_03_00003"][0] == 1,
+            str(got.get("fe_03_00003")),
+        )
+
+
+def _mutant(name: str | None):
+    """The context in which mutant ``name`` (one bug the guard must catch) is live; None: no mutant."""
+    if name is None:
+        return contextlib.nullcontext()
     if name == "skip_fallback":
-        orig = fisher_arrow.resolve_fisher_arrow
-
-        def broken(path):
-            p = Path(path)
-            return (str(p), None) if fisher_arrow.is_fisher_arrow(p) else None
-
-        fisher_arrow.resolve_fisher_arrow = broken
-        return lambda: setattr(fisher_arrow, "resolve_fisher_arrow", orig)
-
+        return patched(
+            fisher_arrow,
+            "resolve_fisher_arrow",
+            lambda path: (str(path), None) if fisher_arrow.is_fisher_arrow(path) else None,
+        )
+    store_cls = fisher_arrow.FisherArrowStore
     if name == "ignore_part_filter":
-        orig = fisher_arrow.FisherArrowStore.entries
-
-        def broken(self, part=None):
-            return orig(self, part=None)
-
-        fisher_arrow.FisherArrowStore.entries = broken
-        return lambda: setattr(fisher_arrow.FisherArrowStore, "entries", orig)
-
+        entries = store_cls.entries
+        return patched(store_cls, "entries", lambda self, part=None: entries(self, part=None))
     if name == "corrupt_sph_read":
-        orig = fisher_arrow.FisherArrowStore.sph_bytes
+        sph_bytes = store_cls.sph_bytes
 
-        def broken(self, call_id):
-            raw = orig(self, call_id)
+        def flipped(self, call_id):
+            raw = sph_bytes(self, call_id)
             return raw[:-1] + bytes([raw[-1] ^ 0x01])
 
-        fisher_arrow.FisherArrowStore.sph_bytes = broken
-        return lambda: setattr(fisher_arrow.FisherArrowStore, "sph_bytes", orig)
-
+        return patched(store_cls, "sph_bytes", flipped)
     if name == "drop_hash_pin":
-        orig = training_corpora.fisher_path
-        src = inspect.getsource(orig)
-        old = ', hash_overwrite=f"{_FISHER_HASH_ROOT}/{rel}"'
-        assert src.count(old) == 1, "mutant anchor drop_hash_pin missing"
-        ns = dict(training_corpora.__dict__)
-        exec(src.replace(old, ""), ns)
-        training_corpora.fisher_path = ns["fisher_path"]
-        return lambda: setattr(training_corpora, "fisher_path", orig)
-
+        return source_mutant(training_corpora, "fisher_path", ', hash_overwrite=f"{_FISHER_HASH_ROOT}/{rel}"', "")
     if name == "no_arrow_redirect":
-        orig = training_corpora.fisher_path
         from sisyphus import tk
 
         def broken(rel: str):
@@ -582,36 +691,24 @@ def _apply_mutant(name: str):
                 hash_overwrite=f"{training_corpora._FISHER_HASH_ROOT}/{rel}",
             )
 
-        training_corpora.fisher_path = broken
-        return lambda: setattr(training_corpora, "fisher_path", orig)
-
+        return patched(training_corpora, "fisher_path", broken)
     if name == "unverified_pack":
-        orig = fisher_arrow.verify_fisher_arrow
-        fisher_arrow.verify_fisher_arrow = lambda *_a, **_kw: None
-        return lambda: setattr(fisher_arrow, "verify_fisher_arrow", orig)
-
+        return patched(fisher_arrow, "verify_fisher_arrow", lambda *_a, **_kw: None)
+    ordered = "ordered = sorted(by_stem.values(), key=lambda x: x[0])"
     if name == "duplicate_arrow_sph":
-        orig = fisher_prep.FisherSphToWav._list_sources
-        src = textwrap.dedent(inspect.getsource(orig))
-        old = "ordered = sorted(by_stem.values(), key=lambda x: x[0])"
         new = "ordered = list(by_stem.values()) + list(by_stem.values())[:1]"
-        assert src.count(old) == 1, "mutant anchor duplicate_arrow_sph missing"
-        ns = dict(fisher_prep.__dict__)
-        exec(src.replace(old, new), ns)
-        fisher_prep.FisherSphToWav._list_sources = ns["_list_sources"]
-        return lambda: setattr(fisher_prep.FisherSphToWav, "_list_sources", orig)
-
+        return source_mutant(fisher_prep.FisherSphToWav, "_list_sources", ordered, new)
     if name == "mixed_raw_before_arrow":
-        orig = fisher_prep.FisherSphToWav._list_sources
-        src = textwrap.dedent(inspect.getsource(orig))
-        old = "ordered = sorted(by_stem.values(), key=lambda x: x[0])"
         new = "ordered = sorted(by_stem.values(), key=lambda x: (x[2] is not None, x[0]))"
-        assert src.count(old) == 1, "mutant anchor mixed_raw_before_arrow missing"
-        ns = dict(fisher_prep.__dict__)
-        exec(src.replace(old, new), ns)
-        fisher_prep.FisherSphToWav._list_sources = ns["_list_sources"]
-        return lambda: setattr(fisher_prep.FisherSphToWav, "_list_sources", orig)
-
+        return source_mutant(fisher_prep.FisherSphToWav, "_list_sources", ordered, new)
+    if name == "raw_listing_by_name":
+        old = "[(p, None) for p in sorted(set(raw_paths))]"
+        new = "[(p, None) for p in sorted(set(raw_paths), key=os.path.basename)]"
+        return source_mutant(fisher_prep.FisherSphToWav, "_list_sources", old, new)
+    if name == "index_first_wins":
+        old = "out[os.path.basename(p)[: -len(ext)]] = (i, os.path.relpath(p, d))"
+        new = "out.setdefault(os.path.basename(p)[: -len(ext)], (i, os.path.relpath(p, d)))"
+        return source_mutant(fts, "_index_corpus", old, new)
     raise ValueError(f"unknown mutant: {name}")
 
 
@@ -624,6 +721,8 @@ MUTANTS = (
     "unverified_pack",
     "duplicate_arrow_sph",
     "mixed_raw_before_arrow",
+    "raw_listing_by_name",
+    "index_first_wins",
 )
 
 
@@ -632,15 +731,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mutant", choices=MUTANTS, default=None)
     args = ap.parse_args(argv)
 
-    restore = _apply_mutant(args.mutant) if args.mutant else None
-    try:
+    with _mutant(args.mutant):
         try:
             _run_all_checks()
         except AssertionError as e:
             FAILS.append(f"AssertionError: {e}")
-    finally:
-        if restore is not None:
-            restore()
 
     if FAILS:
         print("FAILED: " + "; ".join(FAILS), file=sys.stderr)

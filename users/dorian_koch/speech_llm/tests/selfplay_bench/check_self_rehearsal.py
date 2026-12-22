@@ -26,6 +26,8 @@ from pathlib import Path
 SETUP = Path(__file__).resolve().parents[6]  # .../recipe/i6_experiments/users/<u>/speech_llm/tests/<topic>
 sys.path.insert(0, str(SETUP))
 sys.path.insert(0, str(SETUP / "sisyphus"))  # `sisyphus` package lives here
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import FakePath  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm.self_rehearsal import (  # noqa: E402
     MoshiRolloutToDialogue,
@@ -142,23 +144,10 @@ print('[ok] no false positives  "U.S. Army" and "No. 1, Sabalenka" survive intac
 # sisyphus.Job.__new__ refuses direct construction outside a graph, so build a plain copy of the
 # class. Thresholds are read off the real job rather than restated here, so a default that moves in
 # the job moves here too instead of leaving the guard testing numbers nobody uses.
-class _P:
-    """Stand-in for a sisyphus output handle."""
-
-    def __init__(self, p):
-        self.p = str(p)
-
-    def get(self):
-        return self.p
-
-    def get_path(self):
-        return self.p
-
-
 _Plain = type(
     "_Plain",
     (),
-    dict(MoshiRolloutToDialogue.__dict__, output_path=lambda self, name, **kw: _P(name)),
+    dict(MoshiRolloutToDialogue.__dict__, output_path=lambda self, name, **kw: FakePath(name)),
 )
 
 
@@ -227,10 +216,10 @@ with tempfile.TemporaryDirectory() as tmp:
     ).save_to_disk(str(q_dir))
 
     job = _bare_job()
-    job.clips = _P(clips_dir)
-    job.questions = _P(q_dir)
-    job.out_hf = _P(tmp / "out_hf")
-    job.out_stats = _P(tmp / "stats.json")
+    job.clips = FakePath(clips_dir)
+    job.questions = FakePath(q_dir)
+    job.out_hf = FakePath(tmp / "out_hf")
+    job.out_stats = FakePath(tmp / "stats.json")
     job.run()
 
     stats = json.loads((tmp / "stats.json").read_text())

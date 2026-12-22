@@ -27,6 +27,8 @@ SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_d
 # symlinked source tree, which imports as an empty namespace package ("cannot import name 'Job'").
 sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import FakePath  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm.corpus_wer import (  # noqa: E402
     ASSISTANT_SPEAKER,
@@ -163,17 +165,6 @@ def _fixture(tmp: Path):
     return tmp / "tts", tmp / "ann"
 
 
-class _P:
-    def __init__(self, p):
-        self._p = str(p)
-
-    def get(self):
-        return self._p
-
-    def get_path(self):
-        return self._p
-
-
 with tempfile.TemporaryDirectory() as td:
     tmp = Path(td)
     tts_p, ann_p = _fixture(tmp)
@@ -182,14 +173,14 @@ with tempfile.TemporaryDirectory() as td:
     # REAL method -- the join, the speaker filter and the skip accounting are the code under test,
     # not a reimplementation.
     job = SimpleNamespace(
-        tts_hf=_P(tts_p),
-        annotated_hf=_P(ann_p),
+        tts_hf=FakePath(tts_p),
+        annotated_hf=FakePath(ann_p),
         sample=0,
         seed=1234,
         worst_n=5,
         worst_min_ref_words=5,
-        out_json=_P(tmp / "wer.json"),
-        out_report=_P(tmp / "report.txt"),
+        out_json=FakePath(tmp / "wer.json"),
+        out_report=FakePath(tmp / "report.txt"),
         _text_only=SyntheticSpeechWer._text_only,
     )
     SyntheticSpeechWer.run(job)
@@ -246,8 +237,8 @@ with tempfile.TemporaryDirectory() as td:
         features=align_features,
     )
     bad.save_to_disk(str(tmp / "bad"))
-    job.annotated_hf = _P(tmp / "bad")
-    job.out_json, job.out_report = _P(tmp / "w2.json"), _P(tmp / "r2.txt")
+    job.annotated_hf = FakePath(tmp / "bad")
+    job.out_json, job.out_report = FakePath(tmp / "w2.json"), FakePath(tmp / "r2.txt")
     SyntheticSpeechWer.run(job)
     got2 = json.loads((tmp / "w2.json").read_text())
     _expect(

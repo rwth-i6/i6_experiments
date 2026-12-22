@@ -50,6 +50,7 @@ import textwrap
 import types
 from pathlib import Path
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
+from _guardlib import FakePath  # noqa: E402
 from _launcher_readers import CFG_READERS, function_named, ppx_loss_names
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
@@ -494,22 +495,14 @@ exec(ast.get_source_segment(_ph_src, _fn), _ns)
 _consolidated_complete = _ns["_consolidated_complete"]
 
 
-class _P:
-    def __init__(self, p):
-        self.p = p
-
-    def get_path(self):
-        return self.p
-
-
 d = os.path.join(tmp, "checkpoint_000010", "consolidated")
 os.makedirs(d)
 w = os.path.join(d, "model.safetensors")
-ck(not _consolidated_complete(_P(w)), "nothing written -> not available")
+ck(not _consolidated_complete(FakePath(w)), "nothing written -> not available")
 Path(w).write_bytes(b"")
-ck(not _consolidated_complete(_P(w)), "weights without config.json -> not available")
+ck(not _consolidated_complete(FakePath(w)), "weights without config.json -> not available")
 Path(os.path.join(d, "config.json")).write_text("{}")
-ck(_consolidated_complete(_P(w)), "weights + config.json -> available")
+ck(_consolidated_complete(FakePath(w)), "weights + config.json -> available")
 
 print()
 if fails:

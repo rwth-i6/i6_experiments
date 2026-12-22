@@ -43,6 +43,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
+from _guardlib import FakePath  # noqa: E402
 from _launcher_readers import reader_functions
 
 sys.path.insert(0, "recipe")
@@ -187,20 +188,10 @@ print("[4] render")
 lora = ft.PERSONAPLEX_LIB_LORA_ADAPTER
 
 
-class _P:
-    def __init__(self, p):
-        self.p = p
-
-    def get(self):
-        return self.p
-
-    def get_path(self):
-        return self.p
-
-
 def render(hp, eval_data=None):
     job = SimpleNamespace(
-        train_data=_P("/corpus"), eval_data=eval_data, out_rundir=_P("/tmp/run"), out_config=_P("/tmp/c.yaml"), seed=0,
+        train_data=FakePath("/corpus"), eval_data=eval_data, out_rundir=FakePath("/tmp/run"),
+            out_config=FakePath("/tmp/c.yaml"), seed=0,
         duration_sec=60, audio_jitter_sec=0.0, lora_rank=128, hparams=hp, adapter=lora,
     )  # fmt: skip
     return lora.render_config(job, lora.batch_size, 1000)
@@ -208,7 +199,7 @@ def render(hp, eval_data=None):
 
 HP = {"emit_epad": True, "text_epad_weight": 1.0, "per_gpu_batch": 8, "grad_accum": 4, "loss_norm": "weight"}
 plain = render(HP)
-withe = render({**HP, "eval_every": 500}, eval_data=_P("/heldout/dataset"))
+withe = render({**HP, "eval_every": 500}, eval_data=FakePath("/heldout/dataset"))
 cfg = yaml.safe_load(withe)
 check("eval_data" not in plain and "eval_every" not in plain, "not rendered without eval_data")
 check(cfg["eval_data"] == "/heldout/dataset" and cfg["eval_every"] == 500, "rendered with it")
@@ -217,7 +208,7 @@ check(
     "the eval config = the plain one + those two lines",
 )
 sub_cfg = render(
-    {**HP, "eval_every": 100, "eval_subset": 128, "eval_full_every": 500}, eval_data=_P("/heldout/dataset")
+    {**HP, "eval_every": 100, "eval_subset": 128, "eval_full_every": 500}, eval_data=FakePath("/heldout/dataset")
 )
 sc = yaml.safe_load(sub_cfg)
 check(
@@ -226,15 +217,15 @@ check(
 )
 check(
     [ln for ln in sub_cfg.splitlines() if not ln.startswith(("eval_subset", "eval_full_every"))]
-    == render({**HP, "eval_every": 100}, eval_data=_P("/heldout/dataset")).splitlines(),
+    == render({**HP, "eval_every": 100}, eval_data=FakePath("/heldout/dataset")).splitlines(),
     "...and only those two lines (a config without them is unchanged)",
 )
 for bad, what in (
-    ((HP, _P("/x")), "eval_data without eval_every"),
+    ((HP, FakePath("/x")), "eval_data without eval_every"),
     (({**HP, "eval_every": 5}, None), "eval_every without eval_data"),
-    (({**HP, "eval_every": 100, "eval_subset": 128}, _P("/x")), "eval_subset without eval_full_every"),
+    (({**HP, "eval_every": 100, "eval_subset": 128}, FakePath("/x")), "eval_subset without eval_full_every"),
     (
-        ({**HP, "eval_every": 100, "eval_subset": 128, "eval_full_every": 250}, _P("/x")),
+        ({**HP, "eval_every": 100, "eval_subset": 128, "eval_full_every": 250}, FakePath("/x")),
         "eval_full_every not a multiple",
     ),
     (({**HP, "eval_subset": 128, "eval_full_every": 500}, None), "eval_subset without eval_data"),

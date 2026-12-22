@@ -42,6 +42,7 @@ from moshi_family.training.train_data_common import (  # noqa: E402
 )
 
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
+from _guardlib import FakePath  # noqa: E402
 from _loss_fixture import AUDIO_OTHER, DEP_Q, TEXT_CARD, TEXT_PAD, loss_fixture  # noqa: E402
 
 FAILURES: list[str] = []
@@ -129,20 +130,10 @@ from speech_llm.full_duplex.sis_recipe.doriank.tracks.persona.track_persona impo
 )
 
 
-class _P:
-    def __init__(self, p):
-        self.p = p
-
-    def get(self):
-        return self.p
-
-    def get_path(self):
-        return self.p
-
-
 def render(hp):
     job = SimpleNamespace(
-        train_data=_P("/corpus"), eval_data=None, out_rundir=_P("/tmp/run"), out_config=_P("/tmp/c.yaml"), seed=0,
+        train_data=FakePath("/corpus"), eval_data=None, out_rundir=FakePath("/tmp/run"),
+            out_config=FakePath("/tmp/c.yaml"), seed=0,
         duration_sec=60, audio_jitter_sec=2.0, lora_rank=128, hparams=hp, adapter=ppx,
     )  # fmt: skip
     return ppx.render_config(job, ppx.batch_size, 1000)

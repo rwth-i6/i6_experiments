@@ -55,7 +55,7 @@ import yaml  # noqa: E402
 import moshi_family.training.train_data_common as tdc  # noqa: E402
 import moshi_family.training.train_loop as TL  # noqa: E402
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
-from _guardlib import raises  # noqa: E402
+from _guardlib import FakePath, raises  # noqa: E402
 
 FAILS: list = []
 
@@ -554,28 +554,19 @@ def section_7():
     from i6_experiments.users.dorian_koch.speech_llm.finetune import HARU_LIB_ADAPTER
     from i6_experiments.users.dorian_koch.speech_llm.lib.finetune_adapters import render_launcher_fix_keys
 
-    class Pth:
-        def __init__(self, p):
-            self.p = p
-
-        def get(self):
-            return self.p
-
-        def get_path(self):
-            return self.p
-
     def haru_cfg(extra):
         class Job:
             train_data, eval_data, out_rundir, seed, lora_rank, adapter = (
-                Pth("/c"),
+                FakePath("/c"),
                 None,
-                Pth("/r"),
+                FakePath("/r"),
                 0,
                 16,
                 HARU_LIB_ADAPTER,
             )
 
-        Job.hparams = {"voice_dir": Pth("/v"), "lr": 1e-5, "warmup_steps": 10, "grad_accum": 2, "audio_weight": 1.0,
+        Job.hparams = {"voice_dir": FakePath("/v"), "lr": 1e-5, "warmup_steps": 10, "grad_accum": 2,
+            "audio_weight": 1.0,
                        "text_pad_weight": 0.3, "text_segment_gap": 0.2, "text_at": "start", "text_offset": -1,
                        "lead_in_frames": 4, "max_s": 60.0, "save_every": 100, **extra}  # fmt: skip
         return yaml.safe_load(HARU_LIB_ADAPTER.render_config(Job(), 8, 10))

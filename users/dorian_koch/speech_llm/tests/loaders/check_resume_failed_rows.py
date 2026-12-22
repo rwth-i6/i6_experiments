@@ -33,6 +33,8 @@ SETUP = os.getcwd()
 sys.path.insert(0, os.path.join(SETUP, "recipe"))
 sys.path.insert(0, os.path.join(SETUP, "recipe", "sisyphus"))
 sys.path.insert(0, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import FakePath  # noqa: E402
 
 import numpy as np  # noqa: E402
 import yaml  # noqa: E402
@@ -139,20 +141,12 @@ def main() -> int:
     check(hp_new == {"item_rng": "per_item_rank", "resume_failed_rows": True}, f"3b POLICY_LATEST: {hp_new}")
     from i6_experiments.users.dorian_koch.speech_llm.finetune import HARU_LIB_ADAPTER
 
-    class P:
-        def __init__(self, p):
-            self.p = p
-
-        def get(self):
-            return self.p
-
-        def get_path(self):
-            return self.p
-
     class Job:
-        train_data, eval_data, out_rundir, seed, lora_rank, adapter = P("/c"), None, P("/r"), 0, 16, HARU_LIB_ADAPTER
+        train_data, eval_data, out_rundir, seed, lora_rank, adapter = (
+            FakePath("/c"), None, FakePath("/r"), 0, 16, HARU_LIB_ADAPTER
+        )
 
-    Job.hparams = {"voice_dir": P("/v"), "lr": 1e-5, "warmup_steps": 10, "grad_accum": 2, "audio_weight": 1.0,
+    Job.hparams = {"voice_dir": FakePath("/v"), "lr": 1e-5, "warmup_steps": 10, "grad_accum": 2, "audio_weight": 1.0,
                    "text_pad_weight": 0.3, "text_segment_gap": 0.2, "text_at": "start", "text_offset": -1,
                    "lead_in_frames": 4, "max_s": 60.0, "save_every": 100, **hp_new}  # fmt: skip
     cfg = yaml.safe_load(HARU_LIB_ADAPTER.render_config(Job(), 8, 10))

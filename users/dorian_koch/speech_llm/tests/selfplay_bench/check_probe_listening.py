@@ -35,6 +35,8 @@ from pathlib import Path
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import FakePath  # noqa: E402
 
 import numpy as np  # noqa: E402
 import sphn  # noqa: E402
@@ -110,28 +112,18 @@ def _make_run(tmp: Path, *, with_audio=True, replay=True) -> str:
     return str(run)
 
 
-class _P:
-    """Minimal stand-in for a tk.Path output slot."""
-
-    def __init__(self, p):
-        self._p = str(p)
-
-    def get_path(self):
-        return self._p
-
-
 def _render(run_dir, tmp, **kw):
     # Sisyphus's Job.__new__ is the graph constructor and refuses a bare instantiation, so build
     # the object directly and drive the REAL run(). The point is to exercise the job's own code,
     # not a reimplementation of it.
     job = object.__new__(ProbeListeningReport)
-    job.run_dirs = {"a17_demo": _P(run_dir)}
+    job.run_dirs = {"a17_demo": FakePath(run_dir)}
     job.questions = kw.get("questions", N_Q)
     job.max_steps_shown = kw.get("max_steps_shown", 12)
     job.clip_seconds = kw.get("clip_seconds", 2.0)
     job.title = "guard"
-    job.out_html = _P(os.path.join(tmp, "index.html"))
-    job.out_summary = _P(os.path.join(tmp, "coherence.json"))
+    job.out_html = FakePath(os.path.join(tmp, "index.html"))
+    job.out_summary = FakePath(os.path.join(tmp, "coherence.json"))
     job.run()
     with open(job.out_html.get_path()) as f:
         return f.read(), json.load(open(job.out_summary.get_path()))

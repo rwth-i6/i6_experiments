@@ -40,7 +40,7 @@ SETUP = os.getcwd()
 sys.path[:0] = [f"{SETUP}/recipe/speech_llm/full_duplex", f"{SETUP}/recipe", f"{SETUP}/recipe/sisyphus"]
 os.environ.setdefault("CUDA_HOME", "/usr")
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
-from _guardlib import patched, source_mutant  # noqa: E402
+from _guardlib import FakePath, patched, source_mutant  # noqa: E402
 
 import numpy as np  # noqa: E402
 import soundfile as sf  # noqa: E402
@@ -60,14 +60,6 @@ def check(ok, what):
     print(("  ok   " if ok else "  FAIL ") + what, flush=True)
     if not ok:
         FAILS.append(what)
-
-
-class _Var:
-    def __init__(self, p):
-        self.p = str(p)
-
-    def get(self):
-        return self.p
 
 
 @dataclass
@@ -285,7 +277,8 @@ def knob_reaches_worker(venv, shards: Path, value: bool) -> bool:
     job = SJ.SeamlessAudioDownloadJob(
         venv_python_path=venv, shards_dir=tk.Path(str(shards)), shard_index=0, list_empty_audio=value
     )
-    job.__dict__.update(venv_python_path=_Var("python"), shards_dir=_Var(shards), out_dir=_Var(shards / "o"))
+    job.__dict__.update(venv_python_path=FakePath("python"), shards_dir=FakePath(shards),
+        out_dir=FakePath(shards / "o"))
     seen: list = []
     with patched(SJ, "run_worker_script", lambda python, script, args, **kw: seen.append(list(args))):
         job.run()
