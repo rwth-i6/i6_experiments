@@ -3047,7 +3047,8 @@
         "drop_lora_key",
         "skip_row_reset",
         "allow_v1_lower",
-        "state_cycle"
+        "state_cycle",
+        "lmgen_entropy_masked_nan"
       ],
       "sisyphus": true
     },
