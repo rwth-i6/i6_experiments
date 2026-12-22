@@ -688,7 +688,7 @@ check(
 _MUTANTS = {
     "the line ignored": {"apply_augment": [("if draw.telephone_sr is not None:", "if False:")]},
     "band-pass without the resample": {
-        "telephone_band": [("y = _resample(np.asarray(x, dtype=np.float64), sr, line_sr)", "y = np.asarray(x, "
+        "telephone_band": [("y = resample(np.asarray(x, dtype=np.float64), sr, line_sr)", "y = np.asarray(x, "
             "dtype=np.float64); line_sr = sr")]
     },
     "codec a no-op": {"apply_augment": [("out = opus_roundtrip(out, sr, draw.codec_kbps)", "pass")]},

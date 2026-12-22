@@ -697,7 +697,7 @@ def mrqa_benchmark_py(
     on the tag for a smoke run). Kept out of ``benchmark/`` on purpose: it is a different benchmark and grader, and
     ``read_benchmarks.py`` must never put it in one table with the TriviaQA judge.
     """
-    from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import moshi_venv, whisper_venv
+    from speech_llm.full_duplex.sis_recipe.doriank.venvs import moshi_venv, whisper_venv
 
     from .knowledge_benchmark import KNOWLEDGE_INFERENCE_SEED, WhisperTranscription, sharded_knowledge_inference
     from .result_notify import notify_result

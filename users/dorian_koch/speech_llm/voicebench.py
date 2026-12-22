@@ -405,7 +405,7 @@ def _inference_out_dir(
     min_time_h: int | None = None,
 ):
     """Backend -> reply-wav dir, mirroring knowledge_benchmark_py's SpeechInference plumbing."""
-    from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import moshi_venv
+    from speech_llm.full_duplex.sis_recipe.doriank.venvs import moshi_venv
 
     inference_venv = speech_backend.inference_venv() if speech_backend.inference_venv else moshi_venv()
     single = speech_backend.single_shard
@@ -839,7 +839,7 @@ def voicebench_benchmark_py(
     """Full VoiceBench pipeline for ONE model over `subsets`. Data stages are model-independent
     (shared under `voicebench/data/<subset>`); model stages are namespaced by `tag` (names: ``output_name``).
     Returns `{subset: summary_path}`."""
-    from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import (
+    from speech_llm.full_duplex.sis_recipe.doriank.venvs import (
         whisper_venv,
         voicebench_venv,
     )

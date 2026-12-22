@@ -179,12 +179,8 @@ def quick_knowledge_eval_py(
     ``use_monologue`` reads the inner-monologue text (free, moshi-family only); set False to Whisper
     the reply audio instead (needed for backends without a monologue dump).
     """
-    from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import (
-        chatterbox_venv,
-        moshi_venv,
-        whisper_venv,
-        make_speakers,
-    )
+    from speech_llm.full_duplex.sis_recipe.doriank.pipelines import make_speakers
+    from speech_llm.full_duplex.sis_recipe.doriank.venvs import chatterbox_venv, moshi_venv, whisper_venv
 
     # 1-2. SHARED cached data stages (constructed identically to knowledge_benchmark_py so the hash
     # matches and nothing recomputes).
@@ -471,10 +467,8 @@ def knowledge_probe_set_py(
     quick-eval track already built. The subsample is drawn from the ``validation`` split (held out
     from every finetune's train data), so it is a fair recall probe.
     """
-    from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import (
-        chatterbox_venv,
-        make_speakers,
-    )
+    from speech_llm.full_duplex.sis_recipe.doriank.pipelines import make_speakers
+    from speech_llm.full_duplex.sis_recipe.doriank.venvs import chatterbox_venv
 
     raw = LoadRawDataset(dataset_name=dataset_name, split=split)
     preprocess = llm_preprocess(in_hf=raw.out_hf, llm_name=llm_name)

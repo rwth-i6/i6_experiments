@@ -551,7 +551,7 @@ def asr_venv_python(asr: str | None) -> tk.AbstractPath:
 
         return fdb_asr_venv()
     assert asr is None, f"unknown asr {asr!r}; None (Whisper, model_size) or one of {PARAKEET_MODELS}"
-    from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import whisper_venv
+    from speech_llm.full_duplex.sis_recipe.doriank.venvs import whisper_venv
 
     return whisper_venv()
 
@@ -1286,11 +1286,8 @@ def knowledge_benchmark_py(
             is shared), so a Parakeet re-score of an existing tag runs ASR + grading only. Each ASR writes its own
             table: never compare tags scored with different ASR.
     """
-    from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import (
-        chatterbox_venv,
-        moshi_venv,
-        make_speakers,
-    )
+    from speech_llm.full_duplex.sis_recipe.doriank.pipelines import make_speakers
+    from speech_llm.full_duplex.sis_recipe.doriank.venvs import chatterbox_venv, moshi_venv
 
     from .hashing.legacy_pins import pinned_or_default
 

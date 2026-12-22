@@ -166,7 +166,7 @@ def personaplex_backend_spec() -> BackendSpec:
     """
 
     def _venv():
-        from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import (
+        from speech_llm.full_duplex.sis_recipe.doriank.venvs import (
             personaplex_venv,
         )
 
@@ -204,7 +204,7 @@ def moshi_family_backend_spec(
     """
 
     def _venv():
-        from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import (
+        from speech_llm.full_duplex.sis_recipe.doriank.venvs import (
             moshi_family_venv,
         )
 
@@ -238,7 +238,7 @@ def audex_duplex_backend_spec() -> BackendSpec:
     """
 
     def _venv():
-        from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import (
+        from speech_llm.full_duplex.sis_recipe.doriank.venvs import (
             moshi_family_venv,
         )
 
@@ -272,7 +272,7 @@ def personaplex_family_backend_spec(
     """
 
     def _venv():
-        from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import (
+        from speech_llm.full_duplex.sis_recipe.doriank.venvs import (
             moshi_family_venv,
         )
 
@@ -336,7 +336,7 @@ def moshirag_family_backend_spec(
     """
 
     def _venv():
-        from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import (
+        from speech_llm.full_duplex.sis_recipe.doriank.venvs import (
             moshi_family_venv,
         )
 
@@ -367,7 +367,7 @@ def kame_family_backend_spec(hf_repo: str = "SakanaAI/kame", inject_at_s: float 
     gt answer injected into the oracle stream -- the KAME oracle ceiling, no backend LLM."""
 
     def _venv():
-        from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import moshi_family_venv
+        from speech_llm.full_duplex.sis_recipe.doriank.venvs import moshi_family_venv
 
         return moshi_family_venv()
 
@@ -416,7 +416,7 @@ def haru_family_backend_spec(
     driver's defaults: upstream's demo, T 0.7 / top-k 25 / DRY on); each passed only when set."""
 
     def _venv():
-        from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import moshi_family_venv
+        from speech_llm.full_duplex.sis_recipe.doriank.venvs import moshi_family_venv
 
         return moshi_family_venv()
 
@@ -459,7 +459,7 @@ def bayling_family_backend_spec(
     assert user_tokens in ("stream", "window"), user_tokens
 
     def _venv():
-        from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import moshi_family_venv
+        from speech_llm.full_duplex.sis_recipe.doriank.venvs import moshi_family_venv
 
         return moshi_family_venv()
 
@@ -491,7 +491,7 @@ def lychee_family_backend_spec(greedy: bool = False, max_truncated_frac: float |
     Token2Wav's dependencies come from :func:`duplex_vocoder_addon_venv`."""
 
     def _venv():
-        from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import moshi_family_venv
+        from speech_llm.full_duplex.sis_recipe.doriank.venvs import moshi_family_venv
 
         return moshi_family_venv()
 
@@ -551,7 +551,7 @@ def flm_audio_backend_spec(hf_repo: str = "CofeAI/FLM-Audio") -> BackendSpec:
     """
 
     def _venv():
-        from speech_llm.full_duplex.sis_recipe.doriank.synthetic_train_data import flm_audio_venv
+        from speech_llm.full_duplex.sis_recipe.doriank.venvs import flm_audio_venv
 
         return flm_audio_venv()
 
