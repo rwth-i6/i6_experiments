@@ -1772,7 +1772,11 @@
         "gpu_wav_voice_always_reencode",
         "gpu_wav_voice_b1_keeps_override",
         "gpu_wav_voice_forget_strips_override",
-        "gpu_wav_voice_kept_unconverted"
+        "gpu_wav_voice_kept_unconverted",
+        "gpu_moshi_graphed_decode_flipped",
+        "gpu_moshi_mimi_graph_dropped",
+        "gpu_moshi_eval_perf_not_applied",
+        "gpu_moshi_merge_drops_scaling"
       ],
       "sisyphus": true,
       "timeout": 1800
