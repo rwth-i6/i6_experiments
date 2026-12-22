@@ -20,23 +20,21 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from typing import Dict, List
 
 import numpy as np
 
 from sisyphus import Job, Task, tk
 
-from i6_core.corpus.segments import ShuffleAndSplitSegmentsJob
-
 from i6_experiments.example_setups.guided_kmeans import tools
 from i6_experiments.example_setups.guided_kmeans.setup import gmm_common as train
-from i6_experiments.example_setups.guided_kmeans.setup.constants import GMM_ALIGNMENT_CV, INPUT_DATA
+from i6_experiments.example_setups.guided_kmeans.setup.constants import W2VU_PCA_COLLEAGUE
 from i6_experiments.example_setups.guided_kmeans.setup.dataset_config import DatasetConfig, SegmentFile
 from i6_experiments.example_setups.guided_kmeans.setup.decode_config import DecodeConfig, decode_and_score
 from i6_experiments.example_setups.guided_kmeans.setup.librasr_recognition import create_recog_rasr_config
 from i6_experiments.example_setups.guided_kmeans.setup.topology_jobs import loops_only_costs
-from i6_experiments.example_setups.guided_kmeans.setup.vq_baseline import SegmentedFeaturesFromAlignmentJob
-from i6_experiments.example_setups.guided_kmeans.setup.vq_training import silence_free_cv_features
+from i6_experiments.example_setups.guided_kmeans.setup.w2vu_features import LS960_CV_SEGMENTS, w2vu_features
 
 #: Label order of the lexicon (silence first), as the models' score columns.
 LABELS = ["<SIL>", "AA", "AE", "AH", "AO", "AW", "AY", "B", "CH", "D", "DH", "EH", "ER", "EY", "F",
@@ -198,23 +196,26 @@ SPEECH_LOOP = 0.5
 SILENCE_LOOP = 0.71
 TRANSITION_SCALE = 1.0
 
+#: The fixed 10% of cv the criterion decodes: 278 whole utterances, the same as in every
+#: criterion result so far (``ShuffleAndSplitSegmentsJob.011ArgofcYa4``, drawn from the order of
+#: the old hand-made cv feature file, which the pipeline's sorted cv features do not have).
+CV_DECODE_SEGMENTS = tk.Path(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "lm_criterion_cv_segments.txt"),
+    hash_overwrite="guided_kmeans/data/lm_criterion_cv_segments.txt",
+)
+
 
 class LMCriterion:
     """The criterion's data and fixed decode, built once; called per model."""
 
     def __init__(self, lm: tk.Path):
         """``lm``: the text-only phoneme LM of order ``LM_ORDER``."""
-        # the fixed 10% of cv, whole utterances, silence kept
-        segments = ShuffleAndSplitSegmentsJob(
-            silence_free_cv_features().out_segments,
-            split={"decode": train.FREE_SEG_FRACTION, "rest": 1.0 - train.FREE_SEG_FRACTION},
-        ).out_segments["decode"]
-        frames = SegmentedFeaturesFromAlignmentJob(
-            features_hdf=INPUT_DATA["cv"]["features"], alignment=GMM_ALIGNMENT_CV,
-            exclude_labels=(), pooling="none")
-        self.features = frames.out_features
-        self.dataset = DatasetConfig(audio_hdf_path=frames.out_features,
-                                     sampling_method=SegmentFile(segments), precomputed=True)
+        # cv's wav2vec-U features (the same job as config/features/w2vu.py's), silence kept;
+        # decoded on CV_DECODE_SEGMENTS
+        cv = w2vu_features("train-other-960", W2VU_PCA_COLLEAGUE, segments=LS960_CV_SEGMENTS)
+        self.features = cv.out_shards[0]
+        self.dataset = DatasetConfig(audio_hdf_path=self.features,
+                                     sampling_method=SegmentFile(CV_DECODE_SEGMENTS), precomputed=True)
         self.lm = lm
         self.rasr_config = create_recog_rasr_config(
             lm_scale=1.0, emission_scale=1.0, lm_order=LM_ORDER, lm_path=lm,

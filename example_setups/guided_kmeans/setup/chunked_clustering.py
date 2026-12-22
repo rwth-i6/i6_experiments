@@ -939,15 +939,17 @@ class MaterializeModelJob(Job):
 
 
 class RandomCentroidsJob(ArrayJob):
-    """Sample K random frames from a feature HDF as initial centroids.
+    """Sample K random frames from a feature HDF, or from several shards together, as
+    initial centroids.
 
     Reads only K rows from ``inputs`` (total-frames x feature-dim), so memory
-    usage is O(K x feature-dim) regardless of corpus size.
+    usage is O(K x feature-dim) regardless of corpus size. With one file the draw is
+    the same as before shards were supported.
     """
 
     OUTPUTS = ("centroids",)
 
-    def __init__(self, features_hdf: tk.Path, num_clusters: int, seed: int = 42):
+    def __init__(self, features_hdf: Union[tk.Path, Sequence[tk.Path]], num_clusters: int, seed: int = 42):
         self.features_hdf = features_hdf
         self.num_clusters = num_clusters
         self.seed = seed
@@ -956,11 +958,19 @@ class RandomCentroidsJob(ArrayJob):
     def compute(self):
         import h5py
 
+        files = [self.features_hdf] if isinstance(self.features_hdf, tk.Path) else list(self.features_hdf)
         rng = np.random.RandomState(self.seed)
-        with h5py.File(self.features_hdf.get_path(), "r") as f:
-            total_frames = f["inputs"].shape[0]
-            indices = np.sort(rng.choice(total_frames, size=self.num_clusters, replace=False))
-            return f["inputs"][indices]
+        handles = [h5py.File(f.get_path(), "r") for f in files]
+        try:
+            sizes = [h["inputs"].shape[0] for h in handles]
+            indices = np.sort(rng.choice(sum(sizes), size=self.num_clusters, replace=False))
+            offsets = np.cumsum([0] + sizes)
+            parts = [h["inputs"][indices[(indices >= lo) & (indices < hi)] - lo]
+                     for h, lo, hi in zip(handles, offsets[:-1], offsets[1:])]
+            return np.concatenate(parts, axis=0)
+        finally:
+            for h in handles:
+                h.close()
 
 
 class PerturbedMeanCentroidsJob(ArrayJob):

@@ -3,7 +3,8 @@ GMM from scratch on LibriSpeech 960 h, with the hyperparameters as settings.
 
 Recipe of ``gmm/scratch_960h``: random means, one tied full covariance and the mixture weights, all
 trained by the ``backoff_fb`` op; 120 shards, 3 per update (40 updates per pass); online EM; exact,
-then pruned.
+then pruned. Start means and covariance from 12 training shards (as gmm/scratch_960h did from
+ls-100h); every input is built in the graph.
 
 A run is an entry of ``RUNS`` (a name and the settings it changes); ``EXPERIMENTS`` are built.
 Never change a default once runs use it (new hashes); set the other value in the run instead.
@@ -64,6 +65,7 @@ from i6_experiments.example_setups.guided_kmeans.setup.chunked_clustering import
     chunked_clustering,
 )
 from i6_experiments.example_setups.guided_kmeans.setup.constants import GMM_ALIGNMENT_LS960_FRAME, W2VU_PCA_COLLEAGUE
+from i6_experiments.example_setups.guided_kmeans.setup.corpus_setup import phoneme_counts
 from i6_experiments.example_setups.guided_kmeans.setup.dataset_config import DatasetConfig, SegmentFile
 from i6_experiments.example_setups.guided_kmeans.setup.decode_config import DecodeConfig, decode_and_score
 from i6_experiments.example_setups.guided_kmeans.setup.latex_report import (
@@ -158,6 +160,9 @@ MIXTURE_FLOOR = 1e-2
 SHARDS_PER_BATCH = 3
 assert TRAIN_SHARDS % SHARDS_PER_BATCH == 0
 BATCHES_PER_PASS = TRAIN_SHARDS // SHARDS_PER_BATCH
+#: Training shards the start means and covariance are drawn from: 12 of 120, about as much
+#: audio as ls-100h (cv excluded like all training shards).
+START_SHARDS = 12
 CHUNKS = 16
 #: as gmm/scratch_960h
 WORD_BEAM = 1024
@@ -279,10 +284,11 @@ class _Data:
         self.fb_lexicon = create_fb_lexicon(use_eow_phonemes=False)
         # Not read by the op (it carries its own LM and topology); the interfaces require it.
         self.train_config = train.recog_config(train.LM_SCALE, 0.0, 1.0, use_fb=True)
-        self.vad = silence.vad_frames()
-        self.init_covs = DuplicateCovsJob(GlobalCovarianceJob(self.vad.out_features).out_cov,
-                                          train.NUM_LABELS).out_covs
         self.batches = training_shard_batches()
+        self.start_shards = [path for batch in self.batches for path in batch][:START_SHARDS]
+        self.init_covs = DuplicateCovsJob(GlobalCovarianceJob(self.start_shards).out_cov,
+                                          train.NUM_LABELS).out_covs
+        self.phoneme_counts = phoneme_counts("train-clean-100")
         self.reference_labels = ShardReferenceLabelsJob(
             [path for batch in self.batches for path in batch], GMM_ALIGNMENT_LS960_FRAME)
         self.lm_criterion = criterion.LMCriterion(text_only_vad_silence_lm(criterion.LM_ORDER))
@@ -390,7 +396,7 @@ def build_run(run: str, s: Settings, data: _Data, report, progress_report, recog
 
     # --- training: exact, then the pruned branch (supervised: one chain) ----------------------
     name = chain_name(s)
-    init_means = RandomCentroidsJob(data.vad.out_features, s.num_densities, seed=s.seed).out_centroids
+    init_means = RandomCentroidsJob(data.start_shards, s.num_densities, seed=s.seed).out_centroids
     if s.supervised:
         supervised_flavor = replace(
             label_covariance_flavor(
@@ -483,10 +489,10 @@ def build_run(run: str, s: Settings, data: _Data, report, progress_report, recog
     for phase, phase_name, chain_jobs, chain_result, with_devtest in phases:
         params = {"run": run, "phase": phase, **{f: setting_text(s, f) for f in SETTING_HEADERS}}
         statistics = {k: job.out_statistics for k, job in chain_jobs.items()}
-        stats = clustering_statistics_per_epoch(statistics, name=phase_name, epoch_offset=1,
-                                                lexicon=data.lexicon)
-        progress = clustering_statistics_per_epoch(statistics, name=phase_name, epoch_offset=0,
-                                                   lexicon=data.lexicon)
+        stats = clustering_statistics_per_epoch(statistics, data.phoneme_counts, name=phase_name,
+                                                epoch_offset=1, lexicon=data.lexicon)
+        progress = clustering_statistics_per_epoch(statistics, data.phoneme_counts, name=phase_name,
+                                                   epoch_offset=0, lexicon=data.lexicon)
         for k in chain_jobs:
             progress_report.add_row(params=dict(params), epoch=k, statistics=progress,
                                     values={"passes": k / BATCHES_PER_PASS})
