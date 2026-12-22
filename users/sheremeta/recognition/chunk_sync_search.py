@@ -139,7 +139,7 @@ def chunk_sync_search(
     *,
     beam_size: int,
     max_labels_per_chunk: int,
-    lists: str,
+    two_lists: bool,
     recombination: str,
     sum_stop_ratio: float = 1e-3,
 ) -> ChunkSyncResult:
@@ -163,14 +163,13 @@ def chunk_sync_search(
     :param view: the model over the encoder output of a batch
     :param beam_size: hypotheses in a list
     :param max_labels_per_chunk: the label cap, the most labels a hypothesis gets in one chunk
-    :param lists: "one" or "two"
+    :param two_lists: whether the closed and the open hypotheses have a list each, else they share one
     :param recombination: "none", "max" or "sum"
     :param sum_stop_ratio: the ratio under sum with two lists, with 0 every sequence stays in every chunk up to the
         label cap
     :return: the closed hypotheses of the last chunk of every sequence
     """
     assert beam_size >= 1 and max_labels_per_chunk >= 1, (beam_size, max_labels_per_chunk)
-    assert lists in ("one", "two"), lists
     assert recombination in ("none", "max", "sum"), recombination
     assert 0.0 <= sum_stop_ratio <= 1.0, sum_stop_ratio
     margin = 0.0
@@ -232,7 +231,7 @@ def chunk_sync_search(
             )
             assert isinstance(indices, (list, tuple)), "top_k over two axes gives an index per axis"
             parent, label = indices
-            if lists == "one":
+            if not two_lists:
                 closed_scores, open_scores = _one_list(
                     closed_scores, open_scores, closed_dim=closed_dim, open_dim=open_dim
                 )
