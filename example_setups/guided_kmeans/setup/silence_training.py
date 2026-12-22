@@ -13,7 +13,7 @@ from i6_experiments.example_setups.guided_kmeans.setup.vq_baseline import (
 from i6_experiments.example_setups.guided_kmeans.setup.chunked_clustering import (
     EMAConfig,
 )
-from i6_experiments.example_setups.guided_kmeans.setup import gmm_weights_training as train
+from i6_experiments.example_setups.guided_kmeans.setup import gmm_common as train
 
 #: Output folder of ``gmm_weights/silence``, whose jobs the other configs reuse.
 EXP_DIR = "vq_gmm_tau_silence"

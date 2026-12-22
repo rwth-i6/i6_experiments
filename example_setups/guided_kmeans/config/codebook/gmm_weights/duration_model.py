@@ -194,7 +194,7 @@ from i6_experiments.example_setups.guided_kmeans import tools
 from i6_experiments.example_setups.guided_kmeans.setup.vq_training import (
     silence_free_cv_features,
 )
-from i6_experiments.example_setups.guided_kmeans.setup import gmm_weights_training as train
+from i6_experiments.example_setups.guided_kmeans.setup import gmm_common as train
 from i6_experiments.example_setups.guided_kmeans.setup import silence_training as silence
 from i6_experiments.example_setups.guided_kmeans.config.codebook.gmm_weights import silence_am_scale as silence_am
 from i6_experiments.example_setups.guided_kmeans.config.lm.vad_silence import (

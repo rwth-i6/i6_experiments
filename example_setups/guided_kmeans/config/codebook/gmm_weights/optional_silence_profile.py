@@ -76,8 +76,8 @@ from i6_experiments.example_setups.guided_kmeans.setup.latex_report import (
     statistic,
 )
 from i6_experiments.example_setups.guided_kmeans import tools
-from i6_experiments.example_setups.guided_kmeans.setup import gmm_weights_training as train
-from i6_experiments.example_setups.guided_kmeans.setup.gmm_weights_training import (
+from i6_experiments.example_setups.guided_kmeans.setup import gmm_common as train
+from i6_experiments.example_setups.guided_kmeans.setup.gmm_common import (
     S3_MAX_FRAMES,
     frame_level_ls100,
 )

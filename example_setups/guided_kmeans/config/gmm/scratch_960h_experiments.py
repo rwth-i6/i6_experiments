@@ -53,7 +53,7 @@ from i6_experiments.example_setups.guided_kmeans.lib.guided_kmeans.chunked.flavo
     BackoffFBSearch,
     label_covariance_flavor,
 )
-from i6_experiments.example_setups.guided_kmeans.setup import gmm_weights_training as train
+from i6_experiments.example_setups.guided_kmeans.setup import gmm_common as train
 from i6_experiments.example_setups.guided_kmeans.setup import silence_training as silence
 from i6_experiments.example_setups.guided_kmeans.setup.chunked_clustering import (
     DuplicateCovsJob,
@@ -176,7 +176,7 @@ def bonus_fraction(s: Settings) -> float:
 
 
 def speech_loop(s: Settings) -> float:
-    """The speech loop that carries the bonus (as ``gmm_weights_training.loop_for_lambda``)."""
+    """The speech loop that carries the bonus (as ``gmm_common.loop_for_lambda``)."""
     lam = round(-bonus_fraction(s) * LM_PHONEME_COST[(s.lm, s.lm_order)] / s.num_states, 3) + 0.0
     return 1.0 / (1.0 + math.exp(-lam / s.alpha))
 

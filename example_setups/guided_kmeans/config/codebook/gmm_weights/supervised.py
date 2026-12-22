@@ -65,7 +65,7 @@ from i6_experiments.example_setups.guided_kmeans.setup.vq_training import (
     silence_free_ls100_features,
 )
 from i6_experiments.example_setups.guided_kmeans.config.codebook.gmm_weights import covariance_scale as gmm
-from i6_experiments.example_setups.guided_kmeans.setup import gmm_weights_training as train
+from i6_experiments.example_setups.guided_kmeans.setup import gmm_common as train
 
 exp_dir = "vq_gmm_tau_supervised"
 version = 1

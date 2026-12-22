@@ -923,7 +923,7 @@ COLUMN_LIBRARY: dict = {
         fmt="{:.3f}", block="matched"),
     # The same free-segmentation decode with the topology the run trained with: its
     # S left-to-right states per phoneme and its own loop probability, through
-    # RASR's num-hmm-states (gmm_weights_training.states_values). Values as for the
+    # RASR's num-hmm-states (gmm_common.states_values). Values as for the
     # matched_* columns.
     "states_per": lambda: Column(
         "states_per", ("Train-topo.", "PER [\\%]"), _from_value("states_per"),

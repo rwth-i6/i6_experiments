@@ -138,7 +138,7 @@ from i6_experiments.example_setups.guided_kmeans import tools
 from i6_experiments.example_setups.guided_kmeans.setup.vq_training import (
     silence_free_cv_features,
 )
-from i6_experiments.example_setups.guided_kmeans.setup import gmm_weights_training as train
+from i6_experiments.example_setups.guided_kmeans.setup import gmm_common as train
 from i6_experiments.example_setups.guided_kmeans.config.codebook.gmm_weights import boundary_bonus as bonus
 from i6_experiments.example_setups.guided_kmeans.config.codebook.gmm_weights import online_updates as online
 

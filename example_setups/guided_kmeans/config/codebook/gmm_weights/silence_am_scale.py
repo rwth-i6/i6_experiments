@@ -146,7 +146,7 @@ from i6_experiments.example_setups.guided_kmeans.setup.latex_report import (
 )
 from i6_experiments.example_setups.guided_kmeans import tools
 from i6_experiments.example_setups.guided_kmeans.setup.decode_config import phoneme_reference
-from i6_experiments.example_setups.guided_kmeans.setup import gmm_weights_training as train
+from i6_experiments.example_setups.guided_kmeans.setup import gmm_common as train
 from i6_experiments.example_setups.guided_kmeans.setup import silence_training as silence
 from i6_experiments.example_setups.guided_kmeans.config.lm.vad_silence import (
     vad_silence_lm,

@@ -45,7 +45,7 @@ from .interfaces import (
     TransitionAccumulator,
     TransitionModel,
 )
-from .stats import merge_counters
+from ..statistics import merge_counters
 
 #: Seconds between run_chunk's ``[PROGRESS]`` lines. Unlike the progress bar
 #: they replace, they are flushed, so a running chunk's log shows how far it

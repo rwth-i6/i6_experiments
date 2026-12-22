@@ -99,7 +99,7 @@ from .runner import (
     run_chunk,
     save_chunk,
 )
-from .stats import default_stats_hooks, merge_counters
+from ..statistics import default_stats_hooks, merge_counters
 from .diagnostics import Diagnostics, FrameDiagnostics, load_diagnostics
 
 __all__ = [

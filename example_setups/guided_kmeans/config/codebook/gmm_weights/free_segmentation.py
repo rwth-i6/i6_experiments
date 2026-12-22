@@ -83,7 +83,7 @@ from i6_experiments.example_setups.guided_kmeans.setup.score import FrameErrorRa
 from i6_experiments.example_setups.guided_kmeans.setup.vq_training import (
     silence_free_cv_features,
 )
-from i6_experiments.example_setups.guided_kmeans.setup.gmm_weights_training import (
+from i6_experiments.example_setups.guided_kmeans.setup.gmm_common import (
     AM_SCALE,
     BASE_DECODE_SCALE,
     EPOCH_RQMT,

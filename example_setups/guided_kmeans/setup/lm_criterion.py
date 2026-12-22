@@ -29,7 +29,7 @@ from sisyphus import Job, Task, tk
 from i6_core.corpus.segments import ShuffleAndSplitSegmentsJob
 
 from i6_experiments.example_setups.guided_kmeans import tools
-from i6_experiments.example_setups.guided_kmeans.setup import gmm_weights_training as train
+from i6_experiments.example_setups.guided_kmeans.setup import gmm_common as train
 from i6_experiments.example_setups.guided_kmeans.setup.constants import GMM_ALIGNMENT_CV, INPUT_DATA
 from i6_experiments.example_setups.guided_kmeans.setup.dataset_config import DatasetConfig, SegmentFile
 from i6_experiments.example_setups.guided_kmeans.setup.decode_config import DecodeConfig, decode_and_score

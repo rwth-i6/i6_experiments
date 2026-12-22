@@ -116,7 +116,7 @@ from sisyphus import tk
 from i6_core.corpus.segments import ShuffleAndSplitSegmentsJob
 
 from i6_experiments.example_setups.guided_kmeans import tools
-from i6_experiments.example_setups.guided_kmeans.setup import gmm_weights_training as train
+from i6_experiments.example_setups.guided_kmeans.setup import gmm_common as train
 from i6_experiments.example_setups.guided_kmeans.setup import silence_training as silence
 from i6_experiments.example_setups.guided_kmeans.config.gmm import scratch_960h as l960
 from i6_experiments.example_setups.guided_kmeans.config.lm.vad_silence import vad_silence_lm

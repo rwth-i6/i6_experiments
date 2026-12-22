@@ -64,7 +64,7 @@ from .ema import (
 )
 from .runner import merge_chunks, reduce_chunks, run_chunk, save_chunk
 from .spec import Spec
-from ..running_update import RunningAverageUpdater
+from ..statistics import RunningAverageUpdater
 from ..util import traceback_to_text
 
 _FAILURES = []

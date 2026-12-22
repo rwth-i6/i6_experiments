@@ -102,7 +102,7 @@ from i6_experiments.example_setups.guided_kmeans.config.gmm.trained_loops_960h i
     loop_columns,
     silence_columns,
 )
-from i6_experiments.example_setups.guided_kmeans.setup import gmm_weights_training as train
+from i6_experiments.example_setups.guided_kmeans.setup import gmm_common as train
 from i6_experiments.example_setups.guided_kmeans.setup.latex_report import (
     TextTableReport,
     clustering_statistics_per_epoch,

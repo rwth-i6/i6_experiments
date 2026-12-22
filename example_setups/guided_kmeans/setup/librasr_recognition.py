@@ -1,13 +1,16 @@
 from sisyphus import tk, Job, Task
 
 import math
+from dataclasses import dataclass
+from typing import Tuple
 
+from i6_core.am.config import TdpValues, acoustic_model_config
 from i6_core.rasr import RasrConfig
+from i6_core.rasr.config import WriteRasrConfigJob, build_config_from_mapping
+from i6_core.rasr.crp import CommonRasrParameters
 from i6_core.util import uopen, write_xml
 from i6_core.text import PipelineJob
 from i6_core.lib import lexicon
-
-from .external.recog_rasr_config import get_tree_timesync_recog_config, get_linear_search_recog_config, get_forward_backward_recog_config
 
 phonetic_vocabulary_path = tk.Path("/work/smt4/zeineldeen/enrique.leon.lozano/setups-data/ubuntu_22_setups"
                                    "/fairseq_2025_06_02/work/i6_experiments/users/enrique/jobs/fairseq/wav2vec"
@@ -365,6 +368,89 @@ def topology_transition_scores(speech_bonus, transition_scale, silence_loop_prob
     return {name: -w + 0.0 for name, w in weights.items()}  # + 0.0: no -0.0 in the config
 
 
+@dataclass(frozen=True)
+class HmmTopology:
+    """Left-to-right HMM of a label for the linear search of ``tools.RASR_PATH_TOPOLOGY``.
+
+    Costs are negative log weights, ``math.inf`` = arc absent:
+    ``entry[j]`` entering the label in state j, ``exit[j]`` leaving it from state j,
+    ``transitions[j][k]`` state j -> state k of the same label (only k >= j; the diagonal
+    holds the loops). Leaving a label and entering the next one is one transition costing
+    exit + LM + entry. The costs come on top of the label scorer, so use them without a
+    transition scorer."""
+
+    entry: Tuple[float, ...]
+    exit: Tuple[float, ...]
+    transitions: Tuple[Tuple[float, ...], ...]
+
+    @classmethod
+    def linear(cls, num_states: int, loop: float, forward: float, exit: float) -> "HmmTopology":
+        """Enter the first state, loop or move on, leave from the last state."""
+        S = num_states
+        return cls(
+            entry=tuple(0.0 if j == 0 else math.inf for j in range(S)),
+            exit=tuple(exit if j == S - 1 else math.inf for j in range(S)),
+            transitions=tuple(
+                tuple(loop if k == j else forward if k == j + 1 else math.inf for k in range(S)) for j in range(S)
+            ),
+        )
+
+    def to_rasr(self) -> RasrConfig:
+        S = len(self.entry)
+        assert len(self.exit) == S and len(self.transitions) == S and all(len(r) == S for r in self.transitions)
+        fmt = lambda v: " ".join("inf" if c == math.inf else repr(float(c) + 0.0) for c in v)
+        config = RasrConfig()
+        config.entry_scores = fmt(self.entry)
+        config.exit_scores = fmt(self.exit)
+        config.transition_scores = fmt(c for row in self.transitions for c in row)
+        return config
+
+
+def _write_search_config(search_type, lexicon_file, label_scorer_config, lm_config,
+                         rasr_binary_path=None, corpus_config=None, **search) -> tk.Path:
+    """The lib-rasr config of one search (after Simon Berger's setup): logging, lexicon, LM,
+    a one-state acoustic model without transition costs, the label scorer and
+    ``search_algorithm`` with ``search`` as its settings; None values are not written.
+    The order of the settings is part of the config's hash, so keep it."""
+    crp = CommonRasrParameters()
+    # LibRASR has no channel manager, so crp_add_default_output's settings do not work
+    logfile_name = "rasr.recog.log"
+    log_config = RasrConfig()
+    for channel in ("log", "warning", "error", "statistics"):
+        log_config[f"*.{channel}.channel"] = logfile_name
+    log_config["*.unbuffered"] = False
+    log_post_config = RasrConfig()
+    log_post_config["*.encoding"] = "UTF-8"
+    crp.log_config = log_config  # type: ignore
+    crp.log_post_config = log_post_config  # type: ignore
+    crp.default_log_channel = logfile_name
+    if rasr_binary_path:
+        crp.set_executables(rasr_binary_path=rasr_binary_path)
+    rasr_config, rasr_post_config = build_config_from_mapping(crp=crp, mapping={}, include_log_config=True)
+
+    rasr_config.lib_rasr = RasrConfig()
+    lib_rasr = rasr_config.lib_rasr  # assigning a RasrConfig copies it, so work on the stored one
+    lib_rasr.lexicon = RasrConfig()
+    lib_rasr.search_algorithm = RasrConfig()
+    lib_rasr.search_algorithm.type = search_type
+    lib_rasr.lexicon.file = lexicon_file
+    lib_rasr.lm = lm_config
+    lib_rasr.acoustic_model = acoustic_model_config(
+        states_per_phone=1,
+        tdp_transition=TdpValues(loop=0.0, forward=0.0, skip="infinity", exit=0.0),
+        tdp_silence=TdpValues(loop=0.0, forward=0.0, skip="infinity", exit=0.0),
+        phon_history_length=0,
+        phon_future_length=0,
+    )
+    if corpus_config is not None:
+        lib_rasr.corpus = corpus_config
+    lib_rasr.label_scorer = label_scorer_config
+    for name, value in search.items():
+        if value is not None:
+            setattr(lib_rasr.search_algorithm, name, value)
+    return WriteRasrConfigJob(rasr_config, rasr_post_config).out_config
+
+
 def get_label_scorer_config(emission_scale = 1.0, transition_scale = 0.5, loop_probability = 0.5, silence_loop_probability = 0.75, forbid_blank = False, label_to_blank_probability = None, score_overrides = None, transition_scores = None) -> RasrConfig:
     """:param score_overrides: ``{key: score}`` over the scores derived from the
         probabilities, keys from ``TRANSITION_SCORE_KEYS``: negative log, before the
@@ -466,7 +552,7 @@ def create_recog_rasr_config(
         the CTC tree; needs ``tools.RASR_PATH_HMM_STATES`` (build of 2026-12-18). False keeps
         every existing config and hash.
     :param phoneme_topology: general left-to-right topology of every phoneme
-        (``recog_rasr_config.HmmTopology``, costs already scaled), linear search with silence as
+        (:class:`HmmTopology`, costs already scaled), linear search with silence as
         the blank only; needs ``tools.RASR_PATH_TOPOLOGY``. The label scorer then only scores
         emissions (no transition scorer), the topology carries all transition costs.
     :param silence_topology: the same for silence; both must be given together.
@@ -541,91 +627,61 @@ def create_recog_rasr_config(
         corpus_config = RasrConfig()
         corpus_config.file = corpus
 
-    if use_tree_search:
-        recog_config = get_tree_timesync_recog_config(
-            lexicon_file=(lexicon_path if lexicon_path is not None
-                          else create_lexicon(use_eow_phonemes, add_unknown_phoneme=False)),
-            collapse_repeated_labels=True,
-            label_scorer_config=get_label_scorer_config(
-                emission_scale=emission_scale,
-                transition_scale=transition_scale,
-                loop_probability=loop_probability,
-                silence_loop_probability=silence_loop_probability,
-                forbid_blank=forbid_blank,
-                label_to_blank_probability=label_to_blank_probability,
-                score_overrides=transition_score_overrides,
-                **({} if transition_scores is None else {"transition_scores": transition_scores}),
-            ),
-            lm_config=lm_config,
-            blank_index=0,
-            max_beam_size=max_beam_size,
-            intermediate_max_beam_size=None,
-            score_threshold=None,
-            word_end_score_threshold=None,
-            max_word_end_beam_size=None,
-            sentence_end_fallback=False,
-            log_stepwise_statistics=False,
-            rasr_binary_path=rasr_binary_path,
-            **({} if not hmm_tree else {"num_hmm_states": num_hmm_states,
-                                        "num_silence_hmm_states": num_silence_hmm_states}),
-        )
-    elif use_forward_backward_search:
-        recog_config = get_forward_backward_recog_config(
-            lexicon_file=create_fb_lexicon(use_eow_phonemes, silence_as_label=silence_as_label),
-            collapse_repeated_labels=True,
-            label_scorer_config=get_label_scorer_config(
-                emission_scale=emission_scale,
-                transition_scale=transition_scale,
-                loop_probability=loop_probability,
-                silence_loop_probability=silence_loop_probability,
-                forbid_blank=forbid_blank,
-                label_to_blank_probability=label_to_blank_probability,
-                score_overrides=transition_score_overrides,
-            ),
-            # the cheating-segment LM is only wired up for the linear/tree
-            # searches, so forward-backward always uses the n-gram LM
-            lm_config=get_lm_config(lm_path, lm_scale),
-            blank_index=None if silence_as_label else 0,
-            max_beam_size=max_beam_size,
-            score_threshold=score_threshold,
-            log_statistics=False,
-            log_stepwise_statistics=False,
-            rasr_binary_path=rasr_binary_path,
-            apply_sentence_end_score=apply_sentence_end_score,
-            num_hmm_states=num_hmm_states,
-            tie_hmm_states=tie_hmm_states,
-        )
+    if use_topology:
+        label_scorer_config = _emission_only_scorer_config(emission_scale)
     else:
-        recog_config = get_linear_search_recog_config(
-            lexicon_file=create_lexicon(use_eow_phonemes, add_unknown_phoneme=False),
-            collapse_repeated_labels=True,
-            label_scorer_config=_emission_only_scorer_config(emission_scale) if use_topology else get_label_scorer_config(
-                emission_scale=emission_scale,
-                transition_scale=transition_scale,
-                loop_probability=loop_probability,
-                silence_loop_probability=silence_loop_probability,
-                forbid_blank=forbid_blank,
-                label_to_blank_probability=label_to_blank_probability,
-                score_overrides=transition_score_overrides,
-                **({} if transition_scores is None else {"transition_scores": transition_scores}),
-            ),
-            lm_config=lm_config,
-            blank_index=0,
-            max_beam_size=max_beam_size,
-            score_threshold=score_threshold,
-            log_statistics=False,
-            log_stepwise_statistics=False,
-            rasr_binary_path=rasr_binary_path,
-            corpus_config=corpus_config,
-            num_hmm_states=num_hmm_states,
-            tie_hmm_states=tie_hmm_states,
-            num_silence_hmm_states=num_silence_hmm_states,
-            **({} if not use_topology else {"phoneme_topology": phoneme_topology,
-                                            "silence_topology": silence_topology}),
-            **({} if not apply_sentence_end_score else {"apply_sentence_end_score": True}),
+        label_scorer_config = get_label_scorer_config(
+            emission_scale=emission_scale,
+            transition_scale=transition_scale,
+            loop_probability=loop_probability,
+            silence_loop_probability=silence_loop_probability,
+            forbid_blank=forbid_blank,
+            label_to_blank_probability=label_to_blank_probability,
+            score_overrides=transition_score_overrides,
+            transition_scores=transition_scores,
         )
-    return recog_config
-
-def py():
-    config = create_recog_rasr_config()
-    tk.register_output("config/librasr_recognition.config", config)
+    # A setting only written when it differs from RASR's default is passed as None
+    # otherwise, so existing configs keep their hashes (as does the order).
+    if use_tree_search:
+        # score_threshold is not used by the tree search
+        if hmm_tree:
+            tree = dict(tree_builder_type="hmm", num_hmm_states=num_hmm_states,
+                        num_silence_hmm_states=num_silence_hmm_states, hmm_transitions=True)
+        else:
+            tree = dict(tree_builder_type="ctc")
+        return _write_search_config(
+            "tree-timesync-beam-search",
+            lexicon_path if lexicon_path is not None else create_lexicon(use_eow_phonemes, add_unknown_phoneme=False),
+            label_scorer_config, lm_config, rasr_binary_path,
+            **tree, max_beam_size=max_beam_size, intermediate_score_threshold=18.0,
+            blank_label_index=0, collapse_repeated_labels=True,
+            force_blank_between_repeated_labels=False, sentence_end_fall_back=False,
+            log_stepwise_statistics=False,
+        )
+    if use_forward_backward_search:
+        # the cheating-segment LM and the LM image are only wired up for the
+        # linear/tree searches, so forward-backward always uses the plain n-gram LM
+        return _write_search_config(
+            "forward-backward",
+            create_fb_lexicon(use_eow_phonemes, silence_as_label=silence_as_label),
+            label_scorer_config, get_lm_config(lm_path, lm_scale), rasr_binary_path,
+            apply_sentence_end_score=True if apply_sentence_end_score else None,
+            num_hmm_states=num_hmm_states if num_hmm_states != 1 else None,
+            tie_hmm_states=False if not tie_hmm_states else None,
+            max_beam_size=max_beam_size, score_threshold=score_threshold,
+            collapse_repeated_labels=True, log_statistics=False, log_stepwise_statistics=False,
+            blank_label_index=None if silence_as_label else 0,
+        )
+    return _write_search_config(
+        "ngram-linear-search",
+        create_lexicon(use_eow_phonemes, add_unknown_phoneme=False),
+        label_scorer_config, lm_config, rasr_binary_path, corpus_config,
+        max_beam_size=max_beam_size, score_threshold=score_threshold, blank_label_index=0,
+        num_hmm_states=num_hmm_states if num_hmm_states != 1 else None,
+        tie_hmm_states=False if not tie_hmm_states else None,
+        num_silence_hmm_states=num_silence_hmm_states if num_silence_hmm_states != 1 else None,
+        phoneme_topology=phoneme_topology.to_rasr() if phoneme_topology is not None else None,
+        silence_topology=silence_topology.to_rasr() if silence_topology is not None else None,
+        apply_sentence_end_score=True if apply_sentence_end_score else None,
+        collapse_repeated_labels=True, log_statistics=False, log_stepwise_statistics=False,
+    )

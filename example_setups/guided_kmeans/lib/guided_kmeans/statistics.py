@@ -6,6 +6,10 @@ __all__ = [
     "CombinedStatisticsCounter",
     "CounterBuilder",
     "get_default_counter_builder",
+    "default_stats_hooks",
+    "merge_counters",
+    "RunningAverageUpdater",
+    "TracebackItemProtocol",
 ]
 
 import random
@@ -13,12 +17,77 @@ from dataclasses import dataclass
 from functools import cached_property
 from collections import Counter
 from abc import ABC, abstractmethod
-from typing import Protocol, Sequence
+from typing import Iterable, Optional, Protocol, Sequence
 
 import numpy as np
 
-from .traceback import TracebackItemProtocol
-from .running_update import RunningAverageUpdater
+
+class TracebackItemProtocol(Protocol):
+    lemma: str
+    start_time: float
+    end_time: float
+    lm_score: float
+    am_score: float
+    transition_score: float
+
+
+class RunningAverageUpdater:
+    def __init__(self, shape):
+        self.value = np.zeros(shape)
+        self.counts = np.zeros(shape[0] if len(shape) > 0 else ())
+    
+    def update(self, update, update_counts):
+        assert update.shape == self.value.shape
+        assert update_counts.shape == self.counts.shape
+        total = self.value * self.counts[:,np.newaxis] + update
+        counts = self.counts + update_counts
+        self.value = np.where(
+            total != 0.0,
+            total / counts[:,np.newaxis],
+            np.zeros_like(total)
+        )
+        self.counts = counts
+
+    def update_single(self, value: float):
+        new_count = self.counts + 1
+        self.value = (self.value * self.counts + value) / new_count
+        self.counts = new_count
+    
+    def merge(self, other: "RunningAverageUpdater") -> "RunningAverageUpdater":
+        """
+        Combine another updater's state into this one, in place.
+
+        Count-weighted, hence associative: merging per-chunk updaters in any
+        order/grouping gives the same result as feeding every observation to a
+        single updater (up to float summation order). This is what lets the
+        clustering epoch be split over independent chunk tasks.
+
+        Entries with zero total count keep value 0, matching what __init__
+        leaves behind for a cluster nothing was ever assigned to.
+        """
+        assert self.value.shape == other.value.shape, \
+            f"shape mismatch: {self.value.shape} vs {other.value.shape}"
+        assert self.counts.shape == other.counts.shape, \
+            f"count shape mismatch: {self.counts.shape} vs {other.counts.shape}"
+
+        total_counts = self.counts + other.counts
+        if self.value.ndim > self.counts.ndim:
+            # per-row counts broadcast over the feature axis, as in update()
+            w_self = np.expand_dims(self.counts, axis=-1)
+            w_other = np.expand_dims(other.counts, axis=-1)
+            denom = np.expand_dims(total_counts, axis=-1)
+        else:
+            w_self, w_other, denom = self.counts, other.counts, total_counts
+
+        weighted_sum = self.value * w_self + other.value * w_other
+        self.value = np.divide(
+            weighted_sum,
+            denom,
+            out=np.zeros_like(weighted_sum),
+            where=denom > 0,
+        )
+        self.counts = total_counts
+        return self
 
 @dataclass(frozen=True)
 class StatisticsConfig:
@@ -42,8 +111,7 @@ class CounterProtocol(ABC):
         Combine another counter of the same type into this one, in place.
 
         Only needed when an epoch is split across independent chunk tasks and
-        the per-chunk counters have to be reduced before finalize(); the
-        single-process path (EpochwiseStatisticsLogger) never calls this.
+        the per-chunk counters have to be reduced before finalize().
         Deliberately not abstract, so existing subclasses stay valid.
         """
         raise NotImplementedError(f"{type(self).__name__} does not support merge()")
@@ -547,3 +615,35 @@ def get_default_counter_builder(phonemes) -> CounterBuilder:
             ]
         )
     return default_counter_builder
+
+
+def default_stats_hooks(phonemes: Iterable[str]) -> CounterProtocol:
+    """
+    The standard counter set of the chunked pipeline: loop frequency, average
+    segment duration, phoneme frequencies, score statistics and a few sampled
+    tracebacks.
+
+    Unhashed by the epoch job on purpose: which diagnostics get recorded must not
+    influence a job's identity, otherwise adding a counter invalidates every
+    existing result. The corollary is that a counter should not carry a
+    ``tk.Path`` - sisyphus still walks unhashed arguments when collecting job
+    inputs, so a path in here would create a dependency edge the hash does not
+    account for. None of the counters do.
+    """
+    return get_default_counter_builder(phonemes)()
+
+
+def merge_counters(counters: Sequence[Optional[CounterProtocol]]) -> Optional[CounterProtocol]:
+    """
+    Reduce per-chunk counters in chunk order. Order matters only for
+    ``SampledTracebackPrinter``, whose merge is documented as approximate.
+    """
+    merged = None
+    for counter in counters:
+        if counter is None:
+            continue
+        if merged is None:
+            merged = counter
+        else:
+            merged.merge(counter)
+    return merged

@@ -91,7 +91,7 @@ from i6_experiments.example_setups.guided_kmeans.setup.emission_balance import (
     transition_boundary_penalty,
 )
 from i6_experiments.example_setups.guided_kmeans import tools
-from i6_experiments.example_setups.guided_kmeans.setup import gmm_weights_training as train
+from i6_experiments.example_setups.guided_kmeans.setup import gmm_common as train
 from i6_experiments.example_setups.guided_kmeans.config.codebook.gmm_weights import boundary_bonus as bonus
 
 exp_dir = "vq_gmm_tau_untied"
