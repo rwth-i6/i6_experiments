@@ -29,6 +29,16 @@ def any_true(mask: Tensor) -> bool:
     return bool(found)
 
 
+def largest(values: Tensor) -> int:
+    """
+    :param values: an integer tensor
+    :return: its largest value, read on the host
+    """
+    found = rf.reduce_max(values, axis=values.dims).raw_tensor
+    assert found is not None
+    return int(found)
+
+
 def write_at(buffer: Tensor, *, axis: Dim, pos: Tensor, value: Union[Tensor, int, float], mask: Tensor) -> Tensor:
     """
     Writes one value per row into a buffer at a position of its own, only where the mask holds.
