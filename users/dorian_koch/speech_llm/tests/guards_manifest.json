@@ -2340,7 +2340,10 @@
       "lean_colocated",
       "rewind_screens",
       "records_now",
-      "mix_episode_and_screen_calls"
+      "mix_episode_and_screen_calls",
+      "unphased_issue",
+      "unphased_rollout_wait",
+      "nested_twice"
     ],
     "timeout": 900
   },
