@@ -2343,7 +2343,8 @@
       "mix_episode_and_screen_calls",
       "unphased_issue",
       "unphased_rollout_wait",
-      "nested_twice"
+      "nested_twice",
+      "diluted_mean"
     ],
     "timeout": 900
   },
