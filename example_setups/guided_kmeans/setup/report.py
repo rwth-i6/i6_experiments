@@ -29,15 +29,11 @@ def create_report(recog_results: List[DecodeRecogResult], title: str = "Experime
             report.add_entry(col="7 MeanCosSim", row=row, var=recog_result.mean_cos_sim)
         if recog_result.l1_dist is not None:
             report.add_entry(col="8 L1Dist", row=row, var=recog_result.l1_dist)
-        if recog_result.avg_total_score is not None:
-            report.add_entry(col="9 AvgScore", row=row, var=recog_result.avg_total_score)
         if recog_result.avg_am_score is not None:
             report.add_entry(col="10 AvgAMScore", row=row, var=recog_result.avg_am_score)
         if recog_result.avg_transition_score is not None:
             report.add_entry(col="11 AvgTransScore", row=row, var=recog_result.avg_transition_score)
         if recog_result.avg_lm_score is not None:
             report.add_entry(col="12 AvgLMScore", row=row, var=recog_result.avg_lm_score)
-        if recog_result.avg_segment_duration is not None:
-            report.add_entry(col="13 AvgSegLen", row=row, var=recog_result.avg_segment_duration)
 
     return report

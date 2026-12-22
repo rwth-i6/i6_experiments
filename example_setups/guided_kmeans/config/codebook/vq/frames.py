@@ -38,8 +38,7 @@ assumed, on a 499-frame silence-free cv utterance at acoustic scale 1.0:
 
 The one difference among equal-lambda settings is a single tie broken the other
 way, because ts=5.42 inflates the accumulated scores. Hence ``ts`` is held at 1
-here - the smallest magnitudes, the fewest such ties - and ``p = sigmoid(lambda)``,
-which is also exactly what ``create_recog_rasr_config(loop_log_odds=...)`` does. A
+here - the smallest magnitudes, the fewest such ties - and ``p = sigmoid(lambda)``. A
 grid over loop x transition scale would spend most of its points re-running the
 same lambda.
 

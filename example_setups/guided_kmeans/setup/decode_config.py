@@ -40,15 +40,12 @@ class DecodeRecogResult:
     substitution: tk.Variable
     mean_cos_sim: tk.Variable | None = None
     l1_dist: tk.Variable | None = None
-    avg_total_score: tk.Variable | None = None
     avg_am_score: tk.Variable | None = None
     avg_transition_score: tk.Variable | None = None
     avg_lm_score: tk.Variable | None = None
-    avg_segment_duration: tk.Variable | None = None
     frame_labels: tk.Path | None = None
     confusion_pairs: tk.Path | None = None
     fer: tk.Variable | None = None
-    frame_confusion_pairs: tk.Path | None = None
     fwd_job: ReturnnForwardJobV2 | None = None
     # GMM-alignment reference scoring (set when decode_and_score receives gmm_segment_ref)
     per_gmm: tk.Variable | None = None
@@ -112,7 +109,6 @@ def get_callback_config(
     cov_path: tk.Path | None = None,
     num_workers: int = 7,
     write_frame_labels: bool = False,
-    legacy_hash_num_workers: bool = False,
     model_dir: tk.Path | None = None,
     pooling_kernel_size: int | None = None,
 ) -> ReturnnConfig:
@@ -140,11 +136,7 @@ def get_callback_config(
         # Same: only hashed when it differs from the default window of 2 * subsampling.
         **({"pooling_kernel_size": pooling_kernel_size} if pooling_kernel_size is not None else {}),
     }
-    unhashed_args = {}
-    if legacy_hash_num_workers:
-        arguments["num_workers"] = num_workers
-    else:
-        unhashed_args["num_workers"] = num_workers
+    unhashed_args = {"num_workers": num_workers}
 
     # model_dir first: it is the general form, and it is only ever set by a
     # caller that opted into it, so nothing that predates it changes hash.
@@ -198,10 +190,6 @@ class DecodeConfig:
     verbosity: int = 1
     num_workers: int = 7
     write_frame_labels: bool = False
-    # Set this for pre-existing experiments to keep num_workers part of the job hash,
-    # reproducing the hash they had before num_workers became unhashed. Do not set it
-    # in new configs.
-    legacy_hash_num_workers: bool = False
 
 @dataclass
 class DecodeResult:
@@ -238,7 +226,6 @@ def _decode(
         model_dir=config.model_dir,
         num_workers=config.num_workers,
         write_frame_labels=config.write_frame_labels,
-        legacy_hash_num_workers=config.legacy_hash_num_workers,
     )
 
     returnn_config = ReturnnConfig({})

@@ -445,7 +445,6 @@ def create_recog_rasr_config(
     rasr_binary_path=None,
     corpus=None,
     cheating=False,
-    loop_log_odds=None,
     lm_path=None,
     forbid_blank=False,
     label_to_blank_probability=None,
@@ -517,18 +516,6 @@ def create_recog_rasr_config(
                          "num_(silence_)hmm_states")
     if lexicon_path is not None and not use_tree_search:
         raise ValueError("lexicon_path is a tree search option (the word-level decode)")
-    if loop_log_odds is not None:
-        if transition_scale is not None:
-            raise ValueError(
-                "loop_log_odds and transition_scale are mutually exclusive: "
-                "loop_log_odds fixes transition_scale=1 and derives loop_probability "
-                "from the log-odds. Remove one of the two."
-            )
-        p = 1.0 / (1.0 + math.exp(-loop_log_odds))
-        loop_probability = p
-        silence_loop_probability = p
-        transition_scale = 1.0
-
     if transition_scale is None:
         transition_scale = lm_scale
 
