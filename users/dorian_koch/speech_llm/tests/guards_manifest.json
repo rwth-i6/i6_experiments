@@ -1456,6 +1456,29 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_system_prompt_pool.py": {
     "env": "setup"
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_trivia_selfplay_data.py": [
+    {
+      "env": "setup",
+      "mutants": [
+        "full_rows",
+        "no_leak_filter",
+        "no_question_check",
+        "one_variant",
+        "rubric_v4",
+        "share",
+        "no_drift_filter",
+        "raw_aliases"
+      ]
+    },
+    {
+      "args": [
+        "--graph"
+      ],
+      "env": "setup",
+      "graph": true,
+      "timeout": 600
+    }
+  ],
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_checkpoint_resume.py": {
     "env": "setup"
   },
@@ -2718,6 +2741,22 @@
   },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/selfplay_reward/test_selfplay_shared_reward.py": {
     "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/selfplay_reward/test_trivia_task.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "mutants": [
+      "asker_words",
+      "plain_prompt",
+      "no_gate",
+      "answerer_only",
+      "fixed_roles",
+      "no_impute",
+      "question_forms",
+      "no_leak_call",
+      "raw_alias_gate",
+      "grade_fail_uncounted",
+      "own_timeout"
+    ]
   },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/speaker_sim/check_speaker_sim_device.py": {
     "env": "venv:moshi_family_venv_v1",

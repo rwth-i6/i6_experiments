@@ -1185,6 +1185,25 @@ SP_REWARD_RUBRICS["sp_reward_v4_in_person_no_farewell_merged_timed"] = {
     ),
 }
 
+#: ``sp_reward_v5_in_person_no_farewell_judge_facts_merged_timed``: ``sp_reward_v4_in_person_no_farewell_merged_timed``
+#: with the rule to ignore whether facts about the world are true replaced by :data:`JUDGE_FACTS_RULE` (four rules
+#: apply to all scores). For self-play with trivia questions inside ordinary conversations (``selfplay_trivia``): the
+#: grader notes carry the reference answers; a wrong answer is no longer ignored.
+JUDGE_FACTS_RULE = (
+    "- Judge factual claims. When grader notes give the answer, judge against them; otherwise penalise only claims "
+    "you are confident are false; never treat facts the prompts establish as errors."
+)
+_V4_FACTS = "- Ignore audio quality, disfluencies and whether facts about the world are true."
+_V4_RULES = "Three rules apply to all of them:"
+_v4 = SP_REWARD_RUBRICS["sp_reward_v4_in_person_no_farewell_merged_timed"]["text"]
+assert _v4.count(_V4_FACTS) == 1 and _v4.count(_V4_RULES) == 1
+SP_REWARD_RUBRICS["sp_reward_v5_in_person_no_farewell_judge_facts_merged_timed"] = {
+    "metrics": SP_REWARD_RUBRICS["sp_reward_v4_in_person_no_farewell_merged_timed"]["metrics"],
+    "text": _v4.replace(_V4_RULES, "Four rules apply to all of them:").replace(
+        _V4_FACTS, "- Ignore audio quality and disfluencies.\n" + JUDGE_FACTS_RULE
+    ),
+}
+
 #: ``sp_adherence_one_side_v3``: ``sp_adherence_one_side_v2`` for a conversation, not a phone call, with
 #: :data:`IN_PERSON_RULE` before the answer format.
 _ONE_SIDE_PHONE = ("in a spoken phone conversation with another agent", "in the recording of the call")
