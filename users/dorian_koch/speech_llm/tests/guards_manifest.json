@@ -2755,7 +2755,10 @@
       "no_leak_call",
       "raw_alias_gate",
       "grade_fail_uncounted",
-      "own_timeout"
+      "own_timeout",
+      "broad_cutoff",
+      "said_ignored",
+      "score_no_said"
     ]
   },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/speaker_sim/check_speaker_sim_device.py": {
