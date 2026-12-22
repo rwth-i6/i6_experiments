@@ -64,7 +64,9 @@ for root in roots:
             found[os.path.relpath(p, SETUP)] = c
 check(n > 500 and found == EXCEPTIONS, f"{n} files scanned, no other copy beyond the named exception: {found}")
 _extra = dict(found, **{"x/pasted.py": ["alias_match"]})
-check(_extra != EXCEPTIONS and {k: v for k, v in found.items() if k not in EXCEPTIONS} == {},
+# the scan's own predicate on a tree with one more copy: rejected, and the pasted file is what is left unexcused
+_unexcused = {k: v for k, v in _extra.items() if k not in EXCEPTIONS}
+check(_extra != EXCEPTIONS and _unexcused == {"x/pasted.py": ["alias_match"]},
       "CAN FAIL: a copy outside the exception list is not excused")
 check(
     copies(Path(HOME).read_text()) == ["EnglishTextNormalizer", "alias_match", "normalize_answer"], "text_scoring has "
