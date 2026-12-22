@@ -44,18 +44,31 @@ def write_at(buffer: Tensor, *, axis: Dim, pos: Tensor, value: Union[Tensor, int
     return rf.where(rf.logical_and(at, mask), value, buffer)
 
 
-def recombine_candidates(scores: Tensor, keys: Sequence[Tensor], *, axis: Dim, mode: str) -> Tensor:
+def _reduced(scores: Tensor, *, axis: Dim, mode: str) -> Tensor:
     """
-    Merges the candidates whose keys all agree, so one of them survives and the others drop to -inf.
+    :param scores: [..., axis] log scores
+    :param axis: the axis they are recombined over
+    :param mode: "max" or "sum"
+    :return: [...] their maximum or their log-sum-exp
+    """
+    return rf.reduce_max(scores, axis=axis) if mode == "max" else rf.reduce_logsumexp(scores, axis=axis)
 
-    Within a group the surviving member is the highest scoring one, ties go to the lowest index. Its score is the
-    group's maximum or its log-sum-exp depending on ``mode``.
+
+def recombine_candidates(
+    scores: Tensor, keys: Sequence[Tensor], *, axis: Dim, mode: str, rank_by: Optional[Tensor] = None
+) -> Tensor:
+    """
+    Recombines the candidates whose keys all agree, so one of them survives and the others drop to -inf.
+
+    Within a group the best member survives, ties go to the lowest index. Its score is the group's maximum or its
+    log-sum-exp depending on ``mode``.
 
     :param scores: [..., axis] candidate scores
     :param keys: the keys of every candidate [..., axis, ...], two candidates agree on a key where it is equal over
         every dim it has beyond those of the scores
     :param axis: the candidates
     :param mode: "max" keeps the best score, "sum" adds the group's probabilities
+    :param rank_by: [..., axis] what the best member is picked by, -inf for a dead candidate, the scores when None
     :return: [..., axis] the scores with every candidate that does not survive at -inf
     """
     assert mode in ("max", "sum"), mode
@@ -76,12 +89,13 @@ def recombine_candidates(scores: Tensor, keys: Sequence[Tensor], *, axis: Dim, m
     # every candidate sees the scores of its group, the best member survives with the group's score
     scores_other, _ = rf.replace_dim(scores, in_dim=axis, out_dim=other)
     grouped = rf.where(same, scores_other, float("-inf"))
-    best = rf.reduce_max(grouped, axis=other)
-    merged = best if mode == "max" else rf.reduce_logsumexp(grouped, axis=other)
-    positions = rf.range_over_dim(other, device=scores.device)
-    survivor = rf.reduce_min(rf.where(rf.compare(grouped, "==", best), positions, axis.dimension), axis=other)
+    total = _reduced(grouped, axis=other, mode=mode)
+    if rank_by is not None:
+        ranks_other, _ = rf.replace_dim(rank_by, in_dim=axis, out_dim=other)
+        grouped = rf.where(same, ranks_other, float("-inf"))
+    survivor = rf.reduce_argmax(grouped, axis=other)
     keep = rf.compare(survivor, "==", rf.range_over_dim(axis, device=scores.device))
-    return rf.where(keep, merged, float("-inf"))
+    return rf.where(keep, total, float("-inf"))
 
 
 def length_normalized(raw: Tensor, length: Tensor, exponent: float) -> Tensor:
