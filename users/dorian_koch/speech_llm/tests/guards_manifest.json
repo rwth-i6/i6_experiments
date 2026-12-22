@@ -2758,7 +2758,9 @@
       "own_timeout",
       "broad_cutoff",
       "said_ignored",
-      "score_no_said"
+      "score_no_said",
+      "extracted_only",
+      "every_fragment"
     ]
   },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/speaker_sim/check_speaker_sim_device.py": {
