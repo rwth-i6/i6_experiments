@@ -1180,6 +1180,9 @@
     "env": "setup",
     "graph": true
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_recipe_contracts.py": {
+    "env": "setup"
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_rl_policy.py": {
     "env": "setup",
     "graph": true
@@ -2700,6 +2703,9 @@
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/selfplay/test_web_channel.py": {
     "env": "venv:moshi_family_venv_v1"
   },
+  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/selfplay_reward/check_simple_sp_drgrpo.py": {
+    "env": "setup"
+  },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/selfplay_reward/test_selfplay_grader_budget.py": {
     "env": "module"
   },
@@ -2736,6 +2742,14 @@
   },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/test_testlib.py": {
     "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/check_grpo_clip_high_and_weight.py": {
+    "env": "setup",
+    "mutants": [
+      "no_clip_high",
+      "no_correct_weight"
+    ],
+    "pythonpath": true
   },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/check_grpo_logratio_clamp.py": {
     "env": "venv:moshi_family_venv_v1",
@@ -3246,6 +3260,9 @@
     "graph": true
   },
   "recipe/speech_llm/full_duplex/rl_spec/tests/check_rlv2_native_intent.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/rl_spec/tests/check_rlv2_perf_integrity.py": {
     "env": "setup"
   },
   "recipe/speech_llm/full_duplex/rl_spec/tests/check_rlv2_placement.py": {

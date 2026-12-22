@@ -99,7 +99,7 @@ def check_unit() -> None:
 
     assert rn.needs_name(a, "rl_v2/some_arm")
     assert not rn.needs_name(a, "rl_v2/smoke_mt_v9") and not rn.needs_name(a, "persona_train/p5_smoke")
-    assert not rn.needs_name(a, "rl_v2/parity_mt_native") and not rn.needs_name(a, "moshi_train_a16_kl2")
+    assert not rn.needs_name(a, "rl_v2/parity_mt_native") and rn.needs_name(a, "moshi_train_a16_kl2")
     assert not rn.needs_name(a, "rl_multitask/profile_ppx_rl_mt_v2"), "profiler runs are throwaway"
     assert rn.split_short({"short": "S", "lr": 1e-5}) == ("S", {"lr": 1e-5})
     assert not rn.needs_name(_Run(4), "rl_v2/some_arm"), "only training classes"

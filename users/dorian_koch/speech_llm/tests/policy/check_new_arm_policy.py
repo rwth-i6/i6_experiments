@@ -68,7 +68,7 @@ def apply_mutant(name: str | None) -> None:
     elif name == "no_check":
         ap.undeclared_arms = lambda: {}
     elif name == "new_arm":
-        ap.GRANDFATHERED = ap.GRANDFATHERED - {"MT v10"}
+        ap.GRANDFATHERED = {k: v for k, v in ap.GRANDFATHERED.items() if k != "MT v10"}
 
 
 def check_unit() -> None:
@@ -94,11 +94,14 @@ def check_registry() -> None:
     saved_runs, saved_jobs = dict(rn._RUNS), dict(rn._JOBS)
     no_links = mock.patch.object(tk, "register_output", lambda *a, **k: None)  # stand-ins stay out of the graph
     no_links.start()
+    saved_legacy = ap.GRANDFATHERED
     rn._RUNS.clear()
     rn._JOBS.clear()
     try:
-        old = next(iter(sorted(ap.GRANDFATHERED)))
-        rn.register_run("guard/old", RLFinetuneV2(0, None), short=old, category=rn.PPX_RL_MT)
+        old = "Historical test"
+        original = RLFinetuneV2(0, None)
+        ap.GRANDFATHERED = {old: original.job_id().rsplit("/", 1)[-1]}
+        rn.register_run("guard/old", original, short=old, category=rn.PPX_RL_MT)
         rn.register_run("guard/ok", RLFinetuneV2(1, {"why": "w", "change": "c", "inherits": GOOD}), short="Guard ok",
                         category=rn.PPX_RL_MT)  # fmt: skip
         assert refused(ap.check_graph) is None, "a grandfathered arm without, a new arm with a declaration"
@@ -112,6 +115,7 @@ def check_registry() -> None:
                         short=old, category=rn.PPX_RL_MT)  # fmt: skip
         assert refused(ap.check_graph), "a grandfathered arm's declaration is checked when it has one"
     finally:
+        ap.GRANDFATHERED = saved_legacy
         no_links.stop()
         rn._RUNS.clear()
         rn._JOBS.clear()
@@ -125,11 +129,27 @@ def check_registry() -> None:
 def check_graph() -> None:
     from sisyphus.loader import config_manager
 
-    config_manager.load_configs(["recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"])
+    from i6_experiments.users.dorian_koch.speech_llm import result_notify
+
+    with (
+        mock.patch.object(ap, "check_graph", wraps=ap.check_graph) as validate,
+        mock.patch.object(result_notify, "write_sink_manifest") as publish,
+    ):
+        order = mock.Mock()
+        order.attach_mock(validate, "validate")
+        order.attach_mock(publish, "publish")
+        config_manager.load_configs(["recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"])
+        assert order.mock_calls == [mock.call.validate(), mock.call.publish()], order.mock_calls
     jobs = rn.named_jobs()
     assert ap.undeclared_arms() == {}, ap.undeclared_arms()
+    target = jobs["Know DrGRPO+DAPO+EnSFT 2k"]
+    control = jobs["MT v9 knowledge-only no KL"]
+    reference = rn.run_names()[control.job_id()]["output"].split("/")[-1]
+    assert control.train.kl_beta == 0 and reference in target.card["baseline"].split()
+    assert "s250..s1000" in target.card["baseline"] and "s250..s2000" not in str(target.card["compare"])
+    assert "self-play" in target.card["inherits"]["knowledge"]
     assert len(ap.GRANDFATHERED) == 134, f"the allow-list is frozen at 134 names, has {len(ap.GRANDFATHERED)}"
-    stale = sorted(ap.GRANDFATHERED - set(jobs))
+    stale = sorted(ap.GRANDFATHERED.keys() - set(jobs))
     assert not stale, f"allow-listed names that are no arm of the graph: {stale}"
     ep, v9 = ap.observed(jobs["MT v10 episodes 1-4"]), ap.observed(jobs["MT v9"])
     assert ep == dict.fromkeys(ap.CURRENT, True), f"MT v10 episodes 1-4 observed {ep}"
