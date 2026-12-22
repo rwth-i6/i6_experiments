@@ -309,12 +309,16 @@ def create_fb_lexicon(use_eow_phonemes: bool = False, silence_as_label: bool = F
     tk.register_output(output_name, lexicon_job.out_bliss_lexicon)
     return lexicon_job.out_bliss_lexicon
 
-def get_lm_config(lm_path, scale=3.0) -> RasrConfig:
+def get_lm_config(lm_path, scale=3.0, image=None) -> RasrConfig:
+    """:param image: a binary image of the ARPA LM (``CreateLmImageJob``), memory-mapped and so
+        shared by all processes of a decode; None leaves the config as it was."""
     config = RasrConfig()
     config.scale = scale
     if scale > 0.0:
         config.type = "ARPA"
         config.file = lm_path
+        if image is not None:
+            config.image = image
 
     return config
 
@@ -487,6 +491,7 @@ def create_recog_rasr_config(
     phoneme_topology=None,
     silence_topology=None,
     hmm_tree=False,
+    lm_image=None,
 ):
     """:param hmm_tree: tree search with the HMM search tree (``num_hmm_states`` tied states per
         phoneme, ``num_silence_hmm_states`` for silence, silence only between words) instead of
@@ -512,7 +517,9 @@ def create_recog_rasr_config(
     :param lexicon_path: tree search only: the lexicon to search with instead of
         :func:`create_lexicon`'s phonemes - a word lexicon from
         :func:`create_word_lexicon` for a word-level decode (with a word LM as
-        ``lm_path``). None keeps every existing config and hash."""
+        ``lm_path``). None keeps every existing config and hash.
+    :param lm_image: a binary image of the LM at ``lm_path`` (:func:`get_lm_config`), for an LM too
+        big to be loaded by every worker. None keeps every existing config and hash."""
     if apply_sentence_end_score and use_tree_search:
         raise ValueError("the tree search always applies the sentence-end score")
     if hmm_tree and not use_tree_search:
@@ -528,8 +535,8 @@ def create_recog_rasr_config(
     if num_silence_hmm_states != 1 and ((use_tree_search and not hmm_tree) or use_forward_backward_search):
         raise ValueError("num_silence_hmm_states is implemented for the linear search with "
                          "silence as blank only")
-    if transition_scores is not None and (use_tree_search or use_forward_backward_search):
-        raise ValueError("transition_scores is wired up for the linear search only")
+    if transition_scores is not None and use_forward_backward_search:
+        raise ValueError("transition_scores is wired up for the linear and tree searches only")
     use_topology = phoneme_topology is not None or silence_topology is not None
     if use_topology and (phoneme_topology is None or silence_topology is None):
         raise ValueError("phoneme_topology and silence_topology go together")
@@ -567,7 +574,7 @@ def create_recog_rasr_config(
         else:
             lm_path = phonetic_lm_dict[lm_order]
 
-    lm_config=get_lm_config(lm_path, lm_scale)
+    lm_config=get_lm_config(lm_path, lm_scale, **({} if lm_image is None else {"image": lm_image}))
     if cheating:
         assert corpus is not None
         lm_config = RasrConfig()
@@ -591,6 +598,7 @@ def create_recog_rasr_config(
                 forbid_blank=forbid_blank,
                 label_to_blank_probability=label_to_blank_probability,
                 score_overrides=transition_score_overrides,
+                **({} if transition_scores is None else {"transition_scores": transition_scores}),
             ),
             lm_config=lm_config,
             blank_index=0,
