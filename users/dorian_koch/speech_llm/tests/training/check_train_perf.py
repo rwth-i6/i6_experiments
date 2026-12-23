@@ -26,7 +26,7 @@ means agreement to ~1e-6.
       are rejected (fused causal ignoring the context window at T > context; row skip ignoring the
       codebook delays; LoRA add without the scaling; the wrong step slice)
   [4] length bucketing: same items as the plain loader over an epoch (multiset), batches are runs of
-      the length-sorted pool, less padding; bucket_pool=0 is the plain loader; skip_batches refused
+      the length-sorted pool, less padding; bucket_pool=0 is the plain loader; skip_batches seeks (per-item rng)
   [5] every launcher reads its keys, calls apply_train_perf only under a switch, takes its fast forward
       only under ``depformer_skip_masked`` and hands the model FLOPs to its training loop (AST)
 
@@ -464,11 +464,12 @@ for i in range(0, len(buck), 4):
         pools_ok &= lens[j : j + len(own)] == own
 ck(pools_ok, "each bucketed batch is a run of its pool's length-sorted items")
 ck(pad_share(buck) < pad_share(plain), f"padding {pad_share(plain):.1%} -> {pad_share(buck):.1%}")
-try:
-    next(batched_row_loader(FakeTable(), build_item, batch_size=4, seed=5, skip_batches=2, bucket_pool=4))
-    ck(False, "bucket_pool + skip_batches is refused")
-except ValueError:
-    ck(True, "bucket_pool + skip_batches is refused")
+_fresh = batched_row_loader(FakeTable(), build_item, batch_size=4, seed=5, bucket_pool=4, item_rng="per_item")
+_fresh = [next(_fresh) for _ in range(5)][2:]
+_resumed = batched_row_loader(FakeTable(), build_item, batch_size=4, seed=5, skip_batches=2, bucket_pool=4,
+                              item_rng="per_item")  # fmt: skip
+ck(all(torch.equal(a, b) for x, y in zip(_fresh, _resumed) for a, b in zip(x, y)),
+   "bucket_pool + skip_batches=2 continues the fresh stream (refused before 2026-12-23)")  # fmt: skip
 
 
 # ---------------------------------------------------------------------------------------------

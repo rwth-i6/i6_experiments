@@ -27,6 +27,15 @@ base Moshi) only under ``resume_data_position``. Since 2026-12-01 every launcher
 ``read_resume_data_position``, whose default is on (a resumed run continues its stream; only a config that says false,
 or a loader that cannot seek, restarts it): the core helper is driven below, with a mutant default.
 
+Widened for length bucketing (2026-12-23; before, ``bucket_pool`` refused ``skip_batches`` and PersonaPlex bucketed runs
+restarted their stream): ``batched_row_loader(bucket_pool=P)`` builds pools of ``P * batch_size`` items, sorts each by
+length and shuffles its batches, so a resume must rebuild the pool the resume point falls in, drop its batches already
+trained on and advance the batch-order generator by every earlier pool. Checked at every resume point (1 and 2 ranks,
+failed rows, ``per_item`` / ``per_item_rank``: rows AND draws) and through PersonaPlex ``build_data_loader``; each of
+three mutants (no drop, no batch-order advance, a plain row seek) is caught. ``item_rng="stream"`` + bucketing + a
+seek is refused (the restarted generator rebuilds the pool with other draws: with a draw-dependent length, rows repeat;
+shown with the refusal removed), and the PersonaPlex launcher keeps its seek off there.
+
 Widened for rows that fail to build (2026-12-07): a skipped row takes a stream position but no batch slot, so a resume
 counted in batches started early by one row per earlier failure (and ``batched_row_loader``'s epochs with failures
 yield fewer batches). ``failed_rows_log`` (``FailedRowLedger``, the run dir's ``loader_failed_rows``) fixes it; checked
@@ -628,7 +637,7 @@ def check_no_failures_seek_unchanged():
                 ref_rng = np.random.default_rng(9)
                 for _ in range(skip // bpe):
                     ref_rng.permutation(rows_per_rank)
-                want = (skip // bpe, (skip % bpe) * bs, ref_rng.random())
+                want = (skip // bpe, (skip % bpe) * bs, 0, ref_rng.random())
                 for ledger in (None, empty):
                     rng = np.random.default_rng(9)
                     got = tdc._seek_resume(skip, rows_per_rank, bs, rng, rows_per_rank, ledger)
@@ -643,6 +652,117 @@ def check_no_failures_seek_unchanged():
             a, b = ([tuple(t.clone() for t in next(it)) for _ in range(6)] for it in (a, b))
             check(same(a, b), f"skip {skip}: a ledger without failures changes no tensor (draws included)")
         check(not [f for f in os.listdir(td) if f.startswith("l.")], "a stream without failures writes no ledger file")
+
+
+class _Sized(_Flaky):
+    """``_Flaky`` with a length per row (3..7 frames): length bucketing has something to sort."""
+
+    def __call__(self, row_index, rng):
+        codes, mask = super().__call__(row_index, rng)
+        t = 3 + row_index % 5
+        return codes[:, :1].expand(2, t).clone(), mask[:1].expand(t).clone()
+
+
+class _DrawSized(_Flaky):
+    """``_Flaky`` whose length (3..7 frames) comes from its rng draw, as a role prompt drawn from a list."""
+
+    def __call__(self, row_index, rng):
+        codes, mask = super().__call__(row_index, rng)
+        t = 3 + int(mask[0] * 5)
+        return codes[:, :1].expand(2, t).clone(), mask[:1].expand(t).clone()
+
+
+FD = SETUP / "recipe" / "speech_llm" / "full_duplex"
+N_BKT, BS_BKT, POOL, BAD_BKT = 41, 2, 3, {4, 13, 21, 30}  # pools of 6 items; 41 rows: a leftover pool every epoch
+
+
+def check_bucketed_resume():
+    """Length bucketing (``bucket_pool``): the real ``batched_row_loader``, every resume point of the first ~3 epochs,
+    1 and 2 ranks, with and without failed rows, both per-item modes: the resumed stream == the uninterrupted one,
+    every tensor, draws included. CAN FAIL: three mutants of the seek. ``"stream"`` is refused; without the refusal a
+    draw-dependent length makes the rebuilt pool split otherwise (rows repeat)."""
+    import moshi_family.training.train_data_common as tdc
+
+    tdc.logger.disabled = True
+    tail = 5
+
+    def bad_resumes(world, item_rng, bad, build=_Sized):
+        out, whole = [], item_rng != "stream"
+
+        def mk(skip, log):
+            return tdc.batched_row_loader(_Table(N_BKT), build(bad), batch_size=BS_BKT, seed=4, bucket_pool=POOL,
+                                          skip_batches=skip, failed_rows_log=log, item_rng=item_rng)  # fmt: skip
+
+        n_skips = 3 * (N_BKT // world) // BS_BKT
+        for rank in range(world):
+            with _ranked(rank, world):
+                fresh = _rows(mk(0, None), n_skips + tail, whole)
+                ahead = POOL * BS_BKT  # the killed run built a pool past its last batch
+                resumed = {s: _killed_and_resumed(mk, s, tail=tail, ahead=ahead, whole=whole) for s in range(n_skips)}
+                out += [(rank, s) for s, got in resumed.items() if got != fresh[s : s + tail]]
+        return out, n_skips
+
+    cases = [(w, mode, bad) for w in (1, 2) for mode in ("per_item", "per_item_rank") for bad in (set(), BAD_BKT)]
+    for world, mode, bad in cases:
+        got, n = bad_resumes(world, mode, bad)
+        check(not got, f"bucket_pool={POOL}, {world} rank(s), {mode}, {len(bad)} failed rows: every resume 0..{n - 1} "
+              f"== the uninterrupted stream (mismatches {got[:4]})")  # fmt: skip
+    mutants = {
+        "no drop (the pool's first batches re-trained)": (
+            "left, drop = divmod(left, bucket_pool)", "left, drop = divmod(left, bucket_pool)[0], 0"),
+        "batch order not advanced past earlier pools": ("bucket_rng.permutation(bucket_pool)", "pass"),
+        "a plain row seek (a pool cut mid-way)": ("if bucket_pool:  # restart", "if False:  # restart"),
+    }
+    for what, (old, new) in mutants.items():
+        with source_mutant(tdc, "_seek_resume", old, new):
+            got, n = bad_resumes(1, "per_item_rank", BAD_BKT)
+        check(len(got) > n // 3, f"can fail: {what} -> {len(got)}/{n} resumes differ")
+    # "stream": refused; with the refusal removed, a length that a draw sets (as a role prompt drawn from a list) makes
+    # the resumed pool split otherwise than the killed run's
+    try:
+        next(tdc.batched_row_loader(_Table(N_BKT), _Sized(()), batch_size=BS_BKT, seed=4, bucket_pool=POOL,
+                                    skip_batches=1))  # fmt: skip
+        err = ""
+    except ValueError as e:
+        err = str(e)
+    check("per-item item_rng" in err, f"item_rng 'stream' + bucket_pool + skip_batches is refused ({err[:60]!r})")
+    refusal = "if bucket_pool and skip_batches and item_rng == ITEM_RNG_STREAM:"
+    with source_mutant(tdc, "batched_row_loader", refusal, "if False:"):
+        got, n = bad_resumes(1, "stream", set(), build=_DrawSized)
+    check(len(got) > 0, f"the refusal is needed: 'stream' with a draw-dependent length, unrefused -> {len(got)}/{n} "
+          "resumes differ")  # fmt: skip
+    launcher = (FD / "moshi_family/personaplex/finetune_launcher.py").read_text()
+    check('seekable=not (length_bucket_pool and la.item_rng == "stream")' in launcher,
+          "PersonaPlex launcher: no seek under bucketing + item_rng 'stream' (absent = off, true refused)")  # fmt: skip
+    # non-vacuous: the toy bucketing does regroup (an epoch: 40 of the 41 rows once, batches not in length order)
+    it = tdc.batched_row_loader(_Table(N_BKT), _Sized(()), batch_size=BS_BKT, seed=4, bucket_pool=POOL)
+    rows = [r for b in (next(it) for _ in range(N_BKT // BS_BKT)) for r in rows_of(b)]
+    check(len(set(rows)) == len(rows) == N_BKT - 1 and rows != sorted(rows, key=lambda r: 3 + r % 5),
+          f"a bucketed epoch: every row but the dropped one once, not in length order ({rows[:8]}...)")  # fmt: skip
+
+
+def check_personaplex_bucketed_loader_seeks():
+    """PersonaPlex ``build_data_loader(bucket_pool=...)`` (the launcher's ``length_bucket_pool``) seeks; before
+    2026-12-23 it raised on ``skip_batches`` and the launcher turned the seek off."""
+    import moshi_family.personaplex.train_data as ptd
+
+    class Tok:
+        n_q = 16
+
+        def build_codes(self, assistant, user, sample_rate, alignments, system_prompt=None, voice_codes=None):
+            t = 3 + assistant % 5
+            return torch.full((2, t), float(assistant)), torch.ones(t, dtype=torch.bool)
+
+    with _patched(
+        ptd,
+        read_arrow_table=lambda path: _RowTable(N_ROWS),
+        is_codes_table=lambda table: False,
+        decode_duplex_row=lambda table, i: (i, None, 24000, []),
+    ):
+        for k in (K, 12):  # mid-pool (7 = pool 2, drop 1) and at a pool boundary
+            kw = {"batch_size": BS, "seed": 3, "bucket_pool": 4, "item_rng": "per_item_rank"}
+            _seek_checks(f"PersonaPlex build_data_loader(bucket_pool=4), skip {k}",
+                         lambda s, kw=kw: ptd.build_data_loader("x", Tok(), skip_batches=s, **kw), k=k)  # fmt: skip
 
 
 def _resume_matches(label, make, skips, tail=4, whole=False):
@@ -837,6 +957,8 @@ def main():
         check_failed_rows_through_the_loaders,
         check_every_launcher_keeps_its_ledger,
         check_moshi_mix_collate_error_raises,
+        check_bucketed_resume,
+        check_personaplex_bucketed_loader_seeks,
     ):
         print(f"\n== {fn.__name__}")
         fn()
