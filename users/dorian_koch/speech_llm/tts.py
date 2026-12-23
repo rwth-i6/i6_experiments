@@ -716,6 +716,12 @@ class ParlerTTSInference(Job):
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
 
+    def completed_fraction(self):
+        """Voice files in ``out_dir`` / voices (the worker writes one file per voice)."""
+        names = list(self.get_filenames())
+        out = self.out_dir.get_path()
+        return sum(os.path.exists(os.path.join(out, n)) for n in names) / len(names) if names else None
+
     def get_filenames(self):
         for prompt_idx in range(len(self.voice_descriptions)):
             for i in range(self.voices_per_prompt):

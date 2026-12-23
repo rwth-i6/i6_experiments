@@ -40,7 +40,14 @@ from urllib.parse import quote
 
 from sisyphus import Job, Task, tk
 
-from .common import merge_jsonl_parts, run_worker_script, run_worker_script_per_gpu, vllm_server
+from .common import (
+    MarkerProgress,
+    merge_jsonl_parts,
+    run_worker_script,
+    run_worker_script_per_gpu,
+    vllm_server,
+    write_progress,
+)
 from .knowledge_benchmark import (
     resolve_lora,
     resolve_personaplex_weights,
@@ -656,7 +663,7 @@ class VoiceBenchPackedMonologueResponses(Job):
             print(f"[vb-packed-monologue {label}/{subset}] {n} rows ({empty} empty)", flush=True)
 
 
-class VoiceBenchPackedScore(Job):
+class VoiceBenchPackedScore(MarkerProgress, Job):
     """Score multiple VoiceBench subsets in ONE job, booting the local vLLM judge at most once.
 
     Judge arguments as in ``VoiceBenchScore``; a job without a judged subset hashes as for upstream's judge."""
@@ -716,13 +723,17 @@ class VoiceBenchPackedScore(Job):
         """Run rule-based subsets directly, then every judged subset under ONE judge endpoint (vLLM booted once)."""
         rule_subsets = [s for s in self.responses_by_subset if not SUBSET_SPEC[s][1]]
         judged_subsets = [s for s in self.responses_by_subset if SUBSET_SPEC[s][1]]
-        for subset in rule_subsets:
+        n = len(self.responses_by_subset)
+        write_progress(0, n)
+        for k, subset in enumerate(rule_subsets, 1):
             self._score_subset(subset, None)
+            write_progress(k, n)
         if judged_subsets:
             endpoint = _judge_endpoint(self.judge_base_url, self.local_judge_model, self.judge_model)
             with endpoint as url:
-                for subset in judged_subsets:
+                for k, subset in enumerate(judged_subsets, len(rule_subsets) + 1):
                     self._score_subset(subset, url)
+                    write_progress(k, n)
 
 
 def _score_venv(subsets):

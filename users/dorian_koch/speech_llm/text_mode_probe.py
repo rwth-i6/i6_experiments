@@ -7,10 +7,10 @@ import subprocess
 
 from sisyphus import Job, Task, tk
 
-from .common import worker_env
+from .common import MarkerProgress, worker_env
 
 
-class TextModeKnowledgeProbe(Job):
+class TextModeKnowledgeProbe(MarkerProgress, Job):
     """``questions`` (a knowledge-benchmark ``transcriptions.jsonl``: index, question, answer, aliases) answered by the
     LM in TEXT-ONLY mode (all audio codebooks = the zero token), 5-shot, greedy. ``family`` personaplex / moshi, or
     (2026-11-27) haru (Haru's backbone with both audio streams zero) / hf_causal (a plain HF text LM, e.g. the

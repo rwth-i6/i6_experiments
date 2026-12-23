@@ -43,7 +43,7 @@ import threading
 
 from sisyphus import Job, Task, tk
 
-from .common import json_schema_format, map_concurrent, vllm_gpu_mem_gb, vllm_server, worker_env
+from .common import MarkerProgress, json_schema_format, map_concurrent, vllm_gpu_mem_gb, vllm_server, worker_env
 from .hashing.label_free_hash import hash_bytes, label_free_hash, values_canon
 from .row_filters import lexicon_digest, lexicon_hits, lexicon_patterns, norm_words
 from .selfplay_judge import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT, two_sided_transcript  # the v1 transcript builder
@@ -1944,7 +1944,7 @@ def generate_scenario_batches(
     ]
 
 
-class SelfPlayScenarioGen(Job):
+class SelfPlayScenarioGen(MarkerProgress, Job):
     """LLM-written TRAINING scenario pairs for self-play GRPO, in the spj2 format ``(category, name, prompt A,
     prompt B)``, kept disjoint from the spj2 benchmark (``filter_train_scenarios`` against ``held_out``).
 

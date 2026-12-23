@@ -26,6 +26,8 @@ import time
 
 from sisyphus import Job, Task, tk
 
+from .common import MarkerProgress
+
 IB_CODE_REPO = "https://github.com/avera-labs/InteractionBench"
 #: the harness revision our graders import (2026-09-24, the paper's release); hash-excluded at this value
 IB_CODE_COMMIT = "414e52abb18e8ce3e11e41e859eb382501da19b8"
@@ -182,7 +184,7 @@ class InteractionBenchData(Job):
             json.dump({"files": len(files), "list": self.file_list.get_path()}, fh)
 
 
-class InteractionBenchInference(Job):
+class InteractionBenchInference(MarkerProgress, Job):
     """``interaction_bench.driver``: every item's run dir (``out_dir/<root>/<task>/<item>/live_<id>_sut``).
 
     Backend identity as hashable primitives (as ``MTRDuplexInference``): the inference venv's python, the driver's

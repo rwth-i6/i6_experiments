@@ -34,6 +34,8 @@ import time
 
 from sisyphus import Job, Task, tk
 
+from .common import MarkerProgress
+
 MTR_HF_REPO = "Jeff0918/MTR-DuplexBench"
 DEFAULT_MOSHI_REPO = "kyutai/moshiko-pytorch-bf16"
 
@@ -271,7 +273,7 @@ _EVAL_VERSIONS = {"conv_features": (1, 2)}
 _JUDGE_VERSIONS = {"dialogue_quality": (1, 2)}
 
 
-class MTRDuplexEval(Job):
+class MTRDuplexEval(MarkerProgress, Job):
     """Score a submission dir: ASR (whisper-timestamped) + the benchmark's own scoring functions
     (``mtr.eval_runner``, run in ``mtr_eval_venv``) -> ``scores.json``. Judge-free for the
     conv-features heuristic scenarios; the GPT-4o dimensions add ``--judge`` + a key later.
@@ -325,6 +327,8 @@ class MTRDuplexEval(Job):
 
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
+
+    # only the ASR-only dimensions have a marker; ``conv_features`` reports None
 
     def run(self):
         from .lib.file_tree_store import tree_root

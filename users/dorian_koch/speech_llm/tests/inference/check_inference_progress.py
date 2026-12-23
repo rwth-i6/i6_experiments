@@ -10,6 +10,8 @@ until done. CAN FAIL: the old path reads 0 of 3.
 The last section (B9, 2026-12-05) drives eleven more Job classes with fake work dirs; ``PROGRESS_MUTANT=<name>``
 (no_ticks, loops_unticked, top_level_only, watcher_noop, workers_silent, marker_elsewhere, stale_markers, grade_untick,
 unwired) reintroduces one defect and the guard must fail.
+
+Section 8 (2026-12-23) adds fifteen more classes (``r2_unread``, ``r2_silent``, ``r2_shards_top``, ``r2_writer_dead``).
 """
 
 import os
@@ -356,6 +358,8 @@ def _code(fn):
         code = code.replace("clear_progress_markers(", "keep(")
     if MUT == "row_jobs_unmarked":  # the row jobs' map_concurrent calls lose their marker path
         code = code.replace("progress_path=", "pp=")
+    if MUT == "r2_silent":  # the loops no longer write their marker
+        code = code.replace("write_progress(", "write_prog(")
     if MUT == "unwired":
         code = code.replace("ticks=", "tk=").replace("progress_watcher", "pw").replace("tick_progress", "tp")
         code = code.replace("_progress_start", "ps").replace("_progress_done", "pd")
@@ -436,3 +440,193 @@ with tempfile.TemporaryDirectory() as job_dir:  # TriviaAskerPrompts: write_rows
 assert _calls(LLMPreprocess.run, "start_ticks"), "LLMPreprocess.run never starts the ticks"
 assert _calls(LLMPreprocess.run, "ticked"), "LLMPreprocess rows never tick"
 print("check_inference_progress: VllmRowJob subclasses, TriviaAskerPrompts, LLMPreprocess report progress")
+
+
+# ---- 8. (2026-12-23) the GPU jobs whose workers or loops had no marker, and their readers --------------------------
+# Real Job classes with fake work dirs (the marker the worker writes -> ``completed_fraction`` 0 -> 1), the shared
+# writer and the censor shard writer run for real, and the worker / loop wiring that needs a GPU checked by AST.
+from i6_experiments.users.dorian_koch.speech_llm.audex_selfdistill import AudexSelfDistillGen  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.audex_speech_qa import AudexSpeechQA  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.audex_speech_s2s import AudexSpeechS2S  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.forced_choice import KnowledgeForcedChoice  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.interaction_bench import InteractionBenchInference  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.mtr_duplexbench import MTRDuplexEval  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.persona_knowledge import KnowledgeQuestionWordsCTC  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.persona_selfplay import SelfPlayTranscribe  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.row_filters import CensorFlaggedWords  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.seamless_jobs import SeamlessSegmentEncodeJob  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.selfplay_bench import SelfPlayScenarioGen  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.system_prompts.pool import SystemPromptPool  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.text_mode_probe import TextModeKnowledgeProbe  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.tts import ParlerTTSInference  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.voicebench import VoiceBenchPackedScore  # noqa: E402
+
+FULL_DUPLEX = Path("recipe/speech_llm/full_duplex")
+sys.path.insert(0, str(FULL_DUPLEX))  # the workers import ``progress_marker`` as their job venvs do
+import progress_marker  # noqa: E402
+
+if MUT == "r2_unread":  # a reader of another file than the workers write
+    for _cls in (KnowledgeForcedChoice, SystemPromptPool, AudexSpeechQA):
+        _cls.completed_fraction = lambda self: C.job_progress_fraction(self, ("status.json",))
+if MUT == "r2_shards_top":  # a censor reader of <work>/progress.json alone: misses every shard's
+    CensorFlaggedWords.completed_fraction = lambda self: C.job_progress_fraction(self, ("progress.json",))
+if MUT == "r2_writer_dead":  # the shared writer never lands
+    progress_marker.write_progress = lambda *a, **k: None
+
+FLAT2 = (KnowledgeForcedChoice, KnowledgeQuestionWordsCTC, TextModeKnowledgeProbe, InteractionBenchInference,
+         MTRDuplexEval, SelfPlayScenarioGen, SystemPromptPool, AudexSpeechQA, AudexSpeechS2S, AudexSelfDistillGen,
+         SelfPlayTranscribe, VoiceBenchPackedScore)  # fmt: skip
+
+# 8a. every class reads the marker its worker writes (flat <work>/progress.json)
+for cls in FLAT2:
+    assert issubclass(cls, C.MarkerProgress), f"{cls.__name__} has no completed_fraction"
+    with tempfile.TemporaryDirectory() as job_dir:
+        work = os.path.join(job_dir, gs.JOB_WORK_DIR)
+        os.makedirs(work)
+        job = _job(cls, job_dir)
+        assert job.completed_fraction() is None, f"{cls.__name__}: progress before any marker"
+        _marker(os.path.join(work, "progress.json"), 10, 40)
+        assert job.completed_fraction() == 0.25, (cls.__name__, job.completed_fraction())
+        _marker(os.path.join(work, "progress.json"), 40, 40)
+        assert job.completed_fraction() == 1.0, (cls.__name__, job.completed_fraction())
+
+# 8b. the three readers with another root: censor (sum over shard_<k>/), seamless (out_dir), parler (the voice files)
+with tempfile.TemporaryDirectory() as job_dir:
+    work = os.path.join(job_dir, gs.JOB_WORK_DIR)
+    os.makedirs(work)
+    job = _job(CensorFlaggedWords, job_dir)
+    assert job.completed_fraction() is None
+    for k, done in enumerate((10, 30)):
+        _marker(os.path.join(work, f"shard_{k}", "progress.json"), done, 40)
+    assert job.completed_fraction() == 0.5, job.completed_fraction()
+with tempfile.TemporaryDirectory() as job_dir, tempfile.TemporaryDirectory() as out_dir:
+    job = _job(SeamlessSegmentEncodeJob, job_dir)
+    job.out_dir = types.SimpleNamespace(get_path=lambda: out_dir)
+    assert job.completed_fraction() is None
+    _marker(os.path.join(out_dir, "progress.json"), 5, 20)
+    assert job.completed_fraction() == 0.25, job.completed_fraction()
+with tempfile.TemporaryDirectory() as job_dir, tempfile.TemporaryDirectory() as out_dir:
+    job = _job(ParlerTTSInference, job_dir)
+    job.out_dir = types.SimpleNamespace(get_path=lambda: out_dir)
+    job.voices_per_prompt, job.voice_descriptions = 2, ["a", "b"]
+    assert job.completed_fraction() == 0.0
+    for name in list(job.get_filenames())[:1]:
+        Path(out_dir, name).write_bytes(b"x")
+    assert job.completed_fraction() == 0.25, job.completed_fraction()
+    for name in job.get_filenames():
+        Path(out_dir, name).write_bytes(b"x")
+    assert job.completed_fraction() == 1.0
+print(f"check_inference_progress: {len(FLAT2) + 3} more job classes: None -> marker fraction -> 1.0 (censor shards "
+      "summed, seamless out_dir, parler files)")
+
+# 8c. the shared writer and the censor shard writer, run for real
+import importlib  # noqa: E402
+
+with tempfile.TemporaryDirectory() as job_dir:
+    work = os.path.join(job_dir, gs.JOB_WORK_DIR)
+    os.makedirs(work)
+    cwd = os.getcwd()
+    os.chdir(work)
+    try:
+        progress_marker.write_progress(10, 40)  # the default path: ./progress.json
+        assert C.job_progress_fraction(_job(KnowledgeForcedChoice, job_dir), ("progress.json",)) == 0.25
+        censor = importlib.import_module("moshi_family.personaplex.censor_words")
+        write = censor._progress_writer("shard_0", 8)
+        assert _job(CensorFlaggedWords, job_dir).completed_fraction() == 0.0
+        write(2)
+        assert _job(CensorFlaggedWords, job_dir).completed_fraction() == 0.25
+        write(8)
+        assert _job(CensorFlaggedWords, job_dir).completed_fraction() == 1.0
+    finally:
+        os.chdir(cwd)
+print("check_inference_progress: progress_marker.write_progress lands in cwd; the censor shard writer fills shard_0/")
+
+# 8c2. two drivers run for real on the CPU with a fake model: the text probe and the interaction bench driver
+text_probe = importlib.import_module("moshi_family.training.text_mode_probe")
+ib_driver = importlib.import_module("interaction_bench.driver")
+ib_protocol = importlib.import_module("interaction_bench.protocol")
+mtr_driver = importlib.import_module("mtr.driver")
+
+
+class _FakeLM:
+    stops, report_silent, silent_argmax = False, False, 0
+
+    def prompt(self, row):
+        return row["question"]
+
+    def prefill(self, prompt):
+        pass
+
+    def next(self):
+        return 1
+
+    def decode(self, ids):
+        return "an answer"
+
+
+with tempfile.TemporaryDirectory() as job_dir:
+    work = os.path.join(job_dir, gs.JOB_WORK_DIR)
+    os.makedirs(work)
+    cwd = os.getcwd()
+    os.chdir(work)
+    try:
+        with open("q.jsonl", "w") as f:
+            f.writelines(json.dumps({"question": f"q{i}"}) + "\n" for i in range(4))
+        probe_args = types.SimpleNamespace(questions="q.jsonl", limit=None, out="a.jsonl", family="moshi",
+                                           hf_repo="x", overlay=None, max_new=2)  # fmt: skip
+        text_probe.probe(_FakeLM(), probe_args)
+        assert _job(TextModeKnowledgeProbe, job_dir).completed_fraction() == 1.0, "text probe: no marker"
+
+        # interaction bench: 3 items, the middle one already done by an earlier attempt (meta.json): it counts
+        sr = ib_protocol.SR
+        items = [types.SimpleNamespace(root="r", task="t", item=f"i{k}", key=f"t/i{k}", interrupt_text=None,
+                                       src=None, injections=None, user=np.zeros(sr // 10, dtype=np.float32),
+                                       run_id=lambda: "0") for k in range(3)]  # fmt: skip
+        done_dir = Path("runs/r/t/i1") / f"live_0_{ib_protocol.SYSTEM_ID}"
+        done_dir.mkdir(parents=True)
+        (done_dir / "meta.json").write_text("{}")
+        seen = []
+        fake_reply = lambda pcm, seed: seen.append(  # noqa: E731
+            _job(InteractionBenchInference, job_dir).completed_fraction()) or np.zeros_like(pcm)
+        saved = (ib_protocol.items, ib_driver.make_reply, mtr_driver.load_model)
+        ib_protocol.items = lambda root, tasks: items
+        ib_driver.make_reply = lambda backend, model: fake_reply
+        mtr_driver.load_model = lambda *a, **k: object()
+        try:
+            ib_driver.run(types.SimpleNamespace(tasks="", limit=0, data_root="d", out_dir="runs", backend="b",
+                                                hf_repo="x", seed=0, overlay=None, lora_rank=None,
+                                                lora_scaling=2.0))  # fmt: skip
+        finally:
+            ib_protocol.items, ib_driver.make_reply, mtr_driver.load_model = saved
+        assert seen == [0.0, 2 / 3], f"interaction bench: progress while running {seen}"  # item 1 done before
+        assert _job(InteractionBenchInference, job_dir).completed_fraction() == 1.0
+    finally:
+        os.chdir(cwd)
+print("check_inference_progress: text probe + interaction bench driver run on the CPU: 0 -> 1 (resume counts)")
+
+# 8d. wiring that needs a GPU: the drivers write the marker; the Jobs' loops write it (AST, not text)
+for rel, min_calls in (
+    ("moshi_family/rl/forced_choice.py", 2),
+    ("moshi_family/training/text_mode_probe.py", 2),
+    ("moshi_family/corpora/ctc_user_words.py", 2),
+    ("moshi_family/personaplex/censor_words.py", 1),
+    ("interaction_bench/driver.py", 2),
+    ("mtr/asr_runner.py", 2),
+    ("mtr/dq_asr_runner.py", 2),
+):
+    text = (FULL_DUPLEX / rel).read_text()
+    if MUT == "r2_silent":
+        text = text.replace("write_progress(", "write_prog(")
+    calls = [c for c in ast.walk(ast.parse(text)) if isinstance(c, ast.Call)]
+    n = sum(getattr(c.func, "id", "") == "write_progress" for c in calls)
+    assert n >= min_calls, f"{rel}: {n} write_progress calls, want >= {min_calls}"
+censor_main = ast.parse((FULL_DUPLEX / "moshi_family/personaplex/censor_words.py").read_text())
+assert any(isinstance(c, ast.Call) and getattr(c.func, "id", "") == "progress" for c in ast.walk(censor_main)) or \
+    MUT == "r2_silent", "censor_words.main never reports progress"
+for fn in (AudexSpeechQA.run, AudexSpeechS2S.run, AudexSelfDistillGen.run, SelfPlayTranscribe.run,
+           VoiceBenchPackedScore.run):
+    assert _calls(fn, "write_progress"), f"{fn.__qualname__} never writes the marker"
+assert "progress_path=" in _code(SystemPromptPool.run), "pool: no marker"
+assert _calls(SystemPromptPool.run, "write_progress"), "SystemPromptPool.run does not clear the earlier marker"
+print("check_inference_progress: drivers and Job loops write the marker (forced choice, text probe, ctc questions, "
+      "censor, interaction bench, mtr asr, audex x3, selfplay asr, packed score, prompt pool)")

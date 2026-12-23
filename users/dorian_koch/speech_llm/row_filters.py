@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING
 
 from sisyphus import Job, Task, tk
 
-from .common import json_schema_format, map_concurrent, vllm_server, worker_env
+from .common import MarkerProgress, json_schema_format, map_concurrent, vllm_server, worker_env
 from .hashing.label_free_hash import hash_bytes as hash_bytes, label_free_hash, values_canon
 
 if TYPE_CHECKING:
@@ -928,7 +928,7 @@ class FlaggedWordSpans(Job):
         print(json.dumps({k: v for k, v in summary.items() if k != "examples_seeded"}, indent=1), flush=True)
 
 
-class CensorFlaggedWords(Job):
+class CensorFlaggedWords(MarkerProgress, Job):
     """A censored copy of every STORED channel that says a flagged word (``spans`` = :class:`FlaggedWordSpans`), for
     the beep arm (2026-09-28: train the model to output a beep instead, i.e. censor): per (table row,
     side) with a hit, the channel's stored codes are Mimi-DECODED (offline), each hit's time span is replaced by a
@@ -968,6 +968,8 @@ class CensorFlaggedWords(Job):
     def tasks(self):
         yield Task("run", rqmt=self.rqmt, args=range(self.num_shards))
         yield Task("merge", rqmt={"cpu": 2, "mem": 16, "time": 1})
+
+    progress_markers = ("shard_*/progress.json",)  # summed over the shards
 
     def run(self, shard: int):
         # moshi_family + the recipe root (for ``moshi``); common, not podcast_ingest (which pulls i6_core in the worker)

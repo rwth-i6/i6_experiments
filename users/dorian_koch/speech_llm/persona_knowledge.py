@@ -26,7 +26,7 @@ import subprocess
 
 from sisyphus import Job, Task, tk
 
-from .common import job_progress_fraction, worker_env
+from .common import MarkerProgress, job_progress_fraction, worker_env
 
 #: PersonaPlex's QA role, verbatim from the paper (section 3.2.1) and ``personaplex.engine.DEFAULT_SYSTEM_PROMPT``.
 PERSONAPLEX_QA_ROLE = (
@@ -412,7 +412,7 @@ class KnowledgeUserWordsCTC(Job):
             raise RuntimeError(f"worker wrote no {self.out_summary.get_path()}")
 
 
-class KnowledgeQuestionWordsCTC(Job):
+class KnowledgeQuestionWordsCTC(MarkerProgress, Job):
     """Gold word timings of the knowledge BENCHMARK's question clips (2026-10-18; the user-text input stream's oracle,
     ``moshi_family.training.user_text_stream``): each single-speaker clip aligned to its own question text as one user
     turn, by the same MMS_FA forced aligner as :class:`KnowledgeUserWordsCTC` (worker

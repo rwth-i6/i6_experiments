@@ -16,7 +16,7 @@ import subprocess
 
 from sisyphus import Job, Task, tk
 
-from .common import moshi_pythonpath, worker_env
+from .common import MarkerProgress, moshi_pythonpath, worker_env, write_progress
 from .hashing.label_free_hash import label_free_hash
 from .persona_prompts import PERSONA_MINIMAL
 
@@ -161,7 +161,7 @@ def persona_selfplay(**kwargs) -> PersonaSelfPlay:
     return pinned_or_default(PersonaSelfPlay, "partner_aligned", False, **kwargs)
 
 
-class SelfPlayTranscribe(Job):
+class SelfPlayTranscribe(MarkerProgress, Job):
     """Per-channel word-level ASR of self-play conversations, with the podcast corpus's OWN ASR.
 
     Decodes each conversation's two code streams to audio (``moshi_family.personaplex.selfplay_decode``)
@@ -235,6 +235,7 @@ class SelfPlayTranscribe(Job):
         print(" ".join(cmd), flush=True)
         ds = load_from_disk(self.selfplay_data.get_path())
         words = {}
+        write_progress(0, len(ds))
         # One long-lived ASR process (model loaded once); requests one per line on stdin, one JSON
         # response per line on stdout, logging on stderr (see podcast_asr.py).
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
@@ -252,6 +253,7 @@ class SelfPlayTranscribe(Job):
                         raise RuntimeError(f"ASR failed on row {i} side {side}: {resp}")
                     with open(req["out"]) as f:
                         words[(i, side)] = json.load(f)["words"]
+                write_progress(i + 1, len(ds))
                 print(f"[selfplay-asr] {i + 1}/{len(ds)}", flush=True)
         finally:
             proc.stdin.close()

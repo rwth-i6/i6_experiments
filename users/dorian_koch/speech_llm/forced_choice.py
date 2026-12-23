@@ -8,10 +8,10 @@ import subprocess
 
 from sisyphus import Job, Task, tk
 
-from .common import worker_env
+from .common import MarkerProgress, worker_env
 
 
-class KnowledgeForcedChoice(Job):
+class KnowledgeForcedChoice(MarkerProgress, Job):
     """Every question of a prepared knowledge set (``questions``: an ``LLMPreprocess`` out_hf; ``audio``: its
     ``ChatterboxSingleSpeakerInference`` tts_output, storage hf) heard by the model, which is then made to say the gold
     answer and the gold answers of ``n_distractors`` other questions of the set; candidates ranked by log-probability

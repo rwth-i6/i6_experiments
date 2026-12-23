@@ -1318,6 +1318,21 @@ def job_progress_fraction(
     return max(0.0, min(1.0, done / total))
 
 
+class MarkerProgress:
+    """Mixin for a Job whose worker writes ``progress.json`` markers (``write_progress``): its ``completed_fraction`` is
+    :func:`job_progress_fraction` over ``progress_markers`` (globs under the work dir, or under ``progress_root()``)."""
+
+    progress_markers: ClassVar[tuple[str, ...]] = ("progress.json",)
+
+    def progress_root(self) -> "str | None":
+        """Where the markers are: None = the job work dir."""
+        return None
+
+    def completed_fraction(self):
+        """Done / total over the worker markers; None before the first one."""
+        return job_progress_fraction(self, self.progress_markers, root=self.progress_root())
+
+
 def manifest_progress_fraction(manifest: str, done_glob: str, skip_suffix: str | None = None) -> "float | None":
     """Manager-side: the progress of a worker that turns each entry of the JSON list ``manifest`` into one file, as
     (files matching ``done_glob``, except those ending in ``skip_suffix``: a file in flight) / (entries). For workers

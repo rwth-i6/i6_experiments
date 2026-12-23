@@ -30,7 +30,7 @@ from typing import Iterator
 
 from sisyphus import Job, Task, tk
 
-from ..common import json_schema_format, map_concurrent, vllm_gpu_mem_gb, vllm_server
+from ..common import MarkerProgress, json_schema_format, map_concurrent, vllm_gpu_mem_gb, vllm_server, write_progress
 from ..selfplay_bench import SP_TRAIN_DOMAINS
 from ..sft.identity import draw_name_shape
 
@@ -319,7 +319,7 @@ def apply_labels(
     return kept, dropped
 
 
-class SystemPromptPool(Job):
+class SystemPromptPool(MarkerProgress, Job):
     """LLM-written system prompts with restyled rewrites (module docstring).
 
     :param names: ``FirstNamePool.out_names``.
@@ -349,6 +349,8 @@ class SystemPromptPool(Job):
 
     def tasks(self) -> Iterator[Task]:
         yield Task("run", rqmt=self.rqmt)
+
+    # the marker counts the generation calls, not the label pass after them
 
     def calls(self, names: dict) -> list[Call]:
         """Every generation call, drawn from the seed.
@@ -386,6 +388,8 @@ class SystemPromptPool(Job):
         print(f"[prompt-pool] {len(calls)} calls x {self.per_call} prompts x {1 + self.spec.rewrites} "
               f"({self.llm_name})", flush=True)  # fmt: skip
         fails: Counter = Counter()
+        marker = str(Path("progress.json").resolve())
+        write_progress(0, len(calls), marker)
         with vllm_server(self.llm_name, max_model_len=16384) as url:
             client = OpenAI(api_key="nothing", base_url=url)
 
@@ -405,7 +409,7 @@ class SystemPromptPool(Job):
                 msgs = [{"role": "system", "content": self.spec.system}, {"role": "user", "content": c.user}]
                 return ask(msgs, gen_schema(self.per_call, self.spec.rewrites), "prompts", c.seed)
 
-            replies = map_concurrent(gen, calls, concurrency=64)
+            replies = map_concurrent(gen, calls, concurrency=64, progress_path=marker)
             groups, drops = self.filter(calls, replies)
 
             def check(g: list[Variant]) -> dict | None:

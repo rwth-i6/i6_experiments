@@ -19,11 +19,12 @@ import json
 
 from sisyphus import Job, Task, tk
 
+from .common import MarkerProgress, write_progress
 from .lib.audex_audioqa import AudioQA
 from .lib.clip_store import open_clips
 
 
-class AudexSpeechQA(Job):
+class AudexSpeechQA(MarkerProgress, Job):
     """Base Audex-2B answers TTS'd benchmark questions in its native speech-in path -> text answers."""
 
     __sis_hash_exclude__: ClassVar[dict] = {"max_new_tokens": 256, "batch_report": 20, "code_version": 1}
@@ -65,6 +66,7 @@ class AudexSpeechQA(Job):
         keys = set(clips)  # the index keys; ``i in clips`` would decode the clip
         results = []
         missing = 0
+        write_progress(0, n)
         for i, ex in enumerate(ds):
             if i not in keys:
                 missing += 1
@@ -80,6 +82,7 @@ class AudexSpeechQA(Job):
                     "transcription": answer,
                 }
             )
+            write_progress(i + 1, n)
             if (i + 1) % self.batch_report == 0 or i + 1 == n:
                 print(f"[audex-speechqa] {i + 1}/{n} | last: {answer[:80]!r}", flush=True)
 

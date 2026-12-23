@@ -29,7 +29,7 @@ from collections import defaultdict
 
 from sisyphus import Job, Task, tk
 
-from .common import run_worker_script
+from .common import MarkerProgress, run_worker_script
 from .lib.inference_harness import _moshi_family_pythonpath
 
 FILELIST_URL = "https://raw.githubusercontent.com/facebookresearch/seamless_interaction/main/assets/filelist.csv"
@@ -255,7 +255,7 @@ def manifest_merge(in_dirs: list[str], out: str) -> int:
     return len(lines)
 
 
-class SeamlessSegmentEncodeJob(Job):
+class SeamlessSegmentEncodeJob(MarkerProgress, Job):
     """Per-axis Mimi-encode the merged Seamless audio -> ``codes/`` + ``index.jsonl`` (the RL data_dir)."""
 
     __sis_hash_exclude__: ClassVar[dict] = {
@@ -306,6 +306,10 @@ class SeamlessSegmentEncodeJob(Job):
 
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
+
+    def progress_root(self):
+        """The worker writes its marker into ``out_dir`` (it stops early at the per-axis cap)."""
+        return self.out_dir.get_path()
 
     def run(self):
         lib_parent = _moshi_family_pythonpath()

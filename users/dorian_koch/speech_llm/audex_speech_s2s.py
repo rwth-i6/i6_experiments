@@ -18,6 +18,7 @@ import re
 
 from sisyphus import Job, Task, tk
 
+from .common import MarkerProgress, write_progress
 from .lib.audex_audioqa import AudioQA, resolve
 from .lib.clip_store import open_clips
 
@@ -107,7 +108,7 @@ def _write_padded(path: str, w, sr: int, min_seconds: float) -> None:
     sf.write(path, w, sr)
 
 
-class AudexSpeechS2S(Job):
+class AudexSpeechS2S(MarkerProgress, Job):
     """Base Audex-2B: question audio → its native audio-QA→audiogen→decoder cascade → reply wavs."""
 
     __sis_hash_exclude__: ClassVar[dict] = {
@@ -212,6 +213,7 @@ class AudexSpeechS2S(Job):
         def write(name, w, sr):
             _write_padded(os.path.join(out_dir, name), w, sr, min_seconds)
 
+        write_progress(0, n)
         for k, idx in enumerate(indices):
             name = f"{idx}.wav"
             text = answer_text(clips[idx])
@@ -228,6 +230,7 @@ class AudexSpeechS2S(Job):
                 blank_names.append(name)
                 blank += 1
             done += 1
+            write_progress(done, n)
             if (k + 1) % 10 == 0 or k + 1 == n:
                 print(f"[s2s] {k + 1}/{n} | text[:60]={text[:60]!r}", flush=True)
         for name in blank_names:  # 16 kHz only if no clip of this shard decoded

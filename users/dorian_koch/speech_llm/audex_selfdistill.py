@@ -19,6 +19,8 @@ import re
 
 from sisyphus import Job, Task, tk
 
+from .common import MarkerProgress, write_progress
+
 
 def _resolve_audex_dir() -> str:
     # Match moshi_family.audex.backbone.audex_snapshot_dir: the model lives in the repo SUBFOLDER
@@ -47,7 +49,7 @@ def _triviaqa_qa(example: dict):
     return example["question"], value, str(uid)
 
 
-class AudexSelfDistillGen(Job):
+class AudexSelfDistillGen(MarkerProgress, Job):
     """Base Audex answers questions -> minimal Q/A dialogues (self-distillation data)."""
 
     __sis_hash_exclude__: ClassVar[dict] = {"batch_report": 25}
@@ -91,6 +93,7 @@ class AudexSelfDistillGen(Job):
         model = AutoModelForCausalLM.from_pretrained(snap, trust_remote_code=True, dtype=torch.bfloat16).eval().cuda()
 
         out = []
+        write_progress(0, n)
         for i, ex in enumerate(ds):
             q, gold, uid = _triviaqa_qa(ex)
             text = tok.apply_chat_template(
@@ -129,6 +132,7 @@ class AudexSelfDistillGen(Job):
                     "truncated": False,
                 }
             )
+            write_progress(i + 1, n)
             if (i + 1) % self.batch_report == 0 or i + 1 == n:
                 print(f"[audex-selfdistill] {i + 1}/{n} | last: {ans[:70]!r}", flush=True)
 
