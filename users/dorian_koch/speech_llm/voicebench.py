@@ -725,6 +725,13 @@ class VoiceBenchPackedScore(Job):
                     self._score_subset(subset, url)
 
 
+def _score_venv(subsets):
+    """The scorers' venv: the qa evaluator (PEDANT) needs its classifier baked in (``voicebench_qa_venv``)."""
+    from speech_llm.full_duplex.sis_recipe.doriank.venvs import voicebench_qa_venv, voicebench_venv
+
+    return voicebench_qa_venv() if any(SUBSET_SPEC[s][0] == "qa" for s in subsets) else voicebench_venv()
+
+
 def _voicebench_packed_py(
     *,
     tag: str,
@@ -742,7 +749,6 @@ def _voicebench_packed_py(
     monologue: bool,
     num_shards: int | None,
     whisper_venv,
-    voicebench_venv,
 ) -> dict:
     """Packed multi-subset VoiceBench pipeline: 1 data + 1 inference + 1 ASR + 1 score job."""
     assert not speech_backend.needs_oracle_dataset, "packed VoiceBench does not support oracle_dataset backends"
@@ -781,7 +787,7 @@ def _voicebench_packed_py(
         tk.register_output(output_name(tag, subset, "responses", packed_key=pack_key), resp_path)
 
     score_job = VoiceBenchPackedScore(
-        venv_python_path=voicebench_venv(),
+        venv_python_path=_score_venv(subsets),
         repo=repo,
         responses_by_subset=resp_job.out_jsonls,
         judge_base_url=judge_base_url,
@@ -799,7 +805,7 @@ def _voicebench_packed_py(
         for subset, mresp_path in mono_job.out_jsonls.items():
             tk.register_output(output_name(f"{tag}_monologue", subset, "responses", packed_key=pack_key), mresp_path)
         mono_score = VoiceBenchPackedScore(
-            venv_python_path=voicebench_venv(),
+            venv_python_path=_score_venv(subsets),
             repo=repo,
             responses_by_subset=mono_job.out_jsonls,
             judge_base_url=judge_base_url,
@@ -839,10 +845,7 @@ def voicebench_benchmark_py(
     """Full VoiceBench pipeline for ONE model over `subsets`. Data stages are model-independent
     (shared under `voicebench/data/<subset>`); model stages are namespaced by `tag` (names: ``output_name``).
     Returns `{subset: summary_path}`."""
-    from speech_llm.full_duplex.sis_recipe.doriank.venvs import (
-        whisper_venv,
-        voicebench_venv,
-    )
+    from speech_llm.full_duplex.sis_recipe.doriank.venvs import whisper_venv
 
     repo = VoiceBenchClone().out_repo
     tk.register_output("voicebench/repo", repo)
@@ -869,7 +872,6 @@ def voicebench_benchmark_py(
             monologue=monologue,
             num_shards=num_shards,
             whisper_venv=whisper_venv,
-            voicebench_venv=voicebench_venv,
         )
 
     summaries = {}
@@ -907,7 +909,7 @@ def voicebench_benchmark_py(
 
         # 4. Their scorers (verbatim) -> score
         score = VoiceBenchScore(
-            venv_python_path=voicebench_venv(),
+            venv_python_path=_score_venv((subset,)),
             repo=repo,
             responses=responses,
             subset=subset,
@@ -926,7 +928,7 @@ def voicebench_benchmark_py(
             ).out_jsonl
             tk.register_output(f"voicebench/{tag}_monologue/{subset}/responses", mono_responses)
             mono_score = VoiceBenchScore(
-                venv_python_path=voicebench_venv(),
+                venv_python_path=_score_venv((subset,)),
                 repo=repo,
                 responses=mono_responses,
                 subset=subset,

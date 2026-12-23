@@ -18,9 +18,12 @@ Proves:
 5. Source mutants (``--mutant``): ``boot_per_subset``, ``gpu_on_rule_only``, ``wrong_slice_offset``,
    ``drop_packed_flag``, ``packed_default_true``, ``judge_root_dropped``, ``summary_no_judge``,
    ``packed_shared_names``, ``endpoint_as_upstream``, ``rule_hash_judged``, ``packed_rule_root``,
-   ``judge_root_collision``, ``upstream_env_leak``, ``qa_metrics_in_place`` all fail.
-6. The qa evaluator runs from a read-only venv: qa_metrics' ``PEDANT()`` writes its classifier into its own package
-   directory, so the runner imports qa_metrics from a writable copy (the read-only install is never written).
+   ``judge_root_collision``, ``upstream_env_leak``, ``classifier_unpinned``, ``classifier_outside_package``,
+   ``qa_on_plain_venv`` all fail.
+6. qa scoring (sd-qa, packed too) runs in ``voicebench_qa_venv`` (``voicebench_venv`` unchanged): its build fetches
+   PEDANT's four classifier files at the pinned pedant_models commit into ``qa_metrics/classifier/`` and runs
+   ``PEDANT()`` once on them read-only, as in the image. The real build runs upstream's PEDANT (and the pinned
+   scikit-learn unpickling) itself; this guard checks the wiring with a fake qa_metrics.
 
 Run from the setup root (or worktree view), setup venv, CPU-only (~2 s):
     CUDA_HOME=/usr .venv/bin/python \\
@@ -65,7 +68,9 @@ MUTANTS = (
     "packed_rule_root",
     "judge_root_collision",
     "upstream_env_leak",
-    "qa_metrics_in_place",
+    "classifier_unpinned",
+    "classifier_outside_package",
+    "qa_on_plain_venv",
 )
 #: An external OpenAI-compatible judge endpoint and the model it serves.
 EXT_URL, EXT_MODEL = "http://judge.example:8000/v1", "Qwen/Qwen3-32B"
@@ -485,45 +490,18 @@ _FAKE_EVALUATOR = """class _Ev:
         return {"rows": len(data)}
 evaluator_mapping = {"open": _Ev, "mcq": _Ev}
 """
-#: Fake qa_metrics: like upstream, ``PEDANT()`` creates ``classifier/`` inside its own package directory.
-_FAKE_PEDANT = """import os
-class PEDANT:
-    def __init__(self):
-        d = os.path.join(os.path.dirname(__file__), "classifier")
-        os.makedirs(d, exist_ok=True)
-        open(os.path.join(d, "lr_classifier.pkl"), "w").write("x")
-        self.where = d
-"""
-#: Like upstream's evaluator package: qa.py imports PEDANT at module import, the evaluator builds it.
-_FAKE_QA_EVALUATOR = """from qa_metrics.pedant import PEDANT
-class _Qa:
-    def __init__(self):
-        self.pedant = PEDANT()
-    def evaluate(self, data):
-        return {"rows": len(data), "classifier": self.pedant.where}
-evaluator_mapping = {"qa": _Qa}
-"""
 
 
 def _run_real_runner(
-    root: Path,
-    mutant: str | None,
-    *,
-    evaluator: str,
-    judge: str | None,
-    upstream: bool = False,
-    evaluators: str = _FAKE_EVALUATOR,
-    site: Path | None = None,
+    root: Path, mutant: str | None, *, evaluator: str, judge: str | None, upstream: bool = False
 ) -> dict:
-    """``voicebench_score_runner.main()`` in-process on a fake upstream repo -> the summary it wrote.
-
-    ``site``: a directory put on ``sys.path`` first (the venv's site-packages)."""
+    """``voicebench_score_runner.main()`` in-process on a fake upstream repo -> the summary it wrote."""
     from i6_experiments.users.dorian_koch.speech_llm.workers.eval import voicebench_score_runner as runner
 
-    repo = root / f"fake_vb_repo_{evaluator}"
+    repo = root / "fake_vb_repo"
     (repo / "src" / "evaluator").mkdir(parents=True, exist_ok=True)
     (repo / "src" / "__init__.py").write_text("")
-    (repo / "src" / "evaluator" / "__init__.py").write_text(evaluators)
+    (repo / "src" / "evaluator" / "__init__.py").write_text(_FAKE_EVALUATOR)
     (repo / "api_judge.py").write_text(_FAKE_API_JUDGE)
     resp = root / f"runner_resp_{evaluator}.jsonl"
     resp.write_text(json.dumps({"prompt": "p", "response": "r"}) + "\n")
@@ -549,18 +527,14 @@ def _run_real_runner(
             st.enter_context(source_mutant(runner, "main", 'summary["judge_model"] = args.judge_model', "pass"))
         if mutant == "upstream_env_leak":
             st.enter_context(source_mutant(runner, "main", "env.pop(var, None)", "pass"))
-        if mutant == "qa_metrics_in_place":
-            st.enter_context(source_mutant(runner, "main", '_writable_copy("qa_metrics")', "pass"))
         try:
             sys.argv = argv
-            if site is not None:
-                sys.path.insert(0, str(site))
             os.chdir(root)
             runner.main()
         finally:
             sys.argv, sys.path[:] = saved_argv, saved_path
             os.chdir(saved_cwd)
-            for k in [k for k in sys.modules if k.split(".")[0] in ("src", "qa_metrics")]:
+            for k in [k for k in sys.modules if k == "src" or k.startswith("src.")]:
                 del sys.modules[k]
     return json.loads(out.read_text())
 
@@ -728,31 +702,86 @@ def check_judge_provenance(root: Path, mutant: str | None) -> None:
                 )
 
 
-def check_qa_readonly_venv(root: Path, mutant: str | None) -> None:
-    """[6] The qa evaluator scores from a read-only venv (squashfs): PEDANT writes into a copy of qa_metrics."""
-    site = root / "ro_site"
-    pkg = site / "qa_metrics"
-    pkg.mkdir(parents=True)
-    (pkg / "__init__.py").write_text("")
-    (pkg / "pedant.py").write_text(_FAKE_PEDANT)
-    for d in (pkg, site):
-        d.chmod(0o555)
-    try:
+def check_pedant_classifier_baked(root: Path, mutant: str | None) -> None:
+    """[6] qa scoring runs in ``voicebench_qa_venv``, whose build puts PEDANT's pinned classifier where it loads."""
+    from speech_llm.full_duplex.sis_recipe.doriank import venvs
+
+    built: dict = {}
+    with contextlib.ExitStack() as st:
+        st.enter_context(patched(venvs, "_register_venv", lambda name, **kw: built.setdefault(name, kw)))
+        st.enter_context(patched(venvs, "_register_venv_py", lambda name, **kw: built.setdefault(name, kw)))
+        venvs.voicebench_venv.__wrapped__()
+        venvs.voicebench_qa_venv.__wrapped__()
+    plain, qa = built["voicebench"], built["voicebench_qa"]
+    check(
+        plain["hash_overwrite"] == "voicebench_venv_v1" and "post_install" not in plain,
+        f"[6] voicebench_venv is unchanged: {plain['hash_overwrite']}",
+    )
+    check(
+        qa["hash_overwrite"] == "voicebench_qa_venv_v1" and qa["packages"] == plain["packages"],
+        "[6] voicebench_qa_venv is its own job over the same packages",
+    )
+
+    with contextlib.ExitStack() as st:
+        st.enter_context(patched(venvs, "voicebench_venv", lambda: "plain"))
+        st.enter_context(patched(venvs, "voicebench_qa_venv", lambda: "qa"))
+        if mutant == "qa_on_plain_venv":
+            st.enter_context(source_mutant(vb, "_score_venv", '== "qa"', '== "never"'))
+        got = {k: vb._score_venv(k) for k in (("sd-qa",), ("openbookqa",), ("alpacaeval", "sd-qa"), ("bbh", "ifeval"))}
+    want = {("sd-qa",): "qa", ("openbookqa",): "plain", ("alpacaeval", "sd-qa"): "qa", ("bbh", "ifeval"): "plain"}
+    check(got == want, f"[6] a score job with a qa subset (packed too) runs in voicebench_qa_venv: {got}")
+
+    (snippet,) = [c[1] for c in qa["post_install"] if c[0] == "-c"]
+    if mutant == "classifier_unpinned":
+        snippet = snippet.replace("03519c72bb8cf87520dc741554ab3dd68958716d", "refs/heads/main")
+    if mutant == "classifier_outside_package":
+        snippet = snippet.replace("os.path.dirname(qa_metrics.__file__)", "os.getcwd()")
+    # fake qa_metrics: PEDANT() loads the four files from its own classifier/ and records whether it could write there
+    site = root / "pedant_site"
+    (site / "qa_metrics").mkdir(parents=True)
+    (site / "qa_metrics" / "__init__.py").write_text("")
+    (site / "qa_metrics" / "pedant.py").write_text(
+        """import os
+SEEN = []
+class PEDANT:
+    def __init__(self):
+        d = os.path.join(os.path.dirname(__file__), "classifier")
+        SEEN.append((sorted(os.listdir(d)), os.access(d, os.W_OK)))
+    def evaluate(self, refs, response, prompt):
+        return True
+"""
+    )
+    fetched: list = []
+
+    def _retrieve(url, path):
+        fetched.append(url)
+        Path(path).write_text(url)
+
+    import urllib.request
+
+    saved_path, saved_cwd = list(sys.path), os.getcwd()
+    with contextlib.ExitStack() as st:
+        st.enter_context(patched(urllib.request, "urlretrieve", _retrieve))
         try:
-            summary = _run_real_runner(
-                root, mutant, evaluator="qa", judge=None, evaluators=_FAKE_QA_EVALUATOR, site=site
-            )
-        except OSError as e:
-            summary = {"error": repr(e)}
-        where = summary.get("result", {}).get("classifier", "")
-        check(
-            summary.get("n") == 1 and bool(where) and not where.startswith(str(site)),
-            f"[6] qa evaluator from a read-only venv scores, classifier written outside it: {summary}",
-        )
-        check(not (pkg / "classifier").exists(), "[6] the read-only qa_metrics install is not written")
-    finally:
-        for d in (site, pkg):
-            d.chmod(0o755)
+            sys.path.insert(0, str(site))
+            os.chdir(root)
+            exec(snippet, {})
+            seen = list(sys.modules["qa_metrics.pedant"].SEEN)
+        except Exception as e:  # noqa: BLE001 -- a mutant's failure is a FAIL line, not a crash
+            seen = [repr(e)]
+        finally:
+            sys.path[:] = saved_path
+            os.chdir(saved_cwd)
+            for k in [k for k in sys.modules if k.split(".")[0] == "qa_metrics"]:
+                del sys.modules[k]
+    files = ["lr_classifier.pkl", "rule_classifier.pkl", "tf-idf_vectorizer.pkl", "type_classifier.pkl"]
+    check(seen == [(files, False)], f"[6] PEDANT() runs once on the four files in a read-only classifier/: {seen}")
+    check(
+        len(fetched) == 4 and all("/pedant_models/03519c72bb8cf87520dc741554ab3dd68958716d/" in u for u in fetched),
+        f"[6] every classifier file is fetched at the pinned commit: {fetched}",
+    )
+    clf = site / "qa_metrics" / "classifier"
+    check(clf.is_dir() and os.access(clf, os.W_OK), "[6] the build tree stays deletable")
 
 
 def run_selftest() -> int:
@@ -782,7 +811,7 @@ def main() -> int:
         check_packed_score(root, args.mutant)
         check_graph_wiring(args.mutant)
         check_judge_provenance(root, args.mutant)
-        check_qa_readonly_venv(root, args.mutant)
+        check_pedant_classifier_baked(root, args.mutant)
     if FAILS:
         print(f"\nFAILED ({len(FAILS)}): {FAILS}", flush=True)
         return 1

@@ -9,7 +9,6 @@ that key existed was graded by OpenAI's gpt-4o-mini (no reader keys on it: ``Res
 """
 
 import argparse
-import importlib.util
 import json
 import os
 import shutil
@@ -21,23 +20,6 @@ import sys
 def _load(path):
     with open(path) as f:
         return [json.loads(line) for line in f if line.strip()]
-
-
-def _writable_copy(package):
-    """Import ``package`` from a copy in this job's directory.
-
-    qa_metrics' ``PEDANT()`` (their qa evaluator) downloads its classifier into its own package directory, which in a
-    squashfs job venv is read-only (``os.makedirs`` -> OSError errno 38). The copy runs the same code, unchanged.
-    """
-    spec = importlib.util.find_spec(package)
-    if spec is None or spec.origin is None:
-        return
-    site = tempfile.mkdtemp(prefix=f"vb_{package}_", dir=os.getcwd())
-    dst = os.path.join(site, package)
-    shutil.copytree(os.path.dirname(spec.origin), dst, copy_function=shutil.copyfile)
-    for d, _, _ in os.walk(dst):  # a read-only install can carry read-only modes too
-        os.chmod(d, 0o755)
-    sys.path.insert(0, site)
 
 
 def main():
@@ -75,7 +57,6 @@ def main():
         data = _load(args.responses)
 
     # Their evaluator, unchanged.
-    _writable_copy("qa_metrics")
     from src.evaluator import evaluator_mapping
 
     evaluator = evaluator_mapping[args.evaluator]()
