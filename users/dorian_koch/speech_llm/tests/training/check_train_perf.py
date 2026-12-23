@@ -27,7 +27,9 @@ means agreement to ~1e-6.
       codebook delays; LoRA add without the scaling; the wrong step slice)
   [4] length bucketing: same items as the plain loader over an epoch (multiset), batches are runs of
       the length-sorted pool, less padding; bucket_pool=0 is the plain loader; skip_batches seeks (per-item rng)
-  [5] every launcher reads its keys, calls apply_train_perf only under a switch, takes its fast forward
+  [5] every launcher reads its keys, calls apply_train_perf only under a switch (the SFT launchers: through
+      ``apply_sft_knobs`` with ``SftPerfKnobs.from_knobs`` of their read knobs, whose gate and mapping are checked
+      directly), takes its fast forward
       only under ``depformer_skip_masked`` and hands the model FLOPs to its training loop (AST)
 
 Every OTHER family that runs on these modules (2026-09-23, POLICY_2026_09_23 turns the switches on
@@ -61,6 +63,7 @@ import os
 import sys
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _launcher_readers import CFG_READERS
 
@@ -511,6 +514,13 @@ def _named_calls(tree, name):
     return [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == name]
 
 
+def _knobs_from_config(call) -> bool:
+    """``apply_sft_knobs(model, SftPerfKnobs.from_knobs(<the read knobs>), ...)``: the switches come from the config
+    (all off by default), not a literal ``SftPerfKnobs(x=True)`` that would bypass the gate."""
+    a = call.args[1] if len(call.args) > 1 else None
+    return isinstance(a, ast.Call) and ast.unparse(a.func) == "SftPerfKnobs.from_knobs"
+
+
 def _cfg_keys(fn):
     return {
         n.args[0].value
@@ -546,7 +556,7 @@ for rel, (want, marker, cfg_call) in LAUNCHERS.items():
         if isinstance(n, (ast.If, ast.IfExp))
     ]
     ck(
-        (len(calls) == 1 and not direct)
+        (len(calls) == 1 and not direct and _knobs_from_config(calls[0]))
         if via_helper
         else (not calls and len(direct) == 1 and any(direct[0] in list(ast.walk(i)) for i in ifs)),
         f"{rel}: apply_train_perf once, only under an explicit switch",
@@ -584,6 +594,12 @@ try:
             f"apply_sft_knobs({_f.name}=True): applied once, forwarding exactly that switch",
             str(_calls),
         )
+    _from = tp_mod.SftPerfKnobs.from_knobs
+    ck(
+        _from(SimpleNamespace()) == tp_mod.SftPerfKnobs()
+        and all(_from(SimpleNamespace(**{f.name: True})) == tp_mod.SftPerfKnobs(**{f.name: True}) for f in _fields),
+        "SftPerfKnobs.from_knobs: nothing read = all off; each read switch maps to its own field",
+    )
 finally:
     tp_mod.apply_train_perf = _orig_atp
 ck(

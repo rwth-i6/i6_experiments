@@ -5,7 +5,8 @@ rebuild (``hpc-rerun --finished`` after adding a package, a repair after inode c
 package to its latest release under the same job id: benchmark ASR, scorer and training-text outputs would then change
 with no marker (``whisper_venv`` was unpinned until 2026-10-29). Checks, for each venv in ``PINNED``: every package
 requirement is pinned with ``==`` or ``==``-listed in the group's constraints file (``-c``, which must exist). Can fail:
-the pre-2026-10-29 ``whisper_venv`` list and a ``-c`` group naming a package its file lacks are flagged.
+the pre-2026-10-29 ``whisper_venv`` list, a ``-c`` group naming a package its file lacks and a wildcard ``==2.*`` are
+flagged.
 
 Run from the setup root: ``CUDA_HOME=/usr .venv/bin/python
 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_venv_pins.py``
@@ -42,8 +43,9 @@ def _name(req: str) -> str:
 
 def _is_pinned(req: str) -> bool:
     """``name==1.0`` with no environment marker: an ``==`` in a marker (``; python_version == "3.11"``) is no pin, and
-    a conditional pin (``name==1.0; python_version < "3.10"``) pins only where the marker holds: none either."""
-    return "==" in req and ";" not in req
+    a conditional pin (``name==1.0; python_version < "3.10"``) pins only where the marker holds: none either. A
+    wildcard (``numpy==2.*``) is a range: a rebuild takes that series' latest release, so no pin."""
+    return "==" in req and ";" not in req and "*" not in req
 
 
 def _constrained(path: str) -> set[str]:
@@ -117,6 +119,10 @@ with tempfile.TemporaryDirectory() as d:
     assert unpinned([["m-pkg; python_version == '3.11'"]]), "an == in an env marker counted as a pin (token)"
     assert unpinned([["cond-pkg", "-c", cons2]]) == ["cond-pkg"], "a conditional constraint counted as a pin"
     assert unpinned([["cond-pkg==1.0; python_version < '3.10'"]]), "a conditional pin (token) counted as a pin"
+    assert unpinned([["numpy==2.*"]]) == ["numpy==2.*"], "a wildcard == (a version range) counted as a pin"
+    with open(cons2, "w") as f:
+        f.write("wild-pkg==2.*\n")
+    assert unpinned([["wild-pkg", "-c", cons2]]) == ["wild-pkg"], "a wildcard constraint counted as a pin"
 print("  ok   can fail: a -c group flags a package absent from its constraints file")
 if bad:
     raise SystemExit(f"check_venv_pins: {len(bad)} data/metric venv(s) with unpinned packages: {sorted(bad)}")

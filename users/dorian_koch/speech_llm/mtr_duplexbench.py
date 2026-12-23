@@ -280,6 +280,8 @@ class MTRDuplexEval(MarkerProgress, Job):
 
     ``code_version`` (excluded at 1) re-runs the ASR + scoring over the SAME submission (the inference job is
     untouched) when the run()-side protocol changes; :data:`MTR_PROTOCOL` / :data:`MTR_EVAL_CODE_VERSION`.
+
+    Progress (``MarkerProgress``): only the ASR-only dimensions write a marker; ``conv_features`` reports None.
     """
 
     #: ``redetect_pause`` (excluded at False): re-derive each pause round's window from the submission's user channel
@@ -327,8 +329,6 @@ class MTRDuplexEval(MarkerProgress, Job):
 
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
-
-    # only the ASR-only dimensions have a marker; ``conv_features`` reports None
 
     def run(self):
         from .lib.file_tree_store import tree_root

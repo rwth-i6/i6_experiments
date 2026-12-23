@@ -326,6 +326,8 @@ class SystemPromptPool(MarkerProgress, Job):
     :param spec: the pool's text and split (``POOL_V2``).
     :param calls_per_cell: calls per (kind, level) at an even level share (scaled by each level's share).
     :param per_call: base prompts per call.
+
+    Progress (``MarkerProgress``): the generation calls done, not the label pass after them.
     """
 
     def __init__(
@@ -349,8 +351,6 @@ class SystemPromptPool(MarkerProgress, Job):
 
     def tasks(self) -> Iterator[Task]:
         yield Task("run", rqmt=self.rqmt)
-
-    # the marker counts the generation calls, not the label pass after them
 
     def calls(self, names: dict) -> list[Call]:
         """Every generation call, drawn from the seed.

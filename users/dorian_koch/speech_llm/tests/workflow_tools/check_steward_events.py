@@ -11,7 +11,7 @@ temp dir, the events written to a temp ``STEWARD_ROOT``. What would go wrong wit
   * a writer exception reaches the manager -> the manager loop dies
   * a job rerun with --finished that finishes again is NOT a new event (finish keyed by state only) -> its owner
     never hears of the second finish; or the cleanup to finished.tar.gz (or the upgrade from the bare "finished" key)
-    announces old finishes again
+    announces old finishes again; or a bare "finished" key kept as stored hides every later finish of that job
   * the event names the wrong log: an array job's task 10 fails and the event points at log.run.9 (a lexicographic
     sort), or at the last task's log instead of the failing task's, or (the failing task wrote no log) at a sibling
     task's log instead of none
@@ -24,7 +24,8 @@ temp dir, the events written to a temp ``STEWARD_ROOT``. What would go wrong wit
 
 Mutants (``--mutant``): ``no_dedupe`` (key changes every call), ``no_mtime`` (errors keyed by state only),
 ``no_finish_mtime`` (finishes keyed by state only), ``no_work_check`` (a job outside ``<root>/work`` is recorded),
-``no_catch`` (a writer exception reaches the caller).
+``no_catch`` (a writer exception reaches the caller), ``no_upgrade`` (a bare "finished" key kept: the job's later
+finish is never announced).
 
 Run from the setup root:
     CUDA_HOME=/usr .venv/bin/python
@@ -105,6 +106,7 @@ def main():
             "no_catch",
             "second_key",
             "cleanup_refires",
+            "no_upgrade",
         ],
     )
     a = ap.parse_args()
@@ -130,6 +132,8 @@ def main():
         )
     elif a.mutant == "cleanup_refires":  # a missing ``finished`` marker (key finished@0) counts as a new finish
         se._cleaned = lambda key: False
+    elif a.mutant == "no_upgrade":  # a legacy key kept as stored: it hides the job's later finishes
+        se._upgrade = lambda old, key: False
     elif a.mutant == "no_work_check":
         se._in_work = lambda job_dir, root: True
     elif a.mutant == "no_catch":
@@ -226,6 +230,12 @@ def main():
     call(gs.on_job_finished, legacy)
     st = [e["job"] for e in lines() if e["state"] == "finished"]
     check("a finish recorded under the old bare key is not announced again", legacy._id not in st, st)
+    stj = json.loads(sp.read_text())
+    check("the bare key is upgraded on read", stj[legacy._id]["key"].startswith("finished@"), stj[legacy._id])
+    os.utime(Path(legacy._dir, "finished"), (time.time() + 10, time.time() + 10))  # rerun --finished, finished again
+    call(gs.on_job_finished, legacy)
+    st = [e["job"] for e in lines() if e["state"] == "finished"]
+    check("a legacy-key job that finishes again -> one finished event", st.count(legacy._id) == 1, st)
     # an array job: task 10 fails. Its log is log.run.10, not log.run.9 (a lexicographic sort), nor an older
     # attempt's log.run.10.error.01 (sisyphus renames a retried task's log so)
     arr = FakeJob("i6_experiments/users/x/Array.abcdefABCDEF", work)
