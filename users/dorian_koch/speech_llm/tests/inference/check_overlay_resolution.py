@@ -18,7 +18,7 @@ run a graph containing errored jobs, the whole graph stalled for two weeks.
 Two independent halves, because either alone is vacuous:
   * the resolver must REFUSE a target that does not exist (the silence is the bug, not the mismatch);
   * ``attach_evals`` must pass the run's real ``overlay_kind``, else the resolver is simply told to
-    build the wrong thing correctly.
+    build the wrong thing correctly -- and the run's family's backend (MoshiRAG is "lora" too).
 
 Run from the setup root:
     CUDA_HOME=/usr .venv/bin/python
@@ -134,17 +134,63 @@ def check_attach_evals_passes_the_runs_kind():
     That is precisely the original defect: `attach_evals` DID pass `lora_rank=None` to the backend
     spec (so the driver would not wrap LoRA), but the checkpoint resolver was still built with the
     hardcoded LoRA layout. Half-threaded is what made it look handled.
+
+    Drives the real ``attach_evals`` per family, with ``attach_knowledge_evals`` captured: an overlay kind alone does
+    not name the model, so MoshiRAG ("lora") went through the base-Moshi backend before the per-family dispatch
+    (fixed 2026-12-23), and PersonaPlex heads have their own layout.
     """
-    src = (SETUP / "recipe/speech_llm/full_duplex/sis_recipe/doriank/runs.py").read_text()
-    body = src.split("def attach_evals(")[1].split("\ndef ")[0]
-    assert "**run.knowledge_kwargs()" in body, "attach_evals must take the checkpoint half from run.knowledge_kwargs()"
-    kk = src.split("def knowledge_kwargs(")[1].split("\n    def ")[0].split("\n    @property")[0]
-    assert '"moshi_overlay_kind": self.overlay_kind' in kk, (
-        "knowledge_kwargs must pass the run's own overlay_kind, not rely on resolve_lora's default"
-    )
-    assert 'lora_rank=None if self.overlay_kind == "full"' in kk, (
-        "the backend-spec half must stay too -- both are needed and they are read by different jobs"
-    )
+    from speech_llm.full_duplex.sis_recipe.doriank import runs
+    from i6_experiments.users.dorian_koch.speech_llm.lib import finetune_adapters as fa
+
+    seen = {}
+    real, runs.attach_knowledge_evals = runs.attach_knowledge_evals, lambda **kw: seen.update(kw) or {}
+    try:
+
+        def attach(adapter, rank=128, **caller):
+            seen.clear()
+            job = SimpleNamespace(adapter=adapter, out_rundir=f"run_dir_of_{adapter.name}", hparams={})
+            runs.attach_evals(runs.FinetuneRun(tag="t", job=job, policy=runs.POLICY_LATEST, max_steps=1000,
+                                               lora_rank=rank, eval_steps=(1000,)), **caller)  # fmt: skip
+            return dict(seen)
+
+        for adapter, backend, args in (
+            (fa.MOSHI_LIB_ADAPTER, "moshi_family", ("--lora_rank", "128")),
+            (fa.MOSHI_LIB_FULL_ADAPTER, "moshi_family", ()),
+            (fa.PERSONAPLEX_LIB_LORA_ADAPTER, "personaplex_family", ("--lora_rank", "128")),
+            (fa.PERSONAPLEX_LIB_FULL_ADAPTER, "personaplex_family", ()),
+        ):
+            kw = attach(adapter)
+            name = adapter.name
+            assert kw["moshi_checkpoint"] == f"run_dir_of_{name}", f"{name}: {kw}"
+            assert kw["moshi_overlay_kind"] == adapter.overlay_kind, (
+                f"{name}: knowledge_kwargs must pass the run's own overlay_kind, not rely on resolve_lora's default"
+            )
+            spec = kw["speech_backend"]
+            assert spec.name.startswith(backend), f"{name}: evaluated through {spec.name!r}, its family is {backend!r}"
+            has = " ".join(args) in " ".join(map(str, spec.offline_extra_args or ()))
+            assert has if args else "--lora_rank" not in map(str, spec.offline_extra_args or ()), (
+                f"{name}: the backend-spec half (LoRA rank {args or 'none'}) must stay too -- both are needed and "
+                f"they are read by different jobs; got {spec.offline_extra_args}"
+            )
+        assert attach(fa.PERSONAPLEX_LIB_FULL_ADAPTER).get("code_version") == 2, "a PersonaPlex full FT re-embeds"
+        assert attach(fa.MOSHI_LIB_FULL_ADAPTER)["code_version"] == 1, "a Moshi eval keeps the default code_version"
+        for adapter in (fa.MOSHI_LIB_ADAPTER, fa.PERSONAPLEX_LIB_FULL_ADAPTER):  # a caller's explicit value wins
+            assert attach(adapter, code_version=3)["code_version"] == 3, f"{adapter.name}: caller code_version lost"
+        assert attach(fa.PERSONAPLEX_LIB_LORA_ADAPTER)["code_version"] == 1, "a PersonaPlex LoRA eval keeps the default"
+
+        heads = attach(fa.PERSONAPLEX_LIB_ADAPTER)
+        assert heads.get("pplex_checkpoint") == "run_dir_of_personaplex_lib" and "moshi_checkpoint" not in heads, heads
+        assert heads["speech_backend"].name.startswith("personaplex_family"), heads
+
+        for adapter in (fa.MOSHIRAG_LIB_ADAPTER, fa.HARU_LIB_ADAPTER):
+            try:
+                kw = attach(adapter)
+            except AssertionError as e:
+                assert adapter.name in str(e), e
+            else:
+                raise AssertionError(f"{adapter.name}: attach_evals wired it through {kw['speech_backend'].name!r}")
+    finally:
+        runs.attach_knowledge_evals = real
 
     # ...and resolve_lora must actually honour it rather than accept and ignore the argument.
     from i6_experiments.users.dorian_koch.speech_llm.knowledge_benchmark import resolve_lora
@@ -157,7 +203,7 @@ def check_attach_evals_passes_the_runs_kind():
         "the default must stay 'lora' so every existing LoRA arm's ResolveOverlayCheckpoint hash "
         "is unchanged -- a re-hash here would orphan every benchmarked eval we already have"
     )
-    print("PASS  attach_evals passes the run's overlay_kind, and the LoRA default is preserved")
+    print("PASS  attach_evals passes each family's checkpoint, overlay_kind and backend; unwired families raise")
 
 
 def check_graph_resolvers_match_their_runs():

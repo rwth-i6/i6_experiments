@@ -92,6 +92,80 @@ def check_real_runs_lower_exactly():
     print("PASS  a8_fast / a2_lowlr / v3_r8 / a8_4gpu lower to their exact pre-refactor dicts")
 
 
+def check_knobless_run_hashes_like_direct_construction():
+    """A run that states no knob lowers to the SpeechFinetune it was before ``train()`` declared it.
+
+    The five ``track_lib_migration`` runs (PersonaPlex heads, Moshi / MoshiRAG LoRA) were built as bare
+    ``SpeechFinetune(...)`` with no ``hparams``. Through ``train()`` at the epoch before any rule their bag is empty,
+    and ``hparams`` is hash-excluded only at its default None: an empty dict re-hashed all five (caught 2026-12-23 by
+    ``run_names.LEGACY_UNNAMED``'s pinned ids). A newer-epoch run keeps its bag, an empty one too. Builds each pair
+    through the real constructors, in fresh singleton caches (two alike-hashing builds would otherwise return one
+    object and pass vacuously).
+    """
+    import sisyphus.job
+    from sisyphus import tk
+
+    from i6_experiments.users.dorian_koch.speech_llm.finetune import SpeechFinetune
+    from speech_llm.full_duplex.sis_recipe.doriank.runs import POLICY_2026_07_31, POLICY_2026_08_05, train
+    from speech_llm.full_duplex.sis_recipe.doriank.train_config import (
+        MOSHI_LIB,
+        MOSHIRAG_LIB,
+        PERSONAPLEX_LIB,
+        Corpus,
+    )
+
+    qa = tk.Path("/dev/null/triviaqa", hash_overwrite="train_config_guard_triviaqa")
+    rag = tk.Path("/dev/null/rag", hash_overwrite="train_config_guard_rag")
+    # the five track_lib_migration runs: family, corpus, size, LoRA rank
+    runs = (
+        ("ppx_lib_ft", PERSONAPLEX_LIB, qa, {"steps": 3000}, {}),
+        ("moshi_lib_smoke", MOSHI_LIB, qa, {"steps": 30}, {"lora_rank": 128}),
+        ("moshi_lib_ft", MOSHI_LIB, qa, {"epochs": 1}, {"lora_rank": 128}),
+        ("moshirag_lib_smoke", MOSHIRAG_LIB, qa, {"steps": 2}, {"lora_rank": 128}),
+        ("moshirag_lib_ft", MOSHIRAG_LIB, rag, {"epochs": 1}, {"lora_rank": 128}),
+    )
+
+    def build(tag, family, data, sized, lora, policy):
+        sisyphus.job.created_jobs.clear()
+        return train(tag, model=family, corpus=Corpus(mix=data, duration_sec=40), policy=policy, register=False,
+                     evals=False, **sized, **lora)  # fmt: skip
+
+    for tag, family, data, sized, lora in runs:
+        run = build(tag, family, data, sized, lora, POLICY_2026_07_31)
+        sisyphus.job.created_jobs.clear()
+        steps = {"max_steps": sized["steps"]} if "steps" in sized else {"num_epochs": sized["epochs"]}
+        direct = SpeechFinetune(adapter=family.adapter, venv_python_path=family.venv(), train_data=data,
+                                duration_sec=40, **steps, **lora)  # fmt: skip
+        assert run.job is not direct
+        assert run.job._sis_id() == direct._sis_id(), (
+            f"{tag}: train() with no knobs hashes {run.job._sis_id()}, the bare SpeechFinetune {direct._sis_id()} "
+            f"(an empty bag at the pre-rule epoch must pass no hparams)"
+        )
+        assert run.job.hparams == {}, f"{tag}: readers get a dict, got {run.job.hparams!r}"
+
+    # a newer-epoch run with an empty bag still passes it ({} hashes apart from None: its identity stays)
+    sisyphus.job.created_jobs.clear()
+    newer = SpeechFinetune(adapter=MOSHI_LIB.adapter, venv_python_path=MOSHI_LIB.venv(), train_data=qa,
+                           duration_sec=40, max_steps=30, hparams={})  # fmt: skip
+    sisyphus.job.created_jobs.clear()
+    bare = SpeechFinetune(adapter=MOSHI_LIB.adapter, venv_python_path=MOSHI_LIB.venv(), train_data=qa,
+                          duration_sec=40, max_steps=30)  # fmt: skip
+    assert newer._sis_id() != bare._sis_id(), "{} and None hash alike: the epoch gate below is then moot"
+    import speech_llm.full_duplex.sis_recipe.doriank.runs as runs_mod
+
+    seen = {}
+    real = runs_mod.make_finetune_run
+    runs_mod.make_finetune_run = lambda tag, **kw: seen.update(kw)
+    try:
+        # Loss() states no weight, so the bag is empty at an epoch where a rule applies
+        train("newer", model=MOSHI_LIB, corpus=Corpus(mix=qa, duration_sec=40), policy=POLICY_2026_08_05, steps=30,
+              loss=Loss(), evals=False, register=False)  # fmt: skip
+    finally:
+        runs_mod.make_finetune_run = real
+    assert seen.get("hparams") == {}, f"a run at a rule epoch must keep passing its (empty) bag, got {seen!r}"
+    print("PASS  the five knobless lib-migration runs hash like their bare SpeechFinetune; newer runs keep their bag")
+
+
 def check_presets_match_the_launcher_defaults_they_mirror():
     """The presets exist to NAME numbers that were copied by hand; they must be the right numbers."""
     assert MOSHI_WEIGHTS.to_hparams() == {"audio_other_weight": 0.01, "text_pad_weight": 0.5}
@@ -174,6 +248,7 @@ if __name__ == "__main__":
     check_unset_fields_are_absent()
     check_probe_data_is_not_an_hparam()
     check_real_runs_lower_exactly()
+    check_knobless_run_hashes_like_direct_construction()
     check_presets_match_the_launcher_defaults_they_mirror()
     check_arch_default_does_not_leak_into_old_runs()
     check_merge_order()

@@ -20,8 +20,8 @@ sizes (a per-batch offset bug hides at B=1).
 
 To prove the guard actually bites, it then re-introduces the off-by-one and asserts the check
 fails. The mutation is always derived from the shipping code -- never a hand-copy -- so it cannot
-quietly go stale: it flips the temporary ``MOSHI_LEGACY_RING_KV`` flag while that exists, and
-rewrites the live source of ``RingKVCache.complete`` once the flag is gone. A guard that passes
+quietly go stale: it rewrites the live source of ``RingKVCache.complete`` (the temporary
+``MOSHI_LEGACY_RING_KV`` switch it used to flip was dropped 2026-12-23). A guard that passes
 against the bug it was written for is worthless.
 
 Run from the setup root, no GPU needed:
@@ -101,24 +101,9 @@ def check(model, *, expect_parity: bool, label: str):
 
 @contextlib.contextmanager
 def legacy_off_by_one():
-    """Re-introduce PersonaPlex's off-by-one, however it is currently reachable.
-
-    While the temporary ``MOSHI_LEGACY_RING_KV`` flag exists (it is there only to validate the
-    PersonaPlex port), flip that -- it exercises the real legacy path rather than an imitation of
-    it. Once the flag is deleted, fall back to rewriting the live source of ``complete``. Either
-    way the mutation is derived from the shipping code, so it cannot quietly go stale: if neither
-    route is available this raises instead of testing nothing.
-    """
+    """Re-introduce PersonaPlex's off-by-one by rewriting the live source of ``complete``, so the mutation is
+    derived from the shipping code and cannot quietly go stale; raises if the arithmetic it targets moved."""
     module = sys.modules[RingKVCache.__module__]
-    if hasattr(module, "_LEGACY_RING_KV"):
-        previous = module._LEGACY_RING_KV
-        module._LEGACY_RING_KV = True
-        try:
-            yield "via MOSHI_LEGACY_RING_KV"
-        finally:
-            module._LEGACY_RING_KV = previous
-        return
-
     src = textwrap.dedent(inspect.getsource(RingKVCache.complete))
     marker = "+ T - 1"
     assert src.count(marker) == 1, (
