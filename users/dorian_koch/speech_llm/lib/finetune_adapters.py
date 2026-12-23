@@ -361,6 +361,10 @@ def _ppx_loss_weight_yaml(hp: dict, who: str) -> str:
         out = f"text_pad_weight: {_yaml_float(hp['text_pad_weight'])}\n" + out
     if hp.get("user_semantic_weight") is not None:
         out = f"user_semantic_weight: {_yaml_float(hp['user_semantic_weight'])}\n" + out
+    # Each half's factor in the training objective (2026-12-23, the text-only / audio-only SFT arms); absent = 1.0.
+    for key in ("text_loss_weight", "audio_loss_weight"):
+        if hp.get(key) is not None:
+            out = f"{key}: {_yaml_float(hp[key])}\n" + out
     return out
 
 
