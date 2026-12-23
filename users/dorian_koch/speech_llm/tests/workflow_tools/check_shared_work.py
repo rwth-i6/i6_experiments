@@ -32,6 +32,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from types import ModuleType
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 os.chdir(SETUP)
@@ -39,13 +40,13 @@ sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 os.environ["STEWARD_ROOT"] = tempfile.mkdtemp(prefix="shared_work_ev_")  # never the live events dir
 LUSTRE_SCRATCH = f"/hpcwork/{getpass.getuser()}/tmp_guards"
-MUTANTS = ["replace_claim", "no_start_check", "no_engine", "no_owner_hooks", "in_place"]
+MUTANTS = ["replace_claim", "no_start_check", "no_engine", "no_owner_hooks", "cached_hook_owner", "in_place"]
 ROUNDS = 300
 
 FAILS = []
 
 
-def check(name, ok, detail=""):
+def check(name: str, ok: bool, detail: object = "") -> None:
     print(f"[{'PASS' if ok else 'FAIL'}] {name}{': ' + str(detail) if detail and not ok else ''}", flush=True)
     if not ok:
         FAILS.append(name)
@@ -54,7 +55,7 @@ def check(name, ok, detail=""):
 _SW = None  # the module instance settings.py loaded (set in main, inherited by the forked race workers)
 
 
-def _replace_claim(job_dir, user=None):
+def _replace_claim(job_dir: str, user: str | None = None) -> str | None:
     """Mutant: claim by temp link + os.replace (atomic per write, but the last writer wins)."""
     path = os.path.join(job_dir, _SW.CLAIM)
     if not os.path.lexists(path):
@@ -65,7 +66,7 @@ def _replace_claim(job_dir, user=None):
     return _SW._read(job_dir)
 
 
-def _race_worker(user, base, start_at, mutant, out):
+def _race_worker(user: str, base: str, start_at: float, mutant: str | None, out: multiprocessing.Queue) -> None:
     fn = _replace_claim if mutant == "replace_claim" else _SW.claim
     won = []
     for i in range(ROUNDS):
@@ -75,7 +76,7 @@ def _race_worker(user, base, start_at, mutant, out):
     out.put((user, won))
 
 
-def check_race(mutant):
+def check_race(mutant: str | None) -> None:
     base = tempfile.mkdtemp(prefix="claim_race_", dir=LUSTRE_SCRATCH)
     for i in range(ROUNDS):
         os.mkdir(os.path.join(base, str(i)))
@@ -104,24 +105,24 @@ def check_race(mutant):
 class _Job:
     """Stand-in for a sisyphus Job: a dir, ``_sis_path`` and what job.py's setup / cleanup read."""
 
-    def __init__(self, job_dir):
+    def __init__(self, job_dir: str):
         self.dir = job_dir
         self.tags, self._sis_kwargs, self._sis_aliases, self._sis_stacktrace = set(), {}, None, []
         self._sis_inputs, self._sis_output_dirs, self._sis_setup_since_restart = set(), set(), False
         self._sis_cleaned_or_not_cleanable, self._sis_cleanable_cache = False, False
 
-    def _sis_path(self, path_type=None, task_id=None):
+    def _sis_path(self, path_type: str | None = None, task_id: int | None = None) -> str:
         path = self.dir if path_type is None else os.path.join(self.dir, path_type)
         return path if task_id is None else f"{path}.{task_id}"
 
-    def _sis_setup(self):
+    def _sis_setup(self) -> bool:
         return True
 
-    def _sis_finished(self):
+    def _sis_finished(self) -> bool:
         return True
 
 
-def _fresh_job(owner=None, base=None):
+def _fresh_job(owner: str | None = None, base: str | None = None) -> _Job:
     job_dir = tempfile.mkdtemp(prefix="shared_work_job_", dir=base)
     os.makedirs(os.path.join(job_dir, "engine"))
     if owner:
@@ -129,7 +130,7 @@ def _fresh_job(owner=None, base=None):
     return _Job(job_dir)
 
 
-def check_start(gs, mutant):
+def check_start(gs: ModuleType, mutant: str | None) -> None:
     task_call = [sys.executable, "-c", "open('log.run.1', 'w').write('ran'); open('finished.run.1', 'w')"]
     for owner, should_run in (("someone_else", False), (getpass.getuser(), True), (None, True)):
         job = _fresh_job(owner)
@@ -144,31 +145,31 @@ def check_start(gs, mutant):
 
 
 class _Task:
-    def __init__(self, job):
+    def __init__(self, job: _Job):
         self._job = job
 
-    def reset_cache(self):
+    def reset_cache(self) -> None:
         pass
 
 
 class _Inner:
     """The wrapped engine: a fixed SLURM-side state, records submissions."""
 
-    def __init__(self, state):
+    def __init__(self, state: str):
         self.state, self.submitted = state, []
 
-    def task_state(self, task, task_id):
+    def task_state(self, task: _Task, task_id: int) -> str:
         return self.state
 
-    def submit(self, task):
+    def submit(self, task: _Task) -> None:
         self.submitted.append(task)
 
 
-def check_engine(gs, mutant):
+def check_engine(gs: ModuleType, mutant: str | None) -> None:
     me = getpass.getuser()
     check("engine: settings.engine() returns the ClaimingEngine", isinstance(gs.engine(), _SW.ClaimingEngine))
 
-    def wrap(inner):
+    def wrap(inner: _Inner) -> object:
         return inner if mutant == "no_engine" else _SW.ClaimingEngine(inner)
 
     other, inner = _Task(_fresh_job("someone_else")), _Inner(gs.STATE_UNKNOWN)
@@ -199,7 +200,7 @@ def check_engine(gs, mutant):
     check("engine: a task whose claim cannot be made is not submitted", not inner.submitted, inner.submitted)
 
 
-def check_owner_hooks(gs, mutant):
+def check_owner_hooks(gs: ModuleType, mutant: str | None) -> None:
     import sisyphus.job as sjob
 
     job, calls = _fresh_job("someone_else"), []
@@ -212,6 +213,20 @@ def check_owner_hooks(gs, mutant):
     finally:
         gs._on_job_finished_impl, gs._shared_work = real
     check("hooks: our finish side effects skip another user's job", not calls, calls)
+
+    # the other manager claims (and finishes) a job this process cached as unclaimed: the hook re-reads the claim
+    late, calls = _fresh_job(), []
+    _SW.claim_owner(late.dir)  # cached: unclaimed
+    os.symlink(_SW._claim_target("someone_else"), os.path.join(late.dir, _SW.CLAIM))
+    real_check = _SW.claimed_by_other
+    if mutant == "cached_hook_owner":
+        _SW.claimed_by_other = lambda d: o if (o := _SW.claim_owner(d)) not in (None, getpass.getuser()) else None
+    gs._on_job_finished_impl = calls.append
+    try:
+        gs.on_job_finished(late)
+    finally:
+        gs._on_job_finished_impl, _SW.claimed_by_other = real[0], real_check
+    check("hooks: a claim made after this process cached the job as unclaimed still skips our side effects", not calls)
 
     cleanable = sjob.Job._sis_cleanable
     if mutant == "no_owner_hooks":
@@ -249,7 +264,7 @@ print(n, bad)
 """
 
 
-def check_atomic(gs, mutant):
+def check_atomic(gs: ModuleType, mutant: str | None) -> None:
     import sisyphus.job as sjob
 
     patched = sjob.gzip, sjob.open
@@ -281,7 +296,7 @@ def check_atomic(gs, mutant):
         sjob.gzip, sjob.open = patched
 
 
-def check_source_assert():
+def check_source_assert() -> None:
     with open(sys.modules["sisyphus.job"].__file__, encoding="utf-8") as f:
         source = f.read()
     _SW.assert_job_writes(source)
@@ -296,7 +311,7 @@ def check_source_assert():
     check("source assertion: fires on a job.py whose job.save write changed", fired)
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mutant", choices=MUTANTS)
     ap.add_argument("--settings", help="settings.py to load (default: the setup's)")

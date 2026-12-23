@@ -118,8 +118,11 @@ def claim(job_dir: str, user: str | None = None) -> str | None:
 
 
 def claimed_by_other(job_dir: str) -> str | None:
-    """The other user who claimed ``job_dir``, None if it is ours or unclaimed (cached)."""
-    owner = claim_owner(job_dir)
+    """The other user who claimed ``job_dir``, None if it is ours or unclaimed.
+
+    Read from disk, never the cache: it authorizes the finish / failure side effects, and a job claimed and finished
+    by the other manager within ``_CACHE_S`` would still read unclaimed from the cache."""
+    owner = _read(job_dir)
     return owner if owner is not None and owner != getpass.getuser() else None
 
 

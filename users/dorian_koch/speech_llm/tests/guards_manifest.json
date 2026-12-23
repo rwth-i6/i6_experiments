@@ -1750,7 +1750,8 @@
       "no_start_check",
       "no_engine",
       "no_owner_hooks",
-      "in_place"
+      "in_place",
+      "cached_hook_owner"
     ],
     "timeout": 300
   },
