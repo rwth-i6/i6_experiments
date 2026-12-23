@@ -918,7 +918,13 @@ LEGACY_PINS = {
         ),
     ),
 }
-
+#: every slicing built before 2026-12-23 splits dialogues at DuplexChat's gap to the previous segment in START order
+#: (not at real silence); the clamp pin's jobs are all of them (the graph held no other slicing then)
+LEGACY_PINS[("PodcastDialogueSlice", "true_gap", False)] = (
+    "DuplexChat's split measures the gap to the previous segment in start order, so 59.8% of rows start while "
+    "someone is still talking; a new slicing splits at >= gap_seconds of real silence (the default)",
+    LEGACY_PINS[("PodcastDialogueSlice", "clamp_row_start", False)][1],
+)
 
 #: Pins that concern only some jobs of a class (the value is right elsewhere): (class, attribute, value) -> predicate.
 APPLIES = {
@@ -931,12 +937,13 @@ APPLIES = {
 MTR_FIXED_ENGINE_BACKENDS = ("personaplex", "moshirag")
 
 
-def pinned_or_default(job_cls, attr: str, legacy_value, new_value=None, **kwargs):
+def pinned_or_default(job_cls, attr: str, legacy_value, new_value=None, legacy_only=None, **kwargs):
     """``job_cls(**kwargs, attr=legacy_value)`` if that is one of the pinned jobs (a job built before the fix, same
     hash), else ``job_cls(**kwargs)`` with the default (the fixed behaviour). The one way a call site that once pinned
     the legacy value builds its job, so a NEW job from the same code never inherits it. ``new_value``: the value a new
-    job gets when the class default is still the legacy one (None = the class default)."""
-    legacy = job_cls(**kwargs, **{attr: legacy_value})
+    job gets when the class default is still the legacy one (None = the class default). ``legacy_only``: further legacy
+    values the pinned jobs carry, set on the legacy build only (the pin's ids are those jobs')."""
+    legacy = job_cls(**kwargs, **{attr: legacy_value}, **(legacy_only or {}))
     _why, ids = LEGACY_PINS[(job_cls.__name__, attr, legacy_value)]
     if legacy._sis_id().rsplit("/", 1)[-1].split(".", 1)[1] in ids:
         return legacy

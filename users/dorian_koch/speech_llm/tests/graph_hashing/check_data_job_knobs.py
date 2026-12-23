@@ -63,7 +63,7 @@ from i6_experiments.users.dorian_koch.speech_llm.hashing.legacy_pins import pinn
 new = pinned_or_default(pi.PodcastDialogueSlice, "clamp_row_start", False, **sk)
 assert new.clamp_row_start is True, "a slicing that is not a pinned legacy job clamps"
 src = inspect.getsource(pi.podcast_sliced_codes)
-assert 'pinned_or_default(PodcastDialogueSlice, "clamp_row_start", False' in src
+assert 'PodcastDialogueSlice, "clamp_row_start", False, legacy_only={"true_gap": False}' in " ".join(src.split())
 print("[4] slicer: a row-start-straddling word starts at 0 for new slicings; the pinned ones (legacy_pins) keep their "
       "hash")
 print("check_data_job_knobs: OK")

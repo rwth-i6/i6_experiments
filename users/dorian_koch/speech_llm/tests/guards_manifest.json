@@ -240,6 +240,13 @@
     ],
     "timeout": 300
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_true_gap_split.py": {
+    "env": "setup",
+    "mutants": [
+      "start_order",
+      "always_key"
+    ]
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_user_variants.py": {
     "env": "venv:moshi_family_venv_v1"
   },
@@ -1002,6 +1009,13 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_fzj_german_xling.py": {
     "env": "setup"
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_lora_frozen_bottom.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "mutants": [
+      "by_name",
+      "off"
+    ]
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_moshi_full_ft_sharded.py": {
     "env": "setup"
   },
@@ -1041,13 +1055,6 @@
       "heard_all_rows"
     ],
     "timeout": 1500
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_lora_frozen_bottom.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "mutants": [
-      "by_name",
-      "off"
-    ]
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_speech_branch.py": [
     {

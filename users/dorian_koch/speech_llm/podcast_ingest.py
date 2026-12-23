@@ -1169,6 +1169,7 @@ class PodcastDialogueSlice(Job):
         "min_intruder_sec": 0.0,
         "pre_roll_sec": 0.0,
         "clamp_row_start": False,
+        "true_gap": False,
     }
 
     def __init__(
@@ -1186,6 +1187,7 @@ class PodcastDialogueSlice(Job):
         min_intruder_sec: float = 0.0,
         pre_roll_sec: float = 0.0,
         clamp_row_start: bool = True,
+        true_gap: bool = True,
         rows_per_part: int = 2000,
         code_version: int = 1,
         rqmt: dict | None = None,
@@ -1213,6 +1215,11 @@ class PodcastDialogueSlice(Job):
         # True (the default since 2026-10-29): a word straddling the row start starts at 0 instead of a negative time,
         # which interleave_text drops. The slicings built before keep False (``legacy_pins``).
         self.clamp_row_start = bool(clamp_row_start)
+        # True (the default since 2026-12-23): a dialogue starts after >= gap_seconds of REAL silence (the latest end of
+        # any earlier segment). DuplexChat's own split measures the gap to the previous segment in start order, which
+        # overlapping pyannote segments defeat (59.8% of rows started mid-speech; podcast_slice_main.true_gap_groups).
+        # The slicings built before keep False (``legacy_pins``).
+        self.true_gap = bool(true_gap)
         self.rows_per_part = int(rows_per_part)
         self.code_version = int(code_version)
         self.out_dir = self.output_path("codes", directory=True)
@@ -1282,7 +1289,8 @@ class PodcastDialogueSlice(Job):
                 else []
             )
             + (["--pre_roll_sec", self.pre_roll_sec] if float(getattr(self, "pre_roll_sec", 0.0)) > 0 else [])
-            + (["--clamp_row_start"] if getattr(self, "clamp_row_start", False) else []),
+            + (["--clamp_row_start"] if getattr(self, "clamp_row_start", False) else [])
+            + (["--true_gap"] if getattr(self, "true_gap", False) else []),
             log_label="Podcast dialogue slice",
             extra_env={"PYTHONPATH": _moshi_pythonpath()},
         )
@@ -1308,11 +1316,15 @@ def podcast_sliced_codes(
     slice_dirs = []
     for d in episode_shard_dirs:
         kw = dict(mimi_venv_python=mimi_venv_python, repo_dir=repo, in_dir=d, **slice_kwargs)
-        # a slicing built before 2026-10-29 keeps clamp_row_start=False (legacy_pins); every other one clamps
-        if "clamp_row_start" in kw:
+        # a slicing built before 2026-10-29 keeps clamp_row_start=False, one built before 2026-12-23 true_gap=False
+        # (legacy_pins); every other one clamps and splits at real silence
+        if "clamp_row_start" in kw or "true_gap" in kw:
             job = PodcastDialogueSlice(**kw)
         else:
-            job = pinned_or_default(PodcastDialogueSlice, "clamp_row_start", False, **kw)
+            # (the pinned slicings carry both legacy values: the true_gap pin lists the same ids)
+            job = pinned_or_default(
+                PodcastDialogueSlice, "clamp_row_start", False, legacy_only={"true_gap": False}, **kw
+            )
         slice_dirs.append(job.out_dir)
     codes_index = PodcastCodesIndex(in_dirs=slice_dirs, require_all_shards=require_all_shards)
     if register:
