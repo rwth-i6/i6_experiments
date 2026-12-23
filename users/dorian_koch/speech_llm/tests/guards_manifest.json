@@ -1743,6 +1743,17 @@
       "oldest_log"
     ]
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/workflow_tools/check_shared_work.py": {
+    "env": "setup",
+    "mutants": [
+      "replace_claim",
+      "no_start_check",
+      "no_engine",
+      "no_owner_hooks",
+      "in_place"
+    ],
+    "timeout": 300
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/workflow_tools/check_sink_manifest_concurrent.py": {
     "env": "setup"
   },
