@@ -7,11 +7,12 @@ and a state may be stepped more than once, as a search that branches does. Which
 of a row's history is in tables of the state, so a beam reorder reorders only those tables. Keys are stored after the
 rotary encoding of their position, so a step encodes one key instead of the whole history.
 
-A layer attends with :func:`.history_attention.attention_for`, which finds every position of a row's history through
-both tables. While every row has the same history length and the steps take the columns in order, the column of a
-position is the position itself. Rows that advance apart, a state stepped again or a prefix of its own length per row
-need the table of columns. A peek and a history longer than the attention window take the general path, which gathers
-the positions a step reads.
+The attention class of a layer hands the query, key and value of a step and its rotary base to :func:`attend`, the
+cache needs to know nothing else of the class. :func:`.history_attention.attention_for` attends over the history, it
+finds every position through both tables. While every row has the same history length and the steps take the columns in
+order, the column of a position is the position itself. Rows that advance apart, a state stepped again or a prefix of
+its own length per row need the table of columns. A peek and a history longer than the attention window take the
+general path, which gathers the positions a step reads.
 
 Rows that advance together fill every column, so their store doubles once it is full. Rows that advance apart leave
 columns behind that hold no position of any row, so they move into a new store with their positions alone, and the
@@ -39,7 +40,7 @@ DEFAULT_CAPACITY = 32
 
 
 class Store:
-    """The buffers all states of one search share, the columns handed out so far and the rotary table."""
+    """The buffers all states of one search share, the columns handed out so far and the rotary tables."""
 
     def __init__(self, *, rows: int, capacity: int, device: torch.device):
         """
@@ -54,10 +55,10 @@ class Store:
         self.next_column = 0
         # the slots of the ring past the sink, None without a ring
         self.ring: Optional[int] = None
-        # per layer its key and value buffers (R, H, C, D), keys after the rotary encoding
-        self.buffers: Dict[int, Tuple[torch.Tensor, torch.Tensor]] = {}
-        self.rope: Optional[torch.Tensor] = None
-        self.rope_base: Optional[float] = None
+        # per layer name its key and value buffers (R, H, C, D), keys after the rotary encoding
+        self.buffers: Dict[str, Tuple[torch.Tensor, torch.Tensor]] = {}
+        # per rotary base and key width the encoding of the positions (P, D), a layer may have a base of its own
+        self.ropes: Dict[Tuple[float, int], torch.Tensor] = {}
         # the table that has every position of every row in the column of its number (R, C)
         self.in_order = _in_order(rows, capacity, device)
 
@@ -72,23 +73,22 @@ class Store:
         self.next_column += 1
         return column
 
-    def layer_buffers(self, layer: Any, k: torch.Tensor, v: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+    def layer_buffers(self, name: str, k: torch.Tensor, v: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         """
-        :param layer: the attention layer
+        :param name: the layer
         :param k: a key of this step (R, H, D), for the shape and dtype
-        :param v: a value of this step (R, H, D)
+        :param v: a value of this step (R, H, D), its width may differ from the one of the key
         :return: the layer's key and value buffers at the current capacity
         """
-        key = id(layer)
-        if key not in self.buffers:
-            self.buffers[key] = (
+        if name not in self.buffers:
+            self.buffers[name] = (
                 k.new_zeros(k.size(0), k.size(1), self.capacity, k.size(2)),
                 v.new_zeros(v.size(0), v.size(1), self.capacity, v.size(2)),
             )
-        k_buffer, v_buffer = self.buffers[key]
+        k_buffer, v_buffer = self.buffers[name]
         if k_buffer.size(2) < self.capacity:
             k_buffer, v_buffer = _grown(k_buffer, self.capacity), _grown(v_buffer, self.capacity)
-            self.buffers[key] = (k_buffer, v_buffer)
+            self.buffers[name] = (k_buffer, v_buffer)
         return k_buffer, v_buffer
 
     def rope_rows(self, positions: torch.Tensor, *, base: float, feat_dim: Dim, length: int) -> torch.Tensor:
@@ -99,8 +99,11 @@ class Store:
         :param length: a bound of the positions, known on the host
         :return: the rotary encoding of the positions (..., D) in float32
         """
-        rope = self.rope
-        if rope is None or self.rope_base != base or rope.size(0) < length:
+        width = feat_dim.dimension
+        assert width is not None, "the key dim per head is static"
+
+        rope = self.ropes.get((base, width))
+        if rope is None or rope.size(0) < length:
             # a window decodes past its columns, so the table follows the positions
             size = max(length, self.capacity, 2 * (rope.size(0) if rope is not None else 0))
             positions_dim = Dim(size, name="history_positions")
@@ -108,7 +111,8 @@ class Store:
             rope = table.copy_compatible_to_dims_raw([positions_dim, feat_dim]).to(
                 device=self.device, dtype=torch.float32
             )
-            self.rope, self.rope_base = rope, base
+            self.ropes[(base, width)] = rope
+
         return rope[positions]
 
 
@@ -272,10 +276,10 @@ class History:
         capacity = longest + max(longest, DEFAULT_CAPACITY)
         store = Store(rows=self.store.rows, capacity=capacity, device=self.store.device)
         store.next_column = longest
-        store.rope, store.rope_base = self.store.rope, self.store.rope_base
-        for layer, buffers in self.store.buffers.items():
+        store.ropes = dict(self.store.ropes)
+        for name, buffers in self.store.buffers.items():
             k_buffer, v_buffer = [_grown(buffer[writers, :, columns].transpose(1, 2), capacity) for buffer in buffers]
-            store.buffers[layer] = (k_buffer, v_buffer)
+            store.buffers[name] = (k_buffer, v_buffer)
         new = History(store, window=self.window, sink=self.sink)
         new.lengths = new.positions = self.lengths
         new.columns = store.in_order
@@ -344,54 +348,66 @@ class History:
         return writers, self.columns.gather(1, index).long()
 
 
-class LayerHistory(rf.State):
-    """The step cache state of one layer, the history the layers share."""
+class LayerHistory(rf.CausalSelfAttentionState):
+    """
+    The step cache state of one layer: the history the layers share and the name under which the store keeps the
+    layer's buffers. An attention class takes it in place of RETURNN's causal self-attention state, whose keys, values
+    and history axis it does not have.
+    """
 
-    def __init__(self, *_args, history: Optional[History] = None):
+    def __init__(self, *_args, history: Optional[History] = None, name: Optional[str] = None):
         """
         :param history: the shared history
+        :param name: the layer
         """
-        super().__init__(*_args)
+        rf.State.__init__(self, *_args)
         if not _args:
-            assert history is not None, "a new state needs its history"
+            assert history is not None and name is not None, "a new state needs its history and its layer"
+
             self.history: History = history
+            self.name: str = name
 
 
-def _rope_base(att: rf.RotaryPosCausalSelfAttention) -> float:
+def attend(
+    query: Tensor,
+    key: Tensor,
+    value: Tensor,
+    state: LayerHistory,
+    *,
+    num_heads: Dim,
+    key_dim: Dim,
+    value_dim: Dim,
+    rope_base: Optional[float],
+) -> Tensor:
     """
-    :param att: a rotary layer
-    :return: the base of its rotary encoding
-    """
-    dim = att.key_dim_per_head.dimension
-    assert dim is not None, "the key dim per head is static"
-    return getattr(att, "rope_base_scale", 1.0) * 10_000 ** (1 - 2 / dim)
+    One decoder step of a causal self-attention layer over its cache, called by the layer's attention class when its
+    state is a :class:`LayerHistory`. The class merges the heads and projects the output itself.
 
-
-def attend(att, source: Tensor, state: LayerHistory) -> Tuple[Tensor, LayerHistory]:
-    """
-    One decoder step of a causal self-attention layer over its cache.
-
-    :param att: the layer, rotary or not
-    :param source: the layer input at this step [batch, model dim]
+    :param query: the query of every row at this step [batch, num_heads, key_dim]
+    :param key: the key of every row at this step before any rotary encoding [batch, num_heads, key_dim]
+    :param value: the value of every row at this step [batch, num_heads, value_dim]
     :param state: the layer's state of the running step
-    :return: (the attention output [batch, model dim], the state)
+    :param num_heads: the heads
+    :param key_dim: the key width per head
+    :param value_dim: the value width per head
+    :param rope_base: the base of the layer's rotary encoding as :func:`rf.sinusoidal_positional_encoding` takes it,
+        ``10_000 ** (1 - 2 / key_dim.dimension)`` for the usual one, None for a layer without a rotary encoding
+    :return: the attention output of every row and head [batch, num_heads, value_dim]
     """
     history = state.history
     store = history.store
-    q, k, v = att.forward_qkv(source)
-    (batch_dim,) = q.remaining_dims((att.num_heads, att.key_dim_per_head))
-    q_raw = q.copy_compatible_to_dims_raw([batch_dim, att.num_heads, att.key_dim_per_head])
-    k_raw = k.copy_compatible_to_dims_raw([batch_dim, att.num_heads, att.key_dim_per_head])
-    v_raw = v.copy_compatible_to_dims_raw([batch_dim, att.num_heads, att.value_dim_per_head])
+    (batch_dim,) = query.remaining_dims((num_heads, key_dim))
+    q_raw = query.copy_compatible_to_dims_raw([batch_dim, num_heads, key_dim])
+    k_raw = key.copy_compatible_to_dims_raw([batch_dim, num_heads, key_dim])
+    v_raw = value.copy_compatible_to_dims_raw([batch_dim, num_heads, value_dim])
 
-    # the rotary layers encode the new key at its position once, the query at the rank it attends from
-    base = rope = None
-    if isinstance(att, rf.RotaryPosCausalSelfAttention):
-        base = _rope_base(att)
-        rope = store.rope_rows(history.positions, base=base, feat_dim=att.key_dim_per_head, length=history.bound)
+    # a rotary layer encodes the new key at its position once, the query at the rank it attends from
+    rope = None
+    if rope_base is not None:
+        rope = store.rope_rows(history.positions, base=rope_base, feat_dim=key_dim, length=history.bound)
         k_raw = apply_rope(k_raw, rope[:, None])
 
-    k_buffer, v_buffer = store.layer_buffers(att, k_raw, v_raw)
+    k_buffer, v_buffer = store.layer_buffers(state.name, k_raw, v_raw)
     if history.column_index is not None:
         k_buffer.index_copy_(2, history.column_index, k_raw.unsqueeze(2).to(k_buffer.dtype))
         v_buffer.index_copy_(2, history.column_index, v_raw.unsqueeze(2).to(v_buffer.dtype))
@@ -402,7 +418,7 @@ def attend(att, source: Tensor, state: LayerHistory) -> Tuple[Tensor, LayerHisto
     if history.direct():
         if rope is not None:
             q_raw = apply_rope(q_raw, rope[:, None])
-        attention = attention_for(q_raw.device, q_raw.size(-1))
+        attention = attention_for(q_raw.device, key_dim=q_raw.size(-1), value_dim=v_raw.size(-1))
         writers, columns = history.writers, store.in_order if history.columns is None else history.columns
         if attention is history_attention:
             # the torch version reads every position it is given, the filled ones are enough
@@ -418,14 +434,14 @@ def attend(att, source: Tensor, state: LayerHistory) -> Tuple[Tensor, LayerHisto
             own = ((positions == history.positions.view(-1, 1)) & history.peeked.view(-1, 1))[:, None, :, None]
             keys = torch.where(own, k_raw[:, :, None], keys)
             values = torch.where(own, v_raw[:, :, None], values)
-        if base is not None:
-            rank_rope = store.rope_rows(query_rank, base=base, feat_dim=att.key_dim_per_head, length=history.bound)
+        if rope_base is not None:
+            rank_rope = store.rope_rows(query_rank, base=rope_base, feat_dim=key_dim, length=history.bound)
             q_raw = apply_rope(q_raw, rank_rope[:, None])
             if history.window is not None:
                 # a stored key carries the encoding of its position, a window ranks it anew: the rotation back by the
                 # positions it moved, the encoding of that distance with the sine negated
                 distances = positions - torch.arange(positions.size(1), device=positions.device)
-                back = store.rope_rows(distances, base=base, feat_dim=att.key_dim_per_head, length=history.bound)
+                back = store.rope_rows(distances, base=rope_base, feat_dim=key_dim, length=history.bound)
                 sin, cos = back.chunk(2, dim=-1)
                 keys = apply_rope(keys, torch.cat([-sin, cos], dim=-1)[:, None])
         # a row with no position yet reads its first one, its output is not used
@@ -435,16 +451,9 @@ def attend(att, source: Tensor, state: LayerHistory) -> Tuple[Tensor, LayerHisto
             q_raw.unsqueeze(2), keys, values, attn_mask=visible.view(visible.size(0), 1, 1, -1)
         ).squeeze(2)
 
-    att_out = Tensor(
-        "att_step",
-        dims=[batch_dim, att.num_heads, att.value_dim_per_head],
-        dtype=v.dtype,
-        raw_tensor=out_raw.to(v_raw.dtype),
+    return Tensor(
+        "att_step", dims=[batch_dim, num_heads, value_dim], dtype=value.dtype, raw_tensor=out_raw.to(v_raw.dtype)
     )
-    output, _ = rf.merge_dims(att_out, dims=(att.num_heads, att.value_dim_per_head), out_dim=att.value_dim_total)
-    if att.proj:
-        output = att.proj(output)
-    return output, state
 
 
 def layer_names(rf_backbone) -> list:
@@ -459,7 +468,7 @@ def _state(rf_backbone, batch_dim: Dim, history: History, pos: Any) -> Dict[str,
     # the decoder state with every layer on the history
     rf_state = rf.State()
     for name in layer_names(rf_backbone):
-        rf_state[name] = rf.State(self_att=LayerHistory(history=history))
+        rf_state[name] = rf.State(self_att=LayerHistory(history=history, name=name))
     rf_state.pos = pos
     return {"batch_dim": batch_dim, "rf_state": rf_state, "history": history}
 
@@ -595,7 +604,8 @@ def from_prefix(
     different lengths leave the rows at different positions, which cannot share the slots, so their cache keeps every
     column.
 
-    :param rf_backbone: the rf TransformerDecoder that read the prefix
+    :param rf_backbone: the rf TransformerDecoder that read the prefix, whose attention classes derive from RETURNN's
+        and name the base of their rotary encoding in ``rope_base``, None without one (see :func:`attend`)
     :param rf_state: the state the full pass returned, its layers holding the keys before the rotary encoding
     :param batch_dim: the batch dim of the pass
     :param prefix_dim: the prefix dim of the pass
@@ -640,13 +650,13 @@ def from_prefix(
         accum = rf_state[name].self_att
         k_raw = accum.k_accum.copy_compatible_to_dims_raw([*prefix_dims, att.num_heads, att.key_dim_per_head])
         v_raw = accum.v_accum.copy_compatible_to_dims_raw([*prefix_dims, att.num_heads, att.value_dim_per_head])
-        if isinstance(att, rf.RotaryPosCausalSelfAttention):
+        if att.rope_base is not None:
             positions = torch.arange(longest, device=device)
-            rope = store.rope_rows(positions, base=_rope_base(att), feat_dim=att.key_dim_per_head, length=longest)
+            rope = store.rope_rows(positions, base=att.rope_base, feat_dim=att.key_dim_per_head, length=longest)
             k_raw = apply_rope(k_raw, rope[None, :, None])
         k_rows = k_raw.transpose(1, 2).repeat_interleave(beam_size, dim=0)
         v_rows = v_raw.transpose(1, 2).repeat_interleave(beam_size, dim=0)
-        k_buffer, v_buffer = store.layer_buffers(att, k_rows[:, :, 0], v_rows[:, :, 0])
+        k_buffer, v_buffer = store.layer_buffers(name, k_rows[:, :, 0], v_rows[:, :, 0])
         k_buffer[:, :, columns] = k_rows[:, :, kept]
         v_buffer[:, :, columns] = v_rows[:, :, kept]
 

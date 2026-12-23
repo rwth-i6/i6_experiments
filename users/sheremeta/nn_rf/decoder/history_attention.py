@@ -17,11 +17,11 @@ def history_attention(
 
     :param query: the query of every row (R, H, D)
     :param keys: the key every row wrote to each column (R, H, C, D)
-    :param values: the value every row wrote to each column (R, H, C, D)
+    :param values: the value every row wrote to each column (R, H, C, V), V may differ from D
     :param writers: the row that wrote each position of the history of every row (R, P)
     :param columns: the column each position of the history of every row is in (R, P)
     :param lengths: the positions of the history of every row (R,), at least one
-    :return: the attention output of every row (R, H, D)
+    :return: the attention output of every row (R, H, V)
     """
     rows, read = writers.long(), columns.long()
     history_keys = keys[rows, :, read].transpose(1, 2)
@@ -33,14 +33,15 @@ def history_attention(
     return att.squeeze(2)
 
 
-def attention_for(device: torch.device, head_dim: int) -> Callable[..., torch.Tensor]:
+def attention_for(device: torch.device, *, key_dim: int, value_dim: int) -> Callable[..., torch.Tensor]:
     """
     :param device: where the search runs
-    :param head_dim: the key and value width per head
-    :return: the kernel on cuda for a power-of-two head width, which reads only the positions of every history, the
-        torch version elsewhere
+    :param key_dim: the key width per head
+    :param value_dim: the value width per head
+    :return: the kernel on cuda for keys and values of one power-of-two width, which reads only the positions of every
+        history, the torch version elsewhere
     """
-    if device.type == "cuda" and head_dim & (head_dim - 1) == 0:
+    if device.type == "cuda" and key_dim == value_dim and key_dim & (key_dim - 1) == 0:
         from i6_experiments.users.sheremeta.nn_rf.decoder.history_attention_kernel import history_attention_kernel
 
         return history_attention_kernel

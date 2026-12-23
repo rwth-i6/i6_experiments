@@ -1,4 +1,4 @@
-from typing import Optional, Tuple, Union, overload
+from typing import Optional, Tuple
 
 import returnn.frontend as rf
 from returnn.frontend.attention import _apply_rope, _causal_self_att_step
@@ -10,61 +10,70 @@ from i6_experiments.users.sheremeta.nn_rf.decoder import step_cache
 
 
 class CachedCausalSelfAttention(rf.CausalSelfAttention):
-    """Causal self-attention that steps over :mod:`.step_cache` when its state is one, the upstream call otherwise."""
+    """
+    Causal self-attention that steps over :mod:`.step_cache` when its state is one, the upstream call otherwise.
 
-    @overload
-    def __call__(
-        self, source: ReturnnTensor, axis: ReturnnDim, *, state: step_cache.LayerHistory
-    ) -> Tuple[ReturnnTensor, step_cache.LayerHistory]: ...
+    A class with a rotary encoding derives from this one and from RETURNN's rotary class and gives the base of its
+    encoding in :attr:`rope_base`.
+    """
 
-    @overload
+    @property
+    def rope_base(self) -> Optional[float]:
+        """
+        :return: the base of the rotary encoding (see :func:`.step_cache.attend`), None without one
+        """
+        return None
+
     def __call__(
         self, source: ReturnnTensor, axis: ReturnnDim, *, state: Optional[rf.CausalSelfAttentionState] = None
-    ) -> Tuple[ReturnnTensor, rf.CausalSelfAttentionState]: ...
-
-    def __call__(
-        self,
-        source: ReturnnTensor,
-        axis: ReturnnDim,
-        *,
-        state: Union[None, rf.CausalSelfAttentionState, step_cache.LayerHistory] = None,
-    ) -> Tuple[ReturnnTensor, Union[rf.CausalSelfAttentionState, step_cache.LayerHistory]]:
+    ) -> Tuple[ReturnnTensor, rf.CausalSelfAttentionState]:
         """
         :param source: the layer input
         :param axis: the spatial dim, ``single_step_dim`` while decoding
-        :param state: the cached keys and values
+        :param state: the cached keys and values, RETURNN's own state or a :class:`.step_cache.LayerHistory`
         :return: (the attention output, the new state)
         """
-        if isinstance(state, step_cache.LayerHistory):
-            assert axis == single_step_dim, "the step cache serves single steps"
+        if not isinstance(state, step_cache.LayerHistory):
+            return super().__call__(source, axis, state=state)
 
-            return step_cache.attend(self, source, state)
+        assert axis == single_step_dim, "the step cache serves single steps"
 
-        return super().__call__(source, axis, state=state)
+        q, k, v = self.forward_qkv(source)
+        att = step_cache.attend(
+            q,
+            k,
+            v,
+            state,
+            num_heads=self.num_heads,
+            key_dim=self.key_dim_per_head,
+            value_dim=self.value_dim_per_head,
+            rope_base=self.rope_base,
+        )
+        output, _ = rf.merge_dims(att, dims=(self.num_heads, self.value_dim_per_head), out_dim=self.value_dim_total)
+        if self.proj:
+            output = self.proj(output)
+
+        return output, state
 
 
-class ScaledRotaryPosCausalSelfAttention(rf.RotaryPosCausalSelfAttention):
+class ScaledRotaryPosCausalSelfAttention(CachedCausalSelfAttention, rf.RotaryPosCausalSelfAttention):
     """Rotary causal self-attention whose base can be rescaled after training, one means the upstream behaviour."""
 
     rope_base_scale: float = 1.0
 
-    @overload
-    def __call__(
-        self, source: ReturnnTensor, axis: ReturnnDim, *, state: step_cache.LayerHistory
-    ) -> Tuple[ReturnnTensor, step_cache.LayerHistory]: ...
+    @property
+    def rope_base(self) -> float:
+        """
+        :return: the base of the rotary encoding, rescaled
+        """
+        dim = self.key_dim_per_head.dimension
+        assert dim is not None, "the key dim per head is static"
 
-    @overload
+        return self.rope_base_scale * 10_000 ** (1 - 2 / dim)
+
     def __call__(
         self, source: ReturnnTensor, axis: ReturnnDim, *, state: Optional[rf.CausalSelfAttentionState] = None
-    ) -> Tuple[ReturnnTensor, rf.CausalSelfAttentionState]: ...
-
-    def __call__(
-        self,
-        source: ReturnnTensor,
-        axis: ReturnnDim,
-        *,
-        state: Union[None, rf.CausalSelfAttentionState, step_cache.LayerHistory] = None,
-    ) -> Tuple[ReturnnTensor, Union[rf.CausalSelfAttentionState, step_cache.LayerHistory]]:
+    ) -> Tuple[ReturnnTensor, rf.CausalSelfAttentionState]:
         """
         Attends over the cached history, rebuilding the rotary encoding at the rescaled base.
 
@@ -74,27 +83,17 @@ class ScaledRotaryPosCausalSelfAttention(rf.RotaryPosCausalSelfAttention):
 
         :param source: the stream at this step [batch, model dim]
         :param axis: the spatial dim, ``single_step_dim`` while decoding
-        :param state: the cached keys and values
+        :param state: the cached keys and values, RETURNN's own state or a :class:`.step_cache.LayerHistory`
         :return: (the attention output, the new state)
         """
-        if isinstance(state, step_cache.LayerHistory):
-            assert axis == single_step_dim, "the step cache serves single steps"
-
-            return step_cache.attend(self, source, state)
-
-        if axis != single_step_dim or self.rope_base_scale == 1.0:
+        if isinstance(state, step_cache.LayerHistory) or axis != single_step_dim or self.rope_base_scale == 1.0:
             return super().__call__(source, axis, state=state)
 
         q, k, v = self.forward_qkv(source)
         k, v, hist_dim, new_state = _causal_self_att_step(k, v, axis=axis, state=state, self=self)
 
-        head_dim = self.key_dim_per_head.dimension
-        assert head_dim is not None
-
         pos_enc = rf.sinusoidal_positional_encoding(
-            spatial_dim=hist_dim,
-            feat_dim=self.key_dim_per_head,
-            base=self.rope_base_scale * 10_000 ** (1 - 2 / head_dim),
+            spatial_dim=hist_dim, feat_dim=self.key_dim_per_head, base=self.rope_base
         )
         q_pos_enc = rf.gather(pos_enc, axis=hist_dim, indices=rf.last_frame_position_of_dim(hist_dim))
 

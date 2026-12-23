@@ -78,6 +78,7 @@ def history_attention_kernel(
     :return: the attention output of every row (R, H, D)
     """
     rows, heads, capacity, dim = keys.shape
+    assert values.shape == keys.shape, "the kernel reads keys and values of one width"
     assert dim & (dim - 1) == 0, f"head size {dim} is not a power of two"
     assert writers.shape == columns.shape, "both tables name the same positions"
     inputs = (query, keys, values, writers, columns, lengths)
