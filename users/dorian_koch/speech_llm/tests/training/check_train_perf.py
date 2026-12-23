@@ -202,7 +202,7 @@ ck(
              "static_depformer": 0, "compile_depformer": False, "skip_user_depformer": False,
              "compile_backbone": False, "fused_frame_graph": False,
              "compile_train_transformer": False, "compile_train_split": False,
-             "sft_bmm_depformer": False, "triton_stable_ce": False, "paged_kv_cache": 0},
+             "sft_bmm_depformer": False, "triton_stable_ce": False, "paged_kv_cache": 0, "batch_invariant": 0},
     "apply_train_perf() with no switch sets nothing",
     str(done),
 )
@@ -498,6 +498,18 @@ LAUNCHERS = {
 }
 
 
+#: launchers whose one gated path is ``apply_sft_knobs`` (no direct ``apply_train_perf`` call allowed)
+SFT_HELPER_LAUNCHERS = {
+    "personaplex/finetune_launcher.py",
+    "moshi_finetune_launcher.py",
+    "moshirag_finetune_launcher.py",
+}
+
+
+def _named_calls(tree, name):
+    return [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == name]
+
+
 def _cfg_keys(fn):
     return {
         n.args[0].value
@@ -520,7 +532,11 @@ for rel, (want, marker, cfg_call) in LAUNCHERS.items():
         *(_cfg_keys(n) for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name in CFG_READERS)
     )
     ck(want <= keys, f"{rel}: reads {sorted(want)}", str(sorted(want - keys)))
-    calls = [n for n in ast.walk(main) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "apply_train_perf"]
+    # The SFT launchers call the shared ``apply_sft_knobs`` (it gates on the switches itself, checked below) and
+    # never ``apply_train_perf`` directly; the others call ``apply_train_perf`` directly under their own `if`.
+    via_helper = rel in SFT_HELPER_LAUNCHERS
+    calls = _named_calls(main, "apply_sft_knobs")
+    direct = _named_calls(main, "apply_train_perf")
     ifs = [n for n in ast.walk(main) if isinstance(n, ast.If)]
     # `if c: out = f(..) else: out = g(..)` may be written as a ternary (ruff SIM108): either is a guarded branch
     branches = [
@@ -529,7 +545,9 @@ for rel, (want, marker, cfg_call) in LAUNCHERS.items():
         if isinstance(n, (ast.If, ast.IfExp))
     ]
     ck(
-        len(calls) == 1 and any(calls[0] in list(ast.walk(i)) for i in ifs),
+        (len(calls) == 1 and not direct)
+        if via_helper
+        else (not calls and len(direct) == 1 and any(direct[0] in list(ast.walk(i)) for i in ifs)),
         f"{rel}: apply_train_perf once, only under an explicit switch",
     )
     if marker is not None:
@@ -547,6 +565,26 @@ for rel, (want, marker, cfg_call) in LAUNCHERS.items():
         for n in ast.walk(main)
     )
     ck(kw_ok, f"{rel}: {cfg_call}(model_flops_per_frame=...) -> the logged MFU")
+# apply_sft_knobs is the gate for the three SFT launchers: no switch -> apply_train_perf is never called
+_calls = []
+_orig_atp = tp_mod.apply_train_perf
+tp_mod.apply_train_perf = lambda *a, **k: _calls.append(k) or {}
+try:
+    ck(
+        tp_mod.apply_sft_knobs(base, tp_mod.SftPerfKnobs(), lambda _m: None) is None and not _calls,
+        "apply_sft_knobs with no switch: apply_train_perf not called",
+    )
+    _fields = dataclasses.fields(tp_mod.SftPerfKnobs)
+    for _f in _fields:
+        _calls.clear()
+        tp_mod.apply_sft_knobs(base, tp_mod.SftPerfKnobs(**{_f.name: True}), lambda _m: None)
+        ck(
+            len(_calls) == 1 and _calls[0] == {f.name: f.name == _f.name for f in _fields},
+            f"apply_sft_knobs({_f.name}=True): applied once, forwarding exactly that switch",
+            str(_calls),
+        )
+finally:
+    tp_mod.apply_train_perf = _orig_atp
 ck(
     "forward_train(codes, **kw)" in (LIBDIR / "personaplex/finetune_launcher.py").read_text(),
     "PersonaPlex loss_step keeps the plain forward_train(codes) call for runs without the row skip",
