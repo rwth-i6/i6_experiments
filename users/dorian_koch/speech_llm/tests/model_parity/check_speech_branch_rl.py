@@ -46,6 +46,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/: _tiny_ppx
 
 import torch
 
@@ -54,7 +55,7 @@ from moshi_family.modules.lora import LoRALinear
 from moshi_family.modules.transformer import StreamingMultiheadAttention
 from moshi_family.modules import speech_branch as sb
 from moshi_family.personaplex import engine, finetune_launcher
-from moshi_family.personaplex.models import LMGen, loaders
+from moshi_family.personaplex.models import LMGen
 from moshi_family.personaplex.engine import _reopen_streaming  # bound before a mutant replaces the module's
 from moshi_family.personaplex.models import lm as ppx_lm
 from moshi_family.personaplex.offline import warmup
@@ -67,6 +68,8 @@ from moshi_family.rl.v2.model import load_policy
 from moshi_family.training.train_loop import is_lora_param, save_trained_params
 from moshi_family.training.train_perf import apply_train_perf
 from rl_spec.components import HistoricTrainPerf, PersonaPlexModel, T1Sampler
+
+from _tiny_ppx import install_tiny_loaders  # noqa: E402
 
 MUTANTS = ["merge", "no_branch", "branch_frozen", "trunk_hidden", "save_drops_branch", "context_trunk_only",
            "compile_fused", "stale_b1"]  # fmt: skip
@@ -83,19 +86,8 @@ B, T = 2, (40 if args.real else 16)
 HF_REPO = "nvidia/personaplex-7b-v1"
 
 
-def tiny_lm() -> ppx_lm.LMModel:
-    kw = dict(loaders._lm_kwargs)
-    kw.update(dim=64, num_heads=4, num_layers=4, hidden_scale=2.0, text_card=100, context=64, depformer_dim=32,
-              depformer_dim_feedforward=64, depformer_num_heads=2, depformer_num_layers=1, dep_q=16)  # fmt: skip
-    torch.manual_seed(0)
-    return ppx_lm.LMModel(device="cpu", dtype=torch.float32, **kw)
-
-
 if not args.real:  # the tiny LM wherever the released checkpoint would load (the real Mimi and tokenizer stay)
-    import moshi_family.training.io_prefetch as io_prefetch
-
-    loaders.get_moshi_lm = lambda *a, **k: tiny_lm()
-    io_prefetch.prefetch = lambda *a, **k: None
+    install_tiny_loaders(patch_hf_download=False)
 
 g = torch.Generator().manual_seed(1)
 CODES = torch.randint(0, 50, (B, 17, T), generator=g)

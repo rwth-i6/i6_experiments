@@ -34,6 +34,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/: _tiny_ppx
 
 import torch
 
@@ -45,6 +46,8 @@ from moshi_family.personaplex.models import LMGen, loaders
 from moshi_family.personaplex.models import lm as ppx_lm
 from moshi_family.training.train_loop import is_lora_param, save_trained_params
 
+from _tiny_ppx import install_tiny_loaders, tiny_lm  # noqa: E402
+
 ap = argparse.ArgumentParser()
 ap.add_argument("--real", action="store_true")
 ap.add_argument("--mutant", choices=["trunk_hidden", "shared_layers", "tap_shift", "no_overlay_attach"])
@@ -55,14 +58,6 @@ K = 8 if args.real else 2
 RANK = 128 if args.real else 4
 B, T = 2, (40 if args.real else 16)
 torch.manual_seed(0)
-
-
-def tiny_lm() -> ppx_lm.LMModel:
-    kw = dict(loaders._lm_kwargs)
-    kw.update(dim=64, num_heads=4, num_layers=4, hidden_scale=2.0, text_card=100, context=64, depformer_dim=32,
-              depformer_dim_feedforward=64, depformer_num_heads=2, depformer_num_layers=1, dep_q=16)  # fmt: skip
-    torch.manual_seed(0)
-    return ppx_lm.LMModel(device="cpu", dtype=torch.float32, **kw)
 
 
 def base_lm() -> ppx_lm.LMModel:
@@ -85,13 +80,7 @@ def launcher_lm(k: int) -> ppx_lm.LMModel:
     """The launcher's own model setup with ``speech_branch_layers`` k: ``_load_model`` (attaches the branch) then
     ``_set_trainable`` (LoRA)."""
     if not args.real:  # the tiny LM in place of the HF download
-        import huggingface_hub
-
-        huggingface_hub.hf_hub_download = lambda *a, **k: "unused"
-        loaders.get_moshi_lm = lambda *a, **k: tiny_lm()
-        import moshi_family.training.io_prefetch as io_prefetch
-
-        io_prefetch.prefetch = lambda *a, **k: None
+        install_tiny_loaders()
     knobs = SimpleNamespace(**{**vars(KNOBS), "speech_branch_layers": k})
     model, _head, _stream = finetune_launcher._load_model(knobs, device=DEV, log=print)
     finetune_launcher._set_trainable(model, knobs, fsdp=False, log=print)

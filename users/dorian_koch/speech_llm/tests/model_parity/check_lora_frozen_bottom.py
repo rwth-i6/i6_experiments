@@ -27,14 +27,16 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/: _tiny_ppx
 
 import torch
 
 from moshi_family.build import LoraConfig
 from moshi_family.personaplex import engine, finetune_launcher
-from moshi_family.personaplex.models import loaders
 from moshi_family.personaplex.models import lm as ppx_lm
 from moshi_family.training.train_loop import is_lora_param, save_trained_params
+
+from _tiny_ppx import install_tiny_loaders, tiny_lm  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--mutant", choices=["off"])
@@ -50,23 +52,9 @@ def check(ok: bool, what: str) -> None:
         FAILS.append(what)
 
 
-def tiny_lm() -> ppx_lm.LMModel:
-    kw = dict(loaders._lm_kwargs)
-    kw.update(dim=64, num_heads=4, num_layers=4, hidden_scale=2.0, text_card=100, context=64, depformer_dim=32,
-              depformer_dim_feedforward=64, depformer_num_heads=2, depformer_num_layers=1, dep_q=16)  # fmt: skip
-    torch.manual_seed(0)
-    return ppx_lm.LMModel(device="cpu", dtype=torch.float32, **kw)
-
-
 def launcher_lm(k: int) -> ppx_lm.LMModel:
     """The launcher's model setup: ``_load_model`` then ``_set_trainable`` with ``lora_frozen_bottom_layers`` k."""
-    import huggingface_hub
-
-    import moshi_family.training.io_prefetch as io_prefetch
-
-    huggingface_hub.hf_hub_download = lambda *a, **kw: "unused"
-    loaders.get_moshi_lm = lambda *a, **kw: tiny_lm()
-    io_prefetch.prefetch = lambda *a, **kw: None
+    install_tiny_loaders()
     knobs = SimpleNamespace(hf_repo="nvidia/personaplex-7b-v1", train_scope="lora", user_text_loss_weight=None,
                             user_text_input_stream=False, user_text_layer=None, speech_branch_layers=0,
                             lora_frozen_bottom_layers=k, lora_rank=RANK, lora_scaling=2.0, grad_ckpt=False,
