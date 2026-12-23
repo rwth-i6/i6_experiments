@@ -181,9 +181,12 @@ def main() -> None:
     del lm
     fresh = engine.apply_finetune(base_lm(), lora=LoraConfig(rank=RANK, scaling=2.0),
                                   overlay=str(tmp / "lora.safetensors"), device=DEV)  # fmt: skip
+    # the launcher's grad flags: the engine leaves every weight requiring grad, and that alone picks another matmul
+    # path in forward_train (bf16 7B at k 0, no adapter: 0.31 off; equal flags: 0; fp32: 9e-5)
+    for n, p in fresh.named_parameters():
+        p.requires_grad_(is_lora_param(n))
     again = outputs(fresh)
-    # not bit-exact: the engine's model and the launcher's differ in kernels at the ulp level even without a branch
-    # (6e-7 on the tiny LM's audio logits at k 0); the adapter's own effect is orders of magnitude larger
+    # 0 with equal flags (CPU and H100, 2026-12-23); the margin is for kernels that differ on other hardware
     worst = max((again[k] - trained[k]).abs().max().item() for k in trained)
     eff = max((ref[k] - trained[k]).abs().max().item() for k in trained)
     assert worst * 100 < eff and (args.real or worst < 1e-5), f"[3] round trip ({eff=:.3g}): {diff(again, trained)}"
