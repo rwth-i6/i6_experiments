@@ -30,6 +30,7 @@ from sisyphus import Job, Task, tk
 from .lib.clip_store import is_clip_dataset, materialise_clips, open_clips, write_clips
 from .common import nested_shard, projects_dir, run_cmds_per_gpu, visible_gpus, worker_env
 from .lib.file_tree_store import is_tree_dataset, pack_tree
+from .lib.scratch import node_local_scratch
 
 from .lib.inference_harness import (
     BackendInferenceMixin,
@@ -345,20 +346,8 @@ class ResolveOverlayCheckpoint(Job):
             self._link(chosen, self.out_weights.get())
 
 
-#: A staging dir must be real disk with room. Both halves are load-bearing:
-#:
-#: * **tmpfs/ramfs pages count against the job's cgroup memory limit.** Staging B6's 12,000 clips
-#:   (~5.7 GB) on a RAM-backed $TMPDIR turns a disk problem into an OOM kill -- and a confusing one,
-#:   because psutil's RSS does NOT include those pages, so the log shows ~9.6 GB against a 16 G
-#:   limit right up to the moment the kernel kills the step. Suspected cause of the 46-minute OOM
-#:   of SpeechInference.uziPMiwrfY8G on c25g (2026-09-11); c23ms hands out a 1.5 TB NVMe instead, so
-#:   probing one partition says nothing about another.
-#: * **Free space**, because a node-local disk is shared with every other job on that node.
-_MIN_SCRATCH_BYTES = 20 * 1024**3
-
-
-#: knowledge-mode reply scratch, packed into output/ at the end: node-local for an offline driver (``_scratch``), else
-#: in the task's cwd (the job's work/ dir)
+#: knowledge-mode reply scratch, packed into output/ at the end: node-local for an offline driver
+#: (``node_local_scratch``), else in the task's cwd (the job's work/ dir)
 CLIP_SCRATCH = "clip_scratch"
 #: The clip count of a node-local reply scratch, mirrored into the job's work/ dir (one small file) so the manager on
 #: the login node still sees progress (``completed_fraction`` / ``info``).
@@ -395,32 +384,6 @@ def _mirror_progress(scratch: Path, every_s: float = 30.0):
         write()
 
     return stop
-
-
-def _usable_scratch(path: str) -> bool:
-    """True if ``path`` is disk-backed (not tmpfs/ramfs) and has room to stage a corpus."""
-    try:
-        best, fstype = "", ""
-        real = os.path.realpath(path)
-        with open("/proc/mounts") as fh:
-            for line in fh:
-                parts = line.split()
-                if len(parts) < 3:
-                    continue
-                mp = parts[1]
-                if (real == mp or real.startswith(mp.rstrip("/") + "/")) and len(mp) > len(best):
-                    best, fstype = mp, parts[2]
-        if fstype in ("tmpfs", "ramfs"):
-            print(f"[clips] {path} is {fstype} (RAM-backed) -- staging on the job dir instead", flush=True)
-            return False
-        st = os.statvfs(path)
-        free = st.f_bavail * st.f_frsize
-        if free < _MIN_SCRATCH_BYTES:
-            print(f"[clips] {path} has only {free / 1024**3:.1f} GB free -- staging on the job dir", flush=True)
-            return False
-        return True
-    except OSError:
-        return False
 
 
 def collect_eval_perf(scratch: Path, final_dir: Path) -> None:
@@ -712,45 +675,20 @@ class SpeechInference(BackendInferenceMixin, Job):
         else:
             self._run_fdb()
 
-    @staticmethod
-    def _scratch(name: str) -> Path:
-        """Per-job NODE-LOCAL scratch for loose wavs, falling back to the job work dir.
-
-        SLURM sets ``$TMPDIR`` to ``/w0/tmp/slurm_<user>.<jobid>`` -- a 1.5 TB node-local NVMe with
-        ~1.4 TB free, created and cleaned per job (measured 2026-09-11, probe job 3984135).
-
-        This exists because ``storage="hf"`` saved inodes at WRITE time and spent them straight back
-        at READ time. ``materialise_clips`` unpacks an arrow corpus to one wav per clip for the
-        offline drivers, and the same is true of the reply scratch before it is packed; on B6's
-        12,000-clip corpus that is ~24,000 project inodes per job. Four evals ran at once on
-        2026-09-11, exhausted ``/hpcwork/p0023999``'s inode quota, and stalled the whole graph with
-        ``[Errno 122]``. Node-local costs ZERO project inodes and is faster for many small files.
-
-        ⚠ Node-local only works because these jobs are single-node -- the per-GPU fan-out
-        puts every worker on the same node. A multi-node job would need shared storage
-        and should not use this.
-
-        Falls back to the old job-dir path when ``$TMPDIR`` is unset (login node, mini_task), so
-        behaviour off the batch system is unchanged.
-        """
-        base = os.environ.get("TMPDIR")
-        p = Path(base) / name if base and os.path.isdir(base) and _usable_scratch(base) else Path(name).absolute()
-        p.mkdir(parents=True, exist_ok=True)
-        return p
-
     def _run_knowledge(self):
         """One reply per question clip of this shard, packed into one arrow dataset in output/ (either ``storage``).
 
         The driver / streaming path still writes loose wavs, but into a scratch dir that is packed and dropped at the
         end, so every offline driver (and its job venv) stays untouched while the durable output costs ~3 inodes
-        instead of one per clip. An offline driver's scratch is NODE-LOCAL (``_scratch``): its clips never touch
-        /hpcwork before the one packed write, and its count is mirrored into the work dir (``_mirror_progress``). On
-        2026-11-26 Lustre handed back finished reply wavs zero-filled or with foreign bytes in place of the RIFF
-        header (the BayLing/Lychee suite jobs, at the pack and in FDB's ASR); the offline drivers do not resume, so
-        node-local loses nothing. The streaming path keeps its scratch in the work dir (a retry resumes from it)."""
+        instead of one per clip. An offline driver's scratch is NODE-LOCAL (``node_local_scratch``): its clips
+        never touch /hpcwork before the one packed write, and its count is mirrored into the work dir
+        (``_mirror_progress``). On 2026-11-26 Lustre handed back finished reply wavs zero-filled or with
+        foreign bytes in place of the RIFF header (the BayLing/Lychee suite jobs, at the pack and in FDB's ASR); the
+        offline drivers do not resume, so node-local loses nothing. The streaming path keeps its scratch in the work
+        dir (a retry resumes from it)."""
         final_dir = Path(self.out_dir.get())
         offline = self.offline_script is not None or self.offline_module is not None
-        out_dir = self._scratch(CLIP_SCRATCH) if offline else Path(CLIP_SCRATCH).absolute()
+        out_dir = node_local_scratch(CLIP_SCRATCH) if offline else Path(CLIP_SCRATCH).absolute()
         if final_dir.is_dir() and any(final_dir.iterdir()) and not is_clip_dataset(final_dir):
             # loose wavs of a storage="wav" run interrupted before 2026-12-06 (that path never resumed): start over
             print(f"[clips] dropping the partial loose-wav output of an earlier attempt in {final_dir}", flush=True)
@@ -767,13 +705,13 @@ class SpeechInference(BackendInferenceMixin, Job):
         # input contract driver-agnostic: every driver, fork or lib, always sees a dir of <i>.wav.
         in_path = Path(self.in_dir.get())
         if is_clip_dataset(in_path):
-            # NODE-LOCAL (see _scratch): this unpacks one wav per clip, and on B6's 12,000-clip
+            # NODE-LOCAL (see node_local_scratch): this unpacks one wav per clip, and on B6's 12,000-clip
             # corpus that was ~12,000 PROJECT inodes per job. Four evals doing it at once exhausted
             # /hpcwork/p0023999 on 2026-09-11 and stalled the graph. Nothing counts this dir -- it
             # is pure input staging -- so moving it off Lustre costs no observability.
             # The output scratch of an offline driver is node-local too; the manager sees its count through
             # CLIP_PROGRESS (_mirror_progress), since it cannot list a node-local dir from the login node.
-            in_path = self._scratch("clip_input")
+            in_path = node_local_scratch("clip_input")
             materialise_clips(self.in_dir.get(), in_path)
             print(
                 f"[clips] materialised arrow input -> {in_path} ({len(list(in_path.glob('*.wav')))} wavs)", flush=True
@@ -895,8 +833,8 @@ class SpeechInference(BackendInferenceMixin, Job):
 
     def _run_fdb(self):
         """The FDB task's replies (``<item>/output.wav`` + sidecars), scored by the benchmark's ASR, packed as one tree
-        dataset in output/. An offline driver builds the tree node-local (``_scratch``), the streaming path in the
-        work dir (resumable)."""
+        dataset in output/. An offline driver builds the tree node-local (``node_local_scratch``), the streaming path
+        in the work dir (resumable)."""
         assert os.path.exists(os.path.join(self.fdb_data, "candor_pause_handling/1/pause.json")), (
             f"Dataset not found at {self.fdb_data}"
         )
@@ -908,10 +846,10 @@ class SpeechInference(BackendInferenceMixin, Job):
         # arrow dataset at the end (file_tree_store: bytes verbatim, every json validated). Readers unpack it with
         # file_tree_store.tree_root; finished outputs from before 2026-10-14 are plain trees and read the same way.
         # The streaming path builds it in the job's work dir (Lustre: a retry resumes from it); an offline driver,
-        # which does not resume, builds it NODE-LOCAL (_scratch; why: _run_knowledge).
+        # which does not resume, builds it NODE-LOCAL (node_local_scratch; why: lib/scratch.py).
         final_dir = Path(self.out_dir.get_path())
         offline = self.offline_script is not None or self.offline_module is not None
-        out_root = self._scratch("fdb_scratch") if offline else Path("fdb_scratch").absolute()
+        out_root = node_local_scratch("fdb_scratch") if offline else Path("fdb_scratch").absolute()
         if (
             not offline
             and not out_root.exists()

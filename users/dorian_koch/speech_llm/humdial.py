@@ -29,6 +29,7 @@ from typing import ClassVar
 from sisyphus import Job, Task, tk
 
 from .lib.file_tree_store import materialise_tree, pack_tree
+from .lib.scratch import node_local_scratch
 from .lib.inference_harness import BackendInferenceMixin, write_pair_manifest
 
 #: the scorer (``humdial.layout.CODE_REPO`` / ``CODE_COMMIT``, which the guard clones too; 2026-05-28, head on
@@ -176,12 +177,11 @@ class HumDialInference(BackendInferenceMixin, Job):
         return self.venv_python_path.get()
 
     def run(self):
-        """Node-local scratch (``SpeechInference._scratch``): the language's inputs unzipped, the driver's replies; only
+        """Node-local scratch (``node_local_scratch``): the language's inputs unzipped, the driver's replies; only
         the packed tree reaches /hpcwork. The driver does not resume: a retry starts over."""
-        from .speech_inference import SpeechInference
 
         lay = _humdial_lib().layout
-        scratch = _fresh_scratch(SpeechInference._scratch("humdial"))
+        scratch = node_local_scratch("humdial", fresh=True)
         try:
             self._run(lay, scratch)
         finally:
@@ -227,14 +227,6 @@ def transcribe_counts(work: Path, categories: list[str]) -> tuple[int, int] | No
     if not wavs:
         return None
     return sum(1 for w in wavs if w.with_suffix(".json").exists()), len(wavs)
-
-
-def _fresh_scratch(p: Path) -> Path:
-    """``p`` emptied: off the batch system ``_scratch`` falls back to the job dir, where a failed attempt's files
-    stay (the torch_home copy, the ASR shard dirs) and the retry would trip over them."""
-    shutil.rmtree(p, ignore_errors=True)
-    p.mkdir(parents=True)
-    return p
 
 
 class HumDialTranscribe(Job):
@@ -283,9 +275,8 @@ class HumDialTranscribe(Job):
 
     def run(self):
         from .common import worker_env
-        from .speech_inference import SpeechInference
 
-        scratch = _fresh_scratch(SpeechInference._scratch("humdial_score"))
+        scratch = node_local_scratch("humdial_score", fresh=True)
         try:
             self._run(scratch, worker_env)
         finally:

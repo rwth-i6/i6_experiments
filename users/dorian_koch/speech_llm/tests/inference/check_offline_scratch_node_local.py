@@ -3,8 +3,9 @@
 On 2026-11-26 the BayLing-Duplex / Lychee-FD suite jobs wrote one reply wav per clip into the job's work dir on
 /hpcwork (Lustre), and finished wavs came back zero-filled or with foreign bytes where the RIFF header belongs: packing
 (``write_clips``) and FDB's ASR died with ``LibsndfileError`` after 1.3 h of GPU each, and one ``open(..., "wb")``
-failed with ``[Errno 95]``. Fix: ``SpeechInference`` gives an offline driver a NODE-LOCAL scratch (``_scratch``, on
-``$TMPDIR``) in both modes and mirrors the clip count into ``CLIP_PROGRESS`` for the manager.
+failed with ``[Errno 95]``. Fix: ``SpeechInference`` gives an offline driver a NODE-LOCAL scratch
+(``node_local_scratch``, on ``$TMPDIR``) in both modes and mirrors the clip count into ``CLIP_PROGRESS`` for
+the manager.
 
 Drives the real ``SpeechInference._run_knowledge`` / ``_run_fdb`` -> ``_offline`` -> ``run_offline_driver`` with a stub
 driver (copies each input to its output) and a stub ASR interpreter. Checks:

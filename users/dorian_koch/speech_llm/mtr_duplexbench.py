@@ -198,12 +198,11 @@ class MTRDuplexInference(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def run(self):
-        from .humdial import _fresh_scratch
         from .lib.file_tree_store import pack_tree
-        from .speech_inference import SpeechInference
+        from .lib.scratch import node_local_scratch
 
         # node-local (the driver does not resume, so a retry loses nothing); packed into out_dir at the end
-        scratch = _fresh_scratch(SpeechInference._scratch("mtr_submission"))
+        scratch = node_local_scratch("mtr_submission", fresh=True)
         cmd = [
             self.inference_venv.get(),  # Variable: read the python path string (not the variable file path)
             "-m",

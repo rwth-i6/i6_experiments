@@ -579,8 +579,14 @@ def _ppx_aux_yaml(hp: dict, who: str) -> str:
     if hp.get("knowledge_data") is None:
         raise ValueError(f"{who}: aux_data rides on the knowledge mix: it needs knowledge_data")
     aux_share = float(hp["aux_share"])
-    if not (0.0 < aux_share and aux_share + float(hp["knowledge_share"]) < 1.0):
-        raise ValueError(f"{who}: aux_share must be > 0 with knowledge_share + aux_share < 1, got {aux_share}")
+    # the loader's own check (``build_knowledge_mix_loader``), here at graph time: a mix that leaves no primary item in
+    # some batch of the run (it depends on the batch size) would otherwise fail only at training start
+    from speech_llm.full_duplex.moshi_family.training.share_schedule import check_primary_item_room
+
+    try:
+        check_primary_item_room(float(hp["knowledge_share"]), aux_share, int(hp.get("per_gpu_batch", 1)))
+    except ValueError as e:
+        raise ValueError(f"{who}: {e}") from e
     aux = f'aux_data: "{_path_str(hp["aux_data"])}"\naux_share: {_yaml_float(aux_share)}\n'
     if hp.get("aux_train_rows") is not None:
         aux += f'aux_train_rows: "{_path_str(hp["aux_train_rows"])}"\n'
