@@ -1,10 +1,11 @@
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Generic, Tuple
 
 import returnn.frontend as rf
 from returnn.tensor import Dim, Tensor
 
+from i6_experiments.users.sheremeta.nn_rf.graph_step import GraphRecorder, assign
 from i6_experiments.users.sheremeta.recognition.decoder_protocol import SearchView, StateT
 from i6_experiments.users.sheremeta.recognition.search_rf import (
     initial_scores,
@@ -38,100 +39,245 @@ class ChunkSyncResult:
     labels_dim: Dim
 
 
-@dataclass(frozen=True)
-class _Slots(Generic[StateT]):
+class _ChunkLoop(Generic[StateT]):
     """
-    The hypotheses of every sequence without their scores.
+    The hypotheses of :func:`chunk_sync_search` on tensors that keep their storage, and the parts of its loop.
 
-    :param dim: the slots, the first half for the closed hypotheses of a chunk and the second half for the open ones
-    :param labels: [batch..., slots, labels] the label sequences, 0 past their lengths
-    :param lengths: [batch..., slots] the lengths
-    :param labels_dim: the label positions
-    :param state: the state of the model
+    Every hypothesis of a sequence is in a slot. Within a chunk the first half of the slots is for the closed hypotheses
+    and the second half for the open ones, between two chunks both halves hold the closed ones. A part computes all its
+    values first and then writes them, so it can be recorded once and replayed.
     """
 
-    dim: Dim
-    labels: Tensor
-    lengths: Tensor
-    labels_dim: Dim
-    state: StateT
+    def __init__(
+        self,
+        view: SearchView[StateT],
+        *,
+        beam_size: int,
+        max_labels_per_chunk: int,
+        two_lists: bool,
+        recombination: str,
+        margin: float,
+    ):
+        """
+        :param view: the model over the encoder output of a batch
+        :param beam_size: hypotheses in a list
+        :param max_labels_per_chunk: the label cap
+        :param two_lists: whether the closed and the open hypotheses have a list each
+        :param recombination: "none", "max" or "sum"
+        :param margin: a sequence goes on while its open hypotheses score at least its weakest closed one plus this
+        """
+        self.view = view
+        self.beam_size = beam_size
+        self.max_labels_per_chunk = max_labels_per_chunk
+        self.two_lists = two_lists
+        self.recombination = recombination
+        self.margin = margin
 
+        batch_dims, num_chunks, device = list(view.batch_dims), view.num_chunks, view.num_chunks.device
+        self.closed_dim, self.open_dim = Dim(beam_size, name="closed"), Dim(beam_size, name="open")
+        self.slots_dim, self.labels_dim = Dim(2 * beam_size, name="slots"), Dim(_LABEL_BLOCK, name="labels")
+        closed_dims, open_dims, slots_dims = [
+            [*batch_dims, dim] for dim in (self.closed_dim, self.open_dim, self.slots_dim)
+        ]
 
-def _select(
-    view: SearchView[StateT],
-    slots: _Slots[StateT],
-    *,
-    closed: Tuple[Tensor, Dim],
-    opened: Tuple[Tensor, Dim],
-    active: Tensor,
-) -> _Slots[StateT]:
-    """
-    :param view: the model
-    :param slots: the slots
-    :param closed: the slot every closed hypothesis comes from, and the dim of the closed hypotheses
-    :param opened: the slot every open hypothesis comes from, and the dim of the open hypotheses
-    :param active: [batch...] the sequences whose slots change
-    :return: the new slots
-    """
-    dim = Dim(slots.dim.dimension, name="slots")
-    sources, _ = rf.concat(closed, opened, out_dim=dim)
-    sources = rf.where(active, sources, rf.range_over_dim(dim, dtype=sources.dtype, device=sources.device))
-    return _Slots(
-        dim=dim,
-        labels=rf.gather(slots.labels, indices=sources, axis=slots.dim),
-        lengths=rf.gather(slots.lengths, indices=sources, axis=slots.dim),
-        labels_dim=slots.labels_dim,
-        state=view.select(slots.state, sources),
-    )
+        # the label sequence of the hypothesis in every slot, 0 past its length, and the state of the model
+        self.labels = rf.zeros([*slots_dims, self.labels_dim], dtype="int32", device=device, sparse_dim=view.vocab_dim)
+        self.lengths = rf.zeros(slots_dims, dtype="int32", device=device)
+        self.state = view.start(self.slots_dim)
 
+        # a sequence that is over stays at its last chunk, one without a chunk at index 0
+        self.last_chunk = rf.clip_by_value(num_chunks - 1, clip_value_min=0)
+        self.index = rf.full(dims=(), fill_value=-1, dtype=num_chunks.dtype, device=device)
+        self.chunk = rf.zeros(batch_dims, dtype=num_chunks.dtype, device=device)
+        self.active = rf.zeros(batch_dims, dtype="bool", device=device)
 
-def _extend(
-    view: SearchView[StateT], slots: _Slots[StateT], label: Tensor, extended: Tensor, *, open_dim: Dim, longest: int
-) -> _Slots[StateT]:
-    """
-    Extends the open hypotheses by one label each.
+        # the labels the open hypotheses have got in the chunk, and the chunks that ended at the label cap
+        self.step = rf.zeros((), dtype="int32", device=device)
+        self.cap_hits = rf.zeros(batch_dims, dtype="int32", device=device)
 
-    :param view: the model
-    :param slots: the slots
-    :param label: [batch..., open] the labels
-    :param extended: [batch..., open] the open hypotheses that get their label
-    :param open_dim: the open hypotheses
-    :param longest: the length of the longest hypothesis with its label
-    :return: the slots with the labels, the other hypotheses as they were
-    """
-    assert open_dim.dimension is not None and slots.labels_dim.dimension is not None
-    label, extended = [
-        rf.pad(value, axes=[open_dim], padding=[(open_dim.dimension, 0)], value=0, out_dims=[slots.dim])[0]
-        for value in (rf.cast(rf.where(extended, label, 0), "int32"), extended)
-    ]
+        # the scores between two chunks and in the chunk, without a sum a closed hypothesis is its own best member
+        self.scores = rf.zeros(open_dims, dtype="float32", device=device)
+        self.open_scores = rf.zeros(open_dims, dtype="float32", device=device)
+        self.closed_scores = rf.zeros(closed_dims, dtype="float32", device=device)
+        self.closed_best = rf.zeros(closed_dims, dtype="float32", device=device)
+        assign(self.scores, initial_scores(batch_dims, self.open_dim, device=device))
 
-    labels, labels_dim = slots.labels, slots.labels_dim
-    if longest > slots.labels_dim.dimension:
-        labels, (labels_dim,) = rf.pad(labels, axes=[labels_dim], padding=[(0, _LABEL_BLOCK)], value=0)
-    return replace(
-        slots,
-        labels=write_at(labels, axis=labels_dim, pos=slots.lengths, value=label, mask=extended),
-        lengths=slots.lengths + rf.cast(extended, "int32"),
-        labels_dim=labels_dim,
-        state=view.advance(slots.state, label, extended),
-    )
+        # the slot every hypothesis comes from, the label an open one gets and the length of the longest one with it
+        self.own_slots = rf.range_over_dim(self.slots_dim, dtype="int64", device=device)
+        self.closed_slots = rf.zeros(closed_dims, dtype="int64", device=device, sparse_dim=self.slots_dim)
+        self.open_slots = rf.zeros(open_dims, dtype="int64", device=device, sparse_dim=self.slots_dim)
+        self.label = rf.zeros(open_dims, dtype="int32", device=device, sparse_dim=view.vocab_dim)
+        self.longest = rf.zeros((), dtype="int32", device=device)
 
+    def _assign_state(self, state: StateT) -> None:
+        """
+        :param state: the new state of the model, the kept one itself where the model did not change it
+        """
+        if state is not self.state:
+            self.view.assign(self.state, state)
 
-def _one_list(closed: Tensor, opened: Tensor, *, closed_dim: Dim, open_dim: Dim) -> Tuple[Tensor, Tensor]:
-    """
-    Leaves the best of the closed and open hypotheses together, as many as one list holds.
+    def _selected(self, second_half: Tuple[Tensor, Dim]) -> Tuple[Tensor, Tensor, StateT]:
+        """
+        Moves the closed hypotheses into the first half of the slots and others into the second, the slots of a sequence
+        that is over stay as they are.
 
-    :param closed: [batch..., closed] the scores of the closed hypotheses
-    :param opened: [batch..., open] the scores of the open hypotheses
-    :param closed_dim: the closed hypotheses
-    :param open_dim: the open hypotheses
-    :return: both scores, -inf for every hypothesis that drops out
-    """
-    assert closed_dim.dimension is not None
-    scores, dim = rf.concat((closed, closed_dim), (opened, open_dim))
-    scores = rf.where(rf.top_k_mask(scores, axis=dim, k=closed_dim.dimension), scores, float("-inf"))
-    closed, opened = rf.split(scores, axis=dim, out_dims=[closed_dim, open_dim])
-    return closed, opened
+        :param second_half: the slot every hypothesis of the second half comes from, and the dim of these hypotheses
+        :return: the label sequences, their lengths and the state of the model over the slots
+        """
+        sources, _ = rf.concat((self.closed_slots, self.closed_dim), second_half, out_dim=self.slots_dim)
+        sources = rf.where(self.active, sources, self.own_slots)
+        labels = rf.gather(self.labels, indices=sources, axis=self.slots_dim)
+        lengths = rf.gather(self.lengths, indices=sources, axis=self.slots_dim)
+        return labels, lengths, self.view.select(self.state, sources)
+
+    def _one_list(self, closed: Tensor, opened: Tensor) -> Tuple[Tensor, Tensor]:
+        """
+        Leaves the best of the closed and open hypotheses together, as many as one list holds.
+
+        :param closed: [batch..., closed] the scores of the closed hypotheses
+        :param opened: [batch..., open] the scores of the open hypotheses
+        :return: both scores, -inf for every hypothesis that drops out
+        """
+        scores, dim = rf.concat((closed, self.closed_dim), (opened, self.open_dim))
+        scores = rf.where(rf.top_k_mask(scores, axis=dim, k=self.beam_size), scores, float("-inf"))
+        closed, opened = rf.split(scores, axis=dim, out_dims=[self.closed_dim, self.open_dim])
+        return closed, opened
+
+    def enter(self) -> None:
+        """Moves the sequences on to their next chunk, where the closed hypotheses of the last one are open."""
+        index = self.index + 1
+        active = rf.compare(self.view.num_chunks, ">", index)
+        chunk = rf.clip_by_value(self.last_chunk, clip_value_max=index)
+        state = self.view.enter_chunk(self.state, chunk, active)
+
+        assign(self.index, index)
+        assign(self.active, active)
+        assign(self.chunk, chunk)
+        self._assign_state(state)
+        assign(self.step, 0)
+        assign(self.open_scores, self.scores)
+        assign(self.closed_scores, float("-inf"))
+        assign(self.closed_best, float("-inf"))
+
+    def score(self) -> None:
+        """
+        Finds the best closed hypotheses, after every open one closed too, and the best extensions of the open ones by a
+        label. The slots stay as they are.
+        """
+        closed_dim, open_dim, slots_dim, vocab_dim = self.closed_dim, self.open_dim, self.slots_dim, self.view.vocab_dim
+        log_probs = self.view.log_probs(self.state, self.chunk)
+        _, log_probs = rf.split(log_probs, axis=slots_dim, out_dims=[closed_dim, open_dim])
+        cand = self.open_scores + log_probs
+
+        # every open hypothesis closes, the best closed hypotheses stay
+        closing = rf.gather(cand, indices=self.view.close_id, axis=vocab_dim)
+        all_scores, _ = rf.concat((self.closed_scores, closed_dim), (closing, open_dim), out_dim=slots_dim)
+        all_best, _ = rf.concat((self.closed_best, closed_dim), (closing, open_dim), out_dim=slots_dim)
+        if self.recombination != "none":
+            all_scores = recombine_candidates(
+                all_scores, [self.labels, self.lengths], axis=slots_dim, mode=self.recombination, rank_by=all_best
+            )
+            all_best = rf.where(rf.is_finite(all_scores), all_best, float("-inf"))
+        closed_scores, closed_slots, _ = rf.top_k(all_scores, axis=slots_dim, k_dim=closed_dim)
+        assert isinstance(closed_slots, Tensor), "top_k over one axis gives one index"
+        closed_best = rf.gather(all_best, indices=closed_slots, axis=slots_dim)
+
+        # the best extensions by a label stay open, at the label cap there are none
+        at_cap = rf.compare(self.step, ">=", self.max_labels_per_chunk)
+        had_to_close = rf.logical_and(rf.reduce_any(rf.is_finite(self.open_scores), axis=open_dim), at_cap)
+        extends = rf.logical_and(self.view.extends, rf.logical_not(at_cap))
+        open_scores, indices, _ = rf.top_k(
+            rf.where(extends, cand, float("-inf")), axis=[open_dim, vocab_dim], k_dim=open_dim
+        )
+        assert isinstance(indices, (list, tuple)), "top_k over two axes gives an index per axis"
+        parent, label = indices
+        if not self.two_lists:
+            closed_scores, open_scores = self._one_list(closed_scores, open_scores)
+            closed_best = rf.where(rf.is_finite(closed_scores), closed_best, float("-inf"))
+
+        # a sequence goes on while its open hypotheses can change the closed ones, with one list while it has any
+        reduce_open = rf.reduce_logsumexp if self.recombination == "sum" else rf.reduce_max
+        reach = reduce_open(open_scores, axis=open_dim)
+        weakest = rf.reduce_min(closed_scores, axis=closed_dim)
+        goes_on = rf.logical_and(self.active, reach >= weakest + self.margin)
+        open_scores = rf.where(goes_on, open_scores, float("-inf"))
+
+        # an open hypothesis comes from the second half of the slots
+        open_slots = rf.set_sparse_dim(parent + self.beam_size, slots_dim)
+        lengths = rf.gather(self.lengths, indices=open_slots, axis=slots_dim) + 1
+        lengths = rf.where(rf.is_finite(open_scores), lengths, 0)
+
+        assign(self.closed_scores, closed_scores)
+        assign(self.closed_best, closed_best)
+        assign(self.closed_slots, closed_slots)
+        assign(self.open_scores, open_scores)
+        assign(self.open_slots, open_slots)
+        assign(self.label, label)
+        assign(self.longest, rf.reduce_max(lengths, axis=lengths.dims))
+        assign(self.cap_hits, self.cap_hits + rf.cast(had_to_close, "int32"))
+
+    def extend(self) -> None:
+        """Moves the hypotheses that :meth:`score` found into their slots and gives every open one its label."""
+        extended = rf.is_finite(self.open_scores)
+        label, extended = [
+            rf.pad(value, axes=[self.open_dim], padding=[(self.beam_size, 0)], value=0, out_dims=[self.slots_dim])[0]
+            for value in (rf.where(extended, self.label, 0), extended)
+        ]
+        labels, lengths, state = self._selected((self.open_slots, self.open_dim))
+        labels = write_at(labels, axis=self.labels_dim, pos=lengths, value=label, mask=extended)
+        state = self.view.advance(state, label, extended)
+
+        assign(self.labels, labels)
+        assign(self.lengths, lengths + rf.cast(extended, "int32"))
+        self._assign_state(state)
+        assign(self.step, self.step + 1)
+
+    def leave(self) -> None:
+        """Ends the chunk with the closed hypotheses in both halves of the slots, a sequence that is over stays."""
+        closes = rf.logical_and(rf.is_finite(self.closed_scores), self.active)
+        closes, _ = rf.concat((closes, self.closed_dim), (closes, self.closed_dim), out_dim=self.slots_dim)
+        labels, lengths, state = self._selected((self.closed_slots, self.closed_dim))
+        state = self.view.close(state, closes)
+        scores, _ = rf.replace_dim(self.closed_scores, in_dim=self.closed_dim, out_dim=self.open_dim)
+
+        assign(self.labels, labels)
+        assign(self.lengths, lengths)
+        self._assign_state(state)
+        assign(self.scores, rf.where(self.active, scores, self.scores))
+
+    def make_room(self, *, longest: int = 0, closes: bool = False) -> bool:
+        """
+        Makes room for the next symbol of the hypotheses, on the host.
+
+        :param longest: the length of the longest hypothesis after the symbol, 0 where they get no label
+        :param closes: whether the symbol is the close symbol
+        :return: whether a tensor of the loop got other storage
+        """
+        assert self.labels_dim.dimension is not None
+        grows = longest > self.labels_dim.dimension
+        if grows:
+            self.labels, (self.labels_dim,) = rf.pad(
+                self.labels, axes=[self.labels_dim], padding=[(0, _LABEL_BLOCK)], value=0
+            )
+
+        old, self.state = self.state, self.view.with_room(self.state, closes=closes)
+        return grows or self.state is not old
+
+    def result(self) -> ChunkSyncResult:
+        """
+        :return: the closed hypotheses of the last chunk of every sequence
+        """
+        half_dims = [self.closed_dim, self.open_dim]
+        _, labels = rf.split(self.labels, axis=self.slots_dim, out_dims=half_dims)
+        _, lengths = rf.split(self.lengths, axis=self.slots_dim, out_dims=half_dims)
+        return ChunkSyncResult(
+            labels=labels,
+            lengths=lengths,
+            scores=self.scores,
+            cap_hits=self.cap_hits,
+            beam_dim=self.open_dim,
+            labels_dim=self.labels_dim,
+        )
 
 
 def chunk_sync_search(
@@ -142,6 +288,7 @@ def chunk_sync_search(
     two_lists: bool,
     recombination: str,
     sum_stop_ratio: float = 1e-3,
+    record: bool = False,
 ) -> ChunkSyncResult:
     """
     Searches the chunks of every sequence in their order.
@@ -167,6 +314,8 @@ def chunk_sync_search(
     :param recombination: "none", "max" or "sum"
     :param sum_stop_ratio: the ratio under sum with two lists, with 0 every sequence stays in every chunk up to the
         label cap
+    :param record: whether the parts of the loop are recorded into CUDA graphs and replayed, which wants the model on
+        cuda
     :return: the closed hypotheses of the last chunk of every sequence
     """
     assert beam_size >= 1 and max_labels_per_chunk >= 1, (beam_size, max_labels_per_chunk)
@@ -176,103 +325,30 @@ def chunk_sync_search(
     if recombination == "sum":
         margin = math.log(sum_stop_ratio) if sum_stop_ratio > 0.0 else float("-inf")
 
-    batch_dims, vocab_dim, num_chunks = list(view.batch_dims), view.vocab_dim, view.num_chunks
-    device = num_chunks.device
-    closed_dim, open_dim = Dim(beam_size, name="closed"), Dim(beam_size, name="open")
-    slots_dim, labels_dim = Dim(2 * beam_size, name="slots"), Dim(_LABEL_BLOCK, name="labels")
-    slots = _Slots(
-        dim=slots_dim,
-        labels=rf.zeros([*batch_dims, slots_dim, labels_dim], dtype="int32", device=device, sparse_dim=vocab_dim),
-        lengths=rf.zeros([*batch_dims, slots_dim], dtype="int32", device=device),
-        labels_dim=labels_dim,
-        state=view.start(slots_dim),
+    loop = _ChunkLoop(
+        view,
+        beam_size=beam_size,
+        max_labels_per_chunk=max_labels_per_chunk,
+        two_lists=two_lists,
+        recombination=recombination,
+        margin=margin,
     )
-    scores = initial_scores(batch_dims, open_dim, device=device)
-    cap_hits = rf.zeros(batch_dims, dtype="int32", device=device)
-
-    # a sequence that is over stays at its last chunk, one without a chunk at index 0
-    last_chunk = rf.clip_by_value(num_chunks - 1, clip_value_min=0)
-    for index in range(largest(num_chunks)):
-        active = rf.compare(num_chunks, ">", index)
-        chunk = rf.clip_by_value(last_chunk, clip_value_max=index)
-        slots = replace(slots, state=view.enter_chunk(slots.state, chunk, active))
-        open_scores = scores
-        # the score of every closed hypothesis and the one of its best member, equal without a sum
-        closed_scores = closed_best = rf.full(
-            dims=[*batch_dims, closed_dim], fill_value=float("-inf"), dtype=scores.dtype, device=device
-        )
+    recorder = GraphRecorder(record=record)
+    for _ in range(largest(view.num_chunks)):
+        recorder.run(loop.enter)
 
         # one label step after another, up to the cap or until no sequence goes on
-        step = 0
         while True:
-            _, log_probs = rf.split(view.log_probs(slots.state, chunk), axis=slots.dim, out_dims=[closed_dim, open_dim])
-            cand = open_scores + log_probs
-
-            # every open hypothesis closes, the best closed hypotheses stay
-            closing = rf.gather(cand, indices=view.close_id, axis=vocab_dim)
-            all_scores, _ = rf.concat((closed_scores, closed_dim), (closing, open_dim), out_dim=slots.dim)
-            all_best, _ = rf.concat((closed_best, closed_dim), (closing, open_dim), out_dim=slots.dim)
-            if recombination != "none":
-                all_scores = recombine_candidates(
-                    all_scores, [slots.labels, slots.lengths], axis=slots.dim, mode=recombination, rank_by=all_best
-                )
-                all_best = rf.where(rf.is_finite(all_scores), all_best, float("-inf"))
-            closed_scores, closed_slots, _ = rf.top_k(all_scores, axis=slots.dim, k_dim=closed_dim)
-            assert isinstance(closed_slots, Tensor), "top_k over one axis gives one index"
-            closed_best = rf.gather(all_best, indices=closed_slots, axis=slots.dim)
-            if step == max_labels_per_chunk:
-                had_to_close = rf.reduce_any(rf.is_finite(open_scores), axis=open_dim)
-                cap_hits = cap_hits + rf.cast(had_to_close, "int32")
-                break
-
-            # the best extensions by a label stay open
-            open_scores, indices, _ = rf.top_k(
-                rf.where(view.extends, cand, float("-inf")), axis=[open_dim, vocab_dim], k_dim=open_dim
-            )
-            assert isinstance(indices, (list, tuple)), "top_k over two axes gives an index per axis"
-            parent, label = indices
-            if not two_lists:
-                closed_scores, open_scores = _one_list(
-                    closed_scores, open_scores, closed_dim=closed_dim, open_dim=open_dim
-                )
-                closed_best = rf.where(rf.is_finite(closed_scores), closed_best, float("-inf"))
-
-            # a sequence goes on while its open hypotheses can change the closed ones, with one list while it has any
-            reduce_open = rf.reduce_logsumexp if recombination == "sum" else rf.reduce_max
-            reach = reduce_open(open_scores, axis=open_dim)
-            weakest = rf.reduce_min(closed_scores, axis=closed_dim)
-            goes_on = rf.logical_and(active, reach >= weakest + margin)
-            open_scores = rf.where(goes_on, open_scores, float("-inf"))
-            extended = rf.is_finite(open_scores)
-
-            # an open hypothesis comes from the second half of the slots
-            open_slots = rf.set_sparse_dim(parent + beam_size, slots.dim)
-            lengths = rf.gather(slots.lengths, indices=open_slots, axis=slots.dim) + 1
-            longest = largest(rf.where(extended, lengths, 0))
+            recorder.run(loop.score)
+            longest = largest(loop.longest)
             if longest == 0:
                 break
-            slots = _select(
-                view, slots, closed=(closed_slots, closed_dim), opened=(open_slots, open_dim), active=active
-            )
-            slots = _extend(view, slots, label, extended, open_dim=open_dim, longest=longest)
-            step += 1
+            if loop.make_room(longest=longest):
+                recorder.forget()
+            recorder.run(loop.extend)
 
-        # both halves of the slots take the closed hypotheses, those of a sequence that is over stay
-        closed = (closed_slots, closed_dim)
-        slots = _select(view, slots, closed=closed, opened=closed, active=active)
-        closes = rf.logical_and(rf.is_finite(closed_scores), active)
-        closes, _ = rf.concat((closes, closed_dim), (closes, closed_dim), out_dim=slots.dim)
-        slots = replace(slots, state=view.close(slots.state, closes))
-        closed_scores, _ = rf.replace_dim(closed_scores, in_dim=closed_dim, out_dim=open_dim)
-        scores = rf.where(active, closed_scores, scores)
+        if loop.make_room(closes=True):
+            recorder.forget()
+        recorder.run(loop.leave)
 
-    _, labels = rf.split(slots.labels, axis=slots.dim, out_dims=[closed_dim, open_dim])
-    _, lengths = rf.split(slots.lengths, axis=slots.dim, out_dims=[closed_dim, open_dim])
-    return ChunkSyncResult(
-        labels=labels,
-        lengths=lengths,
-        scores=scores,
-        cap_hits=cap_hits,
-        beam_dim=open_dim,
-        labels_dim=slots.labels_dim,
-    )
+    return loop.result()

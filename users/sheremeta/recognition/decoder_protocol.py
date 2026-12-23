@@ -46,6 +46,10 @@ class SearchView(Protocol[StateT]):
     A hypothesis goes on by a label or by the close symbol, which moves it to the next chunk. The chunks of a model that
     works frame by frame are its frames. The search keeps the hypotheses of a sequence in slots, and the state of the
     view holds what the model needs of the hypothesis in every slot.
+
+    The search keeps one state, whose storage stays where it is, so the parts of its loop can be recorded into graphs.
+    A method that changes the state gives another one and leaves the state it got as it was, and the search writes the
+    new one into its own by :meth:`assign`.
     """
 
     @property
@@ -86,16 +90,34 @@ class SearchView(Protocol[StateT]):
     def start(self, slots_dim: Dim) -> StateT:
         """
         :param slots_dim: the slots
-        :return: the state before the first chunk, equal in all slots
+        :return: the state before the first chunk, equal in all slots, in storage of its own
+        """
+        ...
+
+    def assign(self, target: StateT, source: StateT) -> None:
+        """
+        :param target: the state the search keeps
+        :param source: a state made from it, written into its storage
+        """
+        ...
+
+    def with_room(self, state: StateT, *, closes: bool) -> StateT:
+        """
+        Makes room for the next symbol, on the host before every :meth:`advance` and every :meth:`close`.
+
+        :param state: the state the search keeps
+        :param closes: whether the next symbol is the close symbol
+        :return: the state itself where it has room or the model does not read the symbol, else one in other storage
+            that takes its place
         """
         ...
 
     def select(self, state: StateT, slots: Tensor) -> StateT:
         """
         :param state: a state
-        :param slots: [batch..., new slots] the slot whose hypothesis every new slot takes, with the slots of the state
-            as sparse dim, several new slots may take the same one
-        :return: the state over the new slots
+        :param slots: [batch..., slots] the slot whose hypothesis every slot takes, with the slots as sparse dim, where
+            several slots may take the same one
+        :return: the state after all slots took their hypotheses
         """
         ...
 
