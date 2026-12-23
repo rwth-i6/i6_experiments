@@ -19,7 +19,7 @@ import itertools as it
 import json
 import random
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Dict, Iterable, Iterator, List, Optional, Tuple
 
 from sisyphus import Job, Task, tk
@@ -145,7 +145,12 @@ class TextToPhonemeJob(Job):
     lexicon (first pronunciation per word) plus an optional G2P fallback for OOVs,
     inserting silence as ``silence_model`` says. Lines that still contain
     unresolvable words are dropped.
+
+    ``silence_rates``: a :class:`VadSilenceRatesJob` output; its rates replace those of
+    ``silence_model``, which then gives only the token and the seed.
     """
+
+    __sis_hash_exclude__ = {"silence_rates": None}
 
     def __init__(
         self,
@@ -154,6 +159,7 @@ class TextToPhonemeJob(Job):
         g2p_lexicon: Optional[tk.Path] = None,
         gzip_output: bool = True,
         silence_model: Optional[SilenceModel] = None,
+        silence_rates: Optional[tk.Path] = None,
     ):
         super().__init__()
         self.text_file = text_file
@@ -161,6 +167,7 @@ class TextToPhonemeJob(Job):
         self.g2p_lexicon = g2p_lexicon
         self.gzip_output = gzip_output
         self.silence_model = silence_model
+        self.silence_rates = silence_rates
 
         out_name = "phon.txt.gz" if gzip_output else "phon.txt"
         self.out_text = self.output_path(out_name)
@@ -176,6 +183,16 @@ class TextToPhonemeJob(Job):
 
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
+
+    def _silence_model(self) -> Optional[SilenceModel]:
+        if self.silence_rates is None:
+            return self.silence_model
+        with open(self.silence_rates.get_path()) as f:
+            rates = json.load(f)
+        model = replace(self.silence_model or SilenceModel(), between_word=rates["between_word"],
+                        sentence_begin=rates["sentence_begin"], sentence_end=rates["sentence_end"])
+        print(f"silence model: {model}", flush=True)
+        return model
 
     def run(self):
         word_to_phon = _load_lexicon_word_to_phon(self.bliss_lexicon.get_path())
@@ -197,7 +214,7 @@ class TextToPhonemeJob(Job):
                     n_in += 1
                     yield line
 
-            for text, unresolved in phonemize_lines(lines(), word_to_phon, self.silence_model,
+            for text, unresolved in phonemize_lines(lines(), word_to_phon, self._silence_model(),
                                                     counts):
                 unresolved_words.update(unresolved)
                 if text is None:

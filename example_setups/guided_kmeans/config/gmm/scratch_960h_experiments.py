@@ -3,8 +3,7 @@ GMM from scratch on LibriSpeech 960 h, with the hyperparameters as settings.
 
 Recipe of ``gmm/scratch_960h``: random means, one tied full covariance and the mixture weights, all
 trained by the ``backoff_fb`` op; 120 shards, 3 per update (40 updates per pass); online EM; exact,
-then pruned. Start means and covariance from 12 training shards (as gmm/scratch_960h did from
-ls-100h); every input is built in the graph.
+then pruned. Start means and covariance from 12 training shards; every input is built in the graph.
 
 A run is an entry of ``RUNS`` (a name and the settings it changes); ``EXPERIMENTS`` are built.
 Never change a default once runs use it (new hashes); set the other value in the run instead.
@@ -13,6 +12,9 @@ Settings [default]:
 
 * ``lm`` ["text-only"], ``lm_order`` [5]: the phoneme LM. ``"vad-silence"``: the old LM of
   ``gmm/scratch_960h`` (contains training transcriptions; for comparison only).
+* ``lm_text`` ["no-librivox"]: the text of the phoneme, criterion and word LMs (``setup/lm_text.py``):
+  Meta's LibriSpeech LM text without the LibriVox books (wav2vec-U), or ``"librispeech"``, the
+  official one, which contains the books of the training transcriptions.
 * ``alpha`` [0.35]: AM scale = transition scale.
 * ``lm_scale`` [1.0].
 * ``bonus`` ["rule"]: per-phoneme bonus as a fraction of the LM cost of one phoneme; ``"rule"`` =
@@ -25,7 +27,8 @@ Settings [default]:
 * ``updates`` [160].
 * ``supervised`` [False]: baseline, the reference labels of the GMM alignment instead of the search;
   one chain, no pruning; the other settings set only its decoding (silence loop fixed).
-* ``word_lm`` ["4gram"]: LibriSpeech 4-gram (as RASR LM image) or ``"tgsmall"`` (``setup/word_lm.py``).
+* ``word_lm`` ["4gram"]: 4-gram of ``lm_text`` (as RASR LM image) or ``"tgsmall"`` (``"librispeech"``
+  only; ``setup/word_lm.py``).
 * ``word_lm_scale`` [1.0].
 * ``silence_decoding`` ["states"]: silence as real states, or ``"simulated"`` as ``gmm/scratch_960h``.
 
@@ -44,6 +47,7 @@ from i6_experiments.example_setups.guided_kmeans import tools
 from i6_experiments.example_setups.guided_kmeans.config.features.w2vu import EVAL_SETS, TRAIN_SHARDS
 from i6_experiments.example_setups.guided_kmeans.config.lm.vad_silence import vad_silence_lm
 from i6_experiments.example_setups.guided_kmeans.config.lm.vad_silence_text_only import (
+    lm_phoneme_cost,
     text_only_vad_silence_lm,
 )
 from i6_experiments.example_setups.guided_kmeans.lib.guided_kmeans.chunked.reference_labels import (
@@ -80,7 +84,6 @@ from i6_experiments.example_setups.guided_kmeans.setup import lm_criterion as cr
 from i6_experiments.example_setups.guided_kmeans.setup.librasr_recognition import (
     create_fb_lexicon,
     create_lexicon,
-    create_word_lexicon,
     create_recog_rasr_config,
 )
 from i6_experiments.example_setups.guided_kmeans.setup.report import create_report
@@ -90,7 +93,8 @@ from i6_experiments.example_setups.guided_kmeans.setup.topology_jobs import (
     loops_only_costs,
 )
 from i6_experiments.example_setups.guided_kmeans.setup.w2vu_features import LS960_CV_SEGMENTS, w2vu_features
-from i6_experiments.example_setups.guided_kmeans.setup.word_lm import WORD_LMS, word_lm, word_lm_image
+from i6_experiments.example_setups.guided_kmeans.setup.lm_text import LM_TEXTS
+from i6_experiments.example_setups.guided_kmeans.setup.word_lm import WORD_LMS, word_lexicon, word_lm, word_lm_image
 
 exp_dir = "gmm_scratch_960h_experiments"
 version = 1
@@ -107,6 +111,7 @@ class Learned:
 class Settings:
     lm: str = "text-only"
     lm_order: int = 5
+    lm_text: str = "no-librivox"
     alpha: float = 0.35
     lm_scale: float = 1.0
     bonus: Union[str, float] = "rule"
@@ -124,8 +129,8 @@ class Settings:
 
 
 #: The settings of ``gmm/scratch_960h``, for the check (not a run).
-RECIPE_SCRATCH_960H = Settings(lm="vad-silence", bonus=0.5, silence_loop=0.71, pruning_update=40,
-                               silence_decoding="simulated", word_lm="tgsmall")
+RECIPE_SCRATCH_960H = Settings(lm="vad-silence", lm_text="librispeech", bonus=0.5, silence_loop=0.71,
+                               pruning_update=40, silence_decoding="simulated", word_lm="tgsmall")
 
 #: The planned runs; only ``EXPERIMENTS`` are built. A series can start from a base:
 #:
@@ -144,14 +149,10 @@ RUNS: Dict[str, Settings] = {
 }
 EXPERIMENTS = ["main"]
 
-#: LM cost of one phoneme in nats (``PhonemeLMCostJob``); hard-coded, it sets hashed loop probabilities.
-LM_PHONEME_COST = {
-    ("text-only", 3): 2.360,
-    ("text-only", 4): 2.065,
-    ("text-only", 5): 1.863,
-    ("text-only", 6): 1.731,
-    ("vad-silence", 5): train.LM_PHONEME_COST,
-}
+def lm_cost(s: Settings) -> float:
+    """LM cost of one phoneme in nats: read from ``config/lm/vad_silence_text_only.py``'s cost job
+    (run that config first); the old LM's as ``gmm/scratch_960h``."""
+    return train.LM_PHONEME_COST if s.lm == "vad-silence" else lm_phoneme_cost(s.lm_order, s.lm_text)
 
 # --- fixed, as gmm/scratch_960h ------------------------------------------------------------
 EMA = EMAConfig(alpha=0.0)
@@ -182,7 +183,7 @@ def bonus_fraction(s: Settings) -> float:
 
 def speech_loop(s: Settings) -> float:
     """The speech loop that carries the bonus (as ``gmm_common.loop_for_lambda``)."""
-    lam = round(-bonus_fraction(s) * LM_PHONEME_COST[(s.lm, s.lm_order)] / s.num_states, 3) + 0.0
+    lam = round(-bonus_fraction(s) * lm_cost(s) / s.num_states, 3) + 0.0
     return 1.0 / (1.0 + math.exp(-lam / s.alpha))
 
 
@@ -202,7 +203,7 @@ def setting_text(s: Settings, field: str) -> str:
 
 #: Report headers of the settings.
 SETTING_HEADERS = {
-    "lm": ("LM",), "lm_order": ("LM", "order"), "alpha": ("alpha",), "lm_scale": ("LM", "scale"),
+    "lm": ("LM",), "lm_order": ("LM", "order"), "lm_text": ("LM", "text"), "alpha": ("alpha",), "lm_scale": ("LM", "scale"),
     "bonus": ("Bonus",), "silence_loop": ("Sil. loop",), "num_states": ("States",),
     "num_densities": ("Densi-", "ties"), "seed": ("Seed",), "pruning_update": ("Pruned", "from"),
     "pruning_beam": ("Pruning", "beam"), "updates": ("Up-", "dates"), "supervised": ("Super-", "vised"),
@@ -212,17 +213,24 @@ SETTING_HEADERS = {
 
 
 def training_lm(s: Settings) -> tk.Path:
-    return text_only_vad_silence_lm(s.lm_order) if s.lm == "text-only" else vad_silence_lm(s.lm_order)
+    return (text_only_vad_silence_lm(s.lm_order, s.lm_text) if s.lm == "text-only"
+            else vad_silence_lm(s.lm_order))
 
 
 def decoding_lm(s: Settings):
     """The run's own LM. ``gmm/scratch_960h`` decodes with RASR's default LM (None)."""
-    return text_only_vad_silence_lm(s.lm_order) if s.lm == "text-only" else None
+    return text_only_vad_silence_lm(s.lm_order, s.lm_text) if s.lm == "text-only" else None
 
 
 def check(s: Settings):
-    if s.lm not in ("text-only", "vad-silence") or (s.lm, s.lm_order) not in LM_PHONEME_COST:
-        raise ValueError(f"no LM cost for lm={s.lm!r} order {s.lm_order}")
+    if s.lm_text not in LM_TEXTS:
+        raise ValueError(f"lm_text={s.lm_text!r}, one of {LM_TEXTS}")
+    if s.lm == "vad-silence" and s.lm_text != "librispeech":
+        raise ValueError("the vad-silence LM is trained on the librispeech text")
+    if s.lm not in ("text-only", "vad-silence"):
+        raise ValueError(f"lm={s.lm!r}, 'text-only' or 'vad-silence'")
+    if s.lm == "vad-silence" and s.lm_order != 5:
+        raise ValueError("the vad-silence LM is a 5-gram")
     if s.bonus != "rule" and not isinstance(s.bonus, (int, float)):
         raise ValueError(f"bonus is 'rule' or a number, got {s.bonus!r}")
     if s.supervised and isinstance(s.silence_loop, Learned):
@@ -234,6 +242,8 @@ def check(s: Settings):
         raise ValueError("pruning_update must lie after the start and before the last update")
     if s.word_lm not in WORD_LMS:
         raise ValueError(f"word_lm={s.word_lm!r}, one of {WORD_LMS}")
+    if s.word_lm == "tgsmall" and s.lm_text != "librispeech":
+        raise ValueError("tgsmall exists for the librispeech text only")
     if s.silence_decoding not in ("states", "simulated"):
         raise ValueError(f"silence_decoding={s.silence_decoding!r}")
     if s.silence_decoding == "simulated" and isinstance(s.silence_loop, Learned):
@@ -248,7 +258,8 @@ def chain_name(s: Settings) -> str:
                 f"_ema-{EMA.alpha:g}")
     q = (f"q-learned-from-{s.silence_loop.start:g}" if isinstance(s.silence_loop, Learned)
          else f"q-{s.silence_loop:g}")
-    lm = "lm-vadsil" if s.lm == "vad-silence" else f"lm-textonly-{s.lm_order}gram"
+    lm = ("lm-vadsil" if s.lm == "vad-silence" else f"lm-textonly-{s.lm_order}gram" if s.lm_text == "librispeech"
+          else f"lm-nolibrivox-{s.lm_order}gram")
     return (f"ls960_gmm-scratch_means-rand{s.num_densities}-seed{s.seed}_cov-tied-full-init-global"
             f"_s-{s.num_states}_loops-ts-{s.alpha:g}_p-{round(speech_loop(s), 4)}_{q}"
             f"_online-shards{SHARDS_PER_BATCH}x{BATCHES_PER_PASS}_ema-{EMA.alpha:g}_{lm}")
@@ -291,11 +302,18 @@ class _Data:
         self.phoneme_counts = phoneme_counts("train-clean-100")
         self.reference_labels = ShardReferenceLabelsJob(
             [path for batch in self.batches for path in batch], GMM_ALIGNMENT_LS960_FRAME)
-        self.lm_criterion = criterion.LMCriterion(text_only_vad_silence_lm(criterion.LM_ORDER))
+        self._lm_criteria = {}
         eval_jobs = {key: w2vu_features(key, W2VU_PCA_COLLEAGUE) for key in EVAL_SETS}
         self.eval_sets = {key: DatasetConfig(audio_hdf_path=job.out_shards[0],
                                              sampling_method=SegmentFile(job.out_segments), precomputed=True)
                           for key, job in eval_jobs.items()}
+
+    def lm_criterion(self, lm_text: str) -> criterion.LMCriterion:
+        """The criterion with the text-only LM of ``lm_text``."""
+        if lm_text not in self._lm_criteria:
+            self._lm_criteria[lm_text] = criterion.LMCriterion(
+                text_only_vad_silence_lm(criterion.LM_ORDER, lm_text))
+        return self._lm_criteria[lm_text]
 
     def uniform(self, s: Settings) -> tk.Path:
         return NormalTableJob(train.NUM_LABELS, s.num_densities, sigma=0.0, seed=train.SEED).out_table
@@ -457,9 +475,9 @@ def build_run(run: str, s: Settings, data: _Data, report, progress_report, recog
         from the trained table)."""
         common = dict(lm_scale=s.word_lm_scale, emission_scale=1.0, use_tree_search=True, hmm_tree=True,
                       num_hmm_states=s.num_states, num_silence_hmm_states=s.num_states,
-                      lexicon_path=create_word_lexicon(), lm_path=word_lm(s.word_lm),
+                      lexicon_path=word_lexicon(s.lm_text), lm_path=word_lm(s.word_lm, s.lm_text),
                       use_eow_phonemes=False, max_beam_size=WORD_BEAM,
-                      **({} if s.word_lm == "tgsmall" else {"lm_image": word_lm_image(s.word_lm)}))
+                      **({} if s.word_lm == "tgsmall" else {"lm_image": word_lm_image(s.word_lm, s.lm_text)}))
         if learned:
             return create_recog_rasr_config(
                 transition_scores=LoopsOnlyRasrScoresJob(topology_dir, ts).out_scores, **common)
@@ -480,7 +498,7 @@ def build_run(run: str, s: Settings, data: _Data, report, progress_report, recog
         return res
 
     def lm_criterion(model_name, model_dir):
-        job = data.lm_criterion(model_name, model_dir, uniform,
+        job = data.lm_criterion(s.lm_text)(model_name, model_dir, uniform,
                                 f"guided_kmeans/{exp_dir}/lm_criterion/{run}/{model_name}")
         return {"crit_changed": job.out_changed, "crit_lm_cost": job.out_lm_cost,
                 "crit_verdict": job.out_verdict}
