@@ -306,6 +306,99 @@ class SftDialogueCodes(Job):
             raise RuntimeError(f"worker wrote no {self.out_summary.get_path()}")
 
 
+class OwnReplyCodes(Job):
+    """A PersonaPlex policy's OWN replies to the user side of a codes corpus (``SftDialogueCodes`` output) -> a codes
+    corpus of the same rows with the assistant channel and its words replaced (worker
+    ``moshi_family.corpora.own_reply_codes``: the steps there). The policy hears each row's clean user channel under
+    the row's own prompt and voice, and speaks for itself; every other column is copied, so an SFT arm on the output
+    differs from one on ``data`` only in whose replies it learns.
+
+    ``overlay`` + ``lora_rank`` / ``lora_scaling``: the policy (a LoRA checkpoint's weights,
+    ``PpxCkpt.weights_path()``).
+    ``text_sampler``: ``"t1"`` (T 1, no top-k: what GRPO trains) or ``"released"`` (T 0.7 / top-k 25); audio is the
+    model's own sampler. ``batch``: rows per engine call (hashed: the random draws differ between batch sizes).
+    ``asr_python``: the NeMo venv (Parakeet word timings). Tasks: ``generate`` (GPUs, one worker per card, resuming per
+    batch), ``assemble`` (CPU). Not hashed: ``rqmt``. Output ``out_dir`` (dataset), ``out_summary``,
+    ``out_monologue``."""
+
+    @classmethod
+    def hash(cls, parsed_args):
+        """``rqmt`` (how it runs) never reaches the hash; ``asr_batch`` does (batched ASR may change the words)."""
+        d = dict(parsed_args)
+        d.pop("rqmt", None)
+        return super().hash(d)
+
+    def __init__(
+        self,
+        *,
+        data: tk.Path,
+        overlay: tk.Path,
+        lora_rank: int,
+        venv_python_path: tk.Path,
+        asr_python,
+        lora_scaling: float = 2.0,
+        text_sampler: str = "t1",
+        silence_frames: int = 6,
+        batch: int = 48,
+        seed: int = 0,
+        asr_model: str = "nvidia/parakeet-tdt-0.6b-v3",
+        asr_batch: int = 16,
+        code_version: int = 1,
+        rqmt: dict | None = None,
+    ):
+        assert text_sampler in ("t1", "released"), text_sampler
+        self.data, self.overlay, self.lora_rank, self.lora_scaling = data, overlay, int(lora_rank), float(lora_scaling)
+        self.venv_python_path, self.asr_python = venv_python_path, asr_python
+        self.text_sampler, self.silence_frames = str(text_sampler), int(silence_frames)
+        self.batch, self.seed, self.asr_model, self.asr_batch = int(batch), int(seed), str(asr_model), int(asr_batch)
+        self.code_version = int(code_version)
+        self.out_dir = self.output_path("dataset", directory=True)
+        self.out_summary = self.output_path("summary.json")
+        self.out_monologue = self.output_path("monologue.jsonl")
+        # PersonaPlex at batch 48 + Parakeet on the same card; resumes per batch across submits
+        self.rqmt = rqmt or {"gpu": 1, "cpu": 8, "mem": 64, "time": 24, "gpu_mem_gb": 80}
+
+    def tasks(self):
+        yield Task("generate", resume="generate", rqmt=self.rqmt)
+        yield Task("assemble", mini_task=False, rqmt={"cpu": 4, "mem": 48, "time": 4})
+
+    def completed_fraction(self):
+        return job_progress_fraction(self)
+
+    def _python(self) -> str:
+        return self.venv_python_path.get()
+
+    def generate(self):
+        from .common import run_cmds_per_gpu, visible_gpus
+
+        gpus = visible_gpus() or [""]
+        work = os.path.abspath("gen_work")
+        asr = self.asr_python.get() if hasattr(self.asr_python, "get") else str(self.asr_python)
+        base = [self._python(), "-m", "moshi_family.corpora.own_reply_codes", "generate",
+                "--data", self.data.get_path(), "--work", work, "--overlay", self.overlay.get_path(),
+                "--lora_rank", str(self.lora_rank), "--lora_scaling", str(self.lora_scaling),
+                "--text_sampler", self.text_sampler, "--silence_frames", str(self.silence_frames),
+                "--batch", str(self.batch), "--seed", str(self.seed), "--asr_python", asr,
+                "--asr_model", self.asr_model, "--asr_batch", str(self.asr_batch),
+                "--progress", "progress.json"]  # fmt: skip
+        n = len(gpus)
+        workers = []
+        for k, g in enumerate(gpus):
+            env = worker_env(offline=False, pythonpath="lib")
+            if g:
+                env["CUDA_VISIBLE_DEVICES"] = g
+            workers.append(([*base, "--shard", str(k), "--num_shards", str(n)], env))
+        run_cmds_per_gpu(workers, log_label="own replies (generate)")
+
+    def assemble(self):
+        cmd = [self._python(), "-m", "moshi_family.corpora.own_reply_codes", "assemble",
+               "--data", self.data.get_path(), "--work", os.path.abspath("gen_work"),
+               "--out", self.out_dir.get_path(), "--summary", self.out_summary.get_path(),
+               "--monologue", self.out_monologue.get_path()]  # fmt: skip
+        print(" ".join(cmd), flush=True)
+        subprocess.run(cmd, env=worker_env(offline=False, pythonpath="lib"), check=True)
+
+
 class KnowledgeConcatMeta(Job):
     """Per-row turn metadata of a ``KnowledgeDialogueCodes`` corpus for concatenating its dialogues back to back
     (ablation ab_epad1_know30_concat, 2026-09-25; worker ``moshi_family.corpora.knowledge_concat``).
