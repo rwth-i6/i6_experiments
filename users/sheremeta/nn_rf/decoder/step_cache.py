@@ -22,9 +22,14 @@ A peek reads the step's frame without keeping it, for a search that only wants t
 attention window the store holds only the columns the window reads, every position is written to its slot in a ring,
 so such a decode steps every state once. Rows that advance apart cannot share the slots, the first such step leaves
 the ring while no slot was written twice and keeps every column from then on.
+
+A fixed cache is for a search whose step is recorded into a graph. Its tables and buffers keep their storage, the column
+of a step is a number on the device, and every step is written back into the state it started from. Rows that advance
+together get all their columns at the start. For rows that advance apart the search makes room before every step, which
+moves the positions of a full store to its front or doubles its columns.
 """
 
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple, Union
 
 import torch
 import torch.nn.functional as F
@@ -69,6 +74,8 @@ class Store:
         if self.next_column == self.capacity:
             self.capacity *= 2
             self.in_order = _in_order(self.rows, self.capacity, self.device)
+            for name, (k_buffer, v_buffer) in self.buffers.items():
+                self.buffers[name] = (_grown(k_buffer, self.capacity), _grown(v_buffer, self.capacity))
         column = self.next_column
         self.next_column += 1
         return column
@@ -78,18 +85,14 @@ class Store:
         :param name: the layer
         :param k: a key of this step (R, H, D), for the shape and dtype
         :param v: a value of this step (R, H, D), its width may differ from the one of the key
-        :return: the layer's key and value buffers at the current capacity
+        :return: the layer's key and value buffers, made in its first step
         """
         if name not in self.buffers:
             self.buffers[name] = (
                 k.new_zeros(k.size(0), k.size(1), self.capacity, k.size(2)),
                 v.new_zeros(v.size(0), v.size(1), self.capacity, v.size(2)),
             )
-        k_buffer, v_buffer = self.buffers[name]
-        if k_buffer.size(2) < self.capacity:
-            k_buffer, v_buffer = _grown(k_buffer, self.capacity), _grown(v_buffer, self.capacity)
-            self.buffers[name] = (k_buffer, v_buffer)
-        return k_buffer, v_buffer
+        return self.buffers[name]
 
     def rope_rows(self, positions: torch.Tensor, *, base: float, feat_dim: Dim, length: int) -> torch.Tensor:
         """
@@ -139,10 +142,10 @@ class History:
         :param window: positions of recent history a step may attend over besides its own, None for all
         :param sink: leading positions attended over besides the window
         :param ring: whether the positions past the sink take the slots of a ring as wide as the window
-        :param fixed: whether every step writes the column the shared length gives on the device, so that a step
-            recorded into a graph writes the next column every time it is replayed, every row stepped in order
+        :param fixed: whether the tables and buffers keep their storage and a step takes its column from a counter on
+            the device, so that a step recorded into a graph writes the next column every time it is replayed
         """
-        assert not (fixed and (window is not None or ring)), "a fixed cache keeps every position in its own column"
+        assert not (fixed and (window is not None or ring)), "a fixed cache has no attention window"
         self.store = store
         self.fixed = fixed
         self.column_index: Optional[torch.Tensor] = None
@@ -151,9 +154,10 @@ class History:
         self.writers = self.rows.view(-1, 1).repeat(1, store.capacity).int()
         # the buffer column of every position, None while it is the position itself or its slot in the ring
         self.columns: Optional[torch.Tensor] = None
-        # positions in the history of every row, and the same as one value while they are equal
+        # positions in the history of every row
         self.lengths = torch.zeros(store.rows, dtype=torch.int64, device=store.device)
-        self.length = torch.zeros(1, dtype=torch.int64, device=store.device)
+        # the column the next step of a fixed cache takes
+        self.taken = torch.zeros(1, dtype=torch.int64, device=store.device)
         # the positions the running step attends over in every row, one where its output is not used
         self.attended = self.lengths
         # the position the frame of the running step takes in every row and the column it is written to
@@ -218,11 +222,14 @@ class History:
         new = self._new()
         new.positions = self.lengths
         if self.fixed:
-            assert active is None and keep and self.aligned, "a fixed cache steps every row in order and keeps it"
-            new.column_index = self.length
-            new.writers.index_copy_(1, self.length, self.rows.int().view(-1, 1))
+            assert keep, "a fixed cache keeps every step"
+            new.column_index, new.taken = self.taken, self.taken + 1
+            if self.columns is not None:
+                new._append(active, self.taken.int().expand(self.store.rows, 1))
+                return new
+            assert active is None, "a fixed cache with all its columns steps every row"
+            new.writers.index_copy_(1, self.taken, self.rows.int().view(-1, 1))
             new.lengths = new.attended = self.lengths + 1
-            new.length = self.length + 1
             return new
         new.bound = self.bound + 1
         if not keep:
@@ -242,7 +249,6 @@ class History:
             # the slot of a position no state reads any more, every row writes its own buffer row
             new.writers[:, new.column] = self.rows.int()
             new.lengths = new.attended = self.lengths + 1
-            new.length = self.length + 1
             return new
         if self.columns is not None and self.store.next_column == self.store.capacity:
             return self.moved().stepped(active)
@@ -252,38 +258,85 @@ class History:
             # the column is the position, written in place since every state writes its own row there
             new.writers[:, new.column] = self.rows.int()
             new.lengths = new.attended = self.lengths + 1
-            new.length = self.length + 1
             return new
-        # the tables are copied, another state stepped from the same one may write the same positions
-        columns = self.store.in_order if self.columns is None else self._with_capacity(self.columns, None)
+        new.columns = self.store.in_order if self.columns is None else self._with_capacity(self.columns, None)
+        new._append(active, new.column)
+        return new
+
+    def _append(self, active: Optional[torch.Tensor], column: Union[int, torch.Tensor]) -> None:
+        """
+        Puts the frame of the running step behind the history of every active row, in copies of the tables, since
+        another state stepped from the same one may write the same positions.
+
+        :param active: rows the step advances (R,), None for all
+        :param column: the column of the step, a number or the same one for every row (R, 1)
+        """
+        assert self.columns is not None, "the frame of a row is not in the column of its position"
         # in a row that does not advance the entry lies past its length
         index = self.lengths.view(-1, 1)
-        new.writers = new.writers.scatter(1, index, self.rows.int().view(-1, 1))
-        new.columns = columns.scatter(1, index, new.column)
+        self.writers = self.writers.scatter(1, index, self.rows.int().view(-1, 1))
+        self.columns = self.columns.scatter(1, index, column)
         if active is None:
             active = torch.ones_like(self.rows, dtype=torch.bool)
-        new.lengths = self.lengths + active.long()
-        new.attended = torch.where(active, new.lengths, 1)
-        return new
+        self.lengths = self.lengths + active.long()
+        self.attended = torch.where(active, self.lengths, 1)
+
+    def _read_in_order(self, buffer: torch.Tensor, longest: int) -> torch.Tensor:
+        """
+        :param buffer: a buffer of the store (R, H, C, D)
+        :param longest: positions of the longest history
+        :return: what it holds for the positions of every row, in their order (R, H, longest, D)
+        """
+        assert self.columns is not None, "rows that advance together fill every column"
+        writers, columns = self.writers[:, :longest].long(), self.columns[:, :longest].long()
+        return buffer[writers, :, columns].transpose(1, 2)
 
     def moved(self) -> "History":
         """
         :return: the history in a new store, which holds the positions of every row alone and in order
         """
-        assert self.columns is not None, "rows that advance together fill every column"
         longest = int(self.lengths.max())
-        writers, columns = self.writers[:, :longest].long(), self.columns[:, :longest].long()
         capacity = longest + max(longest, DEFAULT_CAPACITY)
         store = Store(rows=self.store.rows, capacity=capacity, device=self.store.device)
         store.next_column = longest
         store.ropes = dict(self.store.ropes)
         for name, buffers in self.store.buffers.items():
-            k_buffer, v_buffer = [_grown(buffer[writers, :, columns].transpose(1, 2), capacity) for buffer in buffers]
+            k_buffer, v_buffer = [_grown(self._read_in_order(buffer, longest), capacity) for buffer in buffers]
             store.buffers[name] = (k_buffer, v_buffer)
         new = History(store, window=self.window, sink=self.sink)
         new.lengths = new.positions = self.lengths
         new.columns = store.in_order
         new.bound = longest
+        return new
+
+    def with_room(self) -> "History":
+        """
+        Takes a column for the next step of a fixed cache whose rows advance apart. In a full store the positions of the
+        histories move to the front of the buffers, and the columns behind them are free again. Where the longest
+        history fills more than half of the columns, the store gets twice as many instead.
+
+        :return: the history itself, or one over larger tables and buffers that takes its place
+        """
+        store = self.store
+        assert self.fixed and self.columns is not None, "only the rows of a fixed cache that advance apart need room"
+        if store.next_column == store.capacity:
+            longest = int(self.lengths.max())
+            if 2 * longest <= store.capacity:
+                for buffers in store.buffers.values():
+                    for buffer in buffers:
+                        buffer[:, :, :longest] = self._read_in_order(buffer, longest)
+                self.writers.copy_(self.rows.view(-1, 1))
+                self.columns.copy_(store.in_order)
+                self.taken.fill_(longest)
+                store.next_column = longest
+        store.take_column()
+        if store.capacity == self.bound:
+            return self
+
+        new = self._new()
+        new.writers = self._with_capacity(self.writers, self.rows)
+        new.columns = self._with_capacity(self.columns, None)
+        new.bound = store.capacity
         return new
 
     def reordered(self, backrefs: torch.Tensor) -> "History":
@@ -489,21 +542,40 @@ def initial_state(
         window, which holds only the columns it reads
     :param window: positions of recent history a step may attend over besides its own, None for all
     :param sink: leading positions attended over besides the window
-    :param fixed: whether the cache keeps the storage of its tables and buffers, every step writing the column the
-        shared length gives on the device, for a search whose step is recorded into a graph, see :func:`assign`
+    :param fixed: whether the cache keeps the storage of its tables and buffers, for a search whose step is recorded
+        into a graph and written back (see :func:`assign`). With a capacity every step advances all rows. Without one
+        rows may advance apart, and every step needs room first (see :func:`with_room`)
     :return: the decoder state, the batch dim, the rf state and the history
     """
-    assert not fixed or capacity is not None, "a fixed cache allocates every column it writes up front"
     device = next(iter(rf_backbone.parameters())).raw_tensor.device
+    apart = fixed and capacity is None
     if window is not None:
         capacity = sink + window + 1
     store = Store(rows=batch_size, capacity=max(capacity or DEFAULT_CAPACITY, 1), device=device)
-    return _state(
-        rf_backbone,
-        Dim(batch_size, name="batch"),
-        History(store, window=window, sink=sink, ring=window is not None, fixed=fixed),
-        rf.zeros((), dtype="int32"),
-    )
+    history = History(store, window=window, sink=sink, ring=window is not None, fixed=fixed)
+    if apart:
+        history.columns = store.in_order.clone()
+    return _state(rf_backbone, Dim(batch_size, name="batch"), history, rf.zeros((), dtype="int32"))
+
+
+def with_room(state: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Makes room for the next step of a fixed cache without a capacity, on the host before every step (see
+    :meth:`History.with_room`). A snapshot taken before does not fit the buffers any more.
+
+    :param state: the decoder state
+    :return: the state itself, its storage kept, or a state over larger storage that takes its place
+    """
+    history = state["history"].with_room()
+    return state if history is state["history"] else {**state, "history": history}
+
+
+def _tables(history: History) -> Dict[str, torch.Tensor]:
+    # what a step of a fixed cache changes besides the buffers, by the names of the attributes
+    tables = {"writers": history.writers, "lengths": history.lengths, "taken": history.taken}
+    if history.columns is not None:
+        tables["columns"] = history.columns
+    return tables
 
 
 def snapshot(state: Dict[str, Any]) -> Dict[str, Any]:
@@ -514,7 +586,7 @@ def snapshot(state: Dict[str, Any]) -> Dict[str, Any]:
     history = state["history"]
     assert history.fixed, "only a fixed cache keeps the storage of its tables"
     copy = history._new()
-    copy.writers, copy.lengths, copy.length = history.writers.clone(), history.lengths.clone(), history.length.clone()
+    copy.__dict__.update({name: table.clone() for name, table in _tables(history).items()})
     return {**state, "history": copy}
 
 
@@ -527,9 +599,9 @@ def assign(target: Dict[str, Any], source: Dict[str, Any]) -> None:
     """
     old, new = target["history"], source["history"]
     assert old.fixed and new.store is old.store, "only states of one fixed cache are written into each other"
-    old.writers.copy_(new.writers)
-    old.lengths.copy_(new.lengths)
-    old.length.copy_(new.length)
+    values = _tables(new)
+    for name, table in _tables(old).items():
+        table.copy_(values[name])
 
 
 def step(
@@ -634,7 +706,6 @@ def from_prefix(
 
     history = History(store, window=window, sink=sink, ring=ring)
     history.lengths = history.positions = lens
-    history.length = lens[:1].clone()
     history.bound = longest
     if not equal:
         history.columns = store.in_order
