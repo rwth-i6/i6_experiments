@@ -275,6 +275,10 @@ class VllmRowJob(Job):
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
 
+    def completed_fraction(self):
+        """Rows called / rows: a subclass's ``map_concurrent(..., progress_path=)`` marker in ``progress.json``."""
+        return job_progress_fraction(self, ("progress.json",))
+
     def counts_llm_fail(self, reason: str) -> bool:
         """True when ``reason`` is a failed call this job counts apart from the drop reasons."""
         return getattr(self, "max_llm_fail_share", None) is not None and reason.startswith("llm_fail:")

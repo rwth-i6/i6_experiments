@@ -25,11 +25,12 @@ Then the knowledge benchmark's ``LLMPreprocess`` (spoken form) and ``ChatterboxS
 from __future__ import annotations
 
 import json
+import os
 import re
 
 from sisyphus import Job, Task
 
-from .common import VllmRowJob, map_concurrent
+from .common import VllmRowJob, clear_progress_markers, map_concurrent
 
 BROAD_SOURCES = {"nq_open": "search", "arc": "science"}
 _WORD = re.compile(r"[a-z0-9']+")
@@ -185,6 +186,7 @@ class VerifyBroadQuestions(VllmRowJob):
     time_h = 3
 
     def run(self):
+        clear_progress_markers()  # a retry shows its own fraction
         import time
         from collections import Counter
 
@@ -218,7 +220,9 @@ class VerifyBroadQuestions(VllmRowJob):
                         err = repr(e)
                 return {"keep": False, "reason": f"llm_fail: {err[:80]}"}
 
-            outs = map_concurrent(call, rows, concurrency=96, progress_every=1000)
+            outs = map_concurrent(
+                call, rows, concurrency=96, progress_every=1000, progress_path=os.path.abspath("progress.json")
+            )
         print(f"[broad-verify] LLM pass {time.time() - t0:.0f} s", flush=True)
         kept, reasons, ex, failed = [], Counter(), {"kept": [], "dropped": []}, 0
         for r, o in zip(rows, outs):

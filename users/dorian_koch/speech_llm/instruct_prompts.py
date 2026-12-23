@@ -27,13 +27,14 @@ consecutive, plus ``thread_id`` / ``turn`` / ``n_turns``
 from __future__ import annotations
 
 import json
+import os
 import re
 
 from sisyphus import Job, Task
 
 from speech_llm.full_duplex.text_scoring import count_words
 
-from .common import VllmRowJob, map_concurrent
+from .common import VllmRowJob, clear_progress_markers, map_concurrent
 
 DOLLY_KEEP = ("open_qa", "general_qa", "brainstorming", "creative_writing", "classification")
 INSTRUCT_SOURCES = ("dolly15k", "oasst2_en")
@@ -166,6 +167,7 @@ class InstructPromptPrep(VllmRowJob):
     def run(self):
         """Judge every row with a served LLM (``call``, 3 tries, a failure drops the row), save the kept rows,
         ``stats.json`` and ``examples.jsonl``."""
+        clear_progress_markers()  # a retry shows its own fraction
         import time
         from collections import Counter, defaultdict
 
@@ -203,7 +205,9 @@ class InstructPromptPrep(VllmRowJob):
                         err = repr(e)
                 return {"keep": False, "reason": f"llm_fail: {err[:80]}"}
 
-            outs = map_concurrent(call, rows, concurrency=96, progress_every=500)
+            outs = map_concurrent(
+                call, rows, concurrency=96, progress_every=500, progress_path=os.path.abspath("progress.json")
+            )
         print(f"[instruct-prep] LLM pass {time.time() - t0:.0f} s", flush=True)
 
         kept, stats, reasons, failed = [], defaultdict(Counter), defaultdict(Counter), 0
@@ -389,6 +393,7 @@ class InstructThreadPrep(VllmRowJob):
     def run(self):
         """Judge every thread with a served LLM (``call``, 3 tries, a failure or a turn-count mismatch drops the
         thread), save the kept turns, ``stats.json`` and ``examples.jsonl``."""
+        clear_progress_markers()  # a retry shows its own fraction
         import time
         from collections import Counter, defaultdict
 
@@ -443,7 +448,9 @@ class InstructThreadPrep(VllmRowJob):
                         err = repr(e)
                 return {"keep": False, "reason": f"llm_fail: {err[:80]}", "turns": []}
 
-            outs = map_concurrent(call, items, concurrency=96, progress_every=500)
+            outs = map_concurrent(
+                call, items, concurrency=96, progress_every=500, progress_path=os.path.abspath("progress.json")
+            )
         print(f"[instruct-mt-prep] LLM pass {time.time() - t0:.0f} s", flush=True)
 
         kept_rows, by_n, reasons, failed = [], defaultdict(Counter), Counter(), 0

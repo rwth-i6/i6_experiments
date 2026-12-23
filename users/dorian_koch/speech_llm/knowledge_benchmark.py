@@ -197,11 +197,19 @@ class LLMPreprocess(Job):
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
 
+    def completed_fraction(self):
+        """Rows rewritten / rows: ``progress.json`` + the ``.ticks`` of the ``datasets.map`` workers."""
+        from .common import job_progress_fraction
+
+        return job_progress_fraction(self, ("progress.json",))
+
     def run(self):
-        from .common import vllm_server
+        from .common import start_ticks, ticked, vllm_server
         from openai import OpenAI
 
         ds = load_from_disk(str(self.in_hf.get()))
+        start_ticks(len(ds))
+        ticks = os.path.abspath("progress.ticks")
 
         # Shrink the context so this fits c25g's 80 GB card: gemma-4-31B-it at vLLM's 65536 default
         # loads 58.9 GiB of weights and leaves only 8.2 GiB for KV, which is not enough for 65536 --
@@ -256,7 +264,7 @@ class LLMPreprocess(Job):
                         "category": example.get("category", "unknown"),
                     }
 
-            ds = ds.map(preprocess_fn, num_proc=64)
+            ds = ds.map(ticked(preprocess_fn, ticks), num_proc=64)
             ds.save_to_disk(str(self.out_hf.get()))
 
 

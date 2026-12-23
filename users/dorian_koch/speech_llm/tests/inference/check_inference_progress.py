@@ -114,7 +114,8 @@ from i6_experiments.users.dorian_koch.speech_llm.voicebench import VoiceBenchRes
 SPEECH_LLM = Path("recipe/i6_experiments/users/dorian_koch/speech_llm")
 MUT = os.environ.get("PROGRESS_MUTANT", "")
 MUTANTS = ("no_ticks", "loops_unticked", "top_level_only", "watcher_noop", "workers_silent", "marker_elsewhere",
-           "stale_markers", "grade_untick", "unwired")  # fmt: skip
+           "stale_markers", "grade_untick", "unwired", "row_jobs_unmarked", "write_rows_drops_path",
+           "stale_row_markers")  # fmt: skip
 
 
 def _lost_tick(*a, **k):
@@ -351,6 +352,10 @@ def _code(fn):
     code = inspect.getsource(fn)
     if MUT == "grade_untick":  # grade_fn no longer ticks
         code = code.replace("tick_progress(ticks)", "pass")
+    if MUT == "stale_row_markers":  # run() no longer clears the dead attempt's marker
+        code = code.replace("clear_progress_markers(", "keep(")
+    if MUT == "row_jobs_unmarked":  # the row jobs' map_concurrent calls lose their marker path
+        code = code.replace("progress_path=", "pp=")
     if MUT == "unwired":
         code = code.replace("ticks=", "tk=").replace("progress_watcher", "pw").replace("tick_progress", "tp")
         code = code.replace("_progress_start", "ps").replace("_progress_done", "pd")
@@ -371,3 +376,63 @@ assert _calls(LLMGrading.run, "tick_progress", inside="grade_fn"), "LLMGrading g
 for fn_name in ("_progress_start", "_progress_done"):
     assert _calls(rvp.main, fn_name), f"rl_voice_pool.main never calls {fn_name}"
 print("check_inference_progress: GPU workers write the marker; SftWriteDialogues / HumDial are wired to it")
+
+# 7. (2026-12-23) the vLLM row jobs, TriviaAskerPrompts and LLMPreprocess report progress
+from i6_experiments.users.dorian_koch.speech_llm.broad_questions import VerifyBroadQuestions  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.common import VllmRowJob  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.instruct_prompts import (  # noqa: E402
+    InstructPromptPrep,
+    InstructThreadPrep,
+)
+from i6_experiments.users.dorian_koch.speech_llm.knowledge_benchmark import LLMPreprocess  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.selfplay_trivia import prompt_writer as PW  # noqa: E402
+
+for cls in (InstructPromptPrep, InstructThreadPrep, VerifyBroadQuestions):  # the base's fraction reads their marker
+    assert issubclass(cls, VllmRowJob) and "completed_fraction" not in vars(cls)
+    with tempfile.TemporaryDirectory() as job_dir:
+        work = os.path.join(job_dir, gs.JOB_WORK_DIR)
+        os.makedirs(work)
+        job = _job(cls, job_dir)
+        assert job.completed_fraction() is None, f"{cls.__name__}: progress before any marker"
+        _marker(os.path.join(work, "progress.json"), 10, 40)
+        assert job.completed_fraction() == 0.25, (cls.__name__, job.completed_fraction())
+    run_src = textwrap.dedent(_code(cls.run))
+    nodes = ast.walk(ast.parse(run_src))
+    calls = [c for c in nodes if isinstance(c, ast.Call) and getattr(c.func, "id", "") == "map_concurrent"]
+    marked = all("progress_path" in [k.arg for k in c.keywords] for c in calls)
+    assert calls and marked, f"{cls.__name__}.run: no marker"
+    assert _calls(cls.run, "clear_progress_markers"), f"{cls.__name__}.run keeps a failed attempt's marker"
+    with tempfile.TemporaryDirectory() as job_dir:  # the helper run() calls: a retry starts without the old marker
+        work = os.path.join(job_dir, gs.JOB_WORK_DIR)
+        os.makedirs(work)
+        _marker(os.path.join(work, "progress.json"), 30, 40)
+        C.clear_progress_markers(work)
+        assert _job(cls, job_dir).completed_fraction() is None
+
+with tempfile.TemporaryDirectory() as job_dir:  # TriviaAskerPrompts: write_rows is what its run() calls
+    work = os.path.join(job_dir, gs.JOB_WORK_DIR)
+    os.makedirs(work)
+    job = _job(PW.TriviaAskerPrompts, job_dir)
+    assert job.completed_fraction() is None
+    rows = [{"row": i, "variant": "literal", "persona": "a cook", "questions": ["Who?"]} for i in range(30)]
+    _real_map = PW.map_concurrent
+    if MUT == "write_rows_drops_path":  # write_rows no longer hands the marker path on
+
+        def _no_marker(*a, progress_path=None, **k):
+            return _real_map(*a, **k)
+
+        PW.map_concurrent = _no_marker
+    try:
+        PW.write_rows(rows, None, concurrency=2, progress_path=os.path.join(work, "progress.json"))
+    finally:
+        PW.map_concurrent = _real_map
+    assert job.completed_fraction() == 1.0, f"write_rows writes no marker: {job.completed_fraction()}"
+    assert "progress_path=os.path.abspath" in _code(PW.write_asker_prompts) or "progress_path=progress_path" in _code(
+        PW.write_asker_prompts
+    )
+    assert "progress_path=os.path.abspath" in _code(PW.TriviaAskerPrompts.run), "run() passes no marker path"
+    assert _calls(PW.TriviaAskerPrompts.run, "clear_progress_markers"), "TriviaAskerPrompts keeps a failed marker"
+
+assert _calls(LLMPreprocess.run, "start_ticks"), "LLMPreprocess.run never starts the ticks"
+assert _calls(LLMPreprocess.run, "ticked"), "LLMPreprocess rows never tick"
+print("check_inference_progress: VllmRowJob subclasses, TriviaAskerPrompts, LLMPreprocess report progress")

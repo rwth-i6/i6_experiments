@@ -14,12 +14,13 @@ and counted.
 from __future__ import annotations
 
 import json
+import os
 import random
 import re
 
 from sisyphus import Job, Task, tk
 
-from ..common import map_concurrent, vllm_gpu_mem_gb
+from ..common import clear_progress_markers, map_concurrent, vllm_gpu_mem_gb
 
 #: the asker personas' category in the self-play set
 ASKER_CATEGORY = "listener_curious"
@@ -196,11 +197,11 @@ def plan_rows(questions: list, personas: list, n_rows: int, seed: int) -> list:
     return rows
 
 
-def write_rows(rows: list, call, *, concurrency: int = 64) -> tuple[list, dict, list]:
+def write_rows(rows: list, call, *, concurrency: int = 64, progress_path: str | None = None) -> tuple[list, dict, list]:
     """Each planned row with its ``prompt`` (``literal_prompt``, or ``call(message, row)`` -> reply text for a rewrite,
     up to three tries) -> (written rows, drop counts, the dropped rows with their last try and why). A rewrite is
     dropped when no try parses as ``{"prompt": str}`` within ``REWRITE_WORDS`` holding every question
-    (``keeps_question``) and not drifting (``drifts``)."""
+    (``keeps_question``) and not drifting (``drifts``). ``progress_path``: the ``map_concurrent`` marker."""
 
     def one(r):
         if r["variant"] == "literal":
@@ -225,7 +226,7 @@ def write_rows(rows: list, call, *, concurrency: int = 64) -> tuple[list, dict, 
             return {**r, "prompt": prompt}, None, None
         return None, why, {**r, "rejected": why, "prompt": prompt}
 
-    out = map_concurrent(one, rows, concurrency=concurrency, progress_every=200)
+    out = map_concurrent(one, rows, concurrency=concurrency, progress_every=200, progress_path=progress_path)
     drops = {}
     for _, why, _ in out:
         if why:
@@ -282,7 +283,14 @@ class TriviaAskerPrompts(Job):
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
 
+    def completed_fraction(self):
+        """Rows written / rows planned: ``progress.json`` of ``map_concurrent`` (``write_rows``)."""
+        from ..common import job_progress_fraction
+
+        return job_progress_fraction(self, ("progress.json",))
+
     def run(self):
+        clear_progress_markers()  # a retry shows its own fraction
         write_asker_prompts(
             self.questions.get_path(),
             self.scenarios.get_path(),
@@ -292,6 +300,7 @@ class TriviaAskerPrompts(Job):
             n_rows=self.n_rows,
             seed=self.seed,
             llm_name=self.llm_name,
+            progress_path=os.path.abspath("progress.json"),
         )
 
 
@@ -305,6 +314,7 @@ def write_asker_prompts(
     n_rows: int,
     seed: int,
     llm_name: str,
+    progress_path: str | None = None,
 ) -> dict:
     """``TriviaAskerPrompts.run`` on plain paths (a test can run it on a sample): plan, write through a local vLLM
     server of ``llm_name`` (temperature 0.7, seeded per row and try), save -> stats."""
@@ -331,7 +341,7 @@ def write_asker_prompts(
             )
             return resp.choices[0].message.content
 
-        written, drops, rejected = write_rows(rows, call)
+        written, drops, rejected = write_rows(rows, call, progress_path=progress_path)
     with open(out_prompts, "w") as f:
         for r in written:
             f.write(json.dumps(r) + "\n")
