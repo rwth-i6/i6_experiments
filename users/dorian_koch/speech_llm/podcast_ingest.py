@@ -1296,6 +1296,13 @@ class PodcastDialogueSlice(Job):
         )
 
 
+def _pinned_slicing_ids() -> frozenset:
+    """Job ids of the slicings built with the legacy ``true_gap=False`` (``legacy_pins``)."""
+    from .hashing.legacy_pins import LEGACY_PINS
+
+    return frozenset(LEGACY_PINS[("PodcastDialogueSlice", "true_gap", False)][1])
+
+
 def podcast_sliced_codes(
     *,
     mimi_venv_python,
@@ -1319,6 +1326,16 @@ def podcast_sliced_codes(
         # a slicing built before 2026-10-29 keeps clamp_row_start=False, one built before 2026-12-23 true_gap=False
         # (legacy_pins); every other one clamps and splits at real silence
         if "clamp_row_start" in kw or "true_gap" in kw:
+            # a legacy knob left to its (new) default would silently re-hash a pinned slicing: state both
+            for knob in ("clamp_row_start", "true_gap"):
+                if knob not in kw:
+                    legacy = PodcastDialogueSlice(**kw, **{knob: False})
+                    if legacy._sis_id().rsplit("/", 1)[-1].split(".", 1)[1] in _pinned_slicing_ids():
+                        raise RuntimeError(
+                            f"podcast_sliced_codes: {knob} not given, but the slicing with {knob}=False is a pinned "
+                            f"legacy job; the default would build a different one. Pass both clamp_row_start and "
+                            f"true_gap explicitly, or neither (the pinned path)."
+                        )
             job = PodcastDialogueSlice(**kw)
         else:
             # (the pinned slicings carry both legacy values: the true_gap pin lists the same ids)

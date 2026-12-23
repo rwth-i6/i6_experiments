@@ -158,7 +158,9 @@ def _record(job, state: str, *, root: str, log_task: str) -> bool:
             st = {}
         old = st.get(jid, {}).get("key")
         if _same(old, key):
-            if _upgrade(old, key):
+            if old != key:  # a stored legacy key (the bare "finished", a whole-second error key) that _same matched
+                # is rewritten, so a later finish or error of the job (its marker's new mtime) no longer matches it
+                # (a bare "finished" matches every finish key: kept, it would hide every later finish)
                 st[jid] = {"key": key, "t": st[jid].get("t", now)}
                 _write_state(state_path, st)
             _seen[jid] = key
@@ -179,13 +181,6 @@ def _record(job, state: str, *, root: str, log_task: str) -> bool:
         _write_state(state_path, st)
         _seen[jid] = key
         return True
-
-
-def _upgrade(old: str | None, key: str) -> bool:
-    """Whether a stored ``old`` that :func:`_same` matched is rewritten as ``key``: a legacy key (the bare "finished",
-    a whole-second error key) is, so that a later new finish or error of the job (its marker's new mtime) no longer
-    matches it (a bare "finished" matches every finish key: kept, it would hide every later finish)."""
-    return old != key
 
 
 def _write_state(state_path: str, st: dict) -> None:

@@ -128,7 +128,7 @@ def check_knobless_run_hashes_like_direct_construction():
     def build(tag, family, data, sized, lora, policy):
         sisyphus.job.created_jobs.clear()
         return train(tag, model=family, corpus=Corpus(mix=data, duration_sec=40), policy=policy, register=False,
-                     evals=False, **sized, **lora)  # fmt: skip
+                     evals=False, legacy_bare=True, **sized, **lora)  # fmt: skip
 
     for tag, family, data, sized, lora in runs:
         run = build(tag, family, data, sized, lora, POLICY_2026_07_31)
@@ -139,7 +139,7 @@ def check_knobless_run_hashes_like_direct_construction():
         assert run.job is not direct
         assert run.job._sis_id() == direct._sis_id(), (
             f"{tag}: train() with no knobs hashes {run.job._sis_id()}, the bare SpeechFinetune {direct._sis_id()} "
-            f"(an empty bag at the pre-rule epoch must pass no hparams)"
+            f"(a legacy_bare run with an empty bag must pass no hparams)"
         )
         assert run.job.hparams == {}, f"{tag}: readers get a dict, got {run.job.hparams!r}"
 
@@ -150,7 +150,7 @@ def check_knobless_run_hashes_like_direct_construction():
     sisyphus.job.created_jobs.clear()
     bare = SpeechFinetune(adapter=MOSHI_LIB.adapter, venv_python_path=MOSHI_LIB.venv(), train_data=qa,
                           duration_sec=40, max_steps=30)  # fmt: skip
-    assert newer._sis_id() != bare._sis_id(), "{} and None hash alike: the epoch gate below is then moot"
+    assert newer._sis_id() != bare._sis_id(), "an empty bag and None hash alike: legacy_bare is then moot"
     import speech_llm.full_duplex.sis_recipe.doriank.runs as runs_mod
 
     seen = {}
@@ -163,6 +163,16 @@ def check_knobless_run_hashes_like_direct_construction():
     finally:
         runs_mod.make_finetune_run = real
     assert seen.get("hparams") == {}, f"a run at a rule epoch must keep passing its (empty) bag, got {seen!r}"
+    # a pre-rule caller that was NOT a bare SpeechFinetune keeps its empty bag: the drop is the call site's flag, not
+    # the epoch (a MOSHI_LIB 40 s step-30 run without the flag hashes as the {} bag, not as the bare job)
+    seen.clear()
+    runs_mod.make_finetune_run = lambda tag, **kw: seen.update(kw)
+    try:
+        train("prerule", model=MOSHI_LIB, corpus=Corpus(mix=qa, duration_sec=40), policy=POLICY_2026_07_31, steps=30,
+              evals=False, register=False)  # fmt: skip
+    finally:
+        runs_mod.make_finetune_run = real
+    assert seen.get("hparams") == {}, f"a pre-rule run without legacy_bare must keep its (empty) bag, got {seen!r}"
     print("PASS  the five knobless lib-migration runs hash like their bare SpeechFinetune; newer runs keep their bag")
 
 

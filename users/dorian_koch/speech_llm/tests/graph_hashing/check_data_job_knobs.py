@@ -5,7 +5,9 @@
       the generator (source check on the ``map`` call);
   [2] (removed with ``PodcastMimiIngest``, 2026-12-03);
   [3] ``SeamlessSegmentEncodeJob`` refuses a ``sample_rate`` its encoder never receives.
-Can fail: [1] with the flag always hashed or never forwarded, [3] without the assert.
+  [5] ``podcast_sliced_codes`` refuses ``clamp_row_start`` without ``true_gap`` (or the reverse) when the slicing with
+      the missing knob False is a pinned job (the default would re-hash it).
+Can fail: [5] without the refusal, [1] with the flag always hashed or never forwarded, [3] without the assert.
 
 Run from the setup root: ``CUDA_HOME=/usr .venv/bin/python
 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_data_job_knobs.py``
@@ -66,4 +68,30 @@ src = inspect.getsource(pi.podcast_sliced_codes)
 assert 'PodcastDialogueSlice, "clamp_row_start", False, legacy_only={"true_gap": False}' in " ".join(src.split())
 print("[4] slicer: a row-start-straddling word starts at 0 for new slicings; the pinned ones (legacy_pins) keep their "
       "hash")
+
+# [5] a caller that states one legacy knob but not the other must not re-hash a pinned slicing: the default of the
+# missing one would build another job, so it is refused (both given, or neither = the pinned path)
+from i6_experiments.users.dorian_koch.speech_llm.hashing import legacy_pins as lp  # noqa: E402
+
+pin = ("PodcastDialogueSlice", "true_gap", False)
+saved = lp.LEGACY_PINS[pin]
+kw5 = {"tag": "knob_guard", "mimi_venv_python": p, "episode_shard_dirs": [p], "register": False}
+legacy5 = pi.PodcastDialogueSlice(
+    mimi_venv_python=p, repo_dir=pi.duplexchat_repo(), in_dir=p, clamp_row_start=False, true_gap=False
+)
+lp.LEGACY_PINS[pin] = (saved[0], frozenset(saved[1]) | {legacy5._sis_id().rsplit("/", 1)[-1].split(".", 1)[1]})
+try:
+    for given in ({"clamp_row_start": False}, {"true_gap": False}):
+        try:
+            pi.podcast_sliced_codes(**kw5, **given)
+        except RuntimeError as e:
+            assert "pinned legacy job" in str(e), e
+        else:
+            raise SystemExit(f"CAN FAIL: podcast_sliced_codes({given}) built a slicing that re-hashes a pinned one")
+    pi.podcast_sliced_codes(**kw5, clamp_row_start=False, true_gap=False)
+    pi.podcast_sliced_codes(**kw5)
+    pi.podcast_sliced_codes(**kw5, clamp_row_start=True)  # its legacy twin (clamp True) is no pinned job
+finally:
+    lp.LEGACY_PINS[pin] = saved
+print("[5] podcast_sliced_codes refuses one legacy knob without the other when that is a pinned slicing")
 print("check_data_job_knobs: OK")

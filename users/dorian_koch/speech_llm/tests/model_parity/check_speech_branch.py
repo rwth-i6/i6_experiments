@@ -147,6 +147,23 @@ def apply_mutant() -> None:
         tr.StreamingTransformer.forward = ns["forward"]
     elif args.mutant == "no_overlay_attach":
         sb.attach_for_overlay = lambda lm, overlay: 0
+    elif args.mutant == "nan_stream":  # one NaN in the re-attached model's streaming logits: a max over diffs skips it
+        global outputs
+        real_apply, real_outputs, reattached = engine.apply_finetune, outputs, set()
+
+        def apply_finetune(*a, **kw):
+            lm = real_apply(*a, **kw)
+            if kw.get("overlay"):
+                reattached.add(id(lm))
+            return lm
+
+        def outputs(lm):  # noqa: F811 (the mutant's wrapper)
+            out = real_outputs(lm)
+            if id(lm) in reattached:
+                out["stream_audio"].view(-1)[0] = float("nan")
+            return out
+
+        engine.apply_finetune = apply_finetune
 
 
 def main() -> None:
@@ -188,8 +205,6 @@ def main() -> None:
     for n, p in fresh.named_parameters():
         p.requires_grad_(is_lora_param(n))
     again = outputs(fresh)
-    if args.mutant == "nan_stream":  # one NaN in the engine's streaming logits: a max over diffs would skip it
-        again["stream_audio"].view(-1)[0] = float("nan")
     # exact: same model, same flags, same kernels (0 on CPU and on the H100 --real, 2026-12-23); torch.equal, so a NaN
     # fails too
     worst = max((again[k] - trained[k]).abs().max().item() for k in trained)

@@ -133,7 +133,20 @@ def main():
     elif a.mutant == "cleanup_refires":  # a missing ``finished`` marker (key finished@0) counts as a new finish
         se._cleaned = lambda key: False
     elif a.mutant == "no_upgrade":  # a legacy key kept as stored: it hides the job's later finishes
-        se._upgrade = lambda old, key: False
+        real_write = se._write_state
+
+        def keep_legacy(state_path, st):
+            try:
+                with open(state_path) as f:
+                    cur = json.load(f)
+            except (OSError, ValueError):
+                cur = {}
+            real_write(
+                state_path,
+                {j: cur[j] if j in cur and se._same(cur[j]["key"], v["key"]) else v for j, v in st.items()},
+            )
+
+        se._write_state = keep_legacy
     elif a.mutant == "no_work_check":
         se._in_work = lambda job_dir, root: True
     elif a.mutant == "no_catch":
