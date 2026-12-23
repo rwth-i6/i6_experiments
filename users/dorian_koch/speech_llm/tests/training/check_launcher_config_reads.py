@@ -129,19 +129,24 @@ def with_callees(tree: ast.Module, fn: ast.FunctionDef, follow: set[str]) -> lis
     return out
 
 
+def _template_text(fns) -> str:
+    """The f-string templates of ``fns`` as text, every interpolation a ``?`` (so it cannot look like a key)."""
+    text = ""
+    for fn in fns:
+        for js in ast.walk(fn):
+            if isinstance(js, ast.JoinedStr):
+                for part in js.values:
+                    text += part.value if isinstance(part, ast.Constant) else "?"
+            text += "\n"
+    return text
+
+
 def rendered_keys(recipe_file: str, fn_name: str) -> set:
     """The YAML keys a render function emits, read off its f-string templates (and those of the helpers it calls)."""
     tree = ast.parse((RECIPES / recipe_file).read_text())
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef) and node.name == fn_name:
-            text = ""
-            for fn in with_callees(tree, node, RENDER_HELPERS):
-                for js in ast.walk(fn):
-                    if isinstance(js, ast.JoinedStr):
-                        for part in js.values:
-                            # Interpolations become a placeholder so they cannot look like a key.
-                            text += part.value if isinstance(part, ast.Constant) else "?"
-                    text += "\n"
+            text = _template_text(with_callees(tree, node, RENDER_HELPERS))
             assert text.strip(), f"{fn_name} has no f-string template"
             return set(KEY_RE.findall(text))
     raise AssertionError(f"{fn_name} not found in {recipe_file}")
@@ -400,7 +405,9 @@ print(f"[ok] {'use-before-assignment':<42} {len(PAIRS)} launchers scanned")
 # falls through to the launcher default on a resume, and then the two numbers are not academic --
 # 7 lib configs predating `sample_every` do exactly that.
 #
-# So: same key, same default, checked statically in both files.
+# So: same key, same default, checked statically in both files. The renderer's value is its `hp.get("k", D)`
+# literal or, for the renderers that write plain lines (`warmup_steps: 200`), that template line
+# (`_literal_template_values`; 2026-12-23, found 4 PersonaPlex divergences, now `DEFAULT_MISMATCH_OK`).
 
 
 def _const(node):
@@ -449,9 +456,48 @@ def _get_defaults(tree, obj_name: str) -> dict:
     return out
 
 
-#: Keys whose two defaults may legitimately differ, each with the reason. Deliberately empty --
-#: an entry here is a claim that a silent divergence is FINE for that key, which needs an argument.
-DEFAULT_MISMATCH_OK: dict = {}
+_LITERAL_LINE_RE = re.compile(r"^([a-z_][a-z_0-9]*): *([^#?\n]*?) *(?:#.*)?$", re.MULTILINE)
+
+
+def _literal_template_values(text: str) -> dict:
+    """{key: value} for every ``key: <literal>`` line of a rendered template (no interpolation on the line).
+
+    The renderers that write plain YAML lines (``warmup_steps: 200``) instead of ``hp.get("k", 200)`` carry
+    their default in the template, so it is compared too. A key written with two different literals (a branch
+    of the template) is dropped, as in :func:`_get_defaults`; a value yaml cannot parse as a scalar is skipped.
+    """
+    import yaml
+
+    out, conflict = {}, set()
+    for k, raw in _LITERAL_LINE_RE.findall(text):
+        if not raw:
+            continue  # a nested mapping / list header
+        try:
+            v = yaml.safe_load(raw)
+        except yaml.YAMLError:
+            continue
+        if isinstance(v, (dict, list, set)):
+            continue
+        if isinstance(v, str) and re.fullmatch(r"[0-9.]+[eE][-+]?[0-9]+", v):
+            v = float(v)  # YAML 1.1 reads "2e-6" (no dot) as a string; the launcher's float() as 2e-06
+        if k in out and out[k] != v:
+            conflict.add(k)
+        out[k] = v
+    return {k: v for k, v in out.items() if k not in conflict}
+
+
+#: (renderer function, key) whose two defaults may legitimately differ -> the reason. An entry is a claim
+#: that a silent divergence is FINE for that key, which needs an argument; an entry that no longer
+#: differs fails below (stale).
+DEFAULT_MISMATCH_OK: dict = {
+    # The PersonaPlex launcher's defaults are the PAPER recipe (batch 32 via grad_accum 32, warmup 500, save 2048,
+    # log 10; its module docstring); `_render_personaplex_config` is the single-GPU ``heads`` adaptation and states
+    # all four in every config it renders, so the launcher's values are never reached by a rendered arm.
+    ("_render_personaplex_config", "grad_accum"): "paper recipe in the launcher, single-GPU heads value rendered",
+    ("_render_personaplex_config", "warmup_steps"): "paper recipe in the launcher, single-GPU heads value rendered",
+    ("_render_personaplex_config", "save_every"): "paper recipe in the launcher, single-GPU heads value rendered",
+    ("_render_personaplex_config", "log_every"): "paper recipe in the launcher, single-GPU heads value rendered",
+}
 
 _render_tree = ast.parse((RECIPES / "lib/finetune_adapters.py").read_text())
 mismatches = 0
@@ -460,11 +506,17 @@ for launcher, (recipe_file, fn_name) in sorted(PAIRS.items()):
     render_fn = next((n for n in ast.walk(_rtree) if isinstance(n, ast.FunctionDef) and n.name == fn_name), None)
     if render_fn is None:
         continue
-    rendered = _get_defaults(ast.Module(body=with_callees(_rtree, render_fn, RENDER_HELPERS), type_ignores=[]), "hp")
+    _fns = with_callees(_rtree, render_fn, RENDER_HELPERS)
+    rendered = {
+        **_literal_template_values(_template_text(_fns)),
+        **_get_defaults(ast.Module(body=_fns, type_ignores=[]), "hp"),
+    }
     read = _get_defaults(ast.parse(launcher.read_text()), "cfg")
     shared = sorted(set(rendered) & set(read))
     for k in shared:
-        if k in DEFAULT_MISMATCH_OK:
+        if (fn_name, k) in DEFAULT_MISMATCH_OK:
+            if rendered[k] == read[k]:
+                failures.append(f"DEFAULT_MISMATCH_OK[({fn_name!r}, {k!r})] is stale: the two defaults now agree")
             continue
         if rendered[k] != read[k]:
             mismatches += 1
@@ -475,6 +527,11 @@ for launcher, (recipe_file, fn_name) in sorted(PAIRS.items()):
                 f"a resume, and the two silently disagree."
             )
     print(f"[ok] {launcher.name:<42} {len(shared):>2} shared defaults compared")
+
+# Self-test of the template reader (the renderers that write plain `key: value` lines): a literal line is read,
+# an interpolated one and a nested header are not, "2e-6" is the float the launcher's float() gives.
+_t = _literal_template_values('a: 200\nlr: 2e-6\nb: {?}\nc: "x{?}"\nd:\n  e: 1\nf: 5  # note\nf: 5\n')
+assert _t == {"a": 200, "lr": 2e-6, "f": 5}, f"self-test: the template literal reader changed: {_t}"
 
 # Non-vacuous: the comparison must be capable of finding something.
 assert any(
