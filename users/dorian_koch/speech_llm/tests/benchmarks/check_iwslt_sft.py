@@ -308,7 +308,7 @@ def build(dirs, shards, cols=None):
     from speech_llm.full_duplex.iwslt import sft_jobs as J
     from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl.track_rl_iwslt import iwslt_instructions
 
-    cfg = {"seed": 0, "wordings": iwslt_instructions(qe_spoken=False), "rl_probe": J.RL_PROBE, "shards": shards,
+    cfg = {"seed": 0, "wordings": iwslt_instructions(), "rl_probe": J.RL_PROBE, "shards": shards,
            "qe_bracket_share": 0.3}  # fmt: skip
     return J.build_items(cfg, cols or _cols(dirs), J.librisqa_transcripts(dirs["join"]), fake_llm)
 
@@ -758,7 +758,7 @@ def check_build(dirs):
     from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl.track_rl_iwslt import iwslt_instructions
 
     c = J.build_iwslt_sft(datasets={k: tk.Path(dirs[k]) for k in ("covost2", "europarl", "librisqa")},
-                          librisqa_join=tk.Path(dirs["join"]), wordings=iwslt_instructions(qe_spoken=False),
+                          librisqa_join=tk.Path(dirs["join"]), wordings=iwslt_instructions(),
                           venv_python=tk.Path("/x/python"), cell_items=4, shard_items=2, group="all",
                           job_hours={"items": 1, "speak": 1, "filter": 1})  # fmt: skip
     for cell, path in c.cells.items():
