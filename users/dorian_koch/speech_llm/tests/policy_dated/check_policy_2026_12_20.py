@@ -51,6 +51,7 @@ from i6_experiments.users.dorian_koch.speech_llm.lib import finetune_adapters  #
 from moshi_family import moshi_finetune_launcher as moshi_l  # noqa: E402
 from moshi_family import moshirag_finetune_launcher as moshirag_l  # noqa: E402
 from moshi_family.personaplex import finetune_launcher as ppx_l  # noqa: E402
+from moshi_family.training import train_perf as tp_mod  # noqa: E402
 from moshi_family.training.train_loop import _TrackingDict  # noqa: E402
 from speech_llm.full_duplex.rl_spec import policy as rl_policy  # noqa: E402
 from speech_llm.full_duplex.rl_spec import presets as rl_presets  # noqa: E402
@@ -96,7 +97,7 @@ MUTANTS = (
     "sft_leaks_to_12_14",
     "renderer_drops_key",
     "launcher_guard_skips_bmm",
-    "moshirag_drops_triton",
+    "knobs_drop_triton",
 )
 
 
@@ -156,24 +157,21 @@ def _apply_mutant(name: str | None):
         elif name == "renderer_drops_key":
             kept = tuple(k for k in finetune_adapters.MOSHI_LIB_PERF_KEYS if k != "sft_bmm_depformer")
             stack.enter_context(mock.patch.object(finetune_adapters, "MOSHI_LIB_PERF_KEYS", kept))
-        elif name == "launcher_guard_skips_bmm":
+        elif name == "launcher_guard_skips_bmm":  # the shared gate forgets one switch
             stack.enter_context(
                 mock.patch.object(
-                    ppx_l,
-                    "_set_trainable",
-                    _mutated_fn(ppx_l, "_set_trainable", "or knobs.sft_bmm_depformer", ""),
+                    tp_mod,
+                    "apply_sft_knobs",
+                    _mutated_fn(tp_mod, "apply_sft_knobs", "            knobs.sft_bmm_depformer,\n", ""),
                 )
             )
-        elif name == "moshirag_drops_triton":
-            src = textwrap.dedent(inspect.getsource(moshirag_l.MoshiRagAdapter.trainable))
-            old = "triton_stable_ce=k.triton_stable_ce,"
-            assert old in src, "anchor not found in MoshiRagAdapter.trainable"
-            mut_src = src.replace(old, "", 1)
-            g = dict(vars(moshirag_l))
-            exec(compile(mut_src, "<mutant trainable>", "exec"), g)
-            fn = g["trainable"]
-            fn._mutant_src = mut_src
-            stack.enter_context(mock.patch.object(moshirag_l.MoshiRagAdapter, "trainable", fn))
+        elif name == "knobs_drop_triton":  # the launchers' shared knob reader drops one switch
+            src = textwrap.dedent(inspect.getsource(tp_mod.SftPerfKnobs.from_knobs))
+            old = 'triton_stable_ce=bool(getattr(knobs, "triton_stable_ce", False)),'
+            assert old in src, "anchor not found in SftPerfKnobs.from_knobs"
+            g = dict(vars(tp_mod))
+            exec(compile(src.replace(old, "", 1), "<mutant from_knobs>", "exec"), g)
+            stack.enter_context(mock.patch.object(tp_mod.SftPerfKnobs, "from_knobs", g["from_knobs"]))
         else:
             raise ValueError(f"unknown mutant {name!r}")
         yield
@@ -331,42 +329,34 @@ def check_rendered_and_hashes() -> dict[str, dict]:
     return rendered_new
 
 
-def _check_apply_train_perf_branch(fn, obj_name: str, label: str) -> None:
-    """Verify the launcher's `if ...: apply_train_perf(...)` guard fires for EACH new switch alone and forwards both."""
-    src = getattr(fn, "_mutant_src", None) or textwrap.dedent(inspect.getsource(fn))
-    tree = ast.parse(src)
-    matched = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.If):
-            calls = [
-                c for c in ast.walk(node) if isinstance(c, ast.Call) and getattr(c.func, "id", "") == "apply_train_perf"
-            ]
-            if calls:
-                matched.append((node.test, calls[0]))
-    assert len(matched) == 1, f"{label}: expected 1 guarded apply_train_perf call, found {len(matched)}"
-    test_node, call_node = matched[0]
-    kw_map = {kw.arg: ast.unparse(kw.value) for kw in call_node.keywords if kw.arg}
-    for k in SFT_NEW_KEYS:
-        assert kw_map.get(k) == f"{obj_name}.{k}", (
-            f"{label}: apply_train_perf missing {k}={obj_name}.{k} (got {kw_map})"
-        )
-    # Evaluate the real guard expression when ONLY one of the new switches is True
-    test_code = compile(ast.Expression(test_node), f"<{label}>", "eval")
-    attrs = (
-        "contiguous_step_inputs",
-        "fused_causal_attention",
-        "fused_lora_add",
-        "sft_bmm_depformer",
-        "triton_stable_ce",
+def _check_sft_knobs_wiring(fn, obj_name: str, label: str) -> None:
+    """The launcher hands its knobs to ``apply_sft_knobs`` once; the shared gate fires for EACH new switch alone and
+    forwards it to ``apply_train_perf``."""
+    tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+    calls = [c for c in ast.walk(tree) if isinstance(c, ast.Call) and getattr(c.func, "id", "") == "apply_sft_knobs"]
+    assert len(calls) == 1, f"{label}: expected 1 apply_sft_knobs call, found {len(calls)}"
+    assert ast.unparse(calls[0].args[1]) == f"SftPerfKnobs.from_knobs({obj_name})", (
+        f"{label}: apply_sft_knobs gets {ast.unparse(calls[0].args[1])!r}, not SftPerfKnobs.from_knobs({obj_name})"
     )
-    ns = type("Knobs", (), {})
-    for only_key in SFT_NEW_KEYS:
-        obj = ns()
-        for attr in attrs:
-            setattr(obj, attr, attr == only_key)
-        assert bool(eval(test_code, {}, {obj_name: obj})) is True, (
-            f"{label}: apply_train_perf guard did not fire when only {only_key}=True"
-        )
+    direct = [c for c in ast.walk(tree) if isinstance(c, ast.Call) and getattr(c.func, "id", "") == "apply_train_perf"]
+    assert not direct, f"{label}: calls apply_train_perf directly (it must go through the gate apply_sft_knobs)"
+
+
+def check_sft_gate() -> None:
+    """Each new switch alone, read from a launcher's knob object, reaches ``apply_train_perf`` as True (and only it)."""
+    attrs = tuple(f.name for f in dataclasses.fields(tp_mod.SftPerfKnobs))
+    calls: list[dict] = []
+    with mock.patch.object(tp_mod, "apply_train_perf", lambda _m, **kw: calls.append(kw) or {}):
+        for only_key in SFT_NEW_KEYS:
+            calls.clear()
+            obj = type("Knobs", (), {a: a == only_key for a in attrs})()
+            tp_mod.apply_sft_knobs(object(), tp_mod.SftPerfKnobs.from_knobs(obj), lambda _s: None)
+            assert len(calls) == 1 and calls[0].get(only_key) is True, (
+                f"apply_sft_knobs did not forward {only_key}=True when it is the only switch: {calls}"
+            )
+        calls.clear()
+        tp_mod.apply_sft_knobs(object(), tp_mod.SftPerfKnobs.from_knobs(type("Knobs", (), {})()), lambda _s: None)
+        assert not calls, f"no switch set, yet apply_train_perf was called: {calls}"
 
 
 def check_launchers(rendered_new: dict[str, dict]) -> None:
@@ -400,9 +390,10 @@ def check_launchers(rendered_new: dict[str, dict]) -> None:
     assert kr_off.sft_bmm_depformer is False and kr_off.triton_stable_ce is False
 
     # Guard + apply_train_perf wiring in all 3 launchers
-    _check_apply_train_perf_branch(ppx_l._set_trainable, "knobs", "personaplex/finetune_launcher._set_trainable")
-    _check_apply_train_perf_branch(moshi_l._load_model, "knobs", "moshi_finetune_launcher._load_model")
-    _check_apply_train_perf_branch(moshirag_l.MoshiRagAdapter.trainable, "k", "moshirag_finetune_launcher.trainable")
+    _check_sft_knobs_wiring(ppx_l._set_trainable, "knobs", "personaplex/finetune_launcher._set_trainable")
+    _check_sft_knobs_wiring(moshi_l._load_model, "knobs", "moshi_finetune_launcher._load_model")
+    _check_sft_knobs_wiring(moshirag_l.MoshiRagAdapter.trainable, "k", "moshirag_finetune_launcher.trainable")
+    check_sft_gate()
     print("[5] ok standalone SFT launchers: PersonaPlex, Moshi, MoshiRAG read keys and forward to apply_train_perf")
 
 

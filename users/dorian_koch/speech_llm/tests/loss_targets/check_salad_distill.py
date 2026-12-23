@@ -397,9 +397,24 @@ finally:
     for m, s in saved:
         m.scaling = s
 ck(leaked, "can fail: a LoRA-off context that does not restore is caught")
-with patched(ST.SaladDistill, "teacher", inspect.unwrap(vars(ST.SaladDistill)["teacher"])):  # no @torch.no_grad()
-    st_m = distill.before(codes, mask, metas)
-ck(any(t.requires_grad for t in st_m["teacher"]), "can fail: a teacher forward without no_grad is caught")
+# The grad mode the teacher's forward runs in. Not ``requires_grad`` of its output: a LoRA layer at scaling 0 (adapters
+# off) skips its adapter, so a no_grad-less pass over frozen weights carries no graph either way.
+grad_modes: list[bool] = []
+real_tls = ST.text_logits_speech
+
+
+def probing_tls(core_, codes_):
+    grad_modes.append(torch.is_grad_enabled())
+    return real_tls(core_, codes_)
+
+
+with patched(ST, "text_logits_speech", probing_tls):
+    distill.before(codes, mask, metas)
+    ck(grad_modes and not any(grad_modes), "the teacher forward runs under no_grad", str(grad_modes))
+    grad_modes.clear()
+    with patched(ST.SaladDistill, "teacher", inspect.unwrap(vars(ST.SaladDistill)["teacher"])):  # no @torch.no_grad()
+        distill.before(codes, mask, metas)
+    ck(any(grad_modes), "can fail: a teacher forward without no_grad is caught", str(grad_modes))
 # the KL's LoRA gradient == that of the cross-entropy -sum q_T log p_S with q_T a constant (teacher gets no gradient);
 # each gradient from its own forward (the compiled backward frees its buffers)
 fw = FL._ForwardTrain(core)

@@ -294,6 +294,7 @@ def _render_personaplex_lora_config(
         _ppx_eval_yaml(job, hp, who),
         _ppx_distill_yaml(hp, who, full=full),
         _ppx_speech_branch_yaml(hp, who, full=full),
+        _ppx_lora_frozen_bottom_yaml(hp, who, full=full),
     ]
     perf = "".join(reversed(blocks))
     scope_block = (
@@ -491,6 +492,17 @@ def _ppx_speech_branch_yaml(hp: dict, who: str, *, full: bool) -> str:
     if full or hp.get("user_text_loss_weight") is not None or hp.get("user_text_input_stream"):
         raise ValueError(f"{who}: speech_branch_layers needs LoRA and no user-text head / input stream")
     return f"speech_branch_layers: {k}\n"
+
+
+def _ppx_lora_frozen_bottom_yaml(hp: dict, who: str, *, full: bool) -> str:
+    """``lora_frozen_bottom_layers`` (the LoRA of the bottom k temporal layers stays at its zero init, so those layers
+    are the released model's; ``finetune_launcher._set_trainable``) as YAML, "" when unset or 0; LoRA only."""
+    k = int(hp.get("lora_frozen_bottom_layers") or 0)
+    if not k:
+        return ""
+    if full:
+        raise ValueError(f"{who}: lora_frozen_bottom_layers needs LoRA (train_scope lora)")
+    return f"lora_frozen_bottom_layers: {k}\n"
 
 
 def _ppx_turn_tail_yaml(hp: dict, who: str) -> str:

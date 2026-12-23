@@ -115,6 +115,10 @@ def make_core(cls=PersonaPlexDuplex, reset=True):
         text_tokenizer=_Tok(),
         sample_rate=24000,
         device=torch.device("cpu"),
+        # the engine's ``set_voice`` (a file voice); stored-codes voices never reach it. A no-op here: an adapter that
+        # keeps the stored-codes source (``_KeepsOverride``) then reaches it and must fail on its outputs, not on a
+        # missing attribute
+        set_voice=lambda _path: None,
     )
     return cls(model, jre_voices=JRE)
 

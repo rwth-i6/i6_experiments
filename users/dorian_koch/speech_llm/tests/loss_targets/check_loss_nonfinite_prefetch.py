@@ -58,8 +58,9 @@ atexit.register(lambda: print("EXIT alive=%d closed=%d" % (
     sum(t.name == "prefetch" and t.is_alive() for t in threading.enumerate()), len(closed)), flush=True))
 sys.path.insert(0, sys.argv[1])
 import importlib.util
-import moshi_family
-spec = importlib.util.spec_from_file_location("moshi_family.tdc_under_test", sys.argv[2])
+pkg = sys.argv[4]  # the package the file lives in (it moved: relative imports need the right one)
+importlib.import_module(pkg)
+spec = importlib.util.spec_from_file_location(pkg + ".tdc_under_test", sys.argv[2])
 tdc = importlib.util.module_from_spec(spec); sys.modules[spec.name] = tdc; spec.loader.exec_module(tdc)
 def src():
     try:
@@ -131,10 +132,12 @@ def check_invalid_inf() -> None:
     got = loss_with(inf_at_invalid)
     what = f"1e +-inf at invalid positions: the all-finite loss bit for bit ({float(got):.6f} vs {float(ref):.6f})"
     check(bool(torch.isfinite(got)) and torch.equal(got, ref), what)
-    new = "logits = torch.where(valid.to(logits.device)[..., None], logits, 0).float()"
-    with source_mutant(tdc, "_token_ce", new, "logits = torch.nan_to_num(logits).float()"):
+    # ``_token_ce`` runs the CE over the valid positions only; one that also runs it over the invalid ones meets the
+    # +-inf logits there (inf - inf = NaN in the log-sum-exp), and the masks' zero times that NaN stays NaN
+    anchor = "flat_v = valid.to(logits.device).reshape(-1)"
+    with source_mutant(tdc, "_token_ce", anchor, "flat_v = torch.ones_like(valid.to(logits.device).reshape(-1))"):
         old = loss_with(inf_at_invalid)
-    check(bool(torch.isnan(old)), f"1f CAN FAIL: nan_to_num at the invalid +-inf gives {float(old)}")
+    check(bool(torch.isnan(old)), f"1f CAN FAIL: the CE over the invalid +-inf positions too gives {float(old)}")
 
 
 def check_user_semantic_dep_q() -> None:
@@ -205,7 +208,7 @@ def old_module(commit: str, td: str, name: str):
     return mod, path
 
 
-def shutdown_cases(mod, path: str) -> dict:
+def shutdown_cases(mod, path: str, pkg: str = "moshi_family.training") -> dict:
     """{case: True when the producer was stopped and joined and the source closed} for ``mod.prefetch_batches``. An
     old version leaks its producers into this process: run it after the current one."""
     import gc
@@ -234,6 +237,7 @@ def shutdown_cases(mod, path: str) -> dict:
                 os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"),
                 path,
                 case.split("_")[1],
+                pkg,
             ],
             capture_output=True,
             text=True,
@@ -327,7 +331,7 @@ def main() -> int:
         if has_fix:
             print("NOTE: PRE_SHUTDOWN already has PrefetchIterator", flush=True)
         else:
-            was = shutdown_cases(old, path)
+            was = shutdown_cases(old, path, "moshi_family")  # the old file sat in the package root
             caught = [
                 c for c in ("unstarted_dropped", "unstarted_closed", "exit_started", "exit_unstarted") if not was[c]
             ]

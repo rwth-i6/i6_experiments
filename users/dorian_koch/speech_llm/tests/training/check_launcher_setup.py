@@ -22,7 +22,7 @@ Each launcher is checked for each CONCERN below; it must implement it or name it
   loss_norm             reads the ``loss_norm`` key and every duplex-loss call passes ``weighted_mean=``
                         (a launcher with no duplex-loss call -- RL, whose ``loss_norm`` is GRPO's
                         ``seq_norm`` -- is judged by its opt-out alone)
-  train_perf            calls ``train_perf.apply_train_perf`` (the training fast path)
+  train_perf            calls ``apply_train_perf`` or its SFT gate ``apply_sft_knobs`` (the training fast path)
 
 and, with no opt-out: ``loss_step`` never calls a ``.forward*()`` method (it bypasses DDP's reducer
 and FSDP's all-gather), and **every call site of one ``*_loss`` function passes the same keywords**
@@ -238,7 +238,7 @@ def analyse(src: str, core_src: str | None = None) -> tuple[dict, list[str], dic
                         "it")
 
     # train_perf
-    impl["train_perf"] = any(_name(c.func) == "apply_train_perf" for c in calls)
+    impl["train_perf"] = any(_name(c.func) in ("apply_train_perf", "apply_sft_knobs") for c in calls)
 
     # sharded (FSDP2) full finetune: an explicit master dtype, and collective callbacks
     shard_calls = [c for c in calls if _name(c.func) == "shard_for_full_ft"]
@@ -377,7 +377,7 @@ MUTATIONS = [
     ),
     (
         "moshi_finetune_launcher.py",
-        "apply_train_perf(",
+        "apply_sft_knobs(",
         "_not_the_fast_path(",
         "the fast path missing from a launcher",
         "train_perf: neither",

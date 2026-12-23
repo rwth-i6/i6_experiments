@@ -1244,7 +1244,7 @@
       "sft_leaks_to_12_14",
       "renderer_drops_key",
       "launcher_guard_skips_bmm",
-      "moshirag_drops_triton"
+      "knobs_drop_triton"
     ]
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy_dated/check_policy_rl2_2026_11_02.py": {
@@ -1855,6 +1855,10 @@
       "eval_perf_default_off"
     ],
     "sisyphus": true
+  },
+  "recipe/speech_llm/full_duplex/moshi_family/duplex/tests/check_mute_own_audio.py": {
+    "all_mutants": true,
+    "env": "venv:moshi_family_venv_v1"
   },
   "recipe/speech_llm/full_duplex/moshi_family/duplex/tests/check_selfplay_bench_driver.py": {
     "all_mutants": true,
@@ -2865,17 +2869,17 @@
       "env": "module"
     }
   ],
-  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/test_append_retry.py": {
+  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/checkpoint/test_append_retry.py": {
     "env": "module",
     "mutants": [
       "no_retry",
       "no_truncate"
     ]
   },
-  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/test_checkpoint_commit.py": {
+  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/checkpoint/test_checkpoint_commit.py": {
     "env": "module"
   },
-  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/test_deadline_save.py": {
+  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/checkpoint/test_deadline_save.py": {
     "env": "module",
     "mutants": [
       "no_step_factor",

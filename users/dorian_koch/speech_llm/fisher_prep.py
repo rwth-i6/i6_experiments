@@ -39,6 +39,13 @@ from pathlib import Path
 
 from sisyphus import Job, Task, tk
 
+# module level: the worker chdirs, after which a lazy `speech_llm` import is not found (check_worker_lazy_imports)
+from speech_llm.full_duplex.moshi_family.ingest.fisher_arrow import (
+    FisherArrowStore,
+    infer_ldc_part,
+    resolve_fisher_arrow,
+)
+
 SPH2PIPE_URL = "https://www.openslr.org/resources/3/sph2pipe_v2.5.tar.gz"
 
 
@@ -104,12 +111,6 @@ class FisherSphToWav(Job):
 
     def _list_sources(self) -> tuple[list[tuple[str, str | None]], dict]:
         """List ``(path_or_call_id, arrow_dir_or_None)`` items for this shard across LDC dirs and Arrow datasets."""
-        from speech_llm.full_duplex.moshi_family.ingest.fisher_arrow import (
-            FisherArrowStore,
-            infer_ldc_part,
-            resolve_fisher_arrow,
-        )
-
         stores: dict[str, FisherArrowStore] = {}
         # stem -> ((part, relpath), src, arrow_path_or_None); raw takes precedence over Arrow on duplicates
         by_stem: dict[str, tuple[tuple[int, str], str, str | None]] = {}

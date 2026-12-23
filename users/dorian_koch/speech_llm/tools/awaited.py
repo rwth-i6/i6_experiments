@@ -45,6 +45,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import read_results
+from rl_progress import seconds as limit_s  # a SLURM time limit in seconds, None for UNLIMITED
 
 DEFAULT_FILE = "AWAITED.jsonl"
 DEFAULT_SINKED = "RESULTS_SINKED.json"
@@ -64,15 +65,6 @@ def pending_jobs() -> list[str]:
     r = subprocess.run(["squeue", "-u", getpass.getuser(), "-h", "-t", "PD", "-o", SQUEUE_FMT],
                        capture_output=True, text=True, timeout=30, check=False)  # fmt: skip
     return r.stdout.splitlines() if r.returncode == 0 else []
-
-
-def limit_s(timelimit: str) -> int | None:
-    """Seconds of a SLURM time limit (``30:00``, ``01:30:00``, ``1-00:00:00``); None for UNLIMITED."""
-    m = re.fullmatch(r"(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)", timelimit.strip())
-    if not m:
-        return None
-    d, h, mi, se = (int(x or 0) for x in m.groups())
-    return ((d * 24 + h) * 60 + mi) * 60 + se
 
 
 def testnode_hints(lines: list[str], now: float | None = None) -> list[str]:
