@@ -1,0 +1,89 @@
+import torch
+import triton
+import triton.language as tl
+from torch.library import triton_op, wrap_triton
+
+_BLOCK = 32
+
+
+@triton.jit
+def _history_attention(
+    query_ptr,
+    keys_ptr,
+    values_ptr,
+    writers_ptr,
+    columns_ptr,
+    lengths_ptr,
+    out_ptr,
+    heads,
+    positions,
+    capacity,
+    scale,
+    DIM: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    """
+    Attends one row and head over the positions of its history, block by block with a running softmax.
+    """
+    row = tl.program_id(0)
+    head = tl.program_id(1)
+    dims = tl.arange(0, DIM)
+    # inside a compiled graph the scale may arrive as float64, the running values have to stay float32
+    query = (tl.load(query_ptr + (row * heads + head) * DIM + dims).to(tl.float32) * scale).to(tl.float32)
+    length = tl.load(lengths_ptr + row).to(tl.int32)
+
+    # running maximum, normalizer and weighted sum of the values
+    best = tl.full((), float("-inf"), tl.float32)
+    total = tl.zeros((), tl.float32)
+    acc = tl.zeros((DIM,), tl.float32)
+    for start in range(0, length, BLOCK):
+        # every position read from the row and the column it was written to
+        pos = start + tl.arange(0, BLOCK)
+        valid = pos < length
+        writer = tl.load(writers_ptr + row * positions + pos, mask=valid, other=0).to(tl.int64)
+        column = tl.load(columns_ptr + row * positions + pos, mask=valid, other=0)
+        offsets = ((writer * heads + head) * capacity + column)[:, None] * DIM + dims[None, :]
+        keys = tl.load(keys_ptr + offsets, mask=valid[:, None], other=0.0).to(tl.float32)
+        values = tl.load(values_ptr + offsets, mask=valid[:, None], other=0.0).to(tl.float32)
+
+        scores = tl.where(valid, tl.sum(keys * query[None, :], axis=1), float("-inf"))
+        new_best = tl.maximum(best, tl.max(scores, axis=0))
+        weights = tl.exp(scores - new_best)
+        rescale = tl.exp(best - new_best)
+        acc = acc * rescale + tl.sum(weights[:, None] * values, axis=0)
+        total = total * rescale + tl.sum(weights, axis=0)
+        best = new_best
+    tl.store(out_ptr + (row * heads + head) * DIM + dims, (acc / total).to(out_ptr.dtype.element_ty))
+
+
+@triton_op("sheremeta::history_attention", mutates_args={})
+def history_attention_kernel(
+    query: torch.Tensor,
+    keys: torch.Tensor,
+    values: torch.Tensor,
+    writers: torch.Tensor,
+    columns: torch.Tensor,
+    lengths: torch.Tensor,
+) -> torch.Tensor:
+    """
+    The cuda version of :func:`.history_attention.history_attention`, it reads only the positions of every history.
+
+    :param query: the query of every row (R, H, D)
+    :param keys: the key every row wrote to each column (R, H, C, D)
+    :param values: the value every row wrote to each column (R, H, C, D)
+    :param writers: the row that wrote each position of the history of every row (R, P)
+    :param columns: the column each position of the history of every row is in (R, P)
+    :param lengths: the positions of the history of every row (R,), at least one, read on the device so that a recorded
+        graph serves every frame
+    :return: the attention output of every row (R, H, D)
+    """
+    rows, heads, capacity, dim = keys.shape
+    assert dim & (dim - 1) == 0, f"head size {dim} is not a power of two"
+    assert writers.shape == columns.shape, "both tables name the same positions"
+    inputs = (query, keys, values, writers, columns, lengths)
+    assert all(x.is_contiguous() for x in inputs), "the kernel reads contiguous tensors"
+    out = torch.empty_like(query)
+    wrap_triton(_history_attention)[(rows, heads)](
+        *inputs, out, heads, writers.size(1), capacity, dim**-0.5, DIM=dim, BLOCK=_BLOCK
+    )
+    return out

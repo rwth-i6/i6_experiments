@@ -1,0 +1,47 @@
+from typing import Callable
+
+import torch
+import torch.nn.functional as F
+
+
+def history_attention(
+    query: torch.Tensor,
+    keys: torch.Tensor,
+    values: torch.Tensor,
+    writers: torch.Tensor,
+    columns: torch.Tensor,
+    lengths: torch.Tensor,
+) -> torch.Tensor:
+    """
+    Attends the query of every row over its history, each position read from the row and the column it was written to.
+
+    :param query: the query of every row (R, H, D)
+    :param keys: the key every row wrote to each column (R, H, C, D)
+    :param values: the value every row wrote to each column (R, H, C, D)
+    :param writers: the row that wrote each position of the history of every row (R, P)
+    :param columns: the column each position of the history of every row is in (R, P)
+    :param lengths: the positions of the history of every row (R,), at least one
+    :return: the attention output of every row (R, H, D)
+    """
+    rows, read = writers.long(), columns.long()
+    history_keys = keys[rows, :, read].transpose(1, 2)
+    history_values = values[rows, :, read].transpose(1, 2)
+    visible = torch.arange(rows.size(1), device=keys.device) < lengths.view(-1, 1)
+    att = F.scaled_dot_product_attention(
+        query.unsqueeze(2), history_keys, history_values, attn_mask=visible[:, None, None]
+    )
+    return att.squeeze(2)
+
+
+def attention_for(device: torch.device, head_dim: int) -> Callable[..., torch.Tensor]:
+    """
+    :param device: where the search runs
+    :param head_dim: the key and value width per head
+    :return: the kernel on cuda for a power-of-two head width, which reads only the positions of every history, the
+        torch version elsewhere
+    """
+    if device.type == "cuda" and head_dim & (head_dim - 1) == 0:
+        from i6_experiments.users.sheremeta.nn_rf.decoder.history_attention_kernel import history_attention_kernel
+
+        return history_attention_kernel
+    return history_attention

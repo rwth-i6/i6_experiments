@@ -1,0 +1,658 @@
+"""
+The self-attention cache of step decoding, written in place and not copied by a beam reorder.
+
+The keys and values of every layer live in buffers of rows x heads x columns x dim in a store that all states of one
+search share. Every step takes a column of its own and writes it once, so no state is ever changed by a later step,
+and a state may be stepped more than once, as a search that branches does. Which buffer row and column hold a position
+of a row's history is in tables of the state, so a beam reorder reorders only those tables. Keys are stored after the
+rotary encoding of their position, so a step encodes one key instead of the whole history.
+
+A layer attends with :func:`.history_attention.attention_for`, which finds every position of a row's history through
+both tables. While every row has the same history length and the steps take the columns in order, the column of a
+position is the position itself. Rows that advance apart, a state stepped again or a prefix of its own length per row
+need the table of columns. A peek and a history longer than the attention window take the general path, which gathers
+the positions a step reads.
+
+Rows that advance together fill every column, so their store doubles once it is full. Rows that advance apart leave
+columns behind that hold no position of any row, so they move into a new store with their positions alone, and the
+states before them keep the old store.
+
+A peek reads the step's frame without keeping it, for a search that only wants the scores of a frame. Under an
+attention window the store holds only the columns the window reads, every position is written to its slot in a ring,
+so such a decode steps every state once. Rows that advance apart cannot share the slots, the first such step leaves
+the ring while no slot was written twice and keeps every column from then on.
+"""
+
+from typing import Any, Callable, Dict, Optional, Tuple
+
+import torch
+import torch.nn.functional as F
+
+import returnn.frontend as rf
+from returnn.tensor import Dim, Tensor, single_step_dim
+from returnn.torch.util.rope import apply_rope
+
+from i6_experiments.users.sheremeta.nn_rf.decoder.history_attention import attention_for, history_attention
+
+# the free columns of a new store when the search gives no capacity
+DEFAULT_CAPACITY = 32
+
+
+class Store:
+    """The buffers all states of one search share, the columns handed out so far and the rotary table."""
+
+    def __init__(self, *, rows: int, capacity: int, device: torch.device):
+        """
+        :param rows: rows of the search, beam included
+        :param capacity: buffer columns allocated up front
+        :param device: where the buffers live
+        """
+        self.rows = rows
+        self.capacity = capacity
+        self.device = device
+        # the next column to hand out, in a ring the next position of the decode
+        self.next_column = 0
+        # the slots of the ring past the sink, None without a ring
+        self.ring: Optional[int] = None
+        # per layer its key and value buffers (R, H, C, D), keys after the rotary encoding
+        self.buffers: Dict[int, Tuple[torch.Tensor, torch.Tensor]] = {}
+        self.rope: Optional[torch.Tensor] = None
+        self.rope_base: Optional[float] = None
+        # the table that has every position of every row in the column of its number (R, C)
+        self.in_order = _in_order(rows, capacity, device)
+
+    def take_column(self) -> int:
+        """
+        :return: a column no step wrote before, the buffers grow when they run out
+        """
+        if self.next_column == self.capacity:
+            self.capacity *= 2
+            self.in_order = _in_order(self.rows, self.capacity, self.device)
+        column = self.next_column
+        self.next_column += 1
+        return column
+
+    def layer_buffers(self, layer: Any, k: torch.Tensor, v: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        """
+        :param layer: the attention layer
+        :param k: a key of this step (R, H, D), for the shape and dtype
+        :param v: a value of this step (R, H, D)
+        :return: the layer's key and value buffers at the current capacity
+        """
+        key = id(layer)
+        if key not in self.buffers:
+            self.buffers[key] = (
+                k.new_zeros(k.size(0), k.size(1), self.capacity, k.size(2)),
+                v.new_zeros(v.size(0), v.size(1), self.capacity, v.size(2)),
+            )
+        k_buffer, v_buffer = self.buffers[key]
+        if k_buffer.size(2) < self.capacity:
+            k_buffer, v_buffer = _grown(k_buffer, self.capacity), _grown(v_buffer, self.capacity)
+            self.buffers[key] = (k_buffer, v_buffer)
+        return k_buffer, v_buffer
+
+    def rope_rows(self, positions: torch.Tensor, *, base: float, feat_dim: Dim, length: int) -> torch.Tensor:
+        """
+        :param positions: positions (...) on the device
+        :param base: the rotary base of the layer
+        :param feat_dim: the key dim per head
+        :param length: a bound of the positions, known on the host
+        :return: the rotary encoding of the positions (..., D) in float32
+        """
+        rope = self.rope
+        if rope is None or self.rope_base != base or rope.size(0) < length:
+            # a window decodes past its columns, so the table follows the positions
+            size = max(length, self.capacity, 2 * (rope.size(0) if rope is not None else 0))
+            positions_dim = Dim(size, name="history_positions")
+            table = rf.sinusoidal_positional_encoding(spatial_dim=positions_dim, feat_dim=feat_dim, base=base)
+            rope = table.copy_compatible_to_dims_raw([positions_dim, feat_dim]).to(
+                device=self.device, dtype=torch.float32
+            )
+            self.rope, self.rope_base = rope, base
+        return rope[positions]
+
+
+def _in_order(rows: int, capacity: int, device: torch.device) -> torch.Tensor:
+    # a table of columns that counts up in every row
+    return torch.arange(capacity, dtype=torch.int32, device=device).repeat(rows, 1)
+
+
+def _grown(buffer: torch.Tensor, capacity: int) -> torch.Tensor:
+    # the buffer with more columns, the old ones in front
+    new = buffer.new_zeros(buffer.shape[:2] + (capacity,) + buffer.shape[3:])
+    new[:, :, : buffer.size(2)] = buffer
+    return new
+
+
+class History:
+    """Where every position of every row's history lives, its length and the column of the running step."""
+
+    def __init__(
+        self, store: Store, *, window: Optional[int] = None, sink: int = 0, ring: bool = False, fixed: bool = False
+    ):
+        """
+        :param store: the buffers of the search
+        :param window: positions of recent history a step may attend over besides its own, None for all
+        :param sink: leading positions attended over besides the window
+        :param ring: whether the positions past the sink take the slots of a ring as wide as the window
+        :param fixed: whether every step writes the column the shared length gives on the device, so that a step
+            recorded into a graph writes the next column every time it is replayed, every row stepped in order
+        """
+        assert not (fixed and (window is not None or ring)), "a fixed cache keeps every position in its own column"
+        self.store = store
+        self.fixed = fixed
+        self.column_index: Optional[torch.Tensor] = None
+        self.rows = torch.arange(store.rows, device=store.device)
+        # the buffer row of every position of every row's history, each row writes its own buffer row
+        self.writers = self.rows.view(-1, 1).repeat(1, store.capacity).int()
+        # the buffer column of every position, None while it is the position itself or its slot in the ring
+        self.columns: Optional[torch.Tensor] = None
+        # positions in the history of every row, and the same as one value while they are equal
+        self.lengths = torch.zeros(store.rows, dtype=torch.int64, device=store.device)
+        self.length = torch.zeros(1, dtype=torch.int64, device=store.device)
+        # the positions the running step attends over in every row, one where its output is not used
+        self.attended = self.lengths
+        # the position the frame of the running step takes in every row and the column it is written to
+        self.positions = self.lengths
+        self.column = -1
+        # an upper bound of every row's length known on the host, the length itself while they are equal
+        self.bound = store.capacity if fixed else 0
+        self.window = window
+        self.sink = sink
+        if ring:
+            assert window is not None, "a ring is as wide as the window"
+            store.ring = window + 1
+        # the rows whose frame a peek reads without keeping it, None for a kept step
+        self.peeked: Optional[torch.Tensor] = None
+
+    @property
+    def ring(self) -> Optional[int]:
+        """
+        :return: the slots of the store's ring past the sink, None without a ring
+        """
+        return self.store.ring
+
+    @property
+    def aligned(self) -> bool:
+        """
+        :return: whether every row has the same length and reads position p from column p
+        """
+        return self.columns is None and self.ring is None
+
+    def slots(self, positions: torch.Tensor) -> torch.Tensor:
+        """
+        :param positions: positions of the ring's history
+        :return: the column every one of them is written to
+        """
+        assert self.ring is not None, "only the positions of a ring take slots"
+        return torch.where(positions < self.sink, positions, self.sink + (positions - self.sink) % self.ring)
+
+    def _with_capacity(self, table: torch.Tensor, fill: Optional[torch.Tensor]) -> torch.Tensor:
+        # a table as wide as the store, the new columns of every row filled with fill or zeros
+        capacity = self.store.capacity
+        if table.size(1) >= capacity:
+            return table
+        if fill is not None:
+            new = fill.view(-1, 1).repeat(1, capacity).to(table.dtype)
+        else:
+            new = table.new_zeros(table.size(0), capacity)
+        new[:, : table.size(1)] = table
+        return new
+
+    def _new(self) -> "History":
+        new = History.__new__(History)
+        new.__dict__.update(self.__dict__)
+        return new
+
+    def stepped(self, active: Optional[torch.Tensor], *, keep: bool = True) -> "History":
+        """
+        :param active: rows the step advances (R,), None for all
+        :param keep: whether the step's frame is kept, False for a peek
+        :return: the history of the step, the frame of every active row at its next position
+        """
+        assert self.peeked is None, "a peek is read once and not stepped further"
+        new = self._new()
+        new.positions = self.lengths
+        if self.fixed:
+            assert active is None and keep and self.aligned, "a fixed cache steps every row in order and keeps it"
+            new.column_index = self.length
+            new.writers.index_copy_(1, self.length, self.rows.int().view(-1, 1))
+            new.lengths = new.attended = self.lengths + 1
+            new.length = self.length + 1
+            return new
+        new.bound = self.bound + 1
+        if not keep:
+            # nothing is written, the step reads the frame from its own key and value
+            new.peeked = torch.ones_like(self.rows, dtype=torch.bool) if active is None else active
+            new.lengths = self.lengths + new.peeked.long()
+            return new
+        if self.ring is not None and active is not None:
+            # rows that advance apart cannot share the slots, while no slot was written twice every position is still
+            # in the column of its number and the store leaves the ring for good
+            assert self.bound <= self.sink + self.ring, "rows that advance apart after the window wrapped"
+            self.store.ring = None
+        if self.ring is not None:
+            assert self.bound == self.store.next_column, "a decode under a window steps every state once"
+            self.store.next_column += 1
+            new.column = int(self.slots(torch.tensor(self.bound)))
+            # the slot of a position no state reads any more, every row writes its own buffer row
+            new.writers[:, new.column] = self.rows.int()
+            new.lengths = new.attended = self.lengths + 1
+            new.length = self.length + 1
+            return new
+        if self.columns is not None and self.store.next_column == self.store.capacity:
+            return self.moved().stepped(active)
+        new.column = self.store.take_column()
+        new.writers = self._with_capacity(self.writers, self.rows)
+        if active is None and self.aligned and new.column == self.bound:
+            # the column is the position, written in place since every state writes its own row there
+            new.writers[:, new.column] = self.rows.int()
+            new.lengths = new.attended = self.lengths + 1
+            new.length = self.length + 1
+            return new
+        # the tables are copied, another state stepped from the same one may write the same positions
+        columns = self.store.in_order if self.columns is None else self._with_capacity(self.columns, None)
+        # in a row that does not advance the entry lies past its length
+        index = self.lengths.view(-1, 1)
+        new.writers = new.writers.scatter(1, index, self.rows.int().view(-1, 1))
+        new.columns = columns.scatter(1, index, new.column)
+        if active is None:
+            active = torch.ones_like(self.rows, dtype=torch.bool)
+        new.lengths = self.lengths + active.long()
+        new.attended = torch.where(active, new.lengths, 1)
+        return new
+
+    def moved(self) -> "History":
+        """
+        :return: the history in a new store, which holds the positions of every row alone and in order
+        """
+        assert self.columns is not None, "rows that advance together fill every column"
+        longest = int(self.lengths.max())
+        writers, columns = self.writers[:, :longest].long(), self.columns[:, :longest].long()
+        capacity = longest + max(longest, DEFAULT_CAPACITY)
+        store = Store(rows=self.store.rows, capacity=capacity, device=self.store.device)
+        store.next_column = longest
+        store.rope, store.rope_base = self.store.rope, self.store.rope_base
+        for layer, buffers in self.store.buffers.items():
+            k_buffer, v_buffer = [_grown(buffer[writers, :, columns].transpose(1, 2), capacity) for buffer in buffers]
+            store.buffers[layer] = (k_buffer, v_buffer)
+        new = History(store, window=self.window, sink=self.sink)
+        new.lengths = new.positions = self.lengths
+        new.columns = store.in_order
+        new.bound = longest
+        return new
+
+    def reordered(self, backrefs: torch.Tensor) -> "History":
+        """
+        :param backrefs: the parent row of every row (R,)
+        :return: the history with every row taking its parent's history, the buffers untouched
+        """
+        assert self.peeked is None, "a peek is read once and not reordered"
+        backrefs = backrefs.to(device=self.writers.device, dtype=torch.int64)
+        new = self._new()
+        new.writers = self.writers.index_select(0, backrefs)
+        new.columns = None if self.columns is None else self.columns.index_select(0, backrefs)
+        new.lengths = self.lengths.index_select(0, backrefs)
+        new.positions = new.lengths
+        return new
+
+    def direct(self) -> bool:
+        """
+        :return: whether the step may attend with :func:`.history_attention.attention_for`, which reads every position
+            of a row's history from its column
+        """
+        if self.peeked is not None:
+            return False
+        if self.window is not None and self.bound > self.sink + self.window + 1:
+            return False
+        return self.ring is None or self.bound <= self.sink + self.ring
+
+    def read_positions(self) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """
+        :return: the positions every row reads (R, V), whether it attends over each of them and the rank of the step's
+            own frame in the rotary encoding (R,), the ranks of the positions read being 0 to V - 1
+        """
+        rows = self.lengths.size(0)
+        device = self.lengths.device
+        lengths = self.lengths.view(-1, 1)
+        last = (self.lengths - 1).clamp(min=0)
+        if self.window is None or self.bound <= self.sink + self.window + 1:
+            positions = torch.arange(self.bound, device=device).expand(rows, -1)
+            return positions, positions < lengths, last
+        # the first sink positions and the window before the step's own frame, ranked as if nothing else was there
+        sink, window = self.sink, self.window
+        width = sink + window + 1
+        trimmed = lengths > width
+        recent = (lengths - window - 1) + torch.arange(window + 1, device=device)
+        kept = torch.cat([torch.arange(sink, device=device).expand(rows, -1), recent], dim=1)
+        positions = torch.where(trimmed, kept, torch.arange(width, device=device).expand(rows, -1))
+        query_rank = torch.where(trimmed.view(-1), torch.full_like(last, width - 1), last)
+        return positions, trimmed | (positions < lengths), query_rank
+
+    def locate(self, positions: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        """
+        :param positions: positions of every row (R, V), those past a row's history read anything
+        :return: the buffer row and column of every one of them (R, V)
+        """
+        if self.ring is not None:
+            columns = self.slots(positions)
+            return self.writers.gather(1, columns).long(), columns
+        index = positions.clamp(max=self.writers.size(1) - 1)
+        writers = self.writers.gather(1, index).long()
+        if self.columns is None:
+            return writers, index
+        return writers, self.columns.gather(1, index).long()
+
+
+class LayerHistory(rf.State):
+    """The step cache state of one layer, the history the layers share."""
+
+    def __init__(self, *_args, history: Optional[History] = None):
+        """
+        :param history: the shared history
+        """
+        super().__init__(*_args)
+        if not _args:
+            assert history is not None, "a new state needs its history"
+            self.history: History = history
+
+
+def _rope_base(att: rf.RotaryPosCausalSelfAttention) -> float:
+    """
+    :param att: a rotary layer
+    :return: the base of its rotary encoding
+    """
+    dim = att.key_dim_per_head.dimension
+    assert dim is not None, "the key dim per head is static"
+    return getattr(att, "rope_base_scale", 1.0) * 10_000 ** (1 - 2 / dim)
+
+
+def attend(att, source: Tensor, state: LayerHistory) -> Tuple[Tensor, LayerHistory]:
+    """
+    One decoder step of a causal self-attention layer over its cache.
+
+    :param att: the layer, rotary or not
+    :param source: the layer input at this step [batch, model dim]
+    :param state: the layer's state of the running step
+    :return: (the attention output [batch, model dim], the state)
+    """
+    history = state.history
+    store = history.store
+    q, k, v = att.forward_qkv(source)
+    (batch_dim,) = q.remaining_dims((att.num_heads, att.key_dim_per_head))
+    q_raw = q.copy_compatible_to_dims_raw([batch_dim, att.num_heads, att.key_dim_per_head])
+    k_raw = k.copy_compatible_to_dims_raw([batch_dim, att.num_heads, att.key_dim_per_head])
+    v_raw = v.copy_compatible_to_dims_raw([batch_dim, att.num_heads, att.value_dim_per_head])
+
+    # the rotary layers encode the new key at its position once, the query at the rank it attends from
+    base = rope = None
+    if isinstance(att, rf.RotaryPosCausalSelfAttention):
+        base = _rope_base(att)
+        rope = store.rope_rows(history.positions, base=base, feat_dim=att.key_dim_per_head, length=history.bound)
+        k_raw = apply_rope(k_raw, rope[:, None])
+
+    k_buffer, v_buffer = store.layer_buffers(att, k_raw, v_raw)
+    if history.column_index is not None:
+        k_buffer.index_copy_(2, history.column_index, k_raw.unsqueeze(2).to(k_buffer.dtype))
+        v_buffer.index_copy_(2, history.column_index, v_raw.unsqueeze(2).to(v_buffer.dtype))
+    elif history.peeked is None:
+        k_buffer[:, :, history.column] = k_raw
+        v_buffer[:, :, history.column] = v_raw
+
+    if history.direct():
+        if rope is not None:
+            q_raw = apply_rope(q_raw, rope[:, None])
+        attention = attention_for(q_raw.device, q_raw.size(-1))
+        writers, columns = history.writers, store.in_order if history.columns is None else history.columns
+        if attention is history_attention:
+            # the torch version reads every position it is given, the filled ones are enough
+            writers, columns = writers[:, : history.bound], columns[:, : history.bound]
+        out_raw = attention(q_raw.contiguous(), k_buffer, v_buffer, writers, columns, history.attended)
+    else:
+        positions, visible, query_rank = history.read_positions()
+        writers, columns = history.locate(positions)
+        keys = k_buffer[writers, :, columns].transpose(1, 2)
+        values = v_buffer[writers, :, columns].transpose(1, 2)
+        if history.peeked is not None:
+            # the frame of a peek is read from its own key and value, it is in no buffer
+            own = ((positions == history.positions.view(-1, 1)) & history.peeked.view(-1, 1))[:, None, :, None]
+            keys = torch.where(own, k_raw[:, :, None], keys)
+            values = torch.where(own, v_raw[:, :, None], values)
+        if base is not None:
+            rank_rope = store.rope_rows(query_rank, base=base, feat_dim=att.key_dim_per_head, length=history.bound)
+            q_raw = apply_rope(q_raw, rank_rope[:, None])
+            if history.window is not None:
+                # a stored key carries the encoding of its position, a window ranks it anew: the rotation back by the
+                # positions it moved, the encoding of that distance with the sine negated
+                distances = positions - torch.arange(positions.size(1), device=positions.device)
+                back = store.rope_rows(distances, base=base, feat_dim=att.key_dim_per_head, length=history.bound)
+                sin, cos = back.chunk(2, dim=-1)
+                keys = apply_rope(keys, torch.cat([-sin, cos], dim=-1)[:, None])
+        # a row with no position yet reads its first one, its output is not used
+        first = torch.arange(positions.size(1), device=visible.device) == 0
+        visible = visible | (history.lengths.view(-1, 1) == 0) & first
+        out_raw = F.scaled_dot_product_attention(
+            q_raw.unsqueeze(2), keys, values, attn_mask=visible.view(visible.size(0), 1, 1, -1)
+        ).squeeze(2)
+
+    att_out = Tensor(
+        "att_step",
+        dims=[batch_dim, att.num_heads, att.value_dim_per_head],
+        dtype=v.dtype,
+        raw_tensor=out_raw.to(v_raw.dtype),
+    )
+    output, _ = rf.merge_dims(att_out, dims=(att.num_heads, att.value_dim_per_head), out_dim=att.value_dim_total)
+    if att.proj:
+        output = att.proj(output)
+    return output, state
+
+
+def layer_names(rf_backbone) -> list:
+    """
+    :param rf_backbone: an rf TransformerDecoder
+    :return: the names of its layers
+    """
+    return [name for name, _ in rf_backbone.layers.items()]
+
+
+def _state(rf_backbone, batch_dim: Dim, history: History, pos: Any) -> Dict[str, Any]:
+    # the decoder state with every layer on the history
+    rf_state = rf.State()
+    for name in layer_names(rf_backbone):
+        rf_state[name] = rf.State(self_att=LayerHistory(history=history))
+    rf_state.pos = pos
+    return {"batch_dim": batch_dim, "rf_state": rf_state, "history": history}
+
+
+def initial_state(
+    rf_backbone,
+    *,
+    batch_size: int,
+    capacity: Optional[int],
+    window: Optional[int] = None,
+    sink: int = 0,
+    fixed: bool = False,
+) -> Dict[str, Any]:
+    """
+    :param rf_backbone: an rf TransformerDecoder whose layers attend through :func:`attend`
+    :param batch_size: rows of the search, beam included
+    :param capacity: steps the search takes at most, None to grow the buffers when they run out, unused under a
+        window, which holds only the columns it reads
+    :param window: positions of recent history a step may attend over besides its own, None for all
+    :param sink: leading positions attended over besides the window
+    :param fixed: whether the cache keeps the storage of its tables and buffers, every step writing the column the
+        shared length gives on the device, for a search whose step is recorded into a graph, see :func:`assign`
+    :return: the decoder state, the batch dim, the rf state and the history
+    """
+    assert not fixed or capacity is not None, "a fixed cache allocates every column it writes up front"
+    device = next(iter(rf_backbone.parameters())).raw_tensor.device
+    if window is not None:
+        capacity = sink + window + 1
+    store = Store(rows=batch_size, capacity=max(capacity or DEFAULT_CAPACITY, 1), device=device)
+    return _state(
+        rf_backbone,
+        Dim(batch_size, name="batch"),
+        History(store, window=window, sink=sink, ring=window is not None, fixed=fixed),
+        rf.zeros((), dtype="int32"),
+    )
+
+
+def snapshot(state: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    :param state: a decoder state of a fixed cache
+    :return: the state with copies of its tables, which :func:`assign` writes back into the tables of the state
+    """
+    history = state["history"]
+    assert history.fixed, "only a fixed cache keeps the storage of its tables"
+    copy = history._new()
+    copy.writers, copy.lengths, copy.length = history.writers.clone(), history.lengths.clone(), history.length.clone()
+    return {**state, "history": copy}
+
+
+def assign(target: Dict[str, Any], source: Dict[str, Any]) -> None:
+    """
+    Writes the tables of a state into those of another state of the same fixed cache, whose buffers both share.
+
+    :param target: the state whose tables keep their storage, the one a recorded step starts from
+    :param source: the state after the step, or a snapshot to start over from
+    """
+    old, new = target["history"], source["history"]
+    assert old.fixed and new.store is old.store, "only states of one fixed cache are written into each other"
+    old.writers.copy_(new.writers)
+    old.lengths.copy_(new.lengths)
+    old.length.copy_(new.length)
+
+
+def step(
+    rf_backbone,
+    source: Tensor,
+    state: Dict[str, Any],
+    *,
+    active: Optional[torch.Tensor] = None,
+    keep: bool = True,
+    collected_outputs: Optional[Dict[str, Tensor]] = None,
+    encoder: Optional[rf.State] = None,
+    call: Optional[Callable[..., Tuple[Tensor, rf.State]]] = None,
+) -> Tuple[Tensor, Dict[str, Any]]:
+    """
+    Advances the decoder by one frame, the given state stays valid.
+
+    :param rf_backbone: an rf TransformerDecoder whose layers attend through :func:`attend`
+    :param source: the input of every row at this step [batch, model dim]
+    :param state: the decoder state of :func:`initial_state`
+    :param active: rows that advance (R,), None for all, the others keep their history and give unused outputs
+    :param keep: whether the frame is kept, False for a peek, whose state is not to be stepped further
+    :param collected_outputs: filled with the output of every layer when given
+    :param encoder: the input of every layer besides the stream, None for none
+    :param call: what runs the backbone over the step, the call of the backbone itself when not given
+    :return: the backbone output [batch, out dim] and the new decoder state
+    """
+    history = state["history"].stepped(active, keep=keep)
+    pos = state["rf_state"].pos
+    if rf_backbone.pos_enc is not None and (history.fixed or not history.aligned):
+        # the absolute encoding of every row at its own position
+        pos = Tensor("pos", dims=[state["batch_dim"]], dtype="int64", raw_tensor=history.positions)
+    out, new_rf_state = (rf_backbone if call is None else call)(
+        source,
+        spatial_dim=single_step_dim,
+        encoder=encoder,
+        state=_state(rf_backbone, state["batch_dim"], history, pos)["rf_state"],
+        collected_outputs=collected_outputs,
+    )
+    return out, {"batch_dim": state["batch_dim"], "rf_state": new_rf_state, "history": history}
+
+
+def reordered(rf_backbone, state: Dict[str, Any], backrefs: torch.Tensor) -> Dict[str, Any]:
+    """
+    :param rf_backbone: the rf TransformerDecoder of the state
+    :param state: the decoder state
+    :param backrefs: the parent row of every row (R,)
+    :return: the state with every row taking its parent's history, no buffer copied
+    """
+    pos = state["rf_state"].pos
+    if isinstance(pos, Tensor) and state["batch_dim"] in pos.dims:
+        raw = pos.copy_compatible_to_dims_raw(pos.dims)
+        pos = Tensor("pos", dims=pos.dims, dtype=pos.dtype, raw_tensor=raw[backrefs.to(raw.device).long()])
+    return _state(rf_backbone, state["batch_dim"], state["history"].reordered(backrefs), pos)
+
+
+def from_prefix(
+    rf_backbone,
+    rf_state: rf.State,
+    *,
+    batch_dim: Dim,
+    prefix_dim: Dim,
+    prefix_lens: torch.Tensor,
+    beam_size: int,
+    capacity: Optional[int],
+    window: Optional[int] = None,
+    sink: int = 0,
+) -> Dict[str, Any]:
+    """
+    Builds the cache of a whole prefix the backbone read in one pass, every row repeated for its beam.
+
+    Under a window prefixes of one length go into the slots of a ring, the latest positions win. Prefixes of
+    different lengths leave the rows at different positions, which cannot share the slots, so their cache keeps every
+    column.
+
+    :param rf_backbone: the rf TransformerDecoder that read the prefix
+    :param rf_state: the state the full pass returned, its layers holding the keys before the rotary encoding
+    :param batch_dim: the batch dim of the pass
+    :param prefix_dim: the prefix dim of the pass
+    :param prefix_lens: positions of every prefix (B,)
+    :param beam_size: hypotheses per sequence
+    :param capacity: steps after the prefix at most, None to grow the buffers when they run out, unused in a ring
+    :param window: positions of recent history a step may attend over besides its own, None for all
+    :param sink: leading positions attended over besides the window
+    :return: the decoder state over B times beam_size rows
+    """
+    names = layer_names(rf_backbone)
+    layers = dict(rf_backbone.layers.items())
+    first = rf_state[names[0]].self_att.k_accum
+    prefix_dims = [batch_dim, prefix_dim]
+    longest: int = first.copy_compatible_to_dims_raw(prefix_dims + first.remaining_dims(prefix_dims)).size(1)
+    rows = prefix_lens.numel() * beam_size
+    device = first.raw_tensor.device
+    lens = prefix_lens.to(device=device, dtype=torch.int64).repeat_interleave(beam_size)
+    equal = bool((lens == longest).all())
+    if window is not None and equal:
+        ring, columns_kept = True, sink + window + 1
+    else:
+        ring, columns_kept = False, longest + max(capacity or DEFAULT_CAPACITY, 1)
+    store = Store(rows=rows, capacity=columns_kept, device=device)
+    store.next_column = longest
+
+    history = History(store, window=window, sink=sink, ring=ring)
+    history.lengths = history.positions = lens
+    history.length = lens[:1].clone()
+    history.bound = longest
+    if not equal:
+        history.columns = store.in_order
+
+    # the positions the buffers keep and their columns, in a ring the sink and the slots of the latest positions
+    kept = columns = torch.arange(longest, device=device)
+    if store.ring is not None:
+        kept = kept[(kept < sink) | (kept >= longest - store.ring)]
+        columns = history.slots(kept)
+
+    for name in names:
+        att = layers[name].self_att
+        accum = rf_state[name].self_att
+        k_raw = accum.k_accum.copy_compatible_to_dims_raw([*prefix_dims, att.num_heads, att.key_dim_per_head])
+        v_raw = accum.v_accum.copy_compatible_to_dims_raw([*prefix_dims, att.num_heads, att.value_dim_per_head])
+        if isinstance(att, rf.RotaryPosCausalSelfAttention):
+            positions = torch.arange(longest, device=device)
+            rope = store.rope_rows(positions, base=_rope_base(att), feat_dim=att.key_dim_per_head, length=longest)
+            k_raw = apply_rope(k_raw, rope[None, :, None])
+        k_rows = k_raw.transpose(1, 2).repeat_interleave(beam_size, dim=0)
+        v_rows = v_raw.transpose(1, 2).repeat_interleave(beam_size, dim=0)
+        k_buffer, v_buffer = store.layer_buffers(att, k_rows[:, :, 0], v_rows[:, :, 0])
+        k_buffer[:, :, columns] = k_rows[:, :, kept]
+        v_buffer[:, :, columns] = v_rows[:, :, kept]
+
+    rows_dim = Dim(rows, name="batch")
+    pos = rf_state.pos
+    if isinstance(pos, Tensor) and batch_dim in pos.dims:
+        raw = pos.copy_compatible_to_dims_raw([batch_dim]).repeat_interleave(beam_size)
+        pos = Tensor("pos", dims=[rows_dim], dtype=pos.dtype, raw_tensor=raw)
+    return _state(rf_backbone, rows_dim, history, pos)
