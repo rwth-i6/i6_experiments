@@ -4,15 +4,17 @@
 rebuild (``hpc-rerun --finished`` after adding a package, a repair after inode cleanup) re-resolves every unpinned
 package to its latest release under the same job id: benchmark ASR, scorer and training-text outputs would then change
 with no marker (``whisper_venv`` was unpinned until 2026-10-29). Checks, for each venv in ``PINNED``: every package
-group passes a constraints file (``-c``, which must exist) or pins every requirement with ``==``. Can fail: the
-pre-2026-10-29 ``whisper_venv`` package list is flagged.
+requirement is pinned with ``==`` or ``==``-listed in the group's constraints file (``-c``, which must exist). Can fail:
+the pre-2026-10-29 ``whisper_venv`` list and a ``-c`` group naming a package its file lacks are flagged.
 
 Run from the setup root: ``CUDA_HOME=/usr .venv/bin/python
 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_venv_pins.py``
 """
 
 import os
+import re
 import sys
+import tempfile
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
@@ -33,14 +35,36 @@ PINNED = (
 FLAGS_WITH_VALUE = {"--index-url", "--extra-index-url", "-f", "--find-links", "-c", "--constraint"}
 
 
+def _name(req: str) -> str:
+    """Normalised distribution name of a requirement (``Foo_Bar[x]>=1`` -> ``foo-bar``)."""
+    return re.sub(r"[-_.]+", "-", re.split(r"[\[<>=!~; ]", req, maxsplit=1)[0]).lower()
+
+
+def _is_pinned(req: str) -> bool:
+    """``name==1.0`` with no environment marker: an ``==`` in a marker (``; python_version == "3.11"``) is no pin, and
+    a conditional pin (``name==1.0; python_version < "3.10"``) pins only where the marker holds: none either."""
+    return "==" in req and ";" not in req
+
+
+def _constrained(path: str) -> set[str]:
+    """Names pinned by a constraints file (``name==version`` lines)."""
+    with open(path) as f:
+        lines = [ln.split("#")[0].strip() for ln in f]
+    return {_name(ln) for ln in lines if _is_pinned(ln)}
+
+
 def unpinned(packages) -> list[str]:
+    """Requirements not fixed to one version: not ``==`` in the token and, when the group passes ``-c <constraints>``,
+    not ``==`` in that file either (a ``-c`` group whose file exists but lacks a package would install its latest)."""
     out = []
     for group in packages:
+        constrained: set[str] = set()
         if "-c" in group:
-            path = group[group.index("-c") + 1]
-            if not os.path.exists(str(path)):
+            path = str(group[group.index("-c") + 1])
+            if not os.path.exists(path):
                 out.append(f"constraints file missing: {path}")
-            continue
+                continue
+            constrained = _constrained(path)
         skip = False
         for tok in group:
             if skip:
@@ -51,7 +75,7 @@ def unpinned(packages) -> list[str]:
                 continue
             if tok.startswith("-"):
                 continue
-            if "==" not in tok and not tok.startswith(("git+", "http", "/")):
+            if not _is_pinned(tok) and not tok.startswith(("git+", "http", "/")) and _name(tok) not in constrained:
                 out.append(tok)
     return out
 
@@ -79,6 +103,21 @@ old_whisper = [
 ]
 assert unpinned(old_whisper), "the pre-2026-10-29 whisper_venv list is not flagged"
 print("  ok   can fail: the pre-2026-10-29 whisper_venv list is flagged")
+with tempfile.TemporaryDirectory() as d:
+    cons = os.path.join(d, "x.constraints.txt")
+    cons2 = os.path.join(d, "y.constraints.txt")
+    with open(cons2, "w") as f:
+        f.write("cond-pkg==1.0; python_version < '3.10'\n")
+    with open(cons, "w") as f:
+        f.write("pinned-pkg==1.0\nOther_Pkg==2.0  # c\nmarker-pkg>=1; python_version == '3.11'\n")
+    assert unpinned([["pinned-pkg", "other.pkg>=1", "-c", cons]]) == [], "packages in the constraints file are flagged"
+    assert unpinned([["pinned-pkg", "extra-pkg", "-c", cons]]) == ["extra-pkg"], "a package missing from -c not flagged"
+    assert unpinned([["extra-pkg==3", "-c", cons]]) == [], "an == pin beside -c is flagged"
+    assert unpinned([["marker-pkg", "-c", cons]]) == ["marker-pkg"], "an == in an env marker counted as a pin"
+    assert unpinned([["m-pkg; python_version == '3.11'"]]), "an == in an env marker counted as a pin (token)"
+    assert unpinned([["cond-pkg", "-c", cons2]]) == ["cond-pkg"], "a conditional constraint counted as a pin"
+    assert unpinned([["cond-pkg==1.0; python_version < '3.10'"]]), "a conditional pin (token) counted as a pin"
+print("  ok   can fail: a -c group flags a package absent from its constraints file")
 if bad:
     raise SystemExit(f"check_venv_pins: {len(bad)} data/metric venv(s) with unpinned packages: {sorted(bad)}")
 print("check_venv_pins: OK")
