@@ -109,7 +109,8 @@ def sft_overlay(tmp: Path) -> Path:
     ``speech_branch_layers`` K), every adapter moved; saved with its ``config.json`` as a checkpoint is."""
     knobs = SimpleNamespace(hf_repo=HF_REPO, train_scope="lora", user_text_loss_weight=None,
                             user_text_input_stream=False, user_text_layer=None, speech_branch_layers=K,
-                            lora_rank=RANK, lora_scaling=2.0, grad_ckpt=True, contiguous_step_inputs=False,
+                            lora_frozen_bottom_layers=0, lora_rank=RANK, lora_scaling=2.0, grad_ckpt=True,
+                            contiguous_step_inputs=False,
                             fused_causal_attention=False, fused_lora_add=False)  # fmt: skip
     model, _head, _stream = finetune_launcher._load_model(knobs, device=DEV, log=print)
     finetune_launcher._set_trainable(model, knobs, fsdp=False, log=print)

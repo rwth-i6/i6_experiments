@@ -75,8 +75,9 @@ def base_lm() -> ppx_lm.LMModel:
 
 
 KNOBS = SimpleNamespace(hf_repo="nvidia/personaplex-7b-v1", train_scope="lora", user_text_loss_weight=None,
-                        user_text_input_stream=False, user_text_layer=None, speech_branch_layers=K, lora_rank=RANK,
-                        lora_scaling=2.0, grad_ckpt=True, contiguous_step_inputs=False, fused_causal_attention=False,
+                        user_text_input_stream=False, user_text_layer=None, speech_branch_layers=K,
+                        lora_frozen_bottom_layers=0, lora_rank=RANK, lora_scaling=2.0, grad_ckpt=True,
+                        contiguous_step_inputs=False, fused_causal_attention=False,
                         fused_lora_add=False)  # fmt: skip
 
 
