@@ -3054,7 +3054,8 @@
       "decode_attn_bn32",
       "decode_kernel_p_fp32",
       "prefill_masked",
-      "fallback_uncounted"
+      "fallback_uncounted",
+      "bi_off_base_grad"
     ],
     "timeout": 900
   },
