@@ -2916,6 +2916,17 @@
   ],
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/test_exact_resume.py": {
     "env": "module",
+    "mutants": [
+      "no_step_scale_save",
+      "no_step_scale_load",
+      "old_ckpt_keyerror",
+      "no_final_probe",
+      "no_probe_draws",
+      "written_ignored",
+      "pausing_drops_written",
+      "multi_reruns_all",
+      "no_missing"
+    ],
     "sisyphus": true
   },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer/test_grpo_oom.py": {
