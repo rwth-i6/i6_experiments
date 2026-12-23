@@ -10,7 +10,12 @@ launcher trains, then the launcher's checkpoint predicate (``is_lora_param``) an
      layers' moved, and the model's outputs changed.
   3. ROUND TRIP: the saved adapter onto a fresh base through ``apply_finetune`` reproduces the trained outputs
      (to float rounding).
-  CAN FAIL: ``--mutant off`` (k = 0 in the knobs) must FAIL check 1 and 2.
+  Each check runs twice: without and with a speech branch (``speech_branch_layers`` 2, ``modules.speech_branch``: a
+  second stack over the top 2 layers, its own LoRA): the bottom k trunk layers stay frozen, the branch's adapters
+  train, and the round trip re-attaches the branch (the RL V2 feature-pair list, rl_v2.md).
+  CAN FAIL: ``--mutant off`` (k = 0 in the knobs) must FAIL check 1 and 2; ``--mutant by_name`` (the bottom layers
+  picked by a ``layers.<i>.`` name match, which also freezes the branch's first k layers) must FAIL check 1 and 2 with
+  the branch.
 
 CPU, < 1 min::
 
@@ -39,7 +44,7 @@ from moshi_family.training.train_loop import is_lora_param, save_trained_params
 from _tiny_ppx import install_tiny_loaders, tiny_lm  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--mutant", choices=["off"])
+ap.add_argument("--mutant", choices=["off", "by_name"])
 args = ap.parse_args()
 
 K, RANK, B, T = 2, 4, 2, 16
@@ -52,16 +57,22 @@ def check(ok: bool, what: str) -> None:
         FAILS.append(what)
 
 
-def launcher_lm(k: int) -> ppx_lm.LMModel:
-    """The launcher's model setup: ``_load_model`` then ``_set_trainable`` with ``lora_frozen_bottom_layers`` k."""
+def launcher_lm(k: int, branch: int) -> ppx_lm.LMModel:
+    """The launcher's model setup: ``_load_model`` then ``_set_trainable`` with ``lora_frozen_bottom_layers`` k and
+    ``speech_branch_layers`` ``branch``."""
     install_tiny_loaders()
     knobs = SimpleNamespace(hf_repo="nvidia/personaplex-7b-v1", train_scope="lora", user_text_loss_weight=None,
-                            user_text_input_stream=False, user_text_layer=None, speech_branch_layers=0,
+                            user_text_input_stream=False, user_text_layer=None, speech_branch_layers=branch,
                             lora_frozen_bottom_layers=k, lora_rank=RANK, lora_scaling=2.0, grad_ckpt=False,
                             contiguous_step_inputs=False, fused_causal_attention=False,
                             fused_lora_add=False)  # fmt: skip
     model, _head, _stream = finetune_launcher._load_model(knobs, device="cpu", log=print)
     finetune_launcher._set_trainable(model, knobs, fsdp=False, log=print)
+    if args.mutant == "by_name":  # the bottom layers by name, over every stack
+        for n, p in model.named_parameters():
+            stacks = [(f"transformer.layers.{i}.", f"speech_branch.layers.{i}.") for i in range(k)]
+            if is_lora_param(n) and any(n.startswith(s) for s in stacks):
+                p.requires_grad = False
     return model
 
 
@@ -76,13 +87,23 @@ def layer_of(name: str) -> int | None:
 
 
 def main() -> int:
-    model = launcher_lm(0 if args.mutant == "off" else K)
+    for branch in (0, 2):
+        run(branch)
+    print("ALL PASS" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}")
+    return 1 if FAILS else 0
+
+
+def run(branch: int) -> None:
+    print(f"--- speech branch {branch}", flush=True)
+    model = launcher_lm(0 if args.mutant == "off" else K, branch)
     named = dict(model.named_parameters())
     lora = {n for n in named if is_lora_param(n)}
     bottom = {n for n in lora if (layer_of(n) is not None and layer_of(n) < K)}
+    on_branch = {n for n in lora if n.startswith("speech_branch.")}
     trained = {n for n, p in named.items() if p.requires_grad}
-    check(bool(bottom) and trained == lora - bottom, f"1. trained = LoRA minus the bottom {K} layers' "
-          f"({len(trained)} trained, {len(bottom)} bottom LoRA params, {len(lora)} LoRA)")  # fmt: skip
+    check(bool(bottom) and bool(on_branch) == bool(branch) and trained == lora - bottom,
+          f"1. trained = LoRA minus the bottom {K} layers' ({len(trained)} trained, {len(bottom)} bottom LoRA params, "
+          f"{len(on_branch)} branch LoRA params, {len(lora)} LoRA)")  # fmt: skip
     init = {n: p.detach().clone() for n, p in named.items() if n in lora}
     with torch.no_grad():
         before = model.forward_train(CODES).text_logits.float()
@@ -109,8 +130,6 @@ def main() -> int:
             again = fresh.forward_train(CODES).text_logits.float()
     diff = (torch.nan_to_num(after) - torch.nan_to_num(again)).abs().max().item()
     check(diff < 1e-5, f"3. the saved adapter reproduces the outputs (max diff {diff:.1e})")
-    print("ALL PASS" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}")
-    return 1 if FAILS else 0
 
 
 if __name__ == "__main__":

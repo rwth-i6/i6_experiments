@@ -23,14 +23,23 @@ GRPO / KL log-probs), the SFT anchor's ``_ForwardTrain`` (audio CE) and ``rl.v2.
      no-KL arm's perf) the streaming step compiles (inductor) with the stacked adapter and its logits stay the eager
      ones (10% of the RL adapters' effect). Found by the RL smoke (2026-12-16): inductor could not lower the fused
      LoRA ``addmm`` on the stacked base (``NotImplementedError: View``); not reproducible on CPU.
+  5. MERGED-LORA DECODE (``FastTrainPerf.decode_merged_lora``, on from ``rl2-2026-12-16``, through ``load_policy``):
+     a branch layer and its trunk twin share one frozen weight, so an in-place merge into it added both adapters, for
+     both (logits 0.03 off on the tiny model; found by the RL V2 feature-pair list, rl_v2.md). Now the sharing layers
+     get a GPU buffer and every other layer stays in place; in place, as the buffer and in place under
+     ``batch_invariant`` the no-grad forwards inside ``decode_merged`` (and the learner's ``train_merged_bi_lora``
+     grad forwards) are the unmerged ones (1% of the RL adapters' effect; bf16 10%), the weights are back after each
+     scope, and with ``--real`` + BI the decode-merged text logits == the train-merged ones and pi_old (no-grad merged
+     ``teacher_forced_logprobs``) == pi_theta (unmerged and premerged) bit for bit (KL 0).
 
 Modes: default = a tiny random PersonaPlex ``LMModel`` (real class, 4 layers, k 2) with the real Mimi, CPU, ~1 min;
 ``--real`` = the released 7B on one GPU (k 8, LoRA r128, bf16), ~3 min. ``--mutant M`` breaks one thing and must FAIL
 (exit != 0): ``merge`` (the SFT adapter folded into the shared frozen weights), ``no_branch`` (the policy ignores the
 overlay's branch), ``branch_frozen`` (branch LoRA left out of the optimizer), ``trunk_hidden`` (the depformer reads the
 trunk), ``save_drops_branch`` (the checkpoint loses the branch keys), ``context_trunk_only`` (``set_lm_context``, the
-rollouts' KV context change, misses the branch); ``--real`` only: ``compile_fused`` (the fused ``addmm`` also under
-compile), ``stale_b1`` (``load_policy`` keeps the B=1 CUDA graphs captured before the stack).
+rollouts' KV context change, misses the branch), ``double_add`` (shared frozen weights merged in place, as before
+the fix: [5]); ``--real`` only: ``compile_fused`` (the fused ``addmm`` also under compile), ``stale_b1``
+(``load_policy`` keeps the B=1 CUDA graphs captured before the stack).
 
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && python \
         recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_speech_branch_rl.py \
@@ -38,6 +47,8 @@ compile), ``stale_b1`` (``load_policy`` keeps the B=1 CUDA graphs captured befor
 """
 
 import argparse
+import gc
+from collections import Counter
 import json
 import os
 import sys
@@ -51,7 +62,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) 
 import torch
 
 from moshi_family.build import LoraConfig
-from moshi_family.modules.lora import LoRALinear
+from moshi_family.modules import lora as lora_mod
+from moshi_family.modules.lora import LoRALinear, adapters_disabled, decode_merged
 from moshi_family.modules.transformer import StreamingMultiheadAttention
 from moshi_family.modules import speech_branch as sb
 from moshi_family.personaplex import engine, finetune_launcher
@@ -67,12 +79,12 @@ from moshi_family.rl.v2 import launcher_v2
 from moshi_family.rl.v2.model import load_policy
 from moshi_family.training.train_loop import is_lora_param, save_trained_params
 from moshi_family.training.train_perf import apply_train_perf
-from rl_spec.components import HistoricTrainPerf, PersonaPlexModel, T1Sampler
+from rl_spec.components import FastTrainPerf, HistoricTrainPerf, PersonaPlexModel, T1Sampler
 
 from _tiny_ppx import install_tiny_loaders  # noqa: E402
 
 MUTANTS = ["merge", "no_branch", "branch_frozen", "trunk_hidden", "save_drops_branch", "context_trunk_only",
-           "compile_fused", "stale_b1"]  # fmt: skip
+           "compile_fused", "stale_b1", "double_add"]  # fmt: skip
 LATE = ("no_branch", "stale_b1")  # installed after the reference engine is built
 ap = argparse.ArgumentParser()
 ap.add_argument("--real", action="store_true")
@@ -238,6 +250,8 @@ def apply_mutant() -> None:
         LoRALinear._forward = fused_always
     elif args.mutant == "stale_b1":  # load_policy without the re-open after the stack (its warm-up replays the graphs)
         engine._reopen_streaming = lambda model, B: None
+    elif args.mutant == "double_add":  # enable_decode_merge before the fix: shared frozen weights merged in place
+        lora_mod._shares_frozen = lambda layers: [False] * len(layers)
 
 
 def main() -> None:
@@ -245,11 +259,15 @@ def main() -> None:
         apply_mutant()
     # removed on any exit: a --mutant run is expected to fail mid-way
     with tempfile.TemporaryDirectory(prefix="check_speech_branch_rl_") as d:
-        run(Path(d))
+        overlay = run(Path(d))
+        gc.collect()  # [1]-[3]'s models gone before [5] loads three more (--real: one 80 GB card)
+        if args.real:
+            torch.cuda.empty_cache()
+        merged_decode(overlay)
     print("OK")
 
 
-def run(tmp: Path) -> None:
+def run(tmp: Path) -> Path:
     overlay = sft_overlay(tmp)
     if args.real:
         torch.cuda.empty_cache()
@@ -347,6 +365,85 @@ def run(tmp: Path) -> None:
     assert worst * (10 if args.real else 100) < eff, f"[3] round trip ({eff=:.3g}): {diff(again, trained)}"
     print(f"[3] round trip: {ckpt.name} (rank {2 * RANK}) re-attaches k={K}; max diff {worst:.2g} vs RL's effect "
           f"{eff:.2g}")  # fmt: skip
+    return overlay
+
+
+def train_logits(lm: ppx_lm.LMModel) -> dict[str, torch.Tensor]:
+    o = lm.forward_train(CODES)
+    return {"text": torch.nan_to_num(o.text_logits.float()), "audio": torch.nan_to_num(o.logits.float())}
+
+
+def merged_decode(overlay: Path) -> None:
+    """[5] ``decode_merged_lora`` (``load_policy``'s ``_fast_train_perf``) on the branch policy: in place, as the GPU
+    buffer, and in place under ``batch_invariant``. The layers sharing a frozen weight (branch + trunk twin) get a GPU
+    buffer, the others stay in place; the no-grad forwards inside ``decode_merged`` and the grad forwards inside
+    ``train_merged_bi_lora`` are the unmerged ones (``--real`` + BI: decode == trainer bit for bit, the KL-0 property),
+    and the weights are back after each scope."""
+    for inplace, bi in ((True, False), (False, False), (True, True)):
+        perf = FastTrainPerf(contiguous_step_inputs=False, fused_causal_attention=bi, fused_lora_add=False,
+                             depformer_skip_masked=False, decode_attention=bi, decode_merged_lora=True,
+                             decode_merged_lora_inplace=inplace, batch_invariant=bi)  # fmt: skip
+        spec = PersonaPlexModel(hf_repo=HF_REPO, sampler=T1Sampler(), perf=perf, lora_rank=RANK, init_lora=str(overlay),
+                                context_frames=3000 if args.real else 64, stable_softmax=True, stack_init_lora=True)
+        how = ("in place" if inplace else "GPU buffer") + (", batch_invariant" if bi else "")
+        torch.manual_seed(0)
+        policy = load_policy(spec, SimpleNamespace(device=DEV, log=print))
+        engine._leave_streaming(policy.model.mimi, policy.model.other_mimi, policy.model.lm_gen)
+        lm = policy.lm
+        with torch.no_grad():
+            for i, p in enumerate(policy.lora_params):
+                if "lora_B" in policy.lora_names[i]:
+                    p.normal_(0, 0.02, generator=torch.Generator(p.device).manual_seed(i))
+            plain = train_logits(lm)
+            with adapters_disabled(lm):
+                eff = max((train_logits(lm)[k] - plain[k]).abs().max().item() for k in plain)
+            with decode_merged(lm, batch=B, kind="knowledge"):
+                merged = train_logits(lm)
+            after = train_logits(lm)
+        worst = max((merged[k] - plain[k]).abs().max().item() for k in plain)
+        assert worst * (10 if args.real else 100) < eff, f"[5] merged ({how}) != unmerged: {worst:.3g}, {eff=:.3g}"
+        assert all(torch.equal(after[k], plain[k]) for k in plain), f"[5] weights not restored after the scope ({how})"
+        line = f"[5] merged decode ({how}): max diff {worst:.2g} vs RL's effect {eff:.2g}; restored"
+        if bi:  # the learner's merge (fwd_theta), with gradients
+            with lora_mod.train_merged_bi_lora(lm):
+                trained = {k: v.detach() for k, v in train_logits(lm).items()}
+            with torch.no_grad():
+                again = train_logits(lm)
+            tw = max((trained[k] - plain[k]).abs().max().item() for k in plain)
+            dt = (trained["text"] - merged["text"]).abs().max().item()  # the text head (the depformer is not BI)
+            assert tw * (10 if args.real else 100) < eff, f"[5] train merge ({how}) != unmerged: {tw:.3g}, {eff=:.3g}"
+            assert all(torch.equal(again[k], plain[k]) for k in plain), "[5] weights not restored after train merge"
+            if args.real:
+                assert dt == 0.0, f"[5] {how}: rollout (decode merge) != learner (train merge) text logits: {dt:.3g}"
+            line += f"; train merge max diff {tw:.2g}, decode vs train text logits {dt:.2g}"
+            # pi_old (the rollout core's no-grad merged teacher-forced pass) vs pi_theta (the learner's, premerged)
+            codes = torch.cat([CODES, TARGET], dim=1)
+            with torch.no_grad(), decode_merged(lm):
+                lp_old, mask = teacher_forced_logprobs(lm, codes)
+            lp_tr = teacher_forced_logprobs(lm, codes)[0].detach()
+            with lora_mod.train_merged_bi_lora(lm):
+                lp_pm = teacher_forced_logprobs(lm, codes)[0].detach()
+            d = (lp_pm - lp_old)[mask].float()
+            kl = float((d.exp() - d - 1.0).mean())  # k3 estimate of KL(pi_old || pi_theta)
+            dlp = max(float(d.abs().max()), float((lp_tr - lp_old)[mask].abs().max()))
+            if args.real:
+                assert dlp == 0.0, f"[5] {how}: pi_old != pi_theta: max |dlogp| {dlp:.3g}, KL {kl:.3g}"
+            line += f"; pi_old vs pi_theta max |dlogp| {dlp:.2g}, KL {kl:.2g} (n={int(mask.sum())} tokens)"
+        # the layers sharing a frozen weight, counted here (not by the code under test): exactly those on the buffer
+        layers = [m for m in lm.modules() if isinstance(m, LoRALinear)]
+        users = Counter(m.frozen_W.weight.untyped_storage().data_ptr() for m in layers)
+        shared = [m for m in layers if users[m.frozen_W.weight.untyped_storage().data_ptr()] > 1]
+        if inplace:
+            own = sum(m._decode_base_cpu is not None for m in layers)
+            assert shared and lora_mod.decode_merge_buffered(lm) == len(shared) and own == len(layers) - len(shared), (
+                f"[5] {how}: {lora_mod.decode_merge_buffered(lm)} buffered, {own} in place, {len(shared)} shared"
+            )
+        gb = sum(m.decode_weight.numel() * m.decode_weight.element_size() for m in shared) / 2**30
+        print(f"{line}; {len(shared)} shared layers on a GPU buffer ({gb:.2f} GiB)")
+        del policy, lm, layers, shared
+        gc.collect()
+        if args.real:
+            torch.cuda.empty_cache()
 
 
 main()  # a --mutant run must fail (run_guards --mutants)
