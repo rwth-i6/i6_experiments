@@ -1047,7 +1047,8 @@
         "no_overlay_attach",
         "shared_layers",
         "tap_shift",
-        "trunk_hidden"
+        "trunk_hidden",
+        "nan_stream"
       ]
     },
     {

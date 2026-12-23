@@ -17,7 +17,8 @@ launcher's save predicate and the engine's ``apply_finetune`` (overlay).
 Modes: default = a tiny random PersonaPlex ``LMModel`` (real class, 4 layers, k 2), CPU, ~1 min; ``--real`` = the
 released 7B on one GPU (k 8, LoRA r128, bf16, CUDA graphs), ~1 min. ``--mutant M`` breaks one thing and must FAIL
 (exit != 0): ``trunk_hidden`` (the depformer reads the trunk), ``shared_layers`` (the branch = the trunk's own layer
-modules), ``tap_shift`` (the branch taps one layer too high), ``no_overlay_attach`` (inference does not re-attach).
+modules), ``tap_shift`` (the branch taps one layer too high), ``no_overlay_attach`` (inference does not re-attach),
+``nan_stream`` (a NaN in the re-attached model's streaming logits).
 
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && python \
         recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_speech_branch.py \
@@ -50,7 +51,7 @@ from _tiny_ppx import install_tiny_loaders, tiny_lm  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--real", action="store_true")
-ap.add_argument("--mutant", choices=["trunk_hidden", "shared_layers", "tap_shift", "no_overlay_attach"])
+ap.add_argument("--mutant", choices=["trunk_hidden", "shared_layers", "tap_shift", "no_overlay_attach", "nan_stream"])
 args = ap.parse_args()
 
 DEV = "cuda" if args.real else "cpu"
@@ -181,15 +182,19 @@ def main() -> None:
     del lm
     fresh = engine.apply_finetune(base_lm(), lora=LoraConfig(rank=RANK, scaling=2.0),
                                   overlay=str(tmp / "lora.safetensors"), device=DEV)  # fmt: skip
-    # the launcher's grad flags: the engine leaves every weight requiring grad, and that alone picks another matmul
-    # path in forward_train (bf16 7B at k 0, no adapter: 0.31 off; equal flags: 0; fp32: 9e-5)
+    # the launcher's grad flags, set here on purpose: the engine leaves every weight requiring grad, and that alone
+    # picks another matmul path in forward_train (bf16 7B at k 0, no adapter: 0.31 off; equal flags: 0; fp32: 9e-5).
+    # Whether apply_finetune itself should freeze them is open (it would change eval / RL forward_train numerics).
     for n, p in fresh.named_parameters():
         p.requires_grad_(is_lora_param(n))
     again = outputs(fresh)
-    # 0 with equal flags (CPU and H100, 2026-12-23); the margin is for kernels that differ on other hardware
+    if args.mutant == "nan_stream":  # one NaN in the engine's streaming logits: a max over diffs would skip it
+        again["stream_audio"].view(-1)[0] = float("nan")
+    # exact: same model, same flags, same kernels (0 on CPU and on the H100 --real, 2026-12-23); torch.equal, so a NaN
+    # fails too
     worst = max((again[k] - trained[k]).abs().max().item() for k in trained)
     eff = max((ref[k] - trained[k]).abs().max().item() for k in trained)
-    assert worst * 100 < eff and (args.real or worst < 1e-5), f"[3] round trip ({eff=:.3g}): {diff(again, trained)}"
+    assert eff > 0 and same(again, trained, ""), f"[3] round trip ({eff=:.3g}): {diff(again, trained)}"
     print(f"[3] round trip: {len(saved)} adapter tensors through apply_finetune re-attach k={K}; max diff {worst:.2g} "
           f"vs the adapters' effect {eff:.2g}")  # fmt: skip
     for f in tmp.iterdir():
