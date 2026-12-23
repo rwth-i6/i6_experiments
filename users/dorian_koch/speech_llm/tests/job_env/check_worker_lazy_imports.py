@@ -154,10 +154,14 @@ def main():
     """Check every Job module (or those matching the CLI filters), then the jobs.* import probe."""
     tops = recipe_tops()
     todo = []
+    matched = 0
     for p, mod in modules(sys.argv[1:]):
+        matched += 1
         lazy = lazy_imports(p, mod, tops)
         if lazy:
             todo.append((mod, lazy))
+    if sys.argv[1:] and not matched:  # a typo'd filter must not pass having checked nothing
+        raise SystemExit(f"check_worker_lazy_imports: FAIL no Job module matches {sys.argv[1:]}")
     if sys.argv[1:] and not todo:
         print(f"check_worker_lazy_imports: OK (no worker-side first-party imports in modules matching {sys.argv[1:]})")
         return

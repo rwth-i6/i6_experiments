@@ -170,7 +170,9 @@
       "shared_cards",
       "allow_dup_manifest",
       "signal_as_caught",
-      "allow_undersized_pool"
+      "allow_undersized_pool",
+      "strict_ignored",
+      "testnode_drops_strict"
     ]
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_channel_collisions.py": {
@@ -1718,7 +1720,9 @@
       "no_mtime",
       "no_finish_mtime",
       "no_work_check",
-      "no_catch"
+      "no_catch",
+      "second_key",
+      "cleanup_refires"
     ]
   },
   "recipe/speech_llm/full_duplex/humdial/tests/test_humdial.py": {

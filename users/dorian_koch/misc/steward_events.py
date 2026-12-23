@@ -20,6 +20,7 @@ import fcntl
 import glob
 import json
 import os
+import re
 import socket
 import time
 from typing import TypedDict
@@ -50,8 +51,10 @@ def _key(job_dir: str, state: str) -> str:
     again is a new event; a later cleanup to finished.tar.gz is not)."""
     if state == "error":
         errs = glob.glob(os.path.join(job_dir, "error.*"))
-        mt = max((os.path.getmtime(e) for e in errs), default=0.0)
-        return f"error@{mt:.0f}"
+        mt_ns = max(
+            (os.stat(e).st_mtime_ns for e in errs), default=0
+        )  # full precision: two failures in one second differ
+        return f"error@{mt_ns}"
     if state == "finished":
         try:
             mt = os.path.getmtime(os.path.join(job_dir, "finished"))
@@ -90,10 +93,23 @@ def _log_of(job_dir: str, state: str, log_task: str) -> str | None:
     return logs[max(logs)] if logs else None
 
 
+def _cleaned(key: str) -> bool:
+    """A finish key without a marker mtime: the dir was cleaned up (``finished`` gone, ``finished.tar.gz`` there). Its
+    finish was announced while the marker existed; another event's :func:`_prune` may have dropped the stored key since,
+    so it is never recorded again (a restart would re-fire it)."""
+    return key == "finished@0"
+
+
 def _same(old: str | None, key: str) -> bool:
     """``old`` (the stored key) already covers ``key``. A bare "finished" is a key from before finish keys carried
     the marker's mtime: the same finish, not a new one (else every finished job would be announced once again)."""
-    return old == key or (old == "finished" and key.startswith("finished@"))
+    if old == key or (old == "finished" and key.startswith("finished@")):
+        return True
+    # an error key stored before the mtime was kept in nanoseconds (``error@<whole seconds>``): the same failure if it
+    # rounds to those seconds (else every stored error would be announced once again)
+    if old and key.startswith("error@") and re.fullmatch(r"error@\d{1,12}", old):
+        return abs(int(old[6:]) * 10**9 - int(key[6:])) <= 5 * 10**8
+    return False
 
 
 def _prune(state: dict, work_dir: str, now: float) -> dict:
@@ -125,7 +141,7 @@ def _record(job, state: str, *, root: str, log_task: str) -> bool:
     jid = job._sis_id()
     job_dir = job._sis_path()
     key = _key(job_dir, state)
-    if _seen.get(jid) == key:
+    if _seen.get(jid) == key or _cleaned(key):
         return False
     if not _in_work(job_dir, root):
         return False

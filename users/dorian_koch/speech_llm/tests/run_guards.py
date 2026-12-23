@@ -394,7 +394,15 @@ def run(root: str, args) -> int:
     with open(path, "w") as f:
         json.dump(report, f, indent=1)
     print_report(report, path)
-    return 0 if all(r["status"] in ("pass", "caught", "skip") for r in results) and not unlisted and not missing else 1
+    return exit_code(results, unlisted, missing, args.strict)
+
+
+def exit_code(results: list, unlisted: list, missing: list, strict: bool = False) -> int:
+    """0 when every guard passed (or was caught). A ``skip`` (venv not built here: normal on JSC, which builds fewer
+    venvs) passes unless ``strict``; then it fails, so a cluster that must have every venv (RZ) cannot go green with
+    unchecked guards: ``--strict``. The report always counts the skips."""
+    ok = ("pass", "caught") if strict else ("pass", "caught", "skip")
+    return 0 if all(r["status"] in ok for r in results) and not unlisted and not missing else 1
 
 
 def print_report(report: dict, path: str = "") -> None:
@@ -407,6 +415,8 @@ def print_report(report: dict, path: str = "") -> None:
     print("  " + ", ".join(f"{k} {len(v)}" for k, v in sorted(by.items())) +
           f", GPU skipped {len(report['skipped_gpu'])}, unlisted {len(report['unlisted'])}, missing "
           f"{len(report['missing'])}")  # fmt: skip
+    if by.get("skip"):
+        print(f"  NOT CHECKED: {len(by['skip'])} guard(s) skipped, venv not built here (--strict makes this a failure)")
     for k in ("fail", "survived", "crashed", "timeout", "error", "skip"):
         for r in by.get(k, []):
             last = [ln for ln in r["tail"].strip().splitlines() if ln.strip()][-1:] or [""]
@@ -436,7 +446,7 @@ def sbatch(root: str, args) -> int:
 #SBATCH --output={d}/guards_{stamp}.log
 set -u
 cd {root}
-python3 {me} --jobs {args.jobs or 16} --out {args.out}{only}
+python3 {me} --jobs {args.jobs or 16} --out {args.out}{only}{" --strict" if args.strict else ""}
 """)
     out = subprocess.run(["sbatch", script], capture_output=True, text=True, check=False)
     print(out.stdout.strip() or out.stderr.strip())
@@ -461,6 +471,7 @@ def testnode(root: str, args) -> int:
     argv += ["--jobs", str(args.jobs)] if args.jobs else []
     argv += ["--only", *args.only] if args.only else []
     argv += ["--mutants"] if args.mutants else []
+    argv += ["--strict"] if args.strict else []
     me = os.path.relpath(os.path.abspath(__file__), root)
     cmd = f"cd {shlex.quote(root)} && nohup python3 {me} {shlex.join(argv)} > {log} 2>&1 < /dev/null &"
     res = subprocess.run(["ssh", node, cmd], check=False)
@@ -473,6 +484,8 @@ def main(argv=None) -> int:
     ap.add_argument("--list", action="store_true", help="the guards and how each runs")
     ap.add_argument("--report", action="store_true", help="print the newest report")
     ap.add_argument("--sbatch", action="store_true", help="submit the run as a CPU SLURM job")
+    ap.add_argument("--strict", action="store_true",
+                    help="a guard skipped for an unbuilt venv fails the run (default: reported, exit 0)")  # fmt: skip
     ap.add_argument("--mutants", action="store_true", help="run only the declared mutants (each must fail)")
     ap.add_argument("--only", nargs="+", help="guards whose path contains any of these")
     ap.add_argument("--gpu", nargs="?", type=int, const=1, default=0, metavar="N",

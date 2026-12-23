@@ -32,6 +32,7 @@ Run from the setup root:
 """
 
 import argparse
+import glob
 import json
 import os
 import sys
@@ -94,7 +95,18 @@ def call(fn, job):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mutant", choices=["no_dedupe", "no_mtime", "no_finish_mtime", "no_work_check", "no_catch"])
+    ap.add_argument(
+        "--mutant",
+        choices=[
+            "no_dedupe",
+            "no_mtime",
+            "no_finish_mtime",
+            "no_work_check",
+            "no_catch",
+            "second_key",
+            "cleanup_refires",
+        ],
+    )
     a = ap.parse_args()
     from sisyphus import global_settings as gs
     from i6_experiments.users.dorian_koch.misc import steward_events as se
@@ -109,6 +121,15 @@ def main():
     elif a.mutant == "no_finish_mtime":
         real_key = se._key
         se._key = lambda job_dir, state: state if state == "finished" else real_key(job_dir, state)
+    elif a.mutant == "second_key":  # the old whole-second error key
+        real_key = se._key
+        se._key = lambda job_dir, state: (
+            f"error@{max(os.path.getmtime(e) for e in glob.glob(os.path.join(job_dir, 'error.*'))):.0f}"
+            if state == "error"
+            else real_key(job_dir, state)
+        )
+    elif a.mutant == "cleanup_refires":  # a missing ``finished`` marker (key finished@0) counts as a new finish
+        se._cleaned = lambda key: False
     elif a.mutant == "no_work_check":
         se._in_work = lambda job_dir, root: True
     elif a.mutant == "no_catch":
@@ -141,6 +162,23 @@ def main():
     os.utime(Path(job._dir, "error.run.1"), (time.time() + 5, time.time() + 5))
     call(gs.on_job_failure, job)
     check("the rerun failing again is a new event", len(lines()) == 2, len(lines()))
+    # two failures within one second (different sub-second mtimes) are two events
+    base = int(time.time()) + 100
+    os.utime(Path(job._dir, "error.run.1"), ns=(base * 10**9 + 200_000_000, base * 10**9 + 200_000_000))
+    call(gs.on_job_failure, job)
+    n1 = len(lines())
+    os.utime(Path(job._dir, "error.run.1"), ns=(base * 10**9 + 400_000_000, base * 10**9 + 400_000_000))
+    call(gs.on_job_failure, job)
+    check("a second failure within the same second is its own event", len(lines()) == n1 + 1, (n1, len(lines())))
+    # a key stored by the old whole-second format does not re-fire for the same failure
+    old_mt = Path(job._dir, "error.run.1").stat().st_mtime
+    sp = Path(ROOT, "steward_events", "state.json")
+    stj = json.loads(sp.read_text())
+    stj[job._id] = {"key": f"error@{old_mt:.0f}", "t": time.time()}
+    sp.write_text(json.dumps(stj))
+    se._seen.clear()
+    call(gs.on_job_failure, job)
+    check("an old whole-second error key is not announced again", len(lines()) == n1 + 1, (n1, len(lines())))
     os.makedirs(os.path.join(job._dir, "output"), exist_ok=True)
     Path(job._dir, "finished").write_text("")
     call(gs.on_job_finished, job)
@@ -155,8 +193,30 @@ def main():
     check("the cleanup to finished.tar.gz is not a new finish", st.count("finished") == 1, st)
     os.utime(Path(job._dir, "finished"), (time.time() + 10, time.time() + 10))  # rerun --finished, finished again
     call(gs.on_job_finished, job)
-    st = [e["state"] for e in lines()]
+    st = [e["state"] for e in lines() if e["job"] == job._id]
     check("a job rerun with --finished that finishes again -> a second finished event", st.count("finished") == 2, st)
+    cl = FakeJob("i6_experiments/users/x/Cleaned.abcdefABCDEF", work)
+    Path(cl._dir, "finished").write_text("")
+    call(gs.on_job_finished, cl)
+    os.unlink(Path(cl._dir, "finished"))  # the cleanup packs the dir: finished.tar.gz instead of finished
+    Path(cl._dir, "finished.tar.gz").write_text("")
+    se._seen.clear()
+    call(gs.on_job_finished, cl)
+    st = [e["job"] for e in lines() if e["state"] == "finished"]
+    check("a cleanup that removes the finished marker is not a second finish", st.count(cl._id) == 1, st)
+    # another job's event prunes the cleaned job's saved key (finished.tar.gz); a restart must not re-fire it
+    other = FakeJob("i6_experiments/users/x/Other.abcdefABCDEF", work)
+    Path(other._dir, "finished").write_text("")
+    call(gs.on_job_finished, other)
+    pruned = cl._id not in json.loads(Path(ROOT, "steward_events", "state.json").read_text())
+    se._seen.clear()
+    call(gs.on_job_finished, cl)
+    st = [e["job"] for e in lines() if e["state"] == "finished"]
+    check(
+        "a pruned key of a cleaned job: a restart does not re-announce it",
+        pruned and st.count(cl._id) == 1,
+        (pruned, st),
+    )
     legacy = FakeJob("i6_experiments/users/x/Legacy.abcdefABCDEF", work)
     Path(legacy._dir, "finished").write_text("")
     sp = Path(ROOT, "steward_events", "state.json")
@@ -230,7 +290,7 @@ def main():
     check(
         "dedupe state holds one entry per job",
         # the probe job is cleaned up (finished.tar.gz), so the array jobs' writes pruned it
-        sorted(state) == sorted([legacy._id, arr._id, arr2._id, arr3._id, arr4._id]),
+        sorted(state) == sorted([legacy._id, other._id, arr._id, arr2._id, arr3._id, arr4._id]),
         list(state),
     )
     # the kernel may write less than asked (a full disk, a signal): the writer must finish the line, not save the

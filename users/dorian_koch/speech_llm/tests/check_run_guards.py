@@ -27,6 +27,8 @@ ap.add_argument(
     "--mutant",
     choices=[
         "old_rule", "no_hf_home", "shared_cards", "allow_dup_manifest", "signal_as_caught", "allow_undersized_pool",
+        "strict_ignored",
+        "testnode_drops_strict",
     ],
 )
 MUTANT = ap.parse_args().mutant
@@ -197,6 +199,34 @@ with tempfile.TemporaryDirectory() as tmp:
 sig_v = run_guards.mutant_verdict(-9, "")
 check(sig_v == "crashed", f"signal-killed mutant (-9): verdict {sig_v!r}, want 'crashed'")
 
+# an unbuilt job venv is a counted skip (exit 0) and fails under --strict: a green run cannot hide unchecked guards
+if MUTANT == "strict_ignored":
+    run_guards.exit_code = lambda results, unlisted, missing, strict=False: 0
+skipped = run_guards.run_one("fake.py", {"env": "venv:__no_such_venv__"}, root)
+check(skipped["status"] == "skip", f"a guard of an unbuilt venv is 'skip' ({skipped['status']!r})")
+check(run_guards.exit_code([skipped], [], []) == 0, "a skip alone: exit 0 by default")
+check(run_guards.exit_code([skipped], [], [], strict=True) == 1, "a skip under --strict: exit 1")
+
+# --testnode forwards --strict to the run it starts on the node
+sent = []
+real_sub_run = run_guards.subprocess.run
+real_makedirs = run_guards.os.makedirs
+run_guards.os.makedirs = lambda *a, **k: None  # testnode makes the log dir under /hpcwork: absent on other hosts
+run_guards.subprocess.run = lambda cmd, *a, **k: (
+    sent.append(cmd[-1] if cmd[0] == "ssh" else ""),
+    run_guards.subprocess.CompletedProcess(cmd, 0),
+)[1]
+try:
+    from types import SimpleNamespace as NS
+
+    strict = MUTANT != "testnode_drops_strict"
+    run_guards.testnode(root, NS(testnode="n1", gpu=1, out="/x", jobs=None, only=None, mutants=False, strict=strict))
+finally:
+    run_guards.subprocess.run = real_sub_run
+    run_guards.os.makedirs = real_makedirs
+launch = [c for c in sent if "run_guards.py" in c]
+check(bool(launch) and "--strict" in launch[0], f"testnode forwards --strict ({launch})")
+
 # --gpu N exceeding CUDA_VISIBLE_DEVICES must fail fast instead of deadlocking CardPool.take
 saved_cvd = os.environ.get("CUDA_VISIBLE_DEVICES")
 os.environ["CUDA_VISIBLE_DEVICES"] = "0"
@@ -206,7 +236,8 @@ with tempfile.TemporaryDirectory() as tmp_out:
         from types import SimpleNamespace
 
         run_guards.run(
-            root, SimpleNamespace(jobs=1, gpu=2, only=["__nonexistent_guard__"], mutants=False, out=tmp_out)
+            root,
+            SimpleNamespace(jobs=1, gpu=2, only=["__nonexistent_guard__"], mutants=False, strict=False, out=tmp_out),
         )
     except SystemExit as e:
         refused_pool = "CUDA_VISIBLE_DEVICES" in str(e)
