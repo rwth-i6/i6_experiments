@@ -137,7 +137,8 @@
       "rule_hash_judged",
       "packed_rule_root",
       "judge_root_collision",
-      "upstream_env_leak"
+      "upstream_env_leak",
+      "qa_metrics_in_place"
     ]
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_dir_size.py": {

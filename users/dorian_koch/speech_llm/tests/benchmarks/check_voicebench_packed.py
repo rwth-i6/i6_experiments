@@ -18,7 +18,9 @@ Proves:
 5. Source mutants (``--mutant``): ``boot_per_subset``, ``gpu_on_rule_only``, ``wrong_slice_offset``,
    ``drop_packed_flag``, ``packed_default_true``, ``judge_root_dropped``, ``summary_no_judge``,
    ``packed_shared_names``, ``endpoint_as_upstream``, ``rule_hash_judged``, ``packed_rule_root``,
-   ``judge_root_collision``, ``upstream_env_leak`` all fail.
+   ``judge_root_collision``, ``upstream_env_leak``, ``qa_metrics_in_place`` all fail.
+6. The qa evaluator runs from a read-only venv: qa_metrics' ``PEDANT()`` writes its classifier into its own package
+   directory, so the runner imports qa_metrics from a writable copy (the read-only install is never written).
 
 Run from the setup root (or worktree view), setup venv, CPU-only (~2 s):
     CUDA_HOME=/usr .venv/bin/python \\
@@ -63,6 +65,7 @@ MUTANTS = (
     "packed_rule_root",
     "judge_root_collision",
     "upstream_env_leak",
+    "qa_metrics_in_place",
 )
 #: An external OpenAI-compatible judge endpoint and the model it serves.
 EXT_URL, EXT_MODEL = "http://judge.example:8000/v1", "Qwen/Qwen3-32B"
@@ -482,18 +485,45 @@ _FAKE_EVALUATOR = """class _Ev:
         return {"rows": len(data)}
 evaluator_mapping = {"open": _Ev, "mcq": _Ev}
 """
+#: Fake qa_metrics: like upstream, ``PEDANT()`` creates ``classifier/`` inside its own package directory.
+_FAKE_PEDANT = """import os
+class PEDANT:
+    def __init__(self):
+        d = os.path.join(os.path.dirname(__file__), "classifier")
+        os.makedirs(d, exist_ok=True)
+        open(os.path.join(d, "lr_classifier.pkl"), "w").write("x")
+        self.where = d
+"""
+#: Like upstream's evaluator package: qa.py imports PEDANT at module import, the evaluator builds it.
+_FAKE_QA_EVALUATOR = """from qa_metrics.pedant import PEDANT
+class _Qa:
+    def __init__(self):
+        self.pedant = PEDANT()
+    def evaluate(self, data):
+        return {"rows": len(data), "classifier": self.pedant.where}
+evaluator_mapping = {"qa": _Qa}
+"""
 
 
 def _run_real_runner(
-    root: Path, mutant: str | None, *, evaluator: str, judge: str | None, upstream: bool = False
+    root: Path,
+    mutant: str | None,
+    *,
+    evaluator: str,
+    judge: str | None,
+    upstream: bool = False,
+    evaluators: str = _FAKE_EVALUATOR,
+    site: Path | None = None,
 ) -> dict:
-    """``voicebench_score_runner.main()`` in-process on a fake upstream repo -> the summary it wrote."""
+    """``voicebench_score_runner.main()`` in-process on a fake upstream repo -> the summary it wrote.
+
+    ``site``: a directory put on ``sys.path`` first (the venv's site-packages)."""
     from i6_experiments.users.dorian_koch.speech_llm.workers.eval import voicebench_score_runner as runner
 
-    repo = root / "fake_vb_repo"
+    repo = root / f"fake_vb_repo_{evaluator}"
     (repo / "src" / "evaluator").mkdir(parents=True, exist_ok=True)
     (repo / "src" / "__init__.py").write_text("")
-    (repo / "src" / "evaluator" / "__init__.py").write_text(_FAKE_EVALUATOR)
+    (repo / "src" / "evaluator" / "__init__.py").write_text(evaluators)
     (repo / "api_judge.py").write_text(_FAKE_API_JUDGE)
     resp = root / f"runner_resp_{evaluator}.jsonl"
     resp.write_text(json.dumps({"prompt": "p", "response": "r"}) + "\n")
@@ -519,14 +549,18 @@ def _run_real_runner(
             st.enter_context(source_mutant(runner, "main", 'summary["judge_model"] = args.judge_model', "pass"))
         if mutant == "upstream_env_leak":
             st.enter_context(source_mutant(runner, "main", "env.pop(var, None)", "pass"))
+        if mutant == "qa_metrics_in_place":
+            st.enter_context(source_mutant(runner, "main", '_writable_copy("qa_metrics")', "pass"))
         try:
             sys.argv = argv
+            if site is not None:
+                sys.path.insert(0, str(site))
             os.chdir(root)
             runner.main()
         finally:
             sys.argv, sys.path[:] = saved_argv, saved_path
             os.chdir(saved_cwd)
-            for k in [k for k in sys.modules if k == "src" or k.startswith("src.")]:
+            for k in [k for k in sys.modules if k.split(".")[0] in ("src", "qa_metrics")]:
                 del sys.modules[k]
     return json.loads(out.read_text())
 
@@ -694,6 +728,33 @@ def check_judge_provenance(root: Path, mutant: str | None) -> None:
                 )
 
 
+def check_qa_readonly_venv(root: Path, mutant: str | None) -> None:
+    """[6] The qa evaluator scores from a read-only venv (squashfs): PEDANT writes into a copy of qa_metrics."""
+    site = root / "ro_site"
+    pkg = site / "qa_metrics"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    (pkg / "pedant.py").write_text(_FAKE_PEDANT)
+    for d in (pkg, site):
+        d.chmod(0o555)
+    try:
+        try:
+            summary = _run_real_runner(
+                root, mutant, evaluator="qa", judge=None, evaluators=_FAKE_QA_EVALUATOR, site=site
+            )
+        except OSError as e:
+            summary = {"error": repr(e)}
+        where = summary.get("result", {}).get("classifier", "")
+        check(
+            summary.get("n") == 1 and bool(where) and not where.startswith(str(site)),
+            f"[6] qa evaluator from a read-only venv scores, classifier written outside it: {summary}",
+        )
+        check(not (pkg / "classifier").exists(), "[6] the read-only qa_metrics install is not written")
+    finally:
+        for d in (site, pkg):
+            d.chmod(0o755)
+
+
 def run_selftest() -> int:
     """Verify the baseline passes and every mutant fails."""
     script = str(Path(__file__).resolve())
@@ -721,6 +782,7 @@ def main() -> int:
         check_packed_score(root, args.mutant)
         check_graph_wiring(args.mutant)
         check_judge_provenance(root, args.mutant)
+        check_qa_readonly_venv(root, args.mutant)
     if FAILS:
         print(f"\nFAILED ({len(FAILS)}): {FAILS}", flush=True)
         return 1
