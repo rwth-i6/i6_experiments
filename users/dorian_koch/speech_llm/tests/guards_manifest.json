@@ -2458,6 +2458,17 @@
     ],
     "timeout": 600
   },
+  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/test_async_demand.py": {
+    "env": "module",
+    "mutants": [
+      "no_lead",
+      "rows_early",
+      "screens_early",
+      "fifo_lanes",
+      "verdict_last"
+    ],
+    "timeout": 600
+  },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/test_async_never_idle.py": {
     "env": "module",
     "mutants": [
