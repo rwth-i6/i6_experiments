@@ -19,7 +19,8 @@ without the key predates it and was graded by OpenAI's gpt-4o-mini) and in the r
 output name are the same whichever judge the call names.
 
 Response columns: ``asr`` (ASR of the reply audio, faster-whisper; every backend) and, with ``monologue``,
-``text`` (the model's own text stream, the ``<i>.txt`` / monologue sidecar its driver writes). VoiceBench grades
+``text`` (the model's own text stream, the ``<i>.txt`` / monologue sidecar its driver writes; ``asr=False``: this
+column alone). VoiceBench grades
 text responses (its paper; src/models/moshi.py reads Moshi's inner monologue), so ``text`` is upstream's protocol
 and ``asr`` a documented deviation. ``openai_judge`` grades the judged subsets of every column by upstream's judge
 as well (:class:`VoiceBenchColumn`), from the same response files.
@@ -883,6 +884,7 @@ def voicebench_columns_py(
     code_version: int = 1,
     batch_size: int | None = None,
     monologue: bool = False,
+    asr: bool = True,
     openai_judge: bool = False,
     packed: bool = False,
     num_shards: int | None = None,
@@ -891,10 +893,13 @@ def voicebench_columns_py(
     (shared under `voicebench/data/<subset>`); model stages are namespaced by `tag` (names: ``output_name``).
 
     :param monologue: also grade the model's text stream (column ``text``, under ``<tag>_monologue``).
+    :param asr: False = no ``asr`` column (no ASR job): only the text stream is graded (needs ``monologue``).
     :param openai_judge: also grade every column's judged subsets by upstream's judge (OpenAI gpt-4o-mini, CPU;
         the job needs OPENAI_API_KEY): the same inference and response jobs, only score jobs are added.
-    :return: the columns, ASR under the call's judge first.
+    :return: the columns, ASR (if any) under the call's judge first.
     """
+    assert asr or monologue, f"{tag}: VoiceBench with neither the asr nor the text column"
+
     from speech_llm.full_duplex.sis_recipe.doriank.venvs import whisper_venv
 
     repo = VoiceBenchClone().out_repo
@@ -907,6 +912,7 @@ def voicebench_columns_py(
 
     if packed:
         assert not openai_judge, "packed VoiceBench grades with one judge"
+        assert asr, "packed VoiceBench always grades the ASR column"
         return _voicebench_packed_py(
             tag=tag,
             speech_backend=speech_backend,
@@ -950,8 +956,9 @@ def voicebench_columns_py(
         tk.register_output(f"voicebench/{tag}/{subset}/reply", reply_dir)
 
         # 3. The responses in their JSONL schema: ASR of the reply, and the model's text stream
-        responses = {
-            "asr": VoiceBenchResponses(
+        responses = {}
+        if asr:
+            responses["asr"] = VoiceBenchResponses(
                 venv_python_path=whisper_venv(),
                 in_dir=reply_dir,
                 ref_ds=data.out_ref,
@@ -959,8 +966,7 @@ def voicebench_columns_py(
                 subset=subset,
                 whisper_model=whisper_model,
             ).out_jsonl
-        }
-        tk.register_output(f"voicebench/{tag}/{subset}/responses", responses["asr"])
+            tk.register_output(f"voicebench/{tag}/{subset}/responses", responses["asr"])
         if monologue:
             responses["text"] = VoiceBenchMonologueResponses(
                 in_dir=reply_dir, ref_ds=data.out_ref, model_tag=tag, subset=subset
