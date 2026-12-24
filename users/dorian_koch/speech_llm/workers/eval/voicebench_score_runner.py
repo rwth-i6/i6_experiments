@@ -4,6 +4,8 @@ For open/qa subsets: run their `api_judge.py` (unmodified) as a subprocess with 
 pointed at the judge endpoint (a local judge is served under their hard-coded `gpt-4o-mini` alias), producing the
 `result-*.jsonl` with per-item judge `score`. Then instantiate their `evaluator_mapping[evaluator]` and call
 `.evaluate()`. Rule-based subsets skip the judge. The scoring logic is 100% theirs — we only import and invoke it.
+The judge runs under ``voicebench_judge_usage.py``, which records each call's tokens: ``judge_usage`` in the summary.
+A judged summary without ``judge_usage`` predates the counter (same grading; no reader keys on it).
 A judged summary records the model that really graded (``--judge_model``) as ``judge_model``; one written before
 that key existed was graded by OpenAI's gpt-4o-mini (no reader keys on it: ``ResultNotify`` copies the summary).
 """
@@ -51,8 +53,17 @@ def main():
         local = "vb_resp.jsonl"
         shutil.copy(args.responses, os.path.join(work, local))
         judge = os.path.join(args.repo, "api_judge.py")
-        subprocess.run([sys.executable, judge, "--src_file", local], cwd=work, env=env, check=True)
+        usage = os.path.join(work, "judge_usage.jsonl")
+        launcher = os.path.join(os.path.dirname(os.path.abspath(__file__)), "voicebench_judge_usage.py")
+        subprocess.run([sys.executable, launcher, usage, judge, "--src_file", local], cwd=work, env=env, check=True)
         data = _load(os.path.join(work, f"result-{local}"))
+        calls = _load(usage) if os.path.exists(usage) else []
+        judge_usage = {
+            "calls": len(calls),
+            "failed_calls": sum(not c["ok"] for c in calls),
+            "prompt_tokens": sum(c["prompt_tokens"] for c in calls),
+            "completion_tokens": sum(c["completion_tokens"] for c in calls),
+        }
     else:
         data = _load(args.responses)
 
@@ -65,6 +76,7 @@ def main():
     summary = {"evaluator": args.evaluator, "n": len(data), "result": result}
     if args.run_judge:
         summary["judge_model"] = args.judge_model
+        summary["judge_usage"] = judge_usage
     with open(args.out_summary, "w") as f:
         json.dump(summary, f, indent=2, default=str)
     print("VB_SCORE", json.dumps(summary, default=str), flush=True)

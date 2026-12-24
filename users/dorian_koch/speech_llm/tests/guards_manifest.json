@@ -143,6 +143,18 @@
       "qa_on_plain_venv"
     ]
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_voicebench_upstream.py": {
+    "env": "setup",
+    "mutants": [
+      "judge_uncounted",
+      "no_key_check",
+      "openai_on_rule",
+      "openai_drops_first",
+      "empty_text_ok",
+      "row_without_text",
+      "openai_not_passed"
+    ]
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_dir_size.py": {
     "env": "login"
   },

@@ -447,17 +447,17 @@ def check_graph_wiring(mutant: str | None) -> None:
         st.enter_context(patched(vb, "_inference_out_dir", _fake_inf))
         if mutant == "packed_default_true":
             st.enter_context(
-                source_mutant(vb, "voicebench_benchmark_py", "packed: bool = False,", "packed: bool = True,")
+                source_mutant(vb, "voicebench_columns_py", "packed: bool = False,", "packed: bool = True,")
             )
 
-        unpacked_out = vb.voicebench_benchmark_py(tag="m_unpacked", subsets=("openbookqa", "ifeval"))
+        unpacked_out = _first_column(tag="m_unpacked", subsets=("openbookqa", "ifeval"))
         check(
             all(isinstance(p.creator, vb.VoiceBenchScore) for p in unpacked_out.values()) and len(inf_calls) == 2,
             "[3] default packed=False builds unpacked per-subset VoiceBenchScore + 2 inference calls",
         )
 
         inf_calls.clear()
-        packed_out = vb.voicebench_benchmark_py(tag="m_packed", subsets=("openbookqa", "ifeval"), packed=True)
+        packed_out = _first_column(tag="m_packed", subsets=("openbookqa", "ifeval"), packed=True)
         check(
             set(packed_out) == {"openbookqa", "ifeval"}
             and len({p.creator for p in packed_out.values()}) == 1
@@ -474,6 +474,11 @@ def check_graph_wiring(mutant: str | None) -> None:
 
 
 GEMMA = "google/gemma-4-31B-it"
+
+
+def _first_column(**kw) -> dict:
+    """``voicebench_columns_py``'s first column (ASR, the call's judge): ``{subset: summary}``."""
+    return vb.voicebench_columns_py(**kw)[0].summaries
 
 #: Fake upstream repo: ``api_judge.py`` copies the responses with a score, the evaluator counts rows.
 _FAKE_API_JUDGE = """import argparse, json, os
@@ -502,6 +507,8 @@ def _run_real_runner(
     (repo / "src" / "evaluator").mkdir(parents=True, exist_ok=True)
     (repo / "src" / "__init__.py").write_text("")
     (repo / "src" / "evaluator" / "__init__.py").write_text(_FAKE_EVALUATOR)
+    (repo / "src" / "api").mkdir(exist_ok=True)  # the judge launcher wraps upstream's src.api.generate_text_chat
+    (repo / "src" / "api" / "__init__.py").write_text("def generate_text_chat(client, *a, **kw):\n    pass\n")
     (repo / "api_judge.py").write_text(_FAKE_API_JUDGE)
     resp = root / f"runner_resp_{evaluator}.jsonl"
     resp.write_text(json.dumps({"prompt": "p", "response": "r"}) + "\n")
@@ -630,18 +637,18 @@ def check_judge_provenance(root: Path, mutant: str | None) -> None:
                 source_mutant(vb, "output_name", 'level = f"/packed_{packed_key}" if packed_key else ""', 'level = ""')
             )
         subsets = ("alpacaeval", "openbookqa")
-        gem = vb.voicebench_benchmark_py(tag="g", subsets=subsets, local_judge_model=GEMMA)
-        upstream = vb.voicebench_benchmark_py(tag="u", subsets=subsets)
-        vb.voicebench_benchmark_py(tag="g", subsets=subsets, local_judge_model=GEMMA, packed=True)
+        gem = _first_column(tag="g", subsets=subsets, local_judge_model=GEMMA)
+        upstream = _first_column(tag="u", subsets=subsets)
+        _first_column(tag="g", subsets=subsets, local_judge_model=GEMMA, packed=True)
         # the same tag under upstream's and an external judge, both modes: no name may get a second path
-        vb.voicebench_benchmark_py(tag="g", subsets=subsets)
-        vb.voicebench_benchmark_py(tag="g", subsets=subsets, packed=True)
-        ext = vb.voicebench_benchmark_py(tag="g", subsets=subsets, judge_base_url=EXT_URL, judge_model=EXT_MODEL)
-        vb.voicebench_benchmark_py(tag="g", subsets=subsets, judge_base_url=EXT_URL, judge_model=EXT_MODEL, packed=True)
+        _first_column(tag="g", subsets=subsets)
+        _first_column(tag="g", subsets=subsets, packed=True)
+        ext = _first_column(tag="g", subsets=subsets, judge_base_url=EXT_URL, judge_model=EXT_MODEL)
+        _first_column(tag="g", subsets=subsets, judge_base_url=EXT_URL, judge_model=EXT_MODEL, packed=True)
         refused = []
         for model in (None, vb.UPSTREAM_JUDGE):
             try:
-                vb.voicebench_benchmark_py(tag="x", subsets=subsets, judge_base_url=EXT_URL, judge_model=model)
+                _first_column(tag="x", subsets=subsets, judge_base_url=EXT_URL, judge_model=model)
             except ValueError:
                 refused.append(model)
         check(
@@ -668,7 +675,7 @@ def check_judge_provenance(root: Path, mutant: str | None) -> None:
             f"[4] external judge's summary under its model, rule-based shared: {name_of(ext['alpacaeval'])}",
         )
         cs = (
-            vb.voicebench_benchmark_py(tag="c", subsets=("alpacaeval",), judge_base_url=EXT_URL, judge_model=m)
+            _first_column(tag="c", subsets=("alpacaeval",), judge_base_url=EXT_URL, judge_model=m)
             for m in (
                 "organization-a/model",
                 "organization-b/model",

@@ -18,10 +18,11 @@ without the key predates it and was graded by OpenAI's gpt-4o-mini) and in the r
 (``voicebench-judge_<model>/...``, see ``output_name``). Rule-based subsets ignore the judge: their score job and
 output name are the same whichever judge the call names.
 
-Response convention: ASR-of-reply (reuse our SpeechInference + faster-whisper), uniform across ALL our
-backends (moshiko / our FT / RL / PersonaPlex / MoshiRAG / AudexDuplex / HF baselines). VoiceBench's own
-src/models/moshi.py instead reads Moshi's inner-monologue text; ASR-of-reply matches our existing
-knowledge-benchmark methodology and works identically for every backend (minor, documented choice).
+Response columns: ``asr`` (ASR of the reply audio, faster-whisper; every backend) and, with ``monologue``,
+``text`` (the model's own text stream, the ``<i>.txt`` / monologue sidecar its driver writes). VoiceBench grades
+text responses (its paper; src/models/moshi.py reads Moshi's inner monologue), so ``text`` is upstream's protocol
+and ``asr`` a documented deviation. ``openai_judge`` grades the judged subsets of every column by upstream's judge
+as well (:class:`VoiceBenchColumn`), from the same response files.
 
 Usage (from synthetic_train_data.py):
     from .voicebench import voicebench_all_py
@@ -35,7 +36,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, NamedTuple
 from urllib.parse import quote
 
 from sisyphus import Job, Task, tk
@@ -103,6 +104,29 @@ def judge_name(judge_base_url: str | None, local_judge_model: str | None, endpoi
     return local_judge_model or UPSTREAM_JUDGE
 
 
+class _Judge(NamedTuple):
+    """A score job's judge arguments (``VoiceBenchScore``); all None = upstream's (OpenAI's gpt-4o-mini)."""
+
+    base_url: str | None = None
+    local_model: str | None = None
+    endpoint_model: str | None = None
+
+    @property
+    def name(self) -> str:
+        return judge_name(self.base_url, self.local_model, self.endpoint_model)
+
+
+class VoiceBenchColumn(NamedTuple):
+    """One graded column of a model."""
+
+    #: ``asr`` (ASR of the reply audio) or ``text`` (the model's text stream: upstream's protocol)
+    responses: str
+    #: the model that graded its judged subsets (:func:`judge_name`)
+    judge: str
+    #: ``{subset: summary.json}``; a column of a second judge holds only the judged subsets
+    summaries: dict[str, tk.Path]
+
+
 def _judge_dirname(judge: str) -> str:
     """Filesystem-safe, injective directory name for a judge model id: percent-encoding (``/`` becomes ``%2F``,
     case is kept), so two endpoints serving ``org-a/model`` and ``org-b/model`` never share a root."""
@@ -133,6 +157,8 @@ def output_name(
 def _judge_endpoint(judge_base_url: str | None, local_judge_model: str | None, served_name: str):
     """Base URL for their ``api_judge.py``: ``judge_base_url``, a local vLLM judge served as ``served_name``, or None
     (the OpenAI default from the environment)."""
+    if not judge_base_url and not local_judge_model and not os.environ.get("OPENAI_API_KEY"):
+        raise RuntimeError(f"upstream's judge (OpenAI {UPSTREAM_JUDGE}) needs OPENAI_API_KEY in the job's environment")
     if judge_base_url or not local_judge_model:
         yield judge_base_url
         return
@@ -452,7 +478,8 @@ class VoiceBenchMonologueResponses(Job):
     matches the VoiceBench PAPER protocol ("assess text responses, not speech transcription")
     + official src/models/moshi.py.
     Same schema as VoiceBenchResponses ({**non_audio_fields, 'response': text}), index-aligned to out_ref.
-    Light CPU mini_task (no GPU / no ASR). moshi-family only (needs the run_pairs text dump)."""
+    Light CPU mini_task (no GPU / no ASR). Needs a driver that writes the monologue (``ReplyProtocol.monologue``;
+    PersonaPlex's only with ``--monologue``): a reply dir without any fails."""
 
     def __init__(self, *, in_dir: tk.Path, ref_ds: tk.Path, model_tag: str, subset: str):
         self.in_dir = in_dir
@@ -484,6 +511,8 @@ class VoiceBenchMonologueResponses(Job):
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
                 n += 1
         print(f"[vb-monologue {self.model_tag}/{self.subset}] {n} rows ({empty} empty)", flush=True)
+        if n and empty == n:
+            raise RuntimeError(f"{self.in_dir.get()}: no clip has a text response (the driver wrote no monologue)")
 
 
 class VoiceBenchPackedData(Job):
@@ -661,6 +690,8 @@ class VoiceBenchPackedMonologueResponses(Job):
                     out.write(json.dumps(row, ensure_ascii=False) + "\n")
                     n += 1
             print(f"[vb-packed-monologue {label}/{subset}] {n} rows ({empty} empty)", flush=True)
+            if n and empty == n:
+                raise RuntimeError(f"{self.in_dir.get()}: no {subset} clip has a text response (no monologue)")
 
 
 class VoiceBenchPackedScore(MarkerProgress, Job):
@@ -760,8 +791,8 @@ def _voicebench_packed_py(
     monologue: bool,
     num_shards: int | None,
     whisper_venv,
-) -> dict:
-    """Packed multi-subset VoiceBench pipeline: 1 data + 1 inference + 1 ASR + 1 score job."""
+) -> list[VoiceBenchColumn]:
+    """Packed multi-subset VoiceBench pipeline: 1 data + 1 inference + 1 ASR + 1 score job (per column)."""
     assert not speech_backend.needs_oracle_dataset, "packed VoiceBench does not support oracle_dataset backends"
     subsets = tuple(subsets)
     pack_key = "_".join(subsets)
@@ -809,6 +840,7 @@ def _voicebench_packed_py(
         tk.register_output(
             output_name(tag, subset, "summary", judge=judge, packed_key=pack_key, judged=judged), sum_path
         )
+    columns = [VoiceBenchColumn("asr", judge, dict(score_job.out_summaries))]
 
     if monologue:
         mono_job = VoiceBenchPackedMonologueResponses(in_dir=reply_dir, ref_ds=data.out_ref, subsets=subsets)
@@ -826,11 +858,12 @@ def _voicebench_packed_py(
         for subset, msum_path in mono_score.out_summaries.items():
             name = output_name(f"{tag}_monologue", subset, "summary", judge=judge, packed_key=pack_key, judged=judged)
             tk.register_output(name, msum_path)
+        columns.append(VoiceBenchColumn("text", judge, dict(mono_score.out_summaries)))
 
-    return dict(score_job.out_summaries)
+    return columns
 
 
-def voicebench_benchmark_py(
+def voicebench_columns_py(
     *,
     tag: str = "moshi_base",
     speech_backend=MOSHI_BACKEND,
@@ -850,12 +883,18 @@ def voicebench_benchmark_py(
     code_version: int = 1,
     batch_size: int | None = None,
     monologue: bool = False,
+    openai_judge: bool = False,
     packed: bool = False,
     num_shards: int | None = None,
-) -> dict:
+) -> list[VoiceBenchColumn]:
     """Full VoiceBench pipeline for ONE model over `subsets`. Data stages are model-independent
     (shared under `voicebench/data/<subset>`); model stages are namespaced by `tag` (names: ``output_name``).
-    Returns `{subset: summary_path}`."""
+
+    :param monologue: also grade the model's text stream (column ``text``, under ``<tag>_monologue``).
+    :param openai_judge: also grade every column's judged subsets by upstream's judge (OpenAI gpt-4o-mini, CPU;
+        the job needs OPENAI_API_KEY): the same inference and response jobs, only score jobs are added.
+    :return: the columns, ASR under the call's judge first.
+    """
     from speech_llm.full_duplex.sis_recipe.doriank.venvs import whisper_venv
 
     repo = VoiceBenchClone().out_repo
@@ -867,6 +906,7 @@ def voicebench_benchmark_py(
         lora_weights, lora_config = resolve_lora(moshi_checkpoint, checkpoint_step, moshi_overlay_kind)
 
     if packed:
+        assert not openai_judge, "packed VoiceBench grades with one judge"
         return _voicebench_packed_py(
             tag=tag,
             speech_backend=speech_backend,
@@ -885,10 +925,12 @@ def voicebench_benchmark_py(
             whisper_venv=whisper_venv,
         )
 
-    summaries = {}
-    judge = judge_name(judge_base_url, local_judge_model, judge_model)
+    judges = [_Judge(judge_base_url, local_judge_model, judge_model)]
+    if openai_judge and judges[0].name != UPSTREAM_JUDGE:
+        judges.append(_Judge())
+    columns: dict[tuple[str, str], dict[str, tk.Path]] = {}
     for subset in subsets:
-        _, _, split = SUBSET_SPEC[subset]
+        _, needs_judge, split = SUBSET_SPEC[subset]
         # 1. Data (shared across models)
         data = VoiceBenchData(venv_python_path=whisper_venv(), subset=subset, split=split)
         tk.register_output(f"voicebench/data/{subset}/prompts", data.out_dir)
@@ -907,57 +949,49 @@ def voicebench_benchmark_py(
         )
         tk.register_output(f"voicebench/{tag}/{subset}/reply", reply_dir)
 
-        # 3. ASR-of-reply -> their response JSONL schema
-        responses = VoiceBenchResponses(
-            venv_python_path=whisper_venv(),
-            in_dir=reply_dir,
-            ref_ds=data.out_ref,
-            model_tag=tag,
-            subset=subset,
-            whisper_model=whisper_model,
-        ).out_jsonl
-        tk.register_output(f"voicebench/{tag}/{subset}/responses", responses)
-
-        # 4. Their scorers (verbatim) -> score
-        score = VoiceBenchScore(
-            venv_python_path=_score_venv((subset,)),
-            repo=repo,
-            responses=responses,
-            subset=subset,
-            judge_base_url=judge_base_url,
-            local_judge_model=local_judge_model,
-            endpoint_model=judge_model,
-        )
-        tk.register_output(output_name(tag, subset, "summary", judge=judge), score.out_summary)
-        summaries[subset] = score.out_summary
-
-        # Optional: ALSO score the INNER-MONOLOGUE TEXT (VoiceBench-paper protocol) under {tag}_monologue,
-        # keeping the ASR path above. Reads the <i>.txt dumps run_pairs writes next to the reply wavs.
+        # 3. The responses in their JSONL schema: ASR of the reply, and the model's text stream
+        responses = {
+            "asr": VoiceBenchResponses(
+                venv_python_path=whisper_venv(),
+                in_dir=reply_dir,
+                ref_ds=data.out_ref,
+                model_tag=tag,
+                subset=subset,
+                whisper_model=whisper_model,
+            ).out_jsonl
+        }
+        tk.register_output(f"voicebench/{tag}/{subset}/responses", responses["asr"])
         if monologue:
-            mono_responses = VoiceBenchMonologueResponses(
+            responses["text"] = VoiceBenchMonologueResponses(
                 in_dir=reply_dir, ref_ds=data.out_ref, model_tag=tag, subset=subset
             ).out_jsonl
-            tk.register_output(f"voicebench/{tag}_monologue/{subset}/responses", mono_responses)
-            mono_score = VoiceBenchScore(
-                venv_python_path=_score_venv((subset,)),
-                repo=repo,
-                responses=mono_responses,
-                subset=subset,
-                judge_base_url=judge_base_url,
-                local_judge_model=local_judge_model,
-                endpoint_model=judge_model,
-            )
-            tk.register_output(output_name(f"{tag}_monologue", subset, "summary", judge=judge), mono_score.out_summary)
-    return summaries
+            tk.register_output(f"voicebench/{tag}_monologue/{subset}/responses", responses["text"])
+
+        # 4. Their scorers (verbatim), per column and judge (a rule-based subset: one job, the first judge's)
+        for kind, resp in responses.items():
+            col_tag = tag if kind == "asr" else f"{tag}_monologue"
+            for judge in judges if needs_judge else judges[:1]:
+                score = VoiceBenchScore(
+                    venv_python_path=_score_venv((subset,)),
+                    repo=repo,
+                    responses=resp,
+                    subset=subset,
+                    judge_base_url=judge.base_url,
+                    local_judge_model=judge.local_model,
+                    endpoint_model=judge.endpoint_model,
+                )
+                tk.register_output(output_name(col_tag, subset, "summary", judge=judge.name), score.out_summary)
+                columns.setdefault((kind, judge.name), {})[subset] = score.out_summary
+    return [VoiceBenchColumn(kind, judge, summaries) for (kind, judge), summaries in columns.items()]
 
 
 def voicebench_all_py(*, models: dict, subsets=KNOWLEDGE_SUBSETS, **kwargs) -> dict:
     """Run VoiceBench for many models. `models` maps `tag -> speech_backend` (or a dict of
-    per-model kwargs for voicebench_benchmark_py). Returns `{tag: {subset: summary_path}}`."""
+    per-model kwargs for voicebench_columns_py). Returns `{tag: {subset: summary_path}}` of the first column."""
     out = {}
     for tag, spec in models.items():
         if isinstance(spec, dict):
-            out[tag] = voicebench_benchmark_py(tag=tag, subsets=subsets, **{**kwargs, **spec})
+            out[tag] = voicebench_columns_py(tag=tag, subsets=subsets, **{**kwargs, **spec})[0].summaries
         else:
-            out[tag] = voicebench_benchmark_py(tag=tag, speech_backend=spec, subsets=subsets, **kwargs)
+            out[tag] = voicebench_columns_py(tag=tag, speech_backend=spec, subsets=subsets, **kwargs)[0].summaries
     return out
