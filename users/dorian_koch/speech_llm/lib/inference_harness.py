@@ -44,12 +44,18 @@ FDB_TASK_MAP = {
     "synthetic_user_interruption": "user_interruption",
 }
 
+#: Full-Duplex-Bench v1.5: each scenario's items come with (``input.wav``) and without (``clean_input.wav``)
+#: the overlap, and the model answers both.
+#: A task name is its folder under ``dataset/`` ("user_interruption" alone is a v1 category).
+FDB_V15_SCENARIOS = ("user_interruption", "user_backchannel", "talking_to_other", "background_speech")
+FDB_V15_TASKS = tuple(f"v1.5/{scenario}" for scenario in FDB_V15_SCENARIOS)
+
 
 def fdb_files_for_tasks(ds_path: Path, tasks: Sequence[str]) -> List[Tuple[str, Path]]:
     files: List[Tuple[str, Path]] = []
     for t in tasks:
-        pattern = ds_path / f"{t}/*/input.wav"
-        files += [(t, Path(p)) for p in sorted(glob(str(pattern)))]
+        for name in ("input.wav", "clean_input.wav") if t in FDB_V15_TASKS else ("input.wav",):
+            files += [(t, Path(p)) for p in sorted(glob(str(ds_path / t / "*" / name)))]
     return files
 
 

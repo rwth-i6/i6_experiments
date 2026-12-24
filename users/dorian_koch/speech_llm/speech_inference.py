@@ -38,6 +38,7 @@ from .lib.inference_harness import (
     write_pair_manifest,
     fdb_files_for_tasks,
     FDB_TASK_MAP,
+    FDB_V15_TASKS,
 )
 from .moshi_client import MoshiFileClient, _ws_url, moshi_server
 
@@ -397,6 +398,14 @@ def collect_eval_perf(scratch: Path, final_dir: Path) -> None:
     (final_dir / "eval_perf.json").write_text(json.dumps({**parts[0], "workers": len(parts)}, indent=2))
 
 
+def fdb_dataset(fdb_task: str) -> tk.Path:
+    """The Full-Duplex-Bench dataset folder that holds ``<fdb_task>/<item>/input.wav``."""
+    root = os.path.join(projects_dir(), "Full-Duplex-Bench", "v1_v1.5", "dataset")
+    if fdb_task in FDB_V15_TASKS:
+        return tk.Path(root, hash_overwrite="FullDuplexBench-v1.5-datasets")
+    return tk.Path(os.path.join(root, "v1.0"), hash_overwrite="FullDuplexBench-datasets")
+
+
 class SpeechInference(BackendInferenceMixin, Job):
     """Unified speech-LLM inference for the knowledge benchmark and Full-Duplex-Bench.
 
@@ -548,7 +557,7 @@ class SpeechInference(BackendInferenceMixin, Job):
         # (batching would re-introduce the fork's batched-server deadlock). Refuse B>1 at graph-build
         # time so it fails here, not after a wasted GPU allocation. See moshirag/offline_inference.py.
         # FDB mode never reads batch_size (its driver batch is a --batch_size driver arg, refused for such a backend
-        # in fdb.moshified_fdb_eval).
+        # in fdb.fdb_inference).
         assert not (mode != "fdb" and self.retrieval_llm is not None and batch_size != 1), (
             f"MoshiRAG (retrieval backend) only supports batch_size=1; got {batch_size}"
         )
@@ -557,10 +566,7 @@ class SpeechInference(BackendInferenceMixin, Job):
         self.fdb_task = fdb_task
         self.asr_venv_python = asr_venv_python
         if mode == "fdb":
-            self.fdb_data = tk.Path(
-                os.path.join(projects_dir(), "Full-Duplex-Bench", "v1_v1.5", "dataset", "v1.0"),
-                hash_overwrite="FullDuplexBench-datasets",
-            )
+            self.fdb_data = fdb_dataset(fdb_task)
 
         assert storage in ("wav", "hf"), f"storage must be 'wav' or 'hf', got {storage!r}"
         # Hash only (see __sis_hash_exclude__):
@@ -834,12 +840,10 @@ class SpeechInference(BackendInferenceMixin, Job):
         return [(*nested_shard(self.shard, self.num_shards, k, n), {"CUDA_VISIBLE_DEVICES": gpus[k]}) for k in range(n)]
 
     def _run_fdb(self):
-        """The FDB task's replies (``<item>/output.wav`` + sidecars), scored by the benchmark's ASR, packed as one tree
-        dataset in output/. An offline driver builds the tree node-local (``node_local_scratch``), the streaming path
+        """The FDB task's replies (``<item>/output.wav``, v1.5 also ``clean_output.wav``, + sidecars),
+        scored by the benchmark's ASR, packed as one tree dataset in output/.
+        An offline driver builds the tree node-local (``node_local_scratch``), the streaming path
         in the work dir (resumable)."""
-        assert os.path.exists(os.path.join(self.fdb_data, "candor_pause_handling/1/pause.json")), (
-            f"Dataset not found at {self.fdb_data}"
-        )
         files = fdb_files_for_tasks(Path(self.fdb_data.get_path()), [self.fdb_task])
         assert len(files) > 0, f"No files found for task {self.fdb_task} in dataset {self.fdb_data.get_path()}"
 
@@ -863,7 +867,7 @@ class SpeechInference(BackendInferenceMixin, Job):
             final_dir.rename(out_root)
             final_dir.mkdir()
         out_root.mkdir(parents=True, exist_ok=True)
-        items = [(inp, out_root / str(inp.parent.name) / "output.wav") for _task, inp in files]
+        items = [(inp, out_root / inp.parent.name / inp.name.replace("input", "output")) for _task, inp in files]
         if offline:
             assert self.venv_python_path is not None, "offline FDB needs venv_python_path (the model venv)"
             gpus = visible_gpus()
@@ -899,6 +903,14 @@ class SpeechInference(BackendInferenceMixin, Job):
                 ),
             )
 
+        if self.fdb_task in FDB_V15_TASKS:
+            # upstream's v1.5 clients write exactly the input's length;
+            # a batched driver may run on to its longest clip
+            from .humdial import _humdial_lib
+
+            fit = [_humdial_lib().layout.fit_to_input(inp, out) for inp, out in items]
+            print(f"[fdb] fitted {len(fit)} replies to their inputs, {sum(f['cut'] > 0 for f in fit)} cut", flush=True)
+
         # Score the generated audio with the benchmark's NeMo ASR (asr.py writes output.json
         # next to each output.wav), in a dedicated CreateVenv (NeMo >=2.2).
         assert self.asr_venv_python is not None, "asr_venv_python is required for scoring"
@@ -915,9 +927,11 @@ class SpeechInference(BackendInferenceMixin, Job):
         asr_task = (
             "user_interruption" if FDB_TASK_MAP.get(self.fdb_task, self.fdb_task) == "user_interruption" else "default"
         )
-        cmd = [self.asr_venv_python.get(), asr_script, "--root_dir", str(out_root), "--task", asr_task]
-        print("[asr]", " ".join(cmd), flush=True)
-        subprocess.run(cmd, env=worker_env(offline=False, pythonpath=None), check=True)
+        for audio_name in sorted({out.name for _inp, out in items}):
+            cmd = [self.asr_venv_python.get(), asr_script, "--root_dir", str(out_root), "--task", asr_task]
+            cmd += ["--audio_name", audio_name]
+            print("[asr]", " ".join(cmd), flush=True)
+            subprocess.run(cmd, env=worker_env(offline=False, pythonpath=None), check=True)
 
         n = pack_tree(out_root, final_dir)
         print(f"[fdb] packed {n} files of {out_root} into {final_dir}", flush=True)

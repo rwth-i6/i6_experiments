@@ -7,8 +7,9 @@ import sys
 import subprocess
 from .common import run_task, vllm_gpu_mem_gb, vllm_server, worker_env
 from .lib.file_tree_store import tree_root
-from .speech_inference import SpeechInference
-from .lib.inference_harness import FDB_TASK_MAP
+from .speech_inference import SpeechInference, fdb_dataset
+from .lib.inference_harness import FDB_TASK_MAP, FDB_V15_SCENARIOS, FDB_V15_TASKS
+from typing import NamedTuple
 from i6_experiments.users.dorian_koch.jobs.venv import CreateVenv, arch_packages
 from functools import lru_cache
 
@@ -194,6 +195,11 @@ class Tee:
 
 
 class FullDuplexBenchEval_Evaluation(Job):
+    """The fork's ``evaluate.py`` on one FDB task's inference output.
+
+    :param metric: None = the task's own metric (``FDB_TASK_MAP``); "timing" = the v1.5 stop / response latency.
+    ``out_items`` (v1.5 only): the per-item results."""
+
     def __init__(
         self,
         *,
@@ -201,8 +207,13 @@ class FullDuplexBenchEval_Evaluation(Job):
         in_audios: tk.Path,
         hf_model: str = "openai/gpt-oss-120b",
         eval_venv_python: tk.AbstractPath | None = None,
+        metric: str | None = None,
     ):
+        assert metric in (None, "timing"), metric
+        # v1.5 is scored by upstream's code (fdb_upstream); here only our overlap-event timing
+        assert (fdb_task in FDB_V15_TASKS) == (metric == "timing"), (fdb_task, metric)
         self.fdb_task = fdb_task
+        self.metric = metric
 
         self.in_audios = in_audios
         # Venv python used to run the fork's evaluate.py as a subprocess for the non-LLM
@@ -210,7 +221,11 @@ class FullDuplexBenchEval_Evaluation(Job):
         self.eval_venv_python = eval_venv_python
         self.out_log = self.output_path("evaluation_output.txt")
         self.out_eval = self.output_path("eval.json")
-        self.needs_llm_inference = FDB_TASK_MAP.get(self.fdb_task, self.fdb_task) in [
+        if metric == "timing":
+            self.out_items = self.output_path("items.json")
+        if fdb_task in FDB_V15_TASKS:
+            self.fdb_data = fdb_dataset(fdb_task)
+        self.needs_llm_inference = self._mapped_task() in [
             "user_interruption",
             "behavior",
             "general_before_after",
@@ -234,12 +249,29 @@ class FullDuplexBenchEval_Evaluation(Job):
         # when None keeps the expensive LLM (user_interruption) eval job hashes stable.
         if d.get("eval_venv_python") is None:
             d.pop("eval_venv_python", None)
+        if d.get("metric") is None:
+            d.pop("metric", None)
         d["__version"] = 5
+        if d["fdb_task"] in FDB_V15_TASKS:  # our overlap-event timing
+            d["__v15_version"] = 1
         # 2026-11-04: user_interruption counted a clip's TOR once more per judge-parse retry (38 of 126 scores
         # inflated); its fixed scores get new hashes, the other tasks' scorers are unchanged.
         if FDB_TASK_MAP.get(d["fdb_task"], d["fdb_task"]) == "user_interruption":
             d["__ui_version"] = 2
         return super().hash(d)
+
+    def _mapped_task(self) -> str:
+        """The ``--task`` of ``evaluate.py``."""
+        # getattr: a job pickled before the argument existed
+        return getattr(self, "metric", None) or FDB_TASK_MAP.get(self.fdb_task, self.fdb_task)
+
+    def _v15_args(self) -> list[str]:
+        """``evaluate.py`` arguments of the v1.5 metrics only."""
+        args = []
+        if getattr(self, "metric", None) == "timing":
+            args += ["--items-json", self.out_items.get_path()]
+            args += ["--input_dir", os.path.join(self.fdb_data.get_path(), self.fdb_task)]
+        return args
 
     def tasks(self):
         yield run_task(self.rqmt)
@@ -255,7 +287,7 @@ class FullDuplexBenchEval_Evaluation(Job):
     def _run(self, root: str):
         import moshified_fdb_v1_v15
 
-        mapped_task = FDB_TASK_MAP.get(self.fdb_task, self.fdb_task)
+        mapped_task = self._mapped_task()
 
         if not self.needs_llm_inference:
             # Non-LLM scoring: run the fork's evaluate.py as a subprocess in a venv with a
@@ -273,6 +305,7 @@ class FullDuplexBenchEval_Evaluation(Job):
                 root,
                 "--out-json",
                 self.out_eval.get_path(),
+                *self._v15_args(),
             ]
             env = worker_env(offline=False, pythonpath=None)
             with open(self.out_log, "w", encoding="utf-8") as f:
@@ -291,6 +324,7 @@ class FullDuplexBenchEval_Evaluation(Job):
             mapped_task,
             "--root_dir",
             root,
+            *self._v15_args(),
         ]
         with open(self.out_log, "w", encoding="utf-8") as f:
             tee = Tee(sys.stdout, f)
@@ -353,7 +387,7 @@ class FDBTurnTakingRescore(Job):
             subprocess.run(cmd, env=env, check=True, stdout=f, stderr=subprocess.STDOUT)
 
 
-def moshified_fdb_eval(
+def fdb_inference(
     fdb_task: str,
     backend=MOSHI_BACKEND,
     lora_weights=None,
@@ -365,8 +399,8 @@ def moshified_fdb_eval(
     seed=None,
     batch_size=None,
 ):
-    """One FDB task for a backend: the inference job (served backends via the realtime path, server-less ones via the
-    offline driver) then the FDB evaluation; returns the evaluation output."""
+    """One FDB task's inference job for a backend (served backends via the realtime path, server-less ones via the
+    offline driver), with the benchmark's NeMo ASR."""
     # no batched path (MoshiRAG's serial retrieval pump): the driver's own default (batch 1), never --batch_size
     assert not (backend.single_shard and batch_size is not None), f"{backend.name}: no batching ({batch_size})"
     # A backend with cloud_api=True (a remote model) would run as a login-node mini_task; none sets it now (the
@@ -411,17 +445,21 @@ def moshified_fdb_eval(
     # (server-less/offline backends only; served backends keep the default rqmt).
     if backend.server is None and backend.rqmt_override is not None:
         infer.rqmt = {**infer.rqmt, **backend.rqmt_override}
+    return infer
+
+
+def fdb_task_eval(fdb_task: str, infer: SpeechInference) -> FullDuplexBenchEval_Evaluation:
+    """MFDB's evaluation of one v1.0 task's inference: the LLM judge in-process, the others in ``fdb_eval_venv``."""
     needs_llm = FDB_TASK_MAP.get(fdb_task, fdb_task) in [
         "user_interruption",
         "behavior",
         "general_before_after",
     ]
-    _eval = FullDuplexBenchEval_Evaluation(
+    return FullDuplexBenchEval_Evaluation(
         fdb_task=fdb_task,
         in_audios=infer.out_dir,
         eval_venv_python=None if needs_llm else fdb_eval_venv(),
     )
-    return _eval.out_eval
 
 
 FDB_TASKS = [
@@ -456,6 +494,62 @@ def fdb_benchmark_py(
     model via the moshi server; ``None`` evals the base ``kyutai/moshiko``. Registered
     under ``fdb/<tag>/<task>/...`` so base and finetuned runs coexist.
     """
+    # ``tasks`` lets a caller (e.g. the seed-variance sweep) run a subset -- e.g. only
+    # candor_turn_taking, the one task that logs per-turn latencies -- to bound GPU cost.
+    inference = fdb_inferences(
+        FDB_TASKS if tasks is None else tasks,
+        tag=tag,
+        moshi_checkpoint=moshi_checkpoint,
+        checkpoint_step=checkpoint_step,
+        moshi_overlay_kind=moshi_overlay_kind,
+        pplex_checkpoint=pplex_checkpoint,
+        pplex_step=pplex_step,
+        server_venv_python=server_venv_python,
+        backend=backend,
+        unmute_llm=unmute_llm,
+        code_version=code_version,
+        seed=seed,
+        batch_size=batch_size,
+    )
+    eval_jobs: dict = {}
+    for t, infer in inference.items():
+        bench = fdb_task_eval(t, infer)
+        tk.register_output(f"fdb/{tag}/{t}/eval", bench.out_eval)
+        tk.register_output(f"fdb/{tag}/{t}/audio", bench.in_audios)
+        bench.add_alias(f"fdb/{tag}/{t}")
+        eval_jobs[t] = bench
+    # MFDB turn-taking metric v2 (2026-09-28): a login-node re-score of the same inference output, next to v1.
+    if "candor_turn_taking" in eval_jobs:
+        tt2 = FDBTurnTakingRescore(
+            in_audios=eval_jobs["candor_turn_taking"].in_audios, eval_venv_python=fdb_eval_venv()
+        )
+        tk.register_output(f"fdb/{tag}/candor_turn_taking/eval_tt2", tt2.out_eval)
+        tk.register_output(f"fdb/{tag}/candor_turn_taking/eval_tt2_log", tt2.out_log)
+    # Return {task -> FullDuplexBenchEval_Evaluation} so callers can wire follow-on jobs
+    # (e.g. fdb_latency_histograms_py) onto each task's out_log. Was None before; additive.
+    _FDB_REGISTRY[tag] = eval_jobs
+    return eval_jobs
+
+
+def fdb_inferences(
+    tasks,
+    *,
+    tag: str,
+    moshi_checkpoint: tk.Path | None = None,
+    checkpoint_step: int | None = None,
+    moshi_overlay_kind: str = "lora",
+    pplex_checkpoint: tk.Path | None = None,
+    pplex_step: int | None = None,
+    server_venv_python: tk.AbstractPath | None = None,
+    backend=MOSHI_BACKEND,
+    unmute_llm: str | None = None,
+    code_version: int = 1,
+    seed: int | None = None,
+    batch_size: int | None = None,
+) -> dict[str, SpeechInference]:
+    """``{task: inference job}`` of one model (the arguments of :func:`fdb_benchmark_py`; ``tag`` names it in errors).
+
+    ``moshi_overlay_kind``: the layout of ``moshi_checkpoint``, "lora" (adapter) or "full" (whole state dict)."""
     # Local import avoids a module-load cycle (knowledge_benchmark imports fdb-side helpers).
     from i6_experiments.users.dorian_koch.speech_llm.knowledge_benchmark import (
         resolve_lora,
@@ -469,7 +563,7 @@ def fdb_benchmark_py(
     else:
         lora_weights, lora_config = resolve_lora(moshi_checkpoint, checkpoint_step, moshi_overlay_kind)
 
-    # The offline path gets "--seed" in its driver args (moshified_fdb_eval);
+    # The offline path gets "--seed" in its driver args (fdb_inference);
     # a fork driver (offline_script, own argparse)
     # would exit(2) on it after the GPU is allocated -- refuse it at graph build instead.
     assert seed is None or backend.server is not None or backend.offline_module or not backend.offline_script, (
@@ -477,11 +571,8 @@ def fdb_benchmark_py(
         f"only lib (offline_module) and served backends take a seed"
     )
     asr_venv_python = fdb_asr_venv()
-    eval_jobs: dict = {}
-    # ``tasks`` lets a caller (e.g. the seed-variance sweep) run a subset -- e.g. only
-    # candor_turn_taking, the one task that logs per-turn latencies -- to bound GPU cost.
-    for t in FDB_TASKS if tasks is None else tasks:
-        bench = moshified_fdb_eval(
+    return {
+        t: fdb_inference(
             fdb_task=t,
             code_version=code_version,
             backend=backend,
@@ -493,21 +584,44 @@ def fdb_benchmark_py(
             seed=seed,
             batch_size=batch_size,
         )
-        tk.register_output(f"fdb/{tag}/{t}/eval", bench)
-        tk.register_output(f"fdb/{tag}/{t}/audio", bench.creator.in_audios)
-        bench.creator.add_alias(f"fdb/{tag}/{t}")
-        eval_jobs[t] = bench.creator
-    # MFDB turn-taking metric v2 (2026-09-28): a login-node re-score of the same inference output, next to v1.
-    if "candor_turn_taking" in eval_jobs:
-        tt2 = FDBTurnTakingRescore(
-            in_audios=eval_jobs["candor_turn_taking"].in_audios, eval_venv_python=fdb_eval_venv()
+        for t in tasks
+    }
+
+
+class FdbV15Run(NamedTuple):
+    """One model's Full-Duplex-Bench v1.5."""
+
+    #: {fdb task: inference job}
+    inference: dict
+    #: {label: eval json}: upstream's numbers (``fdb_upstream``) and ours beside them (``ours_event_timing``)
+    results: dict
+
+
+def fdb_v15_benchmark_py(tag: str, *, scenarios: tuple[str, ...] = FDB_V15_SCENARIOS, **fdb_kw) -> FdbV15Run:
+    """Full-Duplex-Bench v1.5 (overlap handling) for one model, under ``fdb/<tag>/v1.5/<scenario>/``.
+
+    Per scenario one inference on the inputs with and without the overlap (``audio``), upstream's scoring of it
+    (``upstream/``: judged behavior, stop / response latency) and our overlap-event timing (``ours/event_timing``:
+    the overlap's own latencies, ``speaking_at_onset``, ``continued``).
+
+    :param scenarios: a subset of ``FDB_V15_SCENARIOS``
+    :param fdb_kw: the model and run arguments of :func:`fdb_inferences` but ``tag``
+    """
+    from .fdb_upstream.jobs import fdb_upstream_py
+
+    assert set(scenarios) <= set(FDB_V15_SCENARIOS), scenarios
+    inference = fdb_inferences([f"v1.5/{s}" for s in scenarios], tag=tag, **fdb_kw)
+    results = fdb_upstream_py(tag, {t: j.out_dir for t, j in inference.items()})
+    for task, infer in inference.items():
+        timing = FullDuplexBenchEval_Evaluation(
+            fdb_task=task, in_audios=infer.out_dir, eval_venv_python=fdb_eval_venv(), metric="timing"
         )
-        tk.register_output(f"fdb/{tag}/candor_turn_taking/eval_tt2", tt2.out_eval)
-        tk.register_output(f"fdb/{tag}/candor_turn_taking/eval_tt2_log", tt2.out_log)
-    # Return {task -> FullDuplexBenchEval_Evaluation} so callers can wire follow-on jobs
-    # (e.g. fdb_latency_histograms_py) onto each task's out_log. Was None before; additive.
-    _FDB_REGISTRY[tag] = eval_jobs
-    return eval_jobs
+        tk.register_output(f"fdb/{tag}/{task}/audio", infer.out_dir)
+        tk.register_output(f"fdb/{tag}/{task}/ours/event_timing", timing.out_eval)
+        tk.register_output(f"fdb/{tag}/{task}/ours/event_timing_items", timing.out_items)
+        timing.add_alias(f"fdb/{tag}/{task}_event_timing")
+        results[f"{task}/ours_event_timing"] = timing.out_eval
+    return FdbV15Run(inference, results)
 
 
 class FDBLatencyHistogram(Job):

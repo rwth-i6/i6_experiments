@@ -40,6 +40,32 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_fdb_turn_taking_v2.py": {
     "env": "venv:fdb_eval_venv_v1"
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_fdb_v15.py": [
+    {
+      "env": "setup",
+      "mutants": [
+        "no_clean",
+        "no_fit",
+        "all_segments",
+        "no_clip",
+        "no_clean_asr",
+        "cache_ignores_seed",
+        "no_short_crop",
+        "accept_any_verdict",
+        "no_zero_turns"
+      ]
+    },
+    {
+      "args": [
+        "--graph"
+      ],
+      "env": "setup",
+      "graph": true,
+      "mutants": [
+        "no_seed"
+      ]
+    }
+  ],
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_humdial_inputs.py": {
     "env": "setup"
   },
