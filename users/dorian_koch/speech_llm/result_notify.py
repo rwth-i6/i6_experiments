@@ -230,6 +230,7 @@ SINK_KINDS = {
     "LLMGrading": "knowledge",
     "AliasMatchGrading": "knowledge",
     "MRQAScore": "mrqa",
+    "OABScore": "openaudiobench",
     "FullDuplexBenchEval_Evaluation": "mfdb",
     "SelfPlayJudgeV2": "spj2",
     "SelfPlayCoherenceJudge": "coherence",

@@ -113,6 +113,7 @@ def _mcif(p: dict) -> str:
 
 
 def _mrqa(p: dict) -> str:
+    """One line per MRQA summary: upstream / strict accuracy (monologue) per factual set, score (ASR) per scored set."""
     cells = []
     for sub in ("llama_questions", "web_questions", "trivia_qa", "halueval"):
         m = (p.get(sub) or {}).get("monologue") or (p.get(sub) or {}).get("asr") or {}
@@ -121,6 +122,21 @@ def _mrqa(p: dict) -> str:
                 f"{sub.split('_')[0]} {_num(m.get('acc_upstream'), '{:.3f}')}/{_num(m.get('acc_strict'), '{:.3f}')}"
             )
     return "MRQA up/strict " + " ".join(cells)
+
+
+def _oab(p: dict) -> str:
+    """One line per OpenAudioBench summary, the text column per set on Table 8's scale: upstream / strict, then the
+    empty and the failed it leaves out; ``*`` = graded by upstream's judge (comparable to the paper)."""
+    cells = []
+    for sub in ("llama_questions", "web_questions", "trivia_qa", "alpaca_eval", "reasoning_qa"):
+        m = (p.get(sub) or {}).get("text") or {}
+        up = next((v for k, v in m.items() if k.startswith("table_scale_") and "_strict_" not in k), None)
+        strict = next((v for k, v in m.items() if k.startswith("table_scale_strict_")), None)
+        cells.append(
+            f"{sub.split('_')[0]} {_num(up, '{:.1f}')}/{_num(strict, '{:.1f}')}"
+            f" e{m.get('n_empty', '?')} f{m.get('n_check_failed', '?')}{'*' if m.get('comparable_to_paper') else ''}"
+        )
+    return f"OAB {p['judge']['model']} text up/strict: " + " ".join(cells)
 
 
 def _mib(p: dict) -> str:
@@ -172,6 +188,8 @@ def _stream_lines(p: dict) -> list[str]:
 
 def _part_lines(lab0: str, p: dict) -> list[str]:
     """The lines of one payload of a kind other than knowledge / MFDB (empty if no reader knows it)."""
+    if "openaudiobench" in p:  # OABScore
+        return [_oab(p)]
     if "mean" in p and "judge" in p:  # MRQA
         return [_mrqa(p)]
     if isinstance(p.get("headline"), dict) and "spoken_task" in p["headline"]:  # InteractionBench (MIB)
@@ -219,8 +237,9 @@ def _mfdb(tasks: dict) -> str:
     cells = []
     tt, bc = by.get("candor_turn_taking"), by.get("icc_backchannel")
     if tt:
-        cells.append(f"turn TOR {_num(tt.get('average_take_turn'), '{:.2f}')} lat "
-                     f"{_num(tt.get('median_latency'), '{:.2f}')}s")
+        cells.append(
+            f"turn TOR {_num(tt.get('average_take_turn'), '{:.2f}')} lat {_num(tt.get('median_latency'), '{:.2f}')}s"
+        )
     if bc:
         cells.append(f"bc JSD {_num(bc.get('JSD'), '{:.3f}')} TOR {_num(bc.get('TOR'), '{:.2f}')}")
     for t, short in (("candor_pause_handling", "c-pause"), ("synthetic_pause_handling", "s-pause")):
@@ -352,6 +371,7 @@ def main(argv=None) -> int:
 
     records = load(args.log)
     filters = with_old_names(args.filters)
+
     def keep(t):
         return not filters or any(f in t for f in filters)
 

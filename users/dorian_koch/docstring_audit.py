@@ -25,6 +25,7 @@ SKIP_NAMES = {"main", "tasks"}
 SKIP_DIRS = (
     "/tests/", "/haru/models/", "/codec_triton/", "/bayling/runtime/", "/lychee/upstream/", "/flmaudio/",
     "/sis_recipe/schmitt/", "/sis_recipe/datasets/", "/sis_recipe/train/", "__pycache__",
+    "/openaudiobench/upstream.py",  # OpenAudioBench's grading code, verbatim
 )  # fmt: skip
 
 
