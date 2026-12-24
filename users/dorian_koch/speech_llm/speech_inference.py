@@ -547,7 +547,9 @@ class SpeechInference(BackendInferenceMixin, Job):
         # MoshiRAG (retrieval_llm backend) is a serial per-clip retrieval pump with no batched path
         # (batching would re-introduce the fork's batched-server deadlock). Refuse B>1 at graph-build
         # time so it fails here, not after a wasted GPU allocation. See moshirag/offline_inference.py.
-        assert not (self.retrieval_llm is not None and batch_size != 1), (
+        # FDB mode never reads batch_size (its driver batch is a --batch_size driver arg, refused for such a backend
+        # in fdb.moshified_fdb_eval).
+        assert not (mode != "fdb" and self.retrieval_llm is not None and batch_size != 1), (
             f"MoshiRAG (retrieval backend) only supports batch_size=1; got {batch_size}"
         )
 

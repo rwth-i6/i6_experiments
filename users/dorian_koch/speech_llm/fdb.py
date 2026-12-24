@@ -367,6 +367,8 @@ def moshified_fdb_eval(
 ):
     """One FDB task for a backend: the inference job (served backends via the realtime path, server-less ones via the
     offline driver) then the FDB evaluation; returns the evaluation output."""
+    # no batched path (MoshiRAG's serial retrieval pump): the driver's own default (batch 1), never --batch_size
+    assert not (backend.single_shard and batch_size is not None), f"{backend.name}: no batching ({batch_size})"
     # A backend with cloud_api=True (a remote model) would run as a login-node mini_task; none sets it now (the
     # Gemini/OpenAI specs were removed), so every inference here is a GPU task, or the served backend's own server.
     infer = SpeechInference(
