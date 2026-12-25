@@ -450,9 +450,10 @@ def chunk_sync_search(
     assert recombination in ("none", "max", "sum"), recombination
     assert 0.0 <= sum_stop_ratio <= 1.0, sum_stop_ratio
 
-    recorder = GraphRecorder(record=record)
     if view.strictly_monotonic:
         frames = _FrameLoop(view, beam_size=beam_size, recombination=recombination)
+        # after the state, which takes its memory from the cache that a new recorder empties
+        recorder = GraphRecorder(record=record)
         for _ in range(largest(view.num_chunks)):
             if frames.make_room():
                 recorder.forget()
@@ -472,6 +473,8 @@ def chunk_sync_search(
         recombination=recombination,
         margin=margin,
     )
+    # after the state, which takes its memory from the cache that a new recorder empties
+    recorder = GraphRecorder(record=record)
     for _ in range(largest(view.num_chunks)):
         recorder.run(loop.enter)
 
