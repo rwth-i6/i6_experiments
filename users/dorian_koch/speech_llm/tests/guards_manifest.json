@@ -3120,7 +3120,10 @@
       "masked_attn_uncounted",
       "plain_linear_allowed",
       "bmm_ignores_bi",
-      "bi_compile_allowed"
+      "bi_compile_allowed",
+      "bi_rollout_parity_unchecked",
+      "bi_learner_parity_unchecked",
+      "bi_same_version_wrong"
     ]
   },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/trainer_perf/test_batch_invariant_gpu.py": {
