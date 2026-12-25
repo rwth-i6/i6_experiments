@@ -7,17 +7,27 @@ from returnn.log import log
 from returnn.tensor import Tensor
 
 
-def assign(target: Tensor, value: Union[Tensor, int, float]) -> None:
+def assign(target: Tensor, value: Union[Tensor, int, float], *, indices: Optional[Tensor] = None) -> None:
     """
     Writes the value of a loop state after a step into the storage of the state, the boundary of a recorded step.
 
     :param target: the state, whose storage keeps its place from step to step
     :param value: its value after the step, over the dims of the target or some of them, or one number for all of it
+    :param indices: [part] the entries of one dim of the target the value is for, each of them once and with that dim
+        as sparse dim. The value then has all dims of the target, the part in place of that one. None for all entries
     """
     raw = target.raw_tensor
     assert isinstance(raw, torch.Tensor), f"the state {target} has no storage of its own"
 
-    if isinstance(value, Tensor):
+    if indices is not None:
+        assert isinstance(value, Tensor), "some entries of a state take a tensor"
+        assert indices.sparse_dim in target.dims, f"{indices} names no entries of {target}"
+
+        (part_dim,) = indices.dims
+        axis = target.dims.index(indices.sparse_dim)
+        part = value.copy_compatible_to_dims_raw([*target.dims[:axis], part_dim, *target.dims[axis + 1 :]])
+        raw.index_copy_(axis, indices.copy_compatible_to_dims_raw([part_dim]).long(), part.to(raw.dtype))
+    elif isinstance(value, Tensor):
         raw.copy_(value.copy_compatible_to_dims_raw(target.dims))
     else:
         raw.fill_(value)
