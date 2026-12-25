@@ -9,7 +9,7 @@ Layout: the harness stays at the root (`run_guards.py`, `guards_manifest.json`, 
 `_loss_fixture.py`, `check_guardlib.py`, `check_guard_setup_root.py`, `check_dir_size.py`, `probe_base_epad.py`); the
 guards sit in topic directories (`training/`, `distributed/` (DDP / FSDP / per-rank guards), `loaders/`, `graph_hashing/`, `loss_targets/`, `data_rows/`, `benchmarks/`,
 `inference/`, `infra/`, `tts_sft_data/`, `policy/`, `knowledge/`, `ingest/`, `job_env/`, `rl/`, `model_parity/`,
-`selfplay_bench/`, `live/`), at most 20 per directory. A guard in a topic directory imports the harness helpers by
+`selfplay_bench/`, `live/`, `iwslt/`, `personaplex/`), at most 20 per directory. A guard in a topic directory imports the harness helpers by
 putting the `tests/` root on `sys.path` itself.
 
 Run from the setup root. `CUDA_HOME=/usr` is only needed because `settings.py` asserts it at import:

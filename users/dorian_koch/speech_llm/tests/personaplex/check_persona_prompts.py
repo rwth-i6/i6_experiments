@@ -18,7 +18,7 @@
 
 Recipe venv, login node, ~20 s:
     CUDA_HOME=/usr .venv/bin/python
-    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_persona_prompts.py
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/personaplex/check_persona_prompts.py
 """
 
 import json

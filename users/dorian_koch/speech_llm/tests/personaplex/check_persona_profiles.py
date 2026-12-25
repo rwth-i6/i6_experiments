@@ -24,7 +24,7 @@ episode) is ``analysis/persona_prompt_leak.py <corpus> profile`` on the built co
 
 Recipe venv, login node, ~10 s:
     CUDA_HOME=/usr .venv/bin/python
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_persona_profiles.py
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/personaplex/check_persona_profiles.py
 """
 
 import contextlib

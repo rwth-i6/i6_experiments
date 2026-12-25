@@ -13,7 +13,7 @@ fail.
 
 Run from the setup root (needs ffmpeg on PATH, as the manager has):
     CUDA_HOME=/usr .venv/bin/python
-    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_iwslt_data_main.py
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/iwslt/check_iwslt_data_main.py
 """
 
 from __future__ import annotations

@@ -55,7 +55,7 @@ RENAME = {
     ("tracks.persona.track_persona_usertext", "USERTEXT_CTC_ARM"): f"{PREFIX}_ctc",
     ("tracks.persona.track_persona_usertext", "USERTEXT_KN_W005_ARM"): f"{PREFIX}_w005",
     ("tracks.persona.track_persona_ab2h", "AB2_CONSTLR_ARM"): f"{PREFIX}_constlr",
-    ("tracks.rl.track_persona_rl", "RL_T1_ARM"): f"{PREFIX}_rl_t1",
+    ("tracks.archive.rl_v1.track_persona_rl", "RL_T1_ARM"): f"{PREFIX}_rl_t1",
     ("tracks.persona.track_persona_depth", "QCTX_SUFFIX"): f"_{PREFIX}_qctx",
     ("tracks.persona.track_persona_depth", "ECHO_SUFFIX"): f"_{PREFIX}_echo",
 }

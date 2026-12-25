@@ -16,7 +16,7 @@ English), ``dur_ceil`` (unit durations rounded up), ``same_voice`` (a retry reus
 ``no_cer`` (kept whatever the read-back), ``user_text`` (the user turn's text dropped), ``spans_reversed``.
 
     <moshi_family venv python>
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_iwslt_sft_speak_fast.py
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/iwslt/check_iwslt_sft_speak_fast.py
 """
 
 from __future__ import annotations

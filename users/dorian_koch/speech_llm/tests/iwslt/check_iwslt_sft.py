@@ -57,7 +57,7 @@ language drawn with another language's index), ``groups_all`` (the pilot's ``"al
 
 Setup venv from the setup root (or a worktree view), CPU, ~20 s:
     CUDA_HOME=/usr .venv/bin/python
-    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_iwslt_sft.py
+    recipe/i6_experiments/users/dorian_koch/speech_llm/tests/iwslt/check_iwslt_sft.py
 """
 
 from __future__ import annotations

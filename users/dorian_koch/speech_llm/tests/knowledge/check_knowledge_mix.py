@@ -596,7 +596,7 @@ ck(bad_m > 0, "the mutant fails the text check", f"{bad_m} of {n_m} frames diffe
 print("  [6f] barge variants (ab2_know30_concat_nobarge / _barge): position rule, old default unchanged")
 import hashlib  # noqa: E402
 
-AB2 = os.path.join(LIB, "sis_recipe", "doriank", "tracks", "persona", "track_persona_ab2.py")
+AB2 = os.path.join(LIB, "sis_recipe", "doriank", "tracks", "archive", "persona", "track_persona_ab2.py")
 VARIANTS = next(
     ast.literal_eval(node.value)
     for node in ast.parse(Path(AB2).read_text()).body
