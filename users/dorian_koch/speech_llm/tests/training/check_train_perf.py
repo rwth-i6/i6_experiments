@@ -498,7 +498,7 @@ LAUNCHERS = {
         "depformer_frame_mask=loss_mask",
         "TrainConfig",
     ),
-    "rl/launcher.py": (ALL_BOOL, "TEXT_ONLY_FORWARD = True", "RLTrainerConfig"),
+    "rl/legacy/launcher.py": (ALL_BOOL, "TEXT_ONLY_FORWARD = True", "RLTrainerConfig"),
 }
 
 

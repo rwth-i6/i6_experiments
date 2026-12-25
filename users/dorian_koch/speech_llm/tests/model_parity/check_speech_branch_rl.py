@@ -71,8 +71,8 @@ from moshi_family.personaplex.models import LMGen
 from moshi_family.personaplex.engine import _reopen_streaming  # bound before a mutant replaces the module's
 from moshi_family.personaplex.models import lm as ppx_lm
 from moshi_family.personaplex.offline import warmup
-from moshi_family.rl import launcher as rl_launcher
-from moshi_family.rl.launcher import combined_lora_state  # bound before a mutant replaces the module's
+from moshi_family.rl import lora_utils
+from moshi_family.rl.lora_utils import combined_lora_state  # bound before a mutant replaces the module's
 from moshi_family.rl.rollouts import ppx_rollout
 from moshi_family.rl.rollouts.ppx_rollout import teacher_forced_logprobs
 from moshi_family.rl.v2 import launcher_v2
@@ -206,11 +206,11 @@ def apply_mutant() -> None:
                         w.copy_((w.float() + (b.to(w.device).float() @ a.to(w.device).float()) * m.scaling).to(w.dtype))
             return sft
 
-        rl_launcher.stack_init_lora = merged
+        lora_utils.stack_init_lora = merged
     elif args.mutant == "no_branch":  # installed after the reference engine attached its branch
         sb.overlay_branch_layers = lambda overlay: 0
     elif args.mutant == "branch_frozen":
-        orig = rl_launcher.trainable_lora_params
+        orig = lora_utils.trainable_lora_params
 
         def no_branch_params(lm: torch.nn.Module, lm_b: torch.nn.Module | None) -> tuple[list, list]:
             params, names = orig(lm, lm_b)
@@ -219,7 +219,7 @@ def apply_mutant() -> None:
                 params[i].requires_grad = False
             return [params[i] for i in keep], [names[i] for i in keep]
 
-        rl_launcher.trainable_lora_params = no_branch_params
+        lora_utils.trainable_lora_params = no_branch_params
     elif args.mutant == "trunk_hidden":  # the depformer reads the trunk's hidden
         orig_hidden = sb.hidden_states
         ppx_lm.hidden_states = lambda lm, x, **kw: (lambda h: (h, h))(orig_hidden(lm, x, **kw)[0])
@@ -232,12 +232,12 @@ def apply_mutant() -> None:
 
         ppx_rollout.set_lm_context = trunk_only
     elif args.mutant == "save_drops_branch":
-        orig_combined = rl_launcher.combined_lora_state
+        orig_combined = lora_utils.combined_lora_state
 
         def dropped(sft: dict, rl: dict) -> dict:
             return {k: v for k, v in orig_combined(sft, rl).items() if not k.startswith("speech_branch.")}
 
-        rl_launcher.combined_lora_state = dropped
+        lora_utils.combined_lora_state = dropped
     elif args.mutant == "compile_fused":  # LoRALinear._forward before the fix: the fused addmm on every path
 
         def fused_always(self: LoRALinear, x: torch.Tensor, base: torch.Tensor | None = None) -> torch.Tensor:

@@ -52,7 +52,7 @@ PAIRS = {
     LIB / "moshi_family/moshirag_finetune_launcher.py": ("lib/finetune_adapters.py", "_render_moshirag_lib_config"),
     LIB / "moshi_family/personaplex/finetune_launcher.py": ("lib/finetune_adapters.py", "_render_personaplex_config"),
     LIB / "moshi_family/audex/finetune_launcher.py": ("audex_finetune.py", "_render_audex_config"),
-    LIB / "moshi_family/rl/launcher.py": ("rl_finetune.py", "_render_rl_config"),
+    LIB / "moshi_family/rl/legacy/launcher.py": ("rl_finetune.py", "_render_rl_config"),
     RECIPES / "legacy_fork/moshi_finetune_launcher.py": ("lib/finetune_adapters.py", "_render_moshi_finetune_config"),
 }
 

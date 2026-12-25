@@ -276,7 +276,7 @@ mut = dict(SRC)
 mut["training/train_data_common.py"] = SRC["training/train_data_common.py"].replace(
     "stable_softmax.cross_entropy(", "F.cross_entropy(", 1
 )
-mut["rl/launcher.py"] = SRC["rl/launcher.py"].replace("stable_softmax.configure(cfg)", "pass")
+mut["rl/legacy/launcher.py"] = SRC["rl/legacy/launcher.py"].replace("stable_softmax.configure(cfg)", "pass")
 mut["rl/v2/launcher_v2.py"] = SRC["rl/v2/launcher_v2.py"].replace("stable_softmax.ENABLED = bool(", "_ = bool(")
 check(len(wiring(mut)) == 3, "CAN FAIL: a raw CE, a launcher without configure and the native runtime are flagged")
 core_launchers = [n for n in launchers if "stable_softmax.configure(cfg)" not in SRC[n]]

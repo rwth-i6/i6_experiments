@@ -70,7 +70,7 @@ EXPECTED_AT_LEAST = {
     "moshirag_finetune_launcher.py",
     "personaplex/finetune_launcher.py",
     "audex/finetune_launcher.py",
-    "rl/launcher.py",
+    "rl/legacy/launcher.py",
 }
 
 
@@ -299,7 +299,7 @@ def verdict(src: str, core_src: str | None = None) -> list[str]:
 #: (launcher, old, new, what it re-introduces). Each must make verdict() non-empty.
 MUTATIONS = [
     (
-        "rl/launcher.py",
+        "rl/legacy/launcher.py",
         "            fp32_master_weights=k.fp32_master_weights,\n",
         "",
         "bug 1: RL without fp32 master weights",
@@ -369,7 +369,7 @@ MUTATIONS = [
         "reads loss_norm but",
     ),
     (
-        "rl/launcher.py",
+        "rl/legacy/launcher.py",
         '    loss_norm = cfg.get("loss_norm", "tokens")\n',
         '    loss_norm = cfg.get("loss_norm", "tokens")\n    _ce = duplex_ce_loss(out, codes)\n',
         "RL gains a duplex CE call that ignores its loss_norm",
@@ -383,7 +383,7 @@ MUTATIONS = [
         "train_perf: neither",
     ),
     (
-        "rl/launcher.py",
+        "rl/legacy/launcher.py",
         "SETUP_OPT_OUTS: dict[str, str] = {\n",
         'SETUP_OPT_OUTS: dict[str, str] = {\n    "fp32_master_weights": "stale",\n',
         "a stale opt-out of an implemented concern",

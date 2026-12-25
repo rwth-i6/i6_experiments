@@ -81,7 +81,7 @@ LAUNCHER_OF = {
     "personaplex_lib_full": "personaplex/finetune_launcher.py",
     "audex_stage0": "audex/finetune_launcher.py",
     "audex_stage1": "audex/finetune_launcher.py",
-    "rl_grpo": "rl/launcher.py",
+    "rl_grpo": "rl/legacy/launcher.py",
 }
 
 
