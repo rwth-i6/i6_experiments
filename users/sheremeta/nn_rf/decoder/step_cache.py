@@ -38,7 +38,7 @@ import torch.nn.functional as F
 
 import returnn.frontend as rf
 from returnn.tensor import Dim, Tensor, single_step_dim
-from returnn.torch.util.rope import apply_rope
+from returnn.torch.util.rope import apply_rope, apply_rope_plain
 
 from i6_experiments.users.sheremeta.nn_rf.decoder.history_attention import attention_for, history_attention
 
@@ -467,7 +467,7 @@ def attend(
     rope = None
     if rope_base is not None:
         rope = store.rope_rows(history.positions, base=rope_base, feat_dim=key_dim, length=history.bound)
-        k_raw = apply_rope(k_raw, rope[:, None])
+        k_raw = _rotated(k_raw, rope[:, None])
 
     k_buffer, v_buffer = store.layer_buffers(state.name, k_raw, v_raw)
     if history.column_index is not None:
@@ -481,7 +481,7 @@ def attend(
 
     if history.direct():
         if rope is not None:
-            q_raw = apply_rope(q_raw, rope[:, None])
+            q_raw = _rotated(q_raw, rope[:, None])
         attention = attention_for(q_raw.device, key_dim=q_raw.size(-1), value_dim=v_raw.size(-1))
         writers, columns = history.writers, store.in_order if history.columns is None else history.columns
         if attention is history_attention:
@@ -518,6 +518,11 @@ def attend(
     return Tensor(
         "att_step", dims=[batch_dim, num_heads, value_dim], dtype=value.dtype, raw_tensor=out_raw.to(v_raw.dtype)
     )
+
+
+def _rotated(raw: torch.Tensor, rope: torch.Tensor) -> torch.Tensor:
+    # a compiled function cannot run inside the trace of a step, which fuses the operations itself
+    return apply_rope_plain(raw, rope) if rf.is_static_traceable() else apply_rope(raw, rope)
 
 
 def layer_names(rf_backbone) -> list:
