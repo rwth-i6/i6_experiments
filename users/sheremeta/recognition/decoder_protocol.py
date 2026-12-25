@@ -1,10 +1,44 @@
 """Structural types for the decoders and the models the search loops drive."""
 
-from typing import Any, Protocol, Sequence, Tuple, TypeVar
+from typing import Any, Optional, Protocol, Sequence, Tuple, TypeVar
 
 from returnn.tensor import Dim, Tensor
 
 StateT = TypeVar("StateT")
+
+
+class KeptStateDecoder(Protocol):
+    """Decoder whose state the search keeps in storage that stays (see :class:`SearchView`)."""
+
+    def kept_state_rf(self, *, hyp_dims: Sequence[Dim]) -> Any:
+        """
+        :param hyp_dims: the hypotheses
+        :return: the state before the first symbol, in storage of its own
+        """
+        ...
+
+    def with_room_rf(self, state: Any) -> Any:
+        """
+        :param state: a kept state
+        :return: the state itself where it has room for one more symbol, else one in other storage that takes its place
+        """
+        ...
+
+    def assign_state_rf(self, target: Any, source: Any, *, slots: Optional[Tensor] = None) -> None:
+        """
+        :param target: a kept state
+        :param source: a state made from it, written into its storage
+        :param slots: [hyps] the hypothesis of the target every hypothesis of the source goes into, None for all of them
+        """
+        ...
+
+    def reorder_state_rf(self, state: Any, parent: Tensor) -> Any:
+        """
+        :param state: a state
+        :param parent: [batch..., hyps] the hypothesis every new one comes from, with the old ones as sparse dim
+        :return: the state of the new hypotheses
+        """
+        ...
 
 
 class LabelSyncDecoder(Protocol[StateT]):
