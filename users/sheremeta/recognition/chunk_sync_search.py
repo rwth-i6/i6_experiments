@@ -5,6 +5,7 @@ from typing import Generic, Tuple
 import returnn.frontend as rf
 from returnn.tensor import Dim, Tensor
 
+from i6_experiments.users.sheremeta.nn_rf.compiled_step import CompiledParts
 from i6_experiments.users.sheremeta.nn_rf.graph_step import GraphRecorder, assign
 from i6_experiments.users.sheremeta.recognition.decoder_protocol import SearchView, StateT
 from i6_experiments.users.sheremeta.recognition.search_rf import (
@@ -414,6 +415,7 @@ def chunk_sync_search(
     recombination: str,
     sum_stop_ratio: float = 1e-3,
     record: bool = False,
+    compiled: bool = False,
 ) -> ChunkSyncResult:
     """
     Searches the chunks of every sequence in their order.
@@ -444,20 +446,23 @@ def chunk_sync_search(
         label cap
     :param record: whether the parts of the loop are recorded into CUDA graphs and replayed, which wants the model on
         cuda
+    :param compiled: whether the part of the loop is compiled, for a strictly monotonic model whose batch has one of a
+        few sizes (``fixed_sizes``)
     :return: the closed hypotheses of the last chunk of every sequence
     """
     assert beam_size >= 1 and max_labels_per_chunk >= 1, (beam_size, max_labels_per_chunk)
     assert recombination in ("none", "max", "sum"), recombination
     assert 0.0 <= sum_stop_ratio <= 1.0, sum_stop_ratio
+    assert not compiled or (view.strictly_monotonic and not record), "only the frame loop is compiled, unrecorded"
 
     if view.strictly_monotonic:
         frames = _FrameLoop(view, beam_size=beam_size, recombination=recombination)
         # after the state, which takes its memory from the cache that a new recorder empties
-        recorder = GraphRecorder(record=record)
+        runner = CompiledParts(device=str(view.num_chunks.device)) if compiled else GraphRecorder(record=record)
         for _ in range(largest(view.num_chunks)):
             if frames.make_room():
-                recorder.forget()
-            recorder.run(frames.step)
+                runner.forget()
+            runner.run(frames.step)
 
         return frames.result()
 
