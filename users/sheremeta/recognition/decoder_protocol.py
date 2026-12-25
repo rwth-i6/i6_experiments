@@ -79,6 +79,7 @@ class SearchView(Protocol[StateT]):
     def extends(self) -> Tensor:
         """
         :return: [vocab] the symbols that are labels, the search takes none of the others besides the close symbol
+            unless the model is strictly monotonic
         """
         ...
 
@@ -86,6 +87,13 @@ class SearchView(Protocol[StateT]):
     def num_chunks(self) -> Tensor:
         """
         :return: [batch...] the chunks of every sequence
+        """
+        ...
+
+    @property
+    def strictly_monotonic(self) -> bool:
+        """
+        :return: whether the model takes one symbol in every chunk
         """
         ...
 
@@ -144,19 +152,22 @@ class SearchView(Protocol[StateT]):
         """
         ...
 
-    def advance(self, state: StateT, label: Tensor, active: Tensor) -> StateT:
+    def advance(self, state: StateT, label: Tensor, active: Tensor, chunk: Tensor) -> StateT:
         """
         :param state: the state
-        :param label: [batch..., hyps] the label that extends every active hypothesis, 0 for the others
-        :param active: [batch..., hyps] the hypotheses that are extended, the others keep their state
-        :return: the state after the labels
+        :param label: [batch..., hyps] the symbol every active hypothesis takes, a label unless the model is strictly
+            monotonic, 0 for the others
+        :param active: [batch..., hyps] the hypotheses that take their symbol, the others keep their state
+        :param chunk: [batch...] the chunk of :meth:`enter_chunk`
+        :return: the state after the symbols
         """
         ...
 
-    def close(self, state: StateT, active: Tensor) -> StateT:
+    def close(self, state: StateT, active: Tensor, chunk: Tensor) -> StateT:
         """
         :param state: the state
         :param active: [batch..., hyps] the hypotheses that close their chunk, the others keep their state
+        :param chunk: [batch...] the chunk of :meth:`enter_chunk`
         :return: the state after the close symbol, the same for a model that does not read it
         """
         ...

@@ -11,6 +11,7 @@ from i6_experiments.users.sheremeta.recognition.search_rf import (
     initial_scores,
     largest,
     recombine_candidates,
+    recombine_extensions,
     write_at,
 )
 
@@ -236,7 +237,7 @@ class _ChunkLoop(Generic[StateT]):
         extended = rf.is_finite(self.open_scores)
         label = rf.where(extended, self.label, 0)
         labels = write_at(labels, axis=self.labels_dim, pos=lengths, value=label, mask=extended)
-        state = self.view.advance(state, label, extended)
+        state = self.view.advance(state, label, extended, self.chunk)
 
         self._write(self.closed_half, *closed)
         self._write(self.open_half, labels, lengths + rf.cast(extended, "int32"), state)
@@ -249,7 +250,7 @@ class _ChunkLoop(Generic[StateT]):
             for value in (self.closed_slots, self.closed_scores)
         ]
         labels, lengths, state = self._moved(slots, self.open_half)
-        state = self.view.close(state, rf.logical_and(rf.is_finite(scores), self.active))
+        state = self.view.close(state, rf.logical_and(rf.is_finite(scores), self.active), self.chunk)
 
         self._write(self.open_half, labels, lengths, state)
         assign(self.scores, rf.where(self.active, scores, self.scores))
@@ -286,6 +287,124 @@ class _ChunkLoop(Generic[StateT]):
         )
 
 
+class _FrameLoop(Generic[StateT]):
+    """
+    The hypotheses of :func:`chunk_sync_search` for a strictly monotonic model on tensors that keep their storage, and
+    the part of its loop. Every hypothesis of a sequence is in a slot and takes one symbol in every frame, and the best
+    hypotheses go into the slots. The part computes all its values first and then writes them, so it can be recorded
+    once and replayed.
+    """
+
+    def __init__(self, view: SearchView[StateT], *, beam_size: int, recombination: str):
+        """
+        :param view: the model over the encoder output of a batch, strictly monotonic
+        :param beam_size: hypotheses of a sequence
+        :param recombination: "none", "max" or "sum"
+        """
+        self.view = view
+        self.recombination = recombination
+
+        batch_dims, num_chunks, device = list(view.batch_dims), view.num_chunks, view.num_chunks.device
+        self.slots_dim, self.picked_dim = Dim(beam_size, name="slots"), Dim(beam_size, name="picked")
+        self.labels_dim = Dim(_LABEL_BLOCK, name="labels")
+        slots_dims = [*batch_dims, self.slots_dim]
+
+        # the label sequence of the hypothesis in every slot, 0 past its length, its score and the state of the model
+        self.labels = rf.zeros([*slots_dims, self.labels_dim], dtype="int32", device=device, sparse_dim=view.vocab_dim)
+        self.lengths = rf.zeros(slots_dims, dtype="int32", device=device)
+        self.scores = rf.zeros(slots_dims, dtype="float32", device=device)
+        assign(self.scores, initial_scores(batch_dims, self.slots_dim, device=device))
+        self.state = view.start(self.slots_dim)
+
+        # a sequence that is over stays at its last frame, one without a frame at index 0
+        self.last_chunk = rf.clip_by_value(num_chunks - 1, clip_value_min=0)
+        self.index = rf.full(dims=(), fill_value=-1, dtype=num_chunks.dtype, device=device)
+
+        # the slot every picked hypothesis goes into, and on the host the most labels a hypothesis has after the frame
+        self.into = rf.set_sparse_dim(rf.range_over_dim(self.picked_dim, dtype="int64", device=device), self.slots_dim)
+        self.most_labels = 0
+
+    def step(self) -> None:
+        """Gives every hypothesis every symbol of the next frame and keeps the best of them."""
+        view, slots_dim, vocab_dim = self.view, self.slots_dim, self.view.vocab_dim
+        index = self.index + 1
+        active = rf.compare(view.num_chunks, ">", index)
+        chunk = rf.clip_by_value(self.last_chunk, clip_value_max=index)
+        state = view.enter_chunk(self.state, chunk, active)
+
+        # every hypothesis with every symbol, those with the same label sequence recombined
+        cand = self.scores + view.log_probs(state, chunk)
+        if self.recombination != "none":
+            cand = recombine_extensions(
+                cand,
+                labels=self.labels,
+                lengths=self.lengths,
+                extends=view.extends,
+                beam_dim=slots_dim,
+                labels_dim=self.labels_dim,
+                vocab_dim=vocab_dim,
+                mode=self.recombination,
+            )
+
+        scores, indices, _ = rf.top_k(cand, axis=[slots_dim, vocab_dim], k_dim=self.picked_dim)
+        assert isinstance(indices, (list, tuple)), "top_k over two axes gives an index per axis"
+
+        # a sequence that is over keeps its hypotheses, a live hypothesis of the others takes its symbol
+        parent, symbol = indices
+        parent = rf.where(active, parent, self.into)
+        scores = rf.where(active, scores, rf.gather(self.scores, indices=parent, axis=slots_dim))
+        symbol = rf.set_sparse_dim(rf.cast(symbol, "int32"), vocab_dim)
+        takes = rf.logical_and(active, rf.is_finite(scores))
+        grows = rf.logical_and(takes, rf.gather(view.extends, indices=symbol, axis=vocab_dim))
+        lengths = rf.gather(self.lengths, indices=parent, axis=slots_dim)
+        labels = rf.gather(self.labels, indices=parent, axis=slots_dim)
+        labels = write_at(labels, axis=self.labels_dim, pos=lengths, value=symbol, mask=grows)
+        stepped = view.advance(view.select(state, parent), symbol, takes, chunk)
+
+        assign(self.index, index)
+        assign(self.labels, labels, indices=self.into)
+        assign(self.lengths, lengths + rf.cast(grows, "int32"), indices=self.into)
+        assign(self.scores, scores, indices=self.into)
+        view.assign(self.state, stepped, slots=self.into)
+
+    def make_room(self) -> bool:
+        """
+        Makes room for the symbols of the next frame, on the host. A hypothesis gets at most one label per frame, so the
+        longest label sequence is read only where that bound passes the buffer.
+
+        :return: whether a tensor of the loop got other storage
+        """
+        assert self.labels_dim.dimension is not None
+
+        self.most_labels += 1
+        grows = False
+        if self.most_labels > self.labels_dim.dimension:
+            self.most_labels = largest(self.lengths) + 1
+            grows = self.most_labels > self.labels_dim.dimension
+
+        if grows:
+            self.labels, (self.labels_dim,) = rf.pad(
+                self.labels, axes=[self.labels_dim], padding=[(0, _LABEL_BLOCK)], value=0
+            )
+
+        old, self.state = self.state, self.view.with_room(self.state, closes=False)
+
+        return grows or self.state is not old
+
+    def result(self) -> ChunkSyncResult:
+        """
+        :return: the hypotheses after the last frame of every sequence
+        """
+        return ChunkSyncResult(
+            labels=self.labels,
+            lengths=self.lengths,
+            scores=self.scores,
+            cap_hits=rf.zeros(self.view.batch_dims, dtype="int32", device=self.scores.device),
+            beam_dim=self.slots_dim,
+            labels_dim=self.labels_dim,
+        )
+
+
 def chunk_sync_search(
     view: SearchView[StateT],
     *,
@@ -313,6 +432,9 @@ def chunk_sync_search(
     below the weakest closed one, and under sum when all open hypotheses together are below ``sum_stop_ratio`` times
     the weakest closed one.
 
+    A strictly monotonic model takes one symbol in every chunk. Every hypothesis goes on by every symbol, and the best
+    hypotheses stay in one list after every chunk, recombined as the closed ones, without the label cap and the stop.
+
     :param view: the model over the encoder output of a batch
     :param beam_size: hypotheses in a list
     :param max_labels_per_chunk: the label cap, the most labels a hypothesis gets in one chunk
@@ -327,6 +449,17 @@ def chunk_sync_search(
     assert beam_size >= 1 and max_labels_per_chunk >= 1, (beam_size, max_labels_per_chunk)
     assert recombination in ("none", "max", "sum"), recombination
     assert 0.0 <= sum_stop_ratio <= 1.0, sum_stop_ratio
+
+    recorder = GraphRecorder(record=record)
+    if view.strictly_monotonic:
+        frames = _FrameLoop(view, beam_size=beam_size, recombination=recombination)
+        for _ in range(largest(view.num_chunks)):
+            if frames.make_room():
+                recorder.forget()
+            recorder.run(frames.step)
+
+        return frames.result()
+
     margin = 0.0
     if recombination == "sum":
         margin = math.log(sum_stop_ratio) if sum_stop_ratio > 0.0 else float("-inf")
@@ -339,7 +472,6 @@ def chunk_sync_search(
         recombination=recombination,
         margin=margin,
     )
-    recorder = GraphRecorder(record=record)
     for _ in range(largest(view.num_chunks)):
         recorder.run(loop.enter)
 
