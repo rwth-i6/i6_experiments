@@ -696,7 +696,7 @@ def from_prefix(
     column.
 
     :param rf_backbone: the rf TransformerDecoder that read the prefix, whose attention classes derive from RETURNN's
-        and name the base of their rotary encoding in ``rope_base``, None without one (see :func:`attend`)
+        and name the base of their rotary encoding in ``sinusoid_base``, None without one (see :func:`attend`)
     :param rf_state: the state the full pass returned, its layers holding the keys before the rotary encoding
     :param batch_dim: the batch dim of the pass
     :param prefix_dim: the prefix dim of the pass
@@ -740,9 +740,9 @@ def from_prefix(
         accum = rf_state[name].self_att
         k_raw = accum.k_accum.copy_compatible_to_dims_raw([*prefix_dims, att.num_heads, att.key_dim_per_head])
         v_raw = accum.v_accum.copy_compatible_to_dims_raw([*prefix_dims, att.num_heads, att.value_dim_per_head])
-        if att.rope_base is not None:
+        if att.sinusoid_base is not None:
             positions = torch.arange(longest, device=device)
-            rope = store.rope_rows(positions, base=att.rope_base, feat_dim=att.key_dim_per_head, length=longest)
+            rope = store.rope_rows(positions, base=att.sinusoid_base, feat_dim=att.key_dim_per_head, length=longest)
             k_raw = apply_rope(k_raw, rope[None, :, None])
         k_rows = k_raw.transpose(1, 2).repeat_interleave(beam_size, dim=0)
         v_rows = v_raw.transpose(1, 2).repeat_interleave(beam_size, dim=0)

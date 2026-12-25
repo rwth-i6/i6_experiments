@@ -14,11 +14,11 @@ class CachedCausalSelfAttention(rf.CausalSelfAttention):
     Causal self-attention that steps over :mod:`.step_cache` when its state is one, the upstream call otherwise.
 
     A class with a rotary encoding derives from this one and from RETURNN's rotary class and gives the base of its
-    encoding in :attr:`rope_base`.
+    encoding in :attr:`sinusoid_base`.
     """
 
     @property
-    def rope_base(self) -> Optional[float]:
+    def sinusoid_base(self) -> Optional[float]:
         """
         :return: the base of the rotary encoding (see :func:`.step_cache.attend`), None without one
         """
@@ -47,7 +47,7 @@ class CachedCausalSelfAttention(rf.CausalSelfAttention):
             num_heads=self.num_heads,
             key_dim=self.key_dim_per_head,
             value_dim=self.value_dim_per_head,
-            rope_base=self.rope_base,
+            rope_base=self.sinusoid_base,
         )
         output, _ = rf.merge_dims(att, dims=(self.num_heads, self.value_dim_per_head), out_dim=self.value_dim_total)
         if self.proj:
@@ -62,7 +62,7 @@ class ScaledRotaryPosCausalSelfAttention(CachedCausalSelfAttention, rf.RotaryPos
     rope_base_scale: float = 1.0
 
     @property
-    def rope_base(self) -> float:
+    def sinusoid_base(self) -> float:
         """
         :return: the base of the rotary encoding, rescaled
         """
@@ -93,7 +93,7 @@ class ScaledRotaryPosCausalSelfAttention(CachedCausalSelfAttention, rf.RotaryPos
         k, v, hist_dim, new_state = _causal_self_att_step(k, v, axis=axis, state=state, self=self)
 
         pos_enc = rf.sinusoidal_positional_encoding(
-            spatial_dim=hist_dim, feat_dim=self.key_dim_per_head, base=self.rope_base
+            spatial_dim=hist_dim, feat_dim=self.key_dim_per_head, base=self.sinusoid_base
         )
         q_pos_enc = rf.gather(pos_enc, axis=hist_dim, indices=rf.last_frame_position_of_dim(hist_dim))
 
