@@ -2835,6 +2835,9 @@
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/selfplay/test_partner_mix.py": {
     "env": "venv:moshi_family_venv_v1"
   },
+  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/selfplay/test_probe_merge_context.py": {
+    "env": "module"
+  },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/selfplay/test_selfplay_call_resume.py": {
     "env": "module"
   },
