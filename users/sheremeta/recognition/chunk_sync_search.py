@@ -43,9 +43,11 @@ class _ChunkLoop(Generic[StateT]):
     """
     The hypotheses of :func:`chunk_sync_search` on tensors that keep their storage, and the parts of its loop.
 
-    Every hypothesis of a sequence is in a slot. Within a chunk the first half of the slots is for the closed hypotheses
-    and the second half for the open ones, between two chunks both halves hold the closed ones. A part computes all its
-    values first and then writes them, so it can be recorded once and replayed.
+    Every hypothesis of a sequence is in a slot. The first half of the slots is for the closed hypotheses of a chunk and
+    the second half for the open ones. At the end of the chunk its closed hypotheses go into the second half, since they
+    are the open ones of the next, and what is left in the first half has no score any more. The model works on the
+    second half alone. A part computes all its values first and then writes them, so it can be recorded once and
+    replayed.
     """
 
     def __init__(
@@ -102,33 +104,44 @@ class _ChunkLoop(Generic[StateT]):
         self.closed_best = rf.zeros(closed_dims, dtype="float32", device=device)
         assign(self.scores, initial_scores(batch_dims, self.open_dim, device=device))
 
+        # the slots of both halves
+        self.closed_half, self.open_half = rf.split(
+            rf.range_over_dim(self.slots_dim, dtype="int64", device=device),
+            axis=self.slots_dim,
+            out_dims=[self.closed_dim, self.open_dim],
+        )
+
         # the slot every hypothesis comes from, the label an open one gets and the length of the longest one with it
-        self.own_slots = rf.range_over_dim(self.slots_dim, dtype="int64", device=device)
         self.closed_slots = rf.zeros(closed_dims, dtype="int64", device=device, sparse_dim=self.slots_dim)
         self.open_slots = rf.zeros(open_dims, dtype="int64", device=device, sparse_dim=self.slots_dim)
         self.label = rf.zeros(open_dims, dtype="int32", device=device, sparse_dim=view.vocab_dim)
         self.longest = rf.zeros((), dtype="int32", device=device)
 
-    def _assign_state(self, state: StateT) -> None:
+    def _moved(self, slots: Tensor, half: Tensor) -> Tuple[Tensor, Tensor, StateT]:
         """
-        :param state: the new state of the model, the kept one itself where the model did not change it
-        """
-        if state is not self.state:
-            self.view.assign(self.state, state)
+        Finds what goes into one half of the slots, for a sequence that is over what is there already.
 
-    def _selected(self, second_half: Tuple[Tensor, Dim]) -> Tuple[Tensor, Tensor, StateT]:
+        :param slots: [batch..., half] the slot every hypothesis comes from
+        :param half: [half] the slot it goes into
+        :return: the label sequences of the hypotheses, their lengths and the state of the model
         """
-        Moves the closed hypotheses into the first half of the slots and others into the second, the slots of a sequence
-        that is over stay as they are.
+        slots = rf.where(self.active, slots, half)
+        labels = rf.gather(self.labels, indices=slots, axis=self.slots_dim)
+        lengths = rf.gather(self.lengths, indices=slots, axis=self.slots_dim)
+        return labels, lengths, self.view.select(self.state, slots)
 
-        :param second_half: the slot every hypothesis of the second half comes from, and the dim of these hypotheses
-        :return: the label sequences, their lengths and the state of the model over the slots
+    def _write(self, half: Tensor, labels: Tensor, lengths: Tensor, state: StateT) -> None:
         """
-        sources, _ = rf.concat((self.closed_slots, self.closed_dim), second_half, out_dim=self.slots_dim)
-        sources = rf.where(self.active, sources, self.own_slots)
-        labels = rf.gather(self.labels, indices=sources, axis=self.slots_dim)
-        lengths = rf.gather(self.lengths, indices=sources, axis=self.slots_dim)
-        return labels, lengths, self.view.select(self.state, sources)
+        Writes hypotheses into one half of the slots.
+
+        :param half: [half] the slots they go into
+        :param labels: [batch..., half, labels] their label sequences
+        :param lengths: [batch..., half] the lengths
+        :param state: the state of the model
+        """
+        assign(self.labels, labels, indices=half)
+        assign(self.lengths, lengths, indices=half)
+        self.view.assign(self.state, state, slots=half)
 
     def _one_list(self, closed: Tensor, opened: Tensor) -> Tuple[Tensor, Tensor]:
         """
@@ -148,12 +161,14 @@ class _ChunkLoop(Generic[StateT]):
         index = self.index + 1
         active = rf.compare(self.view.num_chunks, ">", index)
         chunk = rf.clip_by_value(self.last_chunk, clip_value_max=index)
-        state = self.view.enter_chunk(self.state, chunk, active)
+        opened = self.view.select(self.state, self.open_half)
+        state = self.view.enter_chunk(opened, chunk, active)
 
         assign(self.index, index)
         assign(self.active, active)
         assign(self.chunk, chunk)
-        self._assign_state(state)
+        if state is not opened:
+            self.view.assign(self.state, state, slots=self.open_half)
         assign(self.step, 0)
         assign(self.open_scores, self.scores)
         assign(self.closed_scores, float("-inf"))
@@ -165,9 +180,7 @@ class _ChunkLoop(Generic[StateT]):
         label. The slots stay as they are.
         """
         closed_dim, open_dim, slots_dim, vocab_dim = self.closed_dim, self.open_dim, self.slots_dim, self.view.vocab_dim
-        log_probs = self.view.log_probs(self.state, self.chunk)
-        _, log_probs = rf.split(log_probs, axis=slots_dim, out_dims=[closed_dim, open_dim])
-        cand = self.open_scores + log_probs
+        cand = self.open_scores + self.view.log_probs(self.view.select(self.state, self.open_half), self.chunk)
 
         # every open hypothesis closes, the best closed hypotheses stay
         closing = rf.gather(cand, indices=self.view.close_id, axis=vocab_dim)
@@ -218,31 +231,27 @@ class _ChunkLoop(Generic[StateT]):
 
     def extend(self) -> None:
         """Moves the hypotheses that :meth:`score` found into their slots and gives every open one its label."""
+        closed = self._moved(self.closed_slots, self.closed_half)
+        labels, lengths, state = self._moved(self.open_slots, self.open_half)
         extended = rf.is_finite(self.open_scores)
-        label, extended = [
-            rf.pad(value, axes=[self.open_dim], padding=[(self.beam_size, 0)], value=0, out_dims=[self.slots_dim])[0]
-            for value in (rf.where(extended, self.label, 0), extended)
-        ]
-        labels, lengths, state = self._selected((self.open_slots, self.open_dim))
+        label = rf.where(extended, self.label, 0)
         labels = write_at(labels, axis=self.labels_dim, pos=lengths, value=label, mask=extended)
         state = self.view.advance(state, label, extended)
 
-        assign(self.labels, labels)
-        assign(self.lengths, lengths + rf.cast(extended, "int32"))
-        self._assign_state(state)
+        self._write(self.closed_half, *closed)
+        self._write(self.open_half, labels, lengths + rf.cast(extended, "int32"), state)
         assign(self.step, self.step + 1)
 
     def leave(self) -> None:
-        """Ends the chunk with the closed hypotheses in both halves of the slots, a sequence that is over stays."""
-        closes = rf.logical_and(rf.is_finite(self.closed_scores), self.active)
-        closes, _ = rf.concat((closes, self.closed_dim), (closes, self.closed_dim), out_dim=self.slots_dim)
-        labels, lengths, state = self._selected((self.closed_slots, self.closed_dim))
-        state = self.view.close(state, closes)
-        scores, _ = rf.replace_dim(self.closed_scores, in_dim=self.closed_dim, out_dim=self.open_dim)
+        """Ends the chunk with its closed hypotheses in the second half of the slots, a sequence that is over stays."""
+        slots, scores = [
+            rf.replace_dim(value, in_dim=self.closed_dim, out_dim=self.open_dim)[0]
+            for value in (self.closed_slots, self.closed_scores)
+        ]
+        labels, lengths, state = self._moved(slots, self.open_half)
+        state = self.view.close(state, rf.logical_and(rf.is_finite(scores), self.active))
 
-        assign(self.labels, labels)
-        assign(self.lengths, lengths)
-        self._assign_state(state)
+        self._write(self.open_half, labels, lengths, state)
         assign(self.scores, rf.where(self.active, scores, self.scores))
 
     def make_room(self, *, longest: int = 0, closes: bool = False) -> bool:
@@ -267,12 +276,9 @@ class _ChunkLoop(Generic[StateT]):
         """
         :return: the closed hypotheses of the last chunk of every sequence
         """
-        half_dims = [self.closed_dim, self.open_dim]
-        _, labels = rf.split(self.labels, axis=self.slots_dim, out_dims=half_dims)
-        _, lengths = rf.split(self.lengths, axis=self.slots_dim, out_dims=half_dims)
         return ChunkSyncResult(
-            labels=labels,
-            lengths=lengths,
+            labels=rf.gather(self.labels, indices=self.open_half, axis=self.slots_dim),
+            lengths=rf.gather(self.lengths, indices=self.open_half, axis=self.slots_dim),
             scores=self.scores,
             cap_hits=self.cap_hits,
             beam_dim=self.open_dim,

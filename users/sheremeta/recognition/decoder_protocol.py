@@ -44,12 +44,14 @@ class SearchView(Protocol[StateT]):
     A model over the encoder output of one batch, as the chunk-synchronous search steps it.
 
     A hypothesis goes on by a label or by the close symbol, which moves it to the next chunk. The chunks of a model that
-    works frame by frame are its frames. The search keeps the hypotheses of a sequence in slots, and the state of the
-    view holds what the model needs of the hypothesis in every slot.
+    works frame by frame are its frames. The search keeps the hypotheses of a sequence in slots, and a state of the view
+    holds what the model needs of every hypothesis it is over.
 
-    The search keeps one state, whose storage stays where it is, so the parts of its loop can be recorded into graphs.
-    A method that changes the state gives another one and leaves the state it got as it was, and the search writes the
-    new one into its own by :meth:`assign`.
+    The search keeps one state over all slots, whose storage stays where it is, so the parts of its loop can be recorded
+    into graphs. It selects the hypotheses the model works on into a state of their own (see :meth:`select`). A method
+    that changes the state gives another one and leaves the state it got as it was, and the search writes the new one
+    into some slots of its own (see :meth:`assign`). Of all states made from the kept one, only one gets a symbol before
+    it is written back.
     """
 
     @property
@@ -94,10 +96,12 @@ class SearchView(Protocol[StateT]):
         """
         ...
 
-    def assign(self, target: StateT, source: StateT) -> None:
+    def assign(self, target: StateT, source: StateT, *, slots: Tensor) -> None:
         """
         :param target: the state the search keeps
         :param source: a state made from it, written into its storage
+        :param slots: [hyps] the slot every hypothesis of the source goes into, the same for all sequences and each slot
+            once, with the slots as sparse dim
         """
         ...
 
@@ -114,10 +118,10 @@ class SearchView(Protocol[StateT]):
 
     def select(self, state: StateT, slots: Tensor) -> StateT:
         """
-        :param state: a state
-        :param slots: [batch..., slots] the slot whose hypothesis every slot takes, with the slots as sparse dim, where
-            several slots may take the same one
-        :return: the state after all slots took their hypotheses
+        :param state: the state the search keeps
+        :param slots: [batch..., hyps] the slot every hypothesis comes from, with the slots as sparse dim, where several
+            may come from the same one, or [hyps] where all sequences take the same slots
+        :return: the state of these hypotheses
         """
         ...
 
@@ -136,15 +140,15 @@ class SearchView(Protocol[StateT]):
         """
         :param state: the state
         :param chunk: [batch...] the chunk of :meth:`enter_chunk`
-        :return: [batch..., slots, vocab] the log probs of the next symbol in float32
+        :return: [batch..., hyps, vocab] the log probs of the next symbol in float32
         """
         ...
 
     def advance(self, state: StateT, label: Tensor, active: Tensor) -> StateT:
         """
         :param state: the state
-        :param label: [batch..., slots] the label that extends every active hypothesis, 0 for the others
-        :param active: [batch..., slots] the hypotheses that are extended, the others keep their state
+        :param label: [batch..., hyps] the label that extends every active hypothesis, 0 for the others
+        :param active: [batch..., hyps] the hypotheses that are extended, the others keep their state
         :return: the state after the labels
         """
         ...
@@ -152,7 +156,7 @@ class SearchView(Protocol[StateT]):
     def close(self, state: StateT, active: Tensor) -> StateT:
         """
         :param state: the state
-        :param active: [batch..., slots] the hypotheses that close their chunk, the others keep their state
+        :param active: [batch..., hyps] the hypotheses that close their chunk, the others keep their state
         :return: the state after the close symbol, the same for a model that does not read it
         """
         ...
