@@ -2515,6 +2515,19 @@
     ],
     "timeout": 900
   },
+  "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/test_demand_slots.py": {
+    "env": "module",
+    "mutants": [
+      "ignore_lead_cap",
+      "reverse_axis_priority",
+      "proactive_screen_last",
+      "no_proactive_refill",
+      "ignore_remaining_clamp",
+      "cross_step_pack",
+      "refill_while_blocked"
+    ],
+    "timeout": 600
+  },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/roles/test_full_ft.py": {
     "env": "module",
     "mutants": [
