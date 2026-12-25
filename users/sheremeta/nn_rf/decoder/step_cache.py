@@ -26,7 +26,9 @@ the ring while no slot was written twice and keeps every column from then on.
 A fixed cache is for a search whose step is recorded into a graph. Its tables and buffers keep their storage, the column
 of a step is a number on the device, and every step is written back into the state it started from. Rows that advance
 together get all their columns at the start. For rows that advance apart the search makes room before every step, which
-moves the positions of a full store to its front or doubles its columns.
+moves the positions of a full store to its front or doubles its columns. A reorder may then also take fewer rows, which
+are stepped in a state of their own and written back into some rows of the kept state. All states made from the kept one
+write the same column, so only one of them is stepped before it is written back.
 """
 
 from typing import Any, Callable, Dict, Optional, Tuple, Union
@@ -83,14 +85,14 @@ class Store:
     def layer_buffers(self, name: str, k: torch.Tensor, v: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         """
         :param name: the layer
-        :param k: a key of this step (R, H, D), for the shape and dtype
-        :param v: a value of this step (R, H, D), its width may differ from the one of the key
-        :return: the layer's key and value buffers, made in its first step
+        :param k: a key of this step (P, H, D), for the heads, the width and the dtype
+        :param v: a value of this step (P, H, D), its width may differ from the one of the key
+        :return: the layer's key and value buffers over all rows, made in its first step
         """
         if name not in self.buffers:
             self.buffers[name] = (
-                k.new_zeros(k.size(0), k.size(1), self.capacity, k.size(2)),
-                v.new_zeros(v.size(0), v.size(1), self.capacity, v.size(2)),
+                k.new_zeros(self.rows, k.size(1), self.capacity, k.size(2)),
+                v.new_zeros(self.rows, v.size(1), self.capacity, v.size(2)),
             )
         return self.buffers[name]
 
@@ -149,8 +151,9 @@ class History:
         self.store = store
         self.fixed = fixed
         self.column_index: Optional[torch.Tensor] = None
+        # the buffer row every row writes, its own
         self.rows = torch.arange(store.rows, device=store.device)
-        # the buffer row of every position of every row's history, each row writes its own buffer row
+        # the buffer row of every position of every row's history
         self.writers = self.rows.view(-1, 1).repeat(1, store.capacity).int()
         # the buffer column of every position, None while it is the position itself or its slot in the ring
         self.columns: Optional[torch.Tensor] = None
@@ -225,7 +228,7 @@ class History:
             assert keep, "a fixed cache keeps every step"
             new.column_index, new.taken = self.taken, self.taken + 1
             if self.columns is not None:
-                new._append(active, self.taken.int().expand(self.store.rows, 1))
+                new._append(active, self.taken.int().expand(self.rows.size(0), 1))
                 return new
             assert active is None, "a fixed cache with all its columns steps every row"
             new.writers.index_copy_(1, self.taken, self.rows.int().view(-1, 1))
@@ -319,6 +322,7 @@ class History:
         """
         store = self.store
         assert self.fixed and self.columns is not None, "only the rows of a fixed cache that advance apart need room"
+        assert self.rows.size(0) == store.rows, "the positions of all rows move together"
         if store.next_column == store.capacity:
             longest = int(self.lengths.max())
             if 2 * longest <= store.capacity:
@@ -341,12 +345,17 @@ class History:
 
     def reordered(self, backrefs: torch.Tensor) -> "History":
         """
-        :param backrefs: the parent row of every row (R,)
+        :param backrefs: the parent row of every row (P,), all rows or, in a fixed cache whose rows advance apart, fewer
         :return: the history with every row taking its parent's history, the buffers untouched
         """
         assert self.peeked is None, "a peek is read once and not reordered"
         backrefs = backrefs.to(device=self.writers.device, dtype=torch.int64)
         new = self._new()
+        if backrefs.size(0) != self.rows.size(0):
+            assert self.fixed and self.columns is not None, "only rows of a fixed cache that advance apart are left out"
+            assert backrefs.size(0) < self.rows.size(0), "a state has at most the rows of the cache"
+            # the column of a step is free in every buffer row, so the rows write the first ones
+            new.rows = self.rows[: backrefs.size(0)]
         new.writers = self.writers.index_select(0, backrefs)
         new.columns = None if self.columns is None else self.columns.index_select(0, backrefs)
         new.lengths = self.lengths.index_select(0, backrefs)
@@ -462,8 +471,10 @@ def attend(
 
     k_buffer, v_buffer = store.layer_buffers(state.name, k_raw, v_raw)
     if history.column_index is not None:
-        k_buffer.index_copy_(2, history.column_index, k_raw.unsqueeze(2).to(k_buffer.dtype))
-        v_buffer.index_copy_(2, history.column_index, v_raw.unsqueeze(2).to(v_buffer.dtype))
+        # a state of fewer rows writes the first buffer rows
+        rows = k_raw.size(0)
+        k_buffer[:rows].index_copy_(2, history.column_index, k_raw.unsqueeze(2).to(k_buffer.dtype))
+        v_buffer[:rows].index_copy_(2, history.column_index, v_raw.unsqueeze(2).to(v_buffer.dtype))
     elif history.peeked is None:
         k_buffer[:, :, history.column] = k_raw
         v_buffer[:, :, history.column] = v_raw
@@ -590,18 +601,23 @@ def snapshot(state: Dict[str, Any]) -> Dict[str, Any]:
     return {**state, "history": copy}
 
 
-def assign(target: Dict[str, Any], source: Dict[str, Any]) -> None:
+def assign(target: Dict[str, Any], source: Dict[str, Any], *, rows: Optional[torch.Tensor] = None) -> None:
     """
     Writes the tables of a state into those of another state of the same fixed cache, whose buffers both share.
 
     :param target: the state whose tables keep their storage, the one a recorded step starts from
     :param source: the state after the step, or a snapshot to start over from
+    :param rows: the row of the target every row of the source goes into (P,), None for a source over all rows
     """
     old, new = target["history"], source["history"]
     assert old.fixed and new.store is old.store, "only states of one fixed cache are written into each other"
     values = _tables(new)
     for name, table in _tables(old).items():
-        table.copy_(values[name])
+        # the next column is one number for all rows
+        if rows is None or name == "taken":
+            table.copy_(values[name])
+        else:
+            table.index_copy_(0, rows, values[name])
 
 
 def step(
@@ -647,14 +663,17 @@ def reordered(rf_backbone, state: Dict[str, Any], backrefs: torch.Tensor) -> Dic
     """
     :param rf_backbone: the rf TransformerDecoder of the state
     :param state: the decoder state
-    :param backrefs: the parent row of every row (R,)
-    :return: the state with every row taking its parent's history, no buffer copied
+    :param backrefs: the parent row of every row (P,), all rows or fewer (see :meth:`History.reordered`)
+    :return: the state with every row taking its parent's history, no buffer copied, over a batch dim of its own where
+        it has fewer rows
     """
+    batch_dim, rows = state["batch_dim"], backrefs.size(0)
+    rows_dim = batch_dim if rows == batch_dim.dimension else Dim(rows, name="batch")
     pos = state["rf_state"].pos
-    if isinstance(pos, Tensor) and state["batch_dim"] in pos.dims:
-        raw = pos.copy_compatible_to_dims_raw(pos.dims)
-        pos = Tensor("pos", dims=pos.dims, dtype=pos.dtype, raw_tensor=raw[backrefs.to(raw.device).long()])
-    return _state(rf_backbone, state["batch_dim"], state["history"].reordered(backrefs), pos)
+    if isinstance(pos, Tensor) and batch_dim in pos.dims:
+        raw = pos.copy_compatible_to_dims_raw([batch_dim])
+        pos = Tensor("pos", dims=[rows_dim], dtype=pos.dtype, raw_tensor=raw[backrefs.to(raw.device).long()])
+    return _state(rf_backbone, rows_dim, state["history"].reordered(backrefs), pos)
 
 
 def from_prefix(

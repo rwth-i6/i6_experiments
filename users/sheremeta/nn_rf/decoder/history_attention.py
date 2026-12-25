@@ -13,12 +13,13 @@ def history_attention(
     lengths: torch.Tensor,
 ) -> torch.Tensor:
     """
-    Attends the query of every row over its history, each position read from the row and the column it was written to.
+    Attends the query of every row over its history, each position read from the buffer row of its writer and the column
+    it was written to. There may be more writers than rows of the query.
 
     :param query: the query of every row (R, H, D)
-    :param keys: the key every row wrote to each column (R, H, C, D)
-    :param values: the value every row wrote to each column (R, H, C, V), V may differ from D
-    :param writers: the row that wrote each position of the history of every row (R, P)
+    :param keys: the key every writer wrote to each column (W, H, C, D)
+    :param values: the value every writer wrote to each column (W, H, C, V), V may differ from D
+    :param writers: the writer of each position of the history of every row (R, P)
     :param columns: the column each position of the history of every row is in (R, P)
     :param lengths: the positions of the history of every row (R,), at least one
     :return: the attention output of every row (R, H, V)

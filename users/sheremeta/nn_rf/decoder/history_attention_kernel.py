@@ -69,18 +69,21 @@ def history_attention_kernel(
     The cuda version of :func:`.history_attention.history_attention`, it reads only the positions of every history.
 
     :param query: the query of every row (R, H, D)
-    :param keys: the key every row wrote to each column (R, H, C, D)
-    :param values: the value every row wrote to each column (R, H, C, D)
-    :param writers: the row that wrote each position of the history of every row (R, P)
+    :param keys: the key every writer wrote to each column (W, H, C, D)
+    :param values: the value every writer wrote to each column (W, H, C, D)
+    :param writers: the writer of each position of the history of every row (R, P)
     :param columns: the column each position of the history of every row is in (R, P)
     :param lengths: the positions of the history of every row (R,), at least one, read on the device so that a recorded
         graph serves every frame
     :return: the attention output of every row (R, H, D)
     """
-    rows, heads, capacity, dim = keys.shape
+    rows, heads, dim = query.shape
+    _, key_heads, capacity, key_dim = keys.shape
+    assert (key_heads, key_dim) == (heads, dim), "the queries and the keys have the same heads"
     assert values.shape == keys.shape, "the kernel reads keys and values of one width"
     assert dim & (dim - 1) == 0, f"head size {dim} is not a power of two"
     assert writers.shape == columns.shape, "both tables name the same positions"
+    assert writers.size(0) == lengths.size(0) == rows, "every row has a history"
     inputs = (query, keys, values, writers, columns, lengths)
     assert all(x.is_contiguous() for x in inputs), "the kernel reads contiguous tensors"
     out = torch.empty_like(query)
