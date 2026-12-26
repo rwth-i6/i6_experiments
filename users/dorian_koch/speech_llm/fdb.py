@@ -119,8 +119,8 @@ def _origin_map(labels):
 
 
 def _aarch64_constraints(name: str) -> str:
-    """``<name>.aarch64.constraints.txt`` beside this module: the aarch64 (JUPITER) variant for ``arch_packages``."""
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}.aarch64.constraints.txt")
+    """``venv_pins/<name>.aarch64.constraints.txt``: the aarch64 (JUPITER) variant for ``arch_packages``."""
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "venv_pins", f"{name}.aarch64.constraints.txt")
 
 
 @lru_cache
