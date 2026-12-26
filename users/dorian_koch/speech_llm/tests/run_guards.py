@@ -78,9 +78,9 @@ ROOTS = (
     "recipe/speech_llm/full_duplex/evaluations/interaction_bench/tests/test_*.py",
     "recipe/speech_llm/full_duplex/evaluations/humdial/tests/test_*.py",
 )
-OUT_ROOT = os.path.join("/hpcwork", os.environ.get("USER", "tt201262"), "guard_runs")
-#: compiled kernels kept across runs (a node's /tmp starts empty): a compiling guard 4x faster on a hit
-COMPILE_CACHE = os.path.join("/hpcwork", os.environ.get("USER", "tt201262"), "guard_cache")
+#: the user's $HPCWORK: reports, compile cache, sbatch logs
+HPCWORK = os.path.join("/hpcwork", os.environ.get("USER", "tt201262"))
+OUT_ROOT = os.path.join(HPCWORK, "guard_runs")
 #: The RZ GPU test nodes, tried in this order by ``--testnode``.
 TEST_NODES = ("login23-g-1.hpc.itc.rwth-aachen.de", "login25-g-1.hpc.itc.rwth-aachen.de")
 VENV_GLOB = "work/i6_experiments/users/dorian_koch/jobs/venv/CreateVenv.{name}/output/venv/bin/python"
@@ -231,9 +231,9 @@ def command(path: str, spec: dict, root: str):
     # and loaded by a child that imports torch) and the pool of compile workers (each imports torch)
     env.setdefault("TORCHINDUCTOR_VEC_ISA_OK", "1")
     env.setdefault("TORCHINDUCTOR_COMPILE_THREADS", "1")
-    if os.path.isdir(os.path.dirname(COMPILE_CACHE)):
-        env.setdefault("TORCHINDUCTOR_CACHE_DIR", os.path.join(COMPILE_CACHE, "inductor"))
-        env.setdefault("TRITON_CACHE_DIR", os.path.join(COMPILE_CACHE, "triton"))
+    if os.path.isdir(HPCWORK):  # compiled kernels kept across runs (a node's /tmp starts empty): 4x on a hit
+        env.setdefault("TORCHINDUCTOR_CACHE_DIR", os.path.join(HPCWORK, "guard_cache", "inductor"))
+        env.setdefault("TRITON_CACHE_DIR", os.path.join(HPCWORK, "guard_cache", "triton"))
     fd = os.path.join(root, "recipe/speech_llm/full_duplex")
     kind = spec["env"]
     args = list(spec.get("args", []))
@@ -468,7 +468,7 @@ def print_report(report: dict, path: str = "") -> None:
 
 def sbatch(root: str, args) -> int:
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}"  # two calls in one second: two logs
-    d = os.path.join("/hpcwork", os.environ.get("USER", "tt201262"), "sbatch", "guards")
+    d = os.path.join(HPCWORK, "sbatch", "guards")
     os.makedirs(d, exist_ok=True)
     me = os.path.relpath(os.path.abspath(__file__), root)
     only = (" --only " + " ".join(args.only)) if args.only else ""
@@ -501,7 +501,7 @@ def testnode(root: str, args) -> int:
         print(f"run_guards: no test node answers ({', '.join(nodes)})")
         return 1
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}"  # two calls in one second: two logs
-    d = os.path.join("/hpcwork", os.environ.get("USER", "tt201262"), "sbatch", "guards")
+    d = os.path.join(HPCWORK, "sbatch", "guards")
     os.makedirs(d, exist_ok=True)
     log = os.path.join(d, f"guards_{stamp}_{node.split('.')[0]}.log")
     argv = ["--gpu", str(args.gpu or 1), "--out", args.out]

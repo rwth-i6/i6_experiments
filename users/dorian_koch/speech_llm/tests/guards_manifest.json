@@ -2121,6 +2121,9 @@
   },
   "recipe/speech_llm/full_duplex/moshi_family/haru/tests/rl/check_prefetch_shutdown.py": {
     "env": "setup",
+    "mutants": [
+      "no_stop_check"
+    ],
     "pythonpath": true
   },
   "recipe/speech_llm/full_duplex/moshi_family/haru/tests/rl/check_resume_failed_rows.py": {
