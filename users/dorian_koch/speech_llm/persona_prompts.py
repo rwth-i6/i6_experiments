@@ -2212,7 +2212,7 @@ class EpisodeSplit(Job):
 
         ds = load_from_disk(self.data.get_path())
         meta = ds.select_columns(["id", "duration"])
-        ids, dur = meta["id"], meta["duration"]
+        ids, dur = list(meta["id"]), list(meta["duration"])  # datasets 4: a lazy Column, each [i] re-reads
         episodes = sorted({episode_of(r) for r in ids})
         forced = set(self.heldout_episodes)
         train_eps = split_train_episodes(episodes, fraction=self.train_fraction, seed=self.seed, heldout=forced)
@@ -2436,7 +2436,7 @@ def edge_rows_summary(data_path: str, context_path: str, slice_dirs: list, episo
     from datasets import load_from_disk
 
     meta = load_from_disk(data_path).select_columns(["id", "duration"])
-    ids, dur = meta["id"], meta["duration"]
+    ids, dur = list(meta["id"]), list(meta["duration"])  # datasets 4: a lazy Column, each [i] re-reads
     spans = window_spans(context_path, slice_dirs, ids=set(ids))
     durations = episode_durations(episode_index)
     keep, side = edge_rows(ids, spans, durations, edge_frac)

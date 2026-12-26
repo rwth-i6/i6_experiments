@@ -192,7 +192,7 @@ class SelfPlayCoherenceJudge(Job):
                     jre_ids.add(r["id"])
         if self.real_data is not None:
             ds = load_from_disk(self.real_data.get_path())
-            ids = ds["id"]
+            ids = list(ds["id"])  # datasets 4: a lazy Column, each [i] re-reads
             keep = [i for i, x in enumerate(ids) if x in jre_ids]
             # each window exactly once: a duplicate would stand in for a missing one at the same row count
             if len(keep) != len(jre_ids) or {ids[i] for i in keep} != jre_ids:
