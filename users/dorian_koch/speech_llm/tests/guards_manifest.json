@@ -2192,7 +2192,8 @@
       "pool_serializes",
       "restore_tmp_before_lock",
       "skip_force_partial_cg",
-      "toggle_timestamps_false"
+      "toggle_timestamps_false",
+      "pin_bare_cuda"
     ]
   },
   "recipe/speech_llm/full_duplex/moshi_family/rl/tests/asr/test_asr_device.py": {
