@@ -1,6 +1,9 @@
+import weakref
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, replace
-from typing import Any, Optional, Sequence, Tuple
+from typing import Any, Hashable, List, Optional, Sequence, Tuple
+
+import torch
 
 import returnn.frontend as rf
 from returnn.tensor import Dim, Tensor
@@ -43,6 +46,7 @@ class DecoderSearchView(ABC):
         extends: Tensor,
         num_chunks: Tensor,
         start_id: int,
+        modules: Sequence[torch.nn.Module],
         strictly_monotonic: bool = False,
         reads_every_symbol: bool = False,
     ):
@@ -54,6 +58,7 @@ class DecoderSearchView(ABC):
         :param extends: [vocab] the symbols that are labels
         :param num_chunks: [batch...] the chunks of every sequence
         :param start_id: the symbol the decoder reads first, in the vocab
+        :param modules: what a step and its scores run, their options the same in every search
         :param strictly_monotonic: whether the model takes one symbol in every chunk
         :param reads_every_symbol: whether the decoder reads every symbol, else the labels only
         """
@@ -66,6 +71,7 @@ class DecoderSearchView(ABC):
         self.num_chunks = num_chunks
         self.strictly_monotonic = strictly_monotonic
         self.reads_every_symbol = reads_every_symbol
+        self._modules = list(modules)
         self._last_chunk = rf.clip_by_value(num_chunks - 1, clip_value_min=0)
 
     @abstractmethod
@@ -87,6 +93,39 @@ class DecoderSearchView(ABC):
         :param chunk: [batch...] the chunk of every sequence
         :return: [batch..., hyps, vocab] the log probs of the next symbol in float32
         """
+
+    def _read_tensors(self) -> List[Tensor]:
+        """
+        :return: what the step and the scores of a subclass read besides the state, the symbols and the parameters, the
+            encoder output and its lengths on the device
+        """
+        return []
+
+    @property
+    def program(self) -> Hashable:
+        """
+        :return: the classes, the symbols and the modules, which the program does not keep alive
+        """
+        modules = tuple(weakref.ref(module) for module in self._modules)
+        symbols = self.vocab_dim.dimension, self.close_id, self._start_id
+
+        return type(self), type(self._decoder), modules, symbols, self.strictly_monotonic, self.reads_every_symbol
+
+    def tensors(self, state: DecoderViewState) -> List[torch.Tensor]:
+        """
+        :param state: the state the search keeps
+        :return: every tensor the methods read or write and do not make themselves
+        """
+        found: List[torch.Tensor] = []
+        for tensor in (state.output, self.extends, self.num_chunks, self._last_chunk, *self._read_tensors()):
+            assert isinstance(tensor.raw_tensor, torch.Tensor)
+            found.append(tensor.raw_tensor)
+
+        found += self._decoder.state_tensors_rf(state.decoder)
+        for module in self._modules:
+            found += [*module.parameters(), *module.buffers()]
+
+        return found
 
     def start(self, slots_dim: Dim) -> DecoderViewState:
         """

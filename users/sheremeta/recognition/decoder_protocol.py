@@ -1,6 +1,8 @@
 """Structural types for the decoders and the models the search loops drive."""
 
-from typing import Any, Optional, Protocol, Sequence, Tuple, TypeVar
+from typing import Any, Hashable, Optional, Protocol, Sequence, Tuple, TypeVar
+
+import torch
 
 from returnn.tensor import Dim, Tensor
 
@@ -37,6 +39,13 @@ class KeptStateDecoder(Protocol):
         :param state: a state
         :param parent: [batch..., hyps] the hypothesis every new one comes from, with the old ones as sparse dim
         :return: the state of the new hypotheses
+        """
+        ...
+
+    def state_tensors_rf(self, state: Any) -> Sequence[torch.Tensor]:
+        """
+        :param state: a kept state, for a search that is compiled
+        :return: every tensor of the state, always in the same order
         """
         ...
 
@@ -128,6 +137,22 @@ class SearchView(Protocol[StateT]):
     def strictly_monotonic(self) -> bool:
         """
         :return: whether the model takes one symbol in every chunk
+        """
+        ...
+
+    @property
+    def program(self) -> Hashable:
+        """
+        :return: what the methods do besides the sizes of the tensors, for a search that is compiled, equal only for
+            views that take the same steps with the same numbers of the host
+        """
+        ...
+
+    def tensors(self, state: StateT) -> Sequence[torch.Tensor]:
+        """
+        :param state: the state the search keeps, for a search that is compiled
+        :return: every tensor the methods read or write and do not make themselves, always in the same order, the
+            parameters and the tensors of the state among them
         """
         ...
 
