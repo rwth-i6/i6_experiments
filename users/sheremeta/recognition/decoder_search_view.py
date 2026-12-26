@@ -127,9 +127,10 @@ class DecoderSearchView(ABC):
 
         return found
 
-    def start(self, slots_dim: Dim) -> DecoderViewState:
+    def start(self, slots_dim: Dim, *, max_symbols: Optional[int] = None) -> DecoderViewState:
         """
         :param slots_dim: the slots
+        :param max_symbols: the most symbols a hypothesis gets, None for a state that grows
         :return: the state after the start symbol
         """
         hyp_dims = [*self.batch_dims, slots_dim]
@@ -138,7 +139,9 @@ class DecoderSearchView(ABC):
             dims=hyp_dims, fill_value=self._start_id, dtype="int32", device=device, sparse_dim=self.vocab_dim
         )
         first = rf.zeros(self.batch_dims, dtype=self.num_chunks.dtype, device=device)
-        kept = self._decoder.with_room_rf(self._decoder.kept_state_rf(hyp_dims=hyp_dims))
+        # the decoder reads the start symbol besides those of the search
+        num_steps = None if max_symbols is None else max_symbols + 1
+        kept = self._decoder.with_room_rf(self._decoder.kept_state_rf(hyp_dims=hyp_dims, num_steps=num_steps))
         output, state = self._step(kept, start, first, None)
         self._decoder.assign_state_rf(kept, state)
 

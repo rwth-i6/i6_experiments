@@ -565,6 +565,7 @@ def initial_state(
     window: Optional[int] = None,
     sink: int = 0,
     fixed: bool = False,
+    apart: bool = False,
 ) -> Dict[str, Any]:
     """
     :param rf_backbone: an rf TransformerDecoder whose layers attend through :func:`attend`
@@ -574,12 +575,15 @@ def initial_state(
     :param window: positions of recent history a step may attend over besides its own, None for all
     :param sink: leading positions attended over besides the window
     :param fixed: whether the cache keeps the storage of its tables and buffers, for a search whose step is recorded
-        into a graph and written back (see :func:`assign`). With a capacity every step advances all rows. Without one
-        rows may advance apart, and every step needs room first (see :func:`with_room`)
+        into a graph and written back (see :func:`assign`). Every step then advances all rows and needs the capacity,
+        unless ``apart`` holds
+    :param apart: whether the rows of a fixed cache may advance apart, where every step needs room first (see
+        :func:`with_room`)
     :return: the decoder state, the batch dim, the rf state and the history
     """
+    assert fixed or not apart, "only the rows of a fixed cache are told to advance apart"
+    assert apart or not fixed or capacity is not None, "a fixed cache whose rows advance together needs its capacity"
     device = next(iter(rf_backbone.parameters())).raw_tensor.device
-    apart = fixed and capacity is None
     if window is not None:
         capacity = sink + window + 1
     store = Store(rows=batch_size, capacity=max(capacity or DEFAULT_CAPACITY, 1), device=device)
@@ -591,7 +595,7 @@ def initial_state(
 
 def with_room(state: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Makes room for the next step of a fixed cache without a capacity, on the host before every step (see
+    Makes room for the next step of a fixed cache whose rows advance apart, on the host before every step (see
     :meth:`History.with_room`). A snapshot taken before does not fit the buffers any more.
 
     :param state: the decoder state

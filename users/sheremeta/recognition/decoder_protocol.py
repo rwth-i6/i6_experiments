@@ -12,9 +12,10 @@ StateT = TypeVar("StateT")
 class KeptStateDecoder(Protocol):
     """Decoder whose state the search keeps in storage that stays (see :class:`SearchView`)."""
 
-    def kept_state_rf(self, *, hyp_dims: Sequence[Dim]) -> Any:
+    def kept_state_rf(self, *, hyp_dims: Sequence[Dim], num_steps: Optional[int] = None) -> Any:
         """
         :param hyp_dims: the hypotheses
+        :param num_steps: the symbols the state has room for from the start, None for a state that grows
         :return: the state before the first symbol, in storage of its own
         """
         ...
@@ -156,9 +157,11 @@ class SearchView(Protocol[StateT]):
         """
         ...
 
-    def start(self, slots_dim: Dim) -> StateT:
+    def start(self, slots_dim: Dim, *, max_symbols: Optional[int] = None) -> StateT:
         """
         :param slots_dim: the slots
+        :param max_symbols: the most symbols a hypothesis gets, which the state has room for from the start, None for a
+            state that grows
         :return: the state before the first chunk, equal in all slots, in storage of its own
         """
         ...

@@ -20,7 +20,7 @@ def _next_batch_size(size: int) -> int:
     return power * 3 // 4 if power >= 4 and size <= power * 3 // 4 else power
 
 
-def _next_num_frames(size: int) -> int:
+def next_num_frames(size: int) -> int:
     """
     :param size: the frames of the longest sequence
     :return: the next power of two
@@ -48,7 +48,7 @@ def pad_to_fixed_sizes(frames: Tensor, *, batch_dim: Dim, spatial_dim: Dim) -> T
     assert isinstance(raw, torch.Tensor) and isinstance(sizes, torch.Tensor)
 
     num_seqs, num_frames = raw.shape[:2]
-    padded_raw = raw.new_zeros(_next_batch_size(num_seqs), _next_num_frames(num_frames), *raw.shape[2:])
+    padded_raw = raw.new_zeros(_next_batch_size(num_seqs), next_num_frames(num_frames), *raw.shape[2:])
     padded_raw[:num_seqs, :num_frames] = raw
     padded_sizes = sizes.new_zeros(padded_raw.size(0))
     padded_sizes[:num_seqs] = sizes

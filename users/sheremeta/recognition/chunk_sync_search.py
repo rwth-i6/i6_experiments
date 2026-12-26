@@ -1,6 +1,6 @@
 import math
 from dataclasses import dataclass
-from typing import Generic, Hashable, List, Tuple
+from typing import Generic, Hashable, List, Optional, Tuple
 
 import torch
 
@@ -10,6 +10,7 @@ from returnn.tensor import Dim, Tensor
 from i6_experiments.users.sheremeta.nn_rf.compiled_step import CompiledParts
 from i6_experiments.users.sheremeta.nn_rf.graph_step import GraphRecorder, assign
 from i6_experiments.users.sheremeta.recognition.decoder_protocol import SearchView, StateT
+from i6_experiments.users.sheremeta.recognition.fixed_sizes import next_num_frames
 from i6_experiments.users.sheremeta.recognition.search_rf import (
     initial_scores,
     largest,
@@ -298,11 +299,14 @@ class _FrameLoop(Generic[StateT]):
     once and replayed.
     """
 
-    def __init__(self, view: SearchView[StateT], *, beam_size: int, recombination: str):
+    def __init__(
+        self, view: SearchView[StateT], *, beam_size: int, recombination: str, max_symbols: Optional[int] = None
+    ):
         """
         :param view: the model over the encoder output of a batch, strictly monotonic
         :param beam_size: hypotheses of a sequence
         :param recombination: "none", "max" or "sum"
+        :param max_symbols: the frames the state of the model has room for from the start, None for a state that grows
         """
         self.view = view
         self.beam_size = beam_size
@@ -318,7 +322,7 @@ class _FrameLoop(Generic[StateT]):
         self.lengths = rf.zeros(slots_dims, dtype="int32", device=device)
         self.scores = rf.zeros(slots_dims, dtype="float32", device=device)
         assign(self.scores, initial_scores(batch_dims, self.slots_dim, device=device))
-        self.state = view.start(self.slots_dim)
+        self.state = view.start(self.slots_dim, max_symbols=max_symbols)
 
         # a sequence that is over stays at its last frame, one without a frame at index 0
         self.last_chunk = rf.clip_by_value(num_chunks - 1, clip_value_min=0)
@@ -477,11 +481,14 @@ def chunk_sync_search(
     assert not compiled or view.strictly_monotonic, "only the frame loop is compiled"
 
     if view.strictly_monotonic:
-        frames = _FrameLoop(view, beam_size=beam_size, recombination=recombination)
+        num_frames = largest(view.num_chunks)
+        # a compiled version belongs to one size of the state, which therefore does not grow
+        max_symbols = next_num_frames(num_frames) if compiled else None
+        frames = _FrameLoop(view, beam_size=beam_size, recombination=recombination, max_symbols=max_symbols)
         # after the state, which takes its memory from the cache that a new recorder empties
         recorder = GraphRecorder(record=record)
         runner = CompiledParts(frames.tensors, program=frames.program, recorder=recorder) if compiled else recorder
-        for _ in range(largest(view.num_chunks)):
+        for _ in range(num_frames):
             if frames.make_room():
                 runner.forget()
             runner.run(frames.step)
