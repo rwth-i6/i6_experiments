@@ -1,5 +1,6 @@
 from sisyphus import Job, Task, tk
 import contextlib
+import functools
 import json
 import os
 import signal
@@ -836,16 +837,19 @@ def speech_llm_src() -> str:
     return os.path.dirname(os.path.realpath(os.path.join(recipe_root(), "speech_llm")))
 
 
-def full_name(module: str) -> str:
-    """``legacy_names.full_name``: a hashed spec may carry an old top-level module name (``moshi_family.x``).
-    Imported by absolute path at call time, so it also works in a worker after its chdir into the job dir."""
+@functools.cache
+def _legacy_names():
+    """``speech_llm.full_duplex.legacy_names``, loaded from any cwd (a worker after its chdir into the job dir)."""
+    import importlib
     import sys
 
-    if speech_llm_src() not in sys.path:
-        sys.path.append(speech_llm_src())  # what the job's own subprocesses get on PYTHONPATH
-    from speech_llm.full_duplex.legacy_names import full_name as _full_name
+    sys.path.append(speech_llm_src())  # once: what the job's own subprocesses get on PYTHONPATH
+    return importlib.import_module("speech_llm.full_duplex.legacy_names")
 
-    return _full_name(module)
+
+def full_name(module: str) -> str:
+    """The full name of a module name that a hashed spec may carry in its old top-level form (``moshi_family.x``)."""
+    return _legacy_names().full_name(module)
 
 
 def recipe_root() -> str:

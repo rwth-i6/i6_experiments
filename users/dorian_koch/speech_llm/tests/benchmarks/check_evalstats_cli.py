@@ -57,7 +57,11 @@ MUTANTS = {
     "spj2_sign": ("es", "spj2_paired_delta(sl[m], sr[m],", "spj2_paired_delta(sr[m], sl[m],"),
     "released_spj2": ("es", '"spj2": "base"', '"spj2": "base_x"'),
     "own_overall": ("st", 'adh + scores["coherence"]', 'scores["adherence_a"] + scores["coherence"]'),
-    "selfplay_import": ("es", "    import spj2_stats\n", "    import selfplay_bench as spj2_stats\n"),
+    "selfplay_import": (
+        "es",
+        "    from speech_llm.full_duplex import spj2_stats\n",
+        "    from speech_llm.full_duplex import selfplay_bench as spj2_stats\n",
+    ),
     "failed_rows_counted": ("st", 'if r.get("judged"):', "if True:"),
 }
 
