@@ -1,0 +1,511 @@
+"""Guard: ``FusedJobs`` / ``@fuse_jobs``, ``collapse_sharded_inference``, and ``common.vllm_server_pool`` (CPU, < 3 s).
+
+Verifies:
+  1. Chains + diamond/parallel DAGs fused into one ``FusedJobs`` with remapped ``tk.sis_graph.targets``
+     (without patching ``tk.register_output``), ``FusedJobProxy``, and rebound absorbed-job attributes.
+  2. ``join_right`` sub-paths remapped in return values, registered targets, AND excluded jobs, plus
+     ``InternalRef`` resolution inside ``Task.args``.
+  3. Pickle roundtrip of ``FusedJobs`` (zero live inner ``Job`` objects serialized).
+  4. Already-finished pass-through, hash sensitivity to state/tasks vs hash neutrality on ``rqmt``/``label``,
+     external-list redirect, runtime standalone adoption, and ``result_notify`` real-kind preservation.
+  5. Branch-isolated exception handling (``FusedJobsError``), atomic per-slot commit, and resume-after-fix.
+  6. Clean ``SIGTERM`` interruption (``FusedJobInterrupted``) and resume.
+  7. Per-slot ``$TMPDIR`` and ``cwd`` isolation while pooled vLLM inherits outer ``$TMPDIR``.
+  8. ``collapse_sharded_inference`` collapsing 3 sharded ``SpeechInference`` + ``MergeMoshiOutputsViaSymlinks``
+     into 1 unsharded ``SpeechInference`` with scaled walltime, and default ``collapse_shards=False`` safety.
+  9. End-to-end ``FusedJobs(runtime_hooks=(common.vllm_server_pool,))`` reusing a live server for adjacent
+     matching vLLM slots, tearing down BEFORE an intervening GPU slot, and tearing down on post-server failure.
+  10. Affinity ordering (CPU -> model -> ASR -> vLLM grouped by judge model) and ``VoiceBenchScore`` key.
+"""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path as FsPath
+import pickle
+import signal
+import tempfile
+from unittest import mock
+
+from sisyphus import Job, Task, gs, tk
+import sisyphus.job as _sis_job
+
+from i6_experiments.users.dorian_koch.misc.fused_jobs import (
+    FusedJobInterrupted,
+    FusedJobProxy,
+    FusedJobs,
+    FusedJobsError,
+    SubJobSpec,
+    fuse_jobs,
+)
+from i6_experiments.users.dorian_koch.speech_llm import common, result_notify
+from i6_experiments.users.dorian_koch.speech_llm.knowledge_benchmark import (
+    MergeMoshiOutputsViaSymlinks,
+    WhisperTranscription,
+)
+from i6_experiments.users.dorian_koch.speech_llm.lib.fused_evals import (
+    fuse_checkpoint_evals,
+    speech_llm_phase_order,
+    speech_llm_resource_key,
+)
+from i6_experiments.users.dorian_koch.speech_llm.speech_inference import SpeechInference
+
+_CALL_COUNTS: dict[str, int] = {}
+_EXEC_ORDER: list[str] = []
+_FAIL_TAGS: set[str] = set()
+_SIGTERM_TAG: str | None = None
+
+
+class _DummyProduce(Job):
+    def __init__(self, tag: str, payload: str = "ok", *, gpu: int = 1, time_h: float = 0.5):
+        self.tag = tag
+        self.payload = payload
+        self.out_file = self.output_path("val.txt")
+        self.out_dir = self.output_path("sub_dir", directory=True)
+        self.rqmt = {"gpu": gpu, "cpu": 2, "mem": 8, "time": time_h}
+
+    def tasks(self):
+        yield Task("run", rqmt=self.rqmt)
+
+    def run(self):
+        _CALL_COUNTS[self.tag] = _CALL_COUNTS.get(self.tag, 0) + 1
+        _EXEC_ORDER.append(self.tag)
+        FsPath("local_scratch.txt").write_text(self.tag, encoding="utf-8")
+        tmp = os.environ.get("TMPDIR")
+        if tmp:
+            p = FsPath(tmp) / "probe.txt"
+            assert not p.exists(), f"TMPDIR collision for {self.tag}: {p}"
+            p.write_text(self.tag, encoding="utf-8")
+        if self.tag in _FAIL_TAGS:
+            raise RuntimeError(f"boom:{self.tag}")
+        FsPath(self.out_file.get_path()).write_text(f"{self.tag}:{self.payload}", encoding="utf-8")
+        (FsPath(self.out_dir.get_path()) / "item.txt").write_text(self.payload, encoding="utf-8")
+        if _SIGTERM_TAG == self.tag:
+            os.kill(os.getpid(), signal.SIGTERM)
+
+
+class _DummyConsume(Job):
+    def __init__(self, tag: str, in_paths: list[tk.Path], *, time_h: float = 0.25):
+        self.tag = tag
+        self.in_paths = list(in_paths)
+        self.out_summary = self.output_path("summary.json")
+        self.rqmt = {"gpu": 1, "cpu": 4, "mem": 16, "time": time_h}
+
+    def tasks(self):
+        yield Task("run", rqmt=self.rqmt)
+
+    def run(self):
+        _CALL_COUNTS[self.tag] = _CALL_COUNTS.get(self.tag, 0) + 1
+        _EXEC_ORDER.append(self.tag)
+        if self.tag in _FAIL_TAGS:
+            raise RuntimeError(f"boom:{self.tag}")
+        vals = [FsPath(p.get_path()).read_text(encoding="utf-8").strip() for p in self.in_paths]
+        FsPath(self.out_summary.get_path()).write_text(json.dumps({"tag": self.tag, "inputs": vals}), encoding="utf-8")
+
+
+class _DummyTaskArgConsume(Job):
+    """Job passing an internal ``tk.Path`` via ``Task(..., args=[...])`` to verify arg hydration."""
+
+    def __init__(self, tag: str, in_path: tk.Path):
+        self.tag = tag
+        self.in_path = in_path
+        self.out_file = self.output_path("out.txt")
+
+    def tasks(self):
+        yield Task("run", args=[[self.in_path]], mini_task=True)
+
+    def run(self, p: tk.Path):
+        FsPath(self.out_file.get_path()).write_text(FsPath(p.get_path()).read_text(encoding="utf-8"), encoding="utf-8")
+
+
+class _DummyVllmJob(Job):
+    """Minimal job calling ``common.vllm_server`` to test end-to-end pool integration inside ``FusedJobs``."""
+
+    def __init__(self, tag: str, llm_name: str, deps: list[tk.Path] = (), *, fail_after_server: bool = False):
+        self.tag = tag
+        self.llm_name = llm_name
+        self.deps = list(deps)
+        self.fail_after_server = fail_after_server
+        self.out_file = self.output_path("out.txt")
+        self.rqmt = {"gpu": 1, "cpu": 2, "mem": 8, "time": 0.5}
+
+    def tasks(self):
+        yield Task("run", rqmt=self.rqmt)
+
+    def run(self):
+        _EXEC_ORDER.append(self.tag)
+        with common.vllm_server(self.llm_name) as url:
+            FsPath(self.out_file.get_path()).write_text(f"{self.tag}:{url}", encoding="utf-8")
+        if self.fail_after_server:
+            raise RuntimeError(f"post_vllm_fail:{self.tag}")
+
+
+def _setup_job_dirs(job: FusedJobs) -> None:
+    os.makedirs(job._sis_path(gs.JOB_WORK_DIR, abspath=True), exist_ok=True)
+    os.makedirs(job._sis_path(gs.JOB_OUTPUT, abspath=True), exist_ok=True)
+    for d in job._sis_output_dirs:
+        os.makedirs(d.get_path(), exist_ok=True)
+
+
+def _reset_state() -> None:
+    _CALL_COUNTS.clear()
+    _EXEC_ORDER.clear()
+    _FAIL_TAGS.clear()
+    global _SIGTERM_TAG
+    _SIGTERM_TAG = None
+
+
+def test_chain_diamond_join_right_task_args_and_isolation(base_dir: str) -> None:
+    _reset_state()
+    registry: dict[str, Job] = {}
+    before_targets = set(tk.sis_graph.targets)
+    orig_reg_fn = tk.register_output
+
+    @fuse_jobs(label="diamond_test", min_time_h=0.5)
+    def build():
+        assert tk.register_output is orig_reg_fn
+        a = _DummyProduce("a", "alpha", time_h=0.5)
+        b = _DummyProduce("b", "beta", time_h=0.5)
+        c = _DummyConsume("c", [a.out_file, b.out_file], time_h=0.25)
+        d = _DummyTaskArgConsume("d_args", a.out_file)
+        registry["c"] = c
+        tk.register_output("test/c_summary", c.out_summary)
+        tk.register_output("test/a_joined", a.out_dir.join_right("item.txt"))
+        return {
+            "a": a,
+            "c": c,
+            "d_out": d.out_file,
+            "c_path": c.out_summary,
+            "a_joined": a.out_dir.join_right("item.txt"),
+        }
+
+    res = build()
+    new_targets = list(tk.sis_graph.targets - before_targets)
+    assert isinstance(res["c"], FusedJobProxy)
+    fused = res["c"].fused_job
+    assert isinstance(fused, FusedJobs) and len(fused.specs) == 4
+    assert all(isinstance(s, SubJobSpec) for s in fused.specs)
+    assert res["c_path"].creator is fused
+    assert res["a_joined"].creator is fused and res["a_joined"].path.endswith("/sub_dir/item.txt")
+    assert res["c"].out_summary.creator is fused and registry["c"].out_summary.creator is fused
+    assert len(new_targets) == 2 and all(p.creator is fused for t in new_targets for p in t.required_full_list)
+    assert fused.rqmt["gpu"] == 1 and fused.rqmt["cpu"] == 4 and fused.rqmt["mem"] == 16
+    assert abs(fused.rqmt["time"] - 1.25) < 1e-6
+
+    unpickled = pickle.loads(pickle.dumps(fused))
+    assert isinstance(unpickled, FusedJobs) and len(unpickled.specs) == 4
+
+    tmp_root = os.path.join(base_dir, "node_tmp")
+    os.makedirs(tmp_root, exist_ok=True)
+    orig_tmp = os.environ.get("TMPDIR")
+    os.environ["TMPDIR"] = tmp_root
+    try:
+        _setup_job_dirs(unpickled)
+        unpickled.run()
+    finally:
+        if orig_tmp is None:
+            os.environ.pop("TMPDIR", None)
+        else:
+            os.environ["TMPDIR"] = orig_tmp
+
+    assert os.listdir(tmp_root) == [], f"leaked TMPDIR subdirs: {os.listdir(tmp_root)}"
+    data = json.loads(FsPath(res["c_path"].get_path()).read_text(encoding="utf-8"))
+    assert data == {"tag": "c", "inputs": ["a:alpha", "b:beta"]}, data
+    assert FsPath(res["a_joined"].get_path()).read_text(encoding="utf-8") == "alpha"
+    assert FsPath(res["d_out"].get_path()).read_text(encoding="utf-8") == "a:alpha"
+    assert unpickled.completed_fraction() == 1.0
+    print("[ok] 1-3 & 7: chain/diamond, join_right, Task.args InternalRef, no tk patch, pickle, TMPDIR isolation")
+
+
+def test_branch_isolated_error_and_resume() -> None:
+    _reset_state()
+    _FAIL_TAGS.add("bad1")
+
+    with fuse_jobs(label="err_resume", continue_on_error=True) as ctx:
+        g1 = _DummyProduce("good1", "ok1")
+        g2 = _DummyConsume("good2", [g1.out_file])
+        b1 = _DummyProduce("bad1", "ok_bad")
+        b2 = _DummyConsume("bad2", [b1.out_file])
+
+    fused = ctx.fused_job
+    assert fused is not None
+    _setup_job_dirs(fused)
+
+    try:
+        fused.run()
+        raise AssertionError("expected FusedJobsError")
+    except FusedJobsError as err:
+        assert len(err.succeeded) == 2 and len(err.failed) == 1 and len(err.skipped) == 1
+
+    assert _CALL_COUNTS == {"good1": 1, "good2": 1, "bad1": 1}, _CALL_COUNTS
+    bad_slot = next(s.slot for s in fused.specs if s.state.get("tag") == "bad1")
+    assert os.path.isfile(fused._fail_marker(bad_slot))
+
+    _FAIL_TAGS.clear()
+    fused.run()
+    assert _CALL_COUNTS == {"good1": 1, "good2": 1, "bad1": 2, "bad2": 1}, _CALL_COUNTS
+    g2_out = json.loads(FsPath(ctx.remap(g2.out_summary).get_path()).read_text(encoding="utf-8"))
+    b2_out = json.loads(FsPath(ctx.remap(b2.out_summary).get_path()).read_text(encoding="utf-8"))
+    assert g2_out["inputs"] == ["good1:ok1"] and b2_out["inputs"] == ["bad1:ok_bad"]
+    print("[ok] 5: branch-isolated error handling & atomic per-slot resume")
+
+
+def test_sigterm_interrupt_and_resume() -> None:
+    _reset_state()
+    global _SIGTERM_TAG
+    _SIGTERM_TAG = "sig1"
+
+    with fuse_jobs(label="sig_test") as ctx:
+        s1 = _DummyProduce("sig1", "v1")
+        s2 = _DummyConsume("sig2", [s1.out_file])
+
+    fused = ctx.fused_job
+    assert fused is not None
+    _setup_job_dirs(fused)
+    try:
+        fused.run()
+        raise AssertionError("expected FusedJobInterrupted")
+    except FusedJobInterrupted:
+        pass
+    assert _CALL_COUNTS == {"sig1": 1}, _CALL_COUNTS
+    assert abs((fused.completed_fraction() or 0.0) - 0.5) < 1e-6
+
+    _SIGTERM_TAG = None
+    fused.run()
+    assert _CALL_COUNTS == {"sig1": 1, "sig2": 1}, _CALL_COUNTS
+    out = json.loads(FsPath(ctx.remap(s2.out_summary).get_path()).read_text(encoding="utf-8"))
+    assert out["inputs"] == ["sig1:v1"]
+    print("[ok] 6: SIGTERM clean interruption and resume")
+
+
+def test_passthrough_hashing_notify_and_adoption() -> None:
+    _reset_state()
+    pre = _DummyProduce("pre_finished", "cached")
+    os.makedirs(pre._sis_path(gs.JOB_OUTPUT, abspath=True), exist_ok=True)
+    os.makedirs(pre._sis_path(gs.JOB_WORK_DIR, abspath=True), exist_ok=True)
+    FsPath(pre.out_file.get_path()).write_text("pre_finished:cached", encoding="utf-8")
+    os.makedirs(pre.out_dir.get_path(), exist_ok=True)
+    (FsPath(pre._sis_path(abspath=True)) / "finished").write_text("", encoding="utf-8")
+    pre._sis_is_finished = True
+
+    with fuse_jobs(label="pass_test_a", min_time_h=0.5) as ctx_a:
+        post = _DummyConsume("post_after_pre", [pre.out_file])
+
+    fused_a = ctx_a.fused_job
+    assert fused_a is not None and len(fused_a.specs) == 1
+    assert any(p.creator is pre for p in fused_a.external_inputs)
+    # source_class_for resolves real inner class name for result_notify
+    assert result_notify._creator_class_name(ctx_a.remap(post.out_summary)) == "_DummyConsume"
+
+    fused_b = FusedJobs(
+        specs=fused_a.specs,
+        external_inputs=fused_a.external_inputs,
+        rqmt={"gpu": 1, "cpu": 8, "mem": 64, "time": 9.0},
+        label="totally_different_label",
+        continue_on_error=False,
+    )
+    assert fused_a._sis_id() == fused_b._sis_id()
+
+    s0 = fused_a.specs[0]
+    mutated = SubJobSpec(
+        slot=s0.slot,
+        cls_module=s0.cls_module,
+        cls_name=s0.cls_name,
+        orig_sis_id=s0.orig_sis_id,
+        state={**s0.state, "tag": "mutated_payload"},
+        deps=s0.deps,
+        outputs=s0.outputs,
+        tasks=s0.tasks,
+        resource_key=s0.resource_key,
+    )
+    fused_mut = FusedJobs(specs=[mutated], external_inputs=fused_a.external_inputs, rqmt=fused_a.rqmt)
+    assert fused_mut._sis_id() != fused_a._sis_id(), "hash must cover executable state"
+
+    _setup_job_dirs(fused_a)
+    fused_a.run()
+    out = json.loads(FsPath(ctx_a.remap(post.out_summary).get_path()).read_text(encoding="utf-8"))
+    assert out["inputs"] == ["pre_finished:cached"]
+
+    deferred_group: list[tk.Path] = []
+
+    class _ExcludedSink(Job):
+        def __init__(self, p: tk.Path):
+            self.p = p
+            self.out_digest = self.output_path("digest.json")
+
+        def tasks(self):
+            yield Task("run", mini_task=True)
+
+    with fuse_jobs(label="deferred_ref_test", exclude=(_ExcludedSink,)) as ctx_d:
+        prod = _DummyProduce("ext_ref_prod", "hello")
+        deferred_group.append(prod.out_file)
+        sink = _ExcludedSink(prod.out_dir.join_right("item.txt"))
+    assert deferred_group[0].creator is ctx_d.fused_job
+    assert sink.p.creator is ctx_d.fused_job and all(p.creator is ctx_d.fused_job for p in sink._sis_inputs)
+
+    with fuse_jobs(label="adopt_test") as ctx_ad:
+        ad = _DummyProduce("adopt_me", "standalone_val")
+    fused_ad = ctx_ad.fused_job
+    assert fused_ad is not None
+    orig_root = FsPath(gs.BASE_DIR) / gs.WORK_DIR / fused_ad.specs[0].orig_sis_id
+    (orig_root / gs.JOB_OUTPUT / "sub_dir").mkdir(parents=True, exist_ok=True)
+    (orig_root / gs.JOB_OUTPUT / "val.txt").write_text("adopt_me:standalone_val", encoding="utf-8")
+    (orig_root / "finished").write_text("", encoding="utf-8")
+    _setup_job_dirs(fused_ad)
+    fused_ad.run()
+    assert _CALL_COUNTS.get("adopt_me", 0) == 0
+    assert FsPath(ctx_ad.remap(ad.out_file).get_path()).read_text(encoding="utf-8") == "adopt_me:standalone_val"
+    print("[ok] 4: pass-through, state hash, result_notify real kind, external/join_right redirect, adoption")
+
+
+def test_collapse_sharded_inference() -> None:
+    in_dir = tk.Path("/tmp/fake_questions_dir")
+    ref = tk.Path("/tmp/fake_ref.json")
+    venv = tk.Path("/tmp/fake_venv/bin/python")
+    with fuse_checkpoint_evals(label="shard_default_keep") as ctx_keep:
+        shards_k = [SpeechInference(mode="knowledge", in_dir=in_dir, shard=i, num_shards=3, seed=111) for i in range(3)]
+        merged_k = MergeMoshiOutputsViaSymlinks(in_dirs=[s.out_dir for s in shards_k])
+        WhisperTranscription(venv_python_path=venv, in_dir=merged_k.out_merged, reference_data=ref)
+    assert ctx_keep.fused_job is not None and len(ctx_keep.fused_job.specs) == 5
+
+    with fuse_checkpoint_evals(label="shard_collapse_test", collapse_shards=True) as ctx:
+        shards = [SpeechInference(mode="knowledge", in_dir=in_dir, shard=i, num_shards=3, seed=1234) for i in range(3)]
+        merged = MergeMoshiOutputsViaSymlinks(in_dirs=[s.out_dir for s in shards])
+        tr = WhisperTranscription(venv_python_path=venv, in_dir=merged.out_merged, reference_data=ref)
+
+    fused = ctx.fused_job
+    assert fused is not None
+    cls_names = [s.cls_name for s in fused.specs]
+    assert cls_names == ["SpeechInference", "WhisperTranscription"], cls_names
+    si_spec, tr_spec = fused.specs
+    assert si_spec.state["shard"] is None and si_spec.state["num_shards"] is None
+    assert si_spec.state["seed"] == 1234
+    assert tr_spec.deps == (si_spec.slot,)
+    assert fused.rqmt["time"] >= 4.75, fused.rqmt  # 3 * 1.5h + 0.25h
+    assert ctx.remap(merged.out_merged).creator is fused
+    assert ctx.remap(tr.out_json).creator is fused
+    print("[ok] 8: collapse_sharded_inference opt-in, walltime scaling, and default-off safety")
+
+
+def test_end_to_end_vllm_pool_no_oom_tmpdir_and_failure(base_dir: str) -> None:
+    _reset_state()
+    events: list[str] = []
+    server_tmpdirs: list[str | None] = []
+
+    @contextmanager
+    def _fake_managed(cmd, *, port, env=None, **kw):
+        model = cmd[cmd.index("--model") + 1]
+        events.append(f"start:{model}")
+        server_tmpdirs.append((env or {}).get("TMPDIR"))
+        try:
+            yield port
+        finally:
+            events.append(f"close:{model}")
+
+    def _rk(job: Job):
+        if isinstance(job, _DummyVllmJob):
+            return ("vllm", job.llm_name)
+        if job.tag.startswith("cpu_"):
+            return ("cpu",)
+        if job.tag.startswith("asr_"):
+            return ("asr", "whisper")
+        return ("model", "ppx")
+
+    outer_tmp = os.path.join(base_dir, "outer_tmp")
+    os.makedirs(outer_tmp, exist_ok=True)
+    orig_tmp = os.environ.get("TMPDIR")
+    os.environ["TMPDIR"] = outer_tmp
+    try:
+        with (
+            mock.patch.object(common, "managed_subprocess_server", side_effect=_fake_managed),
+            mock.patch.object(common, "vllm_python", return_value="/fake/vllm/python"),
+            mock.patch.object(common, "visible_gpus", return_value=[0]),
+            mock.patch.object(common._VllmServerPool, "_is_alive", return_value=True),
+        ):
+            # Case A: v1 -> mid_gpu -> (v2, v3): closes BEFORE mid_gpu, reuses across v2 & v3, keeps outer TMPDIR
+            with fuse_jobs(
+                label="e2e_vllm_pool",
+                resource_key_fn=_rk,
+                phase_order_fn=speech_llm_phase_order,
+                runtime_hooks=(common.vllm_server_pool,),
+            ) as ctx:
+                v1 = _DummyVllmJob("v1", "modelA")
+                mid = _DummyConsume("mid_gpu", [v1.out_file])
+                _DummyVllmJob("v2", "modelA", deps=[mid.out_summary])
+                _DummyVllmJob("v3", "modelA", deps=[mid.out_summary])
+                _DummyProduce("cpu_first")
+                _DummyProduce("asr_mid")
+
+            fused = ctx.fused_job
+            assert fused is not None
+            _setup_job_dirs(fused)
+            fused.run()
+
+            assert _EXEC_ORDER[0] == "cpu_first" and _EXEC_ORDER[1] == "asr_mid", _EXEC_ORDER
+            assert _EXEC_ORDER[2] == "v1" and _EXEC_ORDER[3] == "mid_gpu", _EXEC_ORDER
+            assert set(_EXEC_ORDER[4:]) == {"v2", "v3"}, _EXEC_ORDER
+            assert events == ["start:modelA", "close:modelA", "start:modelA", "close:modelA"], events
+            assert all(t == outer_tmp for t in server_tmpdirs), (
+                f"pooled vLLM must use outer TMPDIR, got {server_tmpdirs}"
+            )
+
+            # Case B: v_fail raises AFTER exiting vllm_server() -> retained server MUST close before next slot!
+            events.clear()
+            with fuse_jobs(
+                label="e2e_vllm_post_fail",
+                resource_key_fn=_rk,
+                phase_order_fn=speech_llm_phase_order,
+                runtime_hooks=(common.vllm_server_pool,),
+            ) as ctx_f:
+                _DummyVllmJob("v_fail", "modelA", fail_after_server=True)
+                _DummyVllmJob("v_next", "modelA")
+            fused_f = ctx_f.fused_job
+            assert fused_f is not None
+            _setup_job_dirs(fused_f)
+            try:
+                fused_f.run()
+                raise AssertionError("expected FusedJobsError")
+            except FusedJobsError:
+                pass
+            # Server started by v_fail MUST have closed on error before v_next ran!
+            assert events == ["start:modelA", "close:modelA", "start:modelA", "close:modelA"], events
+    finally:
+        if orig_tmp is None:
+            os.environ.pop("TMPDIR", None)
+        else:
+            os.environ["TMPDIR"] = orig_tmp
+
+    vb_gpu = type("VoiceBenchScore", (), {"local_judge_model": "google/gemma-4-31B-it", "judge_model": "gpt-4o-mini"})()
+    vb_cpu = type("VoiceBenchScore", (), {"local_judge_model": None, "judge_model": "gpt-4o-mini"})()
+    assert speech_llm_resource_key(vb_gpu) == ("vllm", "google/gemma-4-31B-it")
+    assert speech_llm_resource_key(vb_cpu) == ("cpu",)
+    print("[ok] 9-10: vllm_server_pool outer TMPDIR, teardown on GPU switch & post-server failure, phase order, VB key")
+
+
+def main() -> None:
+    old_base = gs.BASE_DIR
+    old_work = gs.WORK_DIR
+    with tempfile.TemporaryDirectory(prefix="check_fused_jobs_") as tmp:
+        gs.BASE_DIR = tmp
+        gs.WORK_DIR = "work"
+        _sis_job.created_jobs.clear()
+        tk.sis_graph.targets.clear()
+        try:
+            test_chain_diamond_join_right_task_args_and_isolation(tmp)
+            test_branch_isolated_error_and_resume()
+            test_sigterm_interrupt_and_resume()
+            test_passthrough_hashing_notify_and_adoption()
+            test_collapse_sharded_inference()
+            test_end_to_end_vllm_pool_no_oom_tmpdir_and_failure(tmp)
+        finally:
+            gs.BASE_DIR = old_base
+            gs.WORK_DIR = old_work
+            _sis_job.created_jobs.clear()
+            tk.sis_graph.targets.clear()
+    print("ALL check_fused_jobs checks passed.")
+
+
+if __name__ == "__main__":
+    main()

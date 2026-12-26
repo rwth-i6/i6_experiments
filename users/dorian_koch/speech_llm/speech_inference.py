@@ -598,7 +598,12 @@ class SpeechInference(BackendInferenceMixin, Job):
         # change never re-hashes the job.
         if mode == "knowledge":
             # one clip at a time (per-clip context, MoshiRAG) took up to 140 min per 500 clips; batched <= 55 min
-            self.rqmt = {"gpu": 1, "cpu": 4, "mem": 16, "time": 4 if batch_size == 1 else 2}
+            self.rqmt = {
+                "gpu": 1,
+                "cpu": 4,
+                "mem": 16,
+                "time": 4 if batch_size == 1 else 1.5,
+            }  # p95 17.3m, max 47m (n=80)
         else:
             self.rqmt = {"gpu": 1, "cpu": 2, "mem": 16, "time": 2}
 

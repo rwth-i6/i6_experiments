@@ -491,6 +491,11 @@
     ],
     "timeout": 300
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_fused_jobs.py": {
+    "env": "setup",
+    "pythonpath": true,
+    "sisyphus": true
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_metric_registry.py": {
     "env": "login"
   },

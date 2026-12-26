@@ -323,7 +323,7 @@ class VoiceBenchResponses(Job):
         # under an older tag keeps its file (a renamed tag would name a file that does not exist)
         suffix = f"-{subset}-test-audio.jsonl"
         self.out_jsonl = self.output_path(_written_name(self, suffix) or f"{model_tag}{suffix}")
-        self.rqmt = {"gpu": 1, "cpu": 2, "mem": 8, "time": 2}
+        self.rqmt = {"gpu": 1, "cpu": 2, "mem": 8, "time": 0.75}  # p95 15.5m, max 16.0m (n=45)
 
     @classmethod
     def hash(cls, parsed_args):
@@ -393,7 +393,7 @@ class VoiceBenchScore(Job):
         judge_name(self.judge_base_url, self.local_judge_model, self.endpoint_model)  # refuses an unnamed endpoint
         self.out_summary = self.output_path("summary.json")
         if self.needs_judge and not self.judge_base_url and self.local_judge_model:
-            self.rqmt = {"cpu": 4, "mem": 24, "gpu": 1, "gpu_mem_gb": 80, "time": 4}
+            self.rqmt = {"cpu": 4, "mem": 24, "gpu": 1, "gpu_mem_gb": 80, "time": 0.5}  # p95 4.9m, max 5.6m
         else:
             self.rqmt = {"cpu": 4, "mem": 8, "time": 4}
 

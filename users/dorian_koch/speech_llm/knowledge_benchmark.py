@@ -590,7 +590,7 @@ class WhisperTranscription(Job):
         self.model_size = model_size
         self.asr = asr
         self.out_json = self.output_path("transcriptions.jsonl")
-        self.rqmt = {"gpu": 1, "cpu": 2, "mem": 8, "time": 1}
+        self.rqmt = {"gpu": 1, "cpu": 2, "mem": 8, "time": 0.25}  # p95 1.5m, max 8.2m (n=80)
 
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)
@@ -994,7 +994,13 @@ class LLMGrading(Job):
         # max_model_len (JUDGE_MAX_MODEL_LEN, see run()) -> its KV cache fits c25g's 80 GiB H100 at TP=1,
         # so we keep the default (fast) c25g GPU
         # routing instead of pinning the judge to the scarce c23g big-GPU queue.
-        self.rqmt = {"gpu": 1, "cpu": 6, "mem": 16, "time": 1, "gpu_mem_gb": vllm_gpu_mem_gb(llm_name)}
+        self.rqmt = {
+            "gpu": 1,
+            "cpu": 6,
+            "mem": 16,
+            "time": 0.5,
+            "gpu_mem_gb": vllm_gpu_mem_gb(llm_name),
+        }  # p95 6.8m, max 8.4m
 
     def tasks(self):
         yield Task("run", rqmt=self.rqmt)

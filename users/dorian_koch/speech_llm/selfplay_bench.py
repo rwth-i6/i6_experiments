@@ -1352,7 +1352,8 @@ class SelfPlayJudgeV2(Job):
         self.temperature = float(temperature)
         self.out_rows = self.output_path("rows.jsonl")
         self.out_summary = self.output_path("summary.json")
-        self.rqmt = {"gpu": 1, "cpu": 4, "mem": 32, "time": 1, "gpu_mem_gb": vllm_gpu_mem_gb(llm_name, 80)}
+        # p95 4.9m, max 6.3m (n=80)
+        self.rqmt = {"gpu": 1, "cpu": 4, "mem": 32, "time": 0.5, "gpu_mem_gb": vllm_gpu_mem_gb(llm_name, 80)}
 
     # v1 jobs keep their pre-2026-10-12 hash; stats v1 jobs their pre-2026-12-03 one
     __sis_hash_exclude__: ClassVar[dict] = {"judge_version": 1, "stats_version": 1}

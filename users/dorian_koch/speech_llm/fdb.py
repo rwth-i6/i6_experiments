@@ -235,7 +235,7 @@ class FullDuplexBenchEval_Evaluation(Job):
                 "gpu": 1,
                 "cpu": 2,
                 "mem": 16,
-                "time": 1,
+                "time": 0.5,  # p95 6.8m, max 7.5m (n=80)
                 "gpu_mem_gb": vllm_gpu_mem_gb(hf_model),
             }
             self.hf_model = hf_model

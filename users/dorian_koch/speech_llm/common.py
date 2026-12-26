@@ -420,6 +420,87 @@ def _vllm_cudagraph_cap_args(cmd: list[str]) -> list[str]:
     return []
 
 
+class _VllmServerPool:
+    """Process-local lease pool keeping one vLLM server alive only across *immediately adjacent* matching sub-jobs."""
+
+    def __init__(self) -> None:
+        self._key: tuple | None = None
+        self._url: str | None = None
+        self._port: int | None = None
+        self._stack: ExitStack | None = None
+        self._next_key: tuple | None = None
+        self.tmpdir: str | None = os.environ.get("TMPDIR")
+
+    def before_slot(self, key: tuple | None) -> None:
+        """Close any resident server before a non-matching slot runs (prevents GPU OOM)."""
+        if self._key is not None:
+            live_model = self._key[0]
+            if not (isinstance(key, tuple) and len(key) >= 2 and key[0] == "vllm" and key[1] == live_model):
+                self.close_all()
+
+    def set_next_key(self, key: tuple | None) -> None:
+        self._next_key = key
+
+    def _should_keep(self, hf_model: str) -> bool:
+        k = self._next_key
+        return isinstance(k, tuple) and len(k) >= 2 and k[0] == "vllm" and k[1] == hf_model
+
+    def _is_alive(self) -> bool:
+        if self._port is None:
+            return False
+        try:
+            with socket.create_connection(("127.0.0.1", self._port), timeout=1.0):
+                return True
+        except OSError:
+            return False
+
+    def acquire(self, key: tuple, start_fn) -> tuple[str, bool]:
+        if self._key == key and self._url is not None and self._stack is not None and self._is_alive():
+            return self._url, True
+        self.close_all()
+        stack = ExitStack()
+        try:
+            url, port = start_fn(stack)
+        except Exception:
+            stack.close()
+            raise
+        self._key = key
+        self._url = url
+        self._port = port
+        self._stack = stack
+        return url, False
+
+    def release(self, hf_model: str, *, failed: bool = False) -> None:
+        if failed or not self._should_keep(hf_model):
+            self.close_all()
+
+    def close_all(self) -> None:
+        stack = self._stack
+        self._key = None
+        self._url = None
+        self._port = None
+        self._stack = None
+        if stack is not None:
+            stack.close()
+
+
+_ACTIVE_VLLM_POOL: _VllmServerPool | None = None
+
+
+@contextmanager
+def vllm_server_pool():
+    """Keep a live ``vllm_server`` across sequential sub-jobs in ``FusedJobs`` when their server config matches."""
+    global _ACTIVE_VLLM_POOL
+    prev = _ACTIVE_VLLM_POOL
+    pool = _VllmServerPool()
+    _ACTIVE_VLLM_POOL = pool
+    try:
+        yield pool
+    finally:
+        pool.close_all()
+        _ACTIVE_VLLM_POOL = prev
+
+
 @contextmanager
 def vllm_server(
     hf_model: str,
@@ -548,21 +629,52 @@ def vllm_server(
             on_ready=_on_ready,
         )
 
+    def _log_timing(*, reused: bool | None = None) -> None:
+        total = time.time() - _t0
+        boot = 0.0 if reused else (_boot_box[0] if _boot_box else total)
+        work = max(0.0, total - boot)
+        pct = 100.0 * boot / total if total > 0 else 0.0
+        extra = f"; reused={reused}" if reused is not None else ""
+        print(
+            f"[vllm-timing] boot {boot:.1f}s + work {work:.1f}s = {total:.1f}s "
+            f"({pct:.0f}% of this job was vLLM startup{extra})",
+            flush=True,
+        )
+
+    pool = _ACTIVE_VLLM_POOL
+    if pool is not None and wait and status_file is None:
+        # Pooled servers outlive individual slots; inherit the outer pool TMPDIR, never an ephemeral per-slot TMPDIR.
+        if pool.tmpdir is not None:
+            server_env["TMPDIR"] = pool.tmpdir
+        port_idx = cmd.index("--port")
+        cmd_key = tuple(cmd[i] for i in range(len(cmd)) if i not in (port_idx, port_idx + 1))
+        pool_key = (hf_model, cmd_key, tuple(sorted(server_env.items())))
+
+        def _start(s: ExitStack) -> tuple[str, int]:
+            s.enter_context(_server(cmd))
+            return f"http://localhost:{port}/v1", port
+
+        url, reused = pool.acquire(pool_key, _start)
+        if reused:
+            print(f"[vllm-pool] reusing live server for {hf_model} at {url}", flush=True)
+        failed = False
+        try:
+            yield url
+        except Exception:
+            failed = True
+            raise
+        finally:
+            _log_timing(reused=reused)
+            pool.release(hf_model, failed=failed)
+        return
+
     stack = ExitStack()
     stack.enter_context(_server(cmd))
     with stack:
         try:
             yield f"http://localhost:{port}/v1"
         finally:
-            _total = time.time() - _t0
-            _boot = _boot_box[0] if _boot_box else _total
-            _work = max(0.0, _total - _boot)
-            _pct = 100.0 * _boot / _total if _total > 0 else 0.0
-            print(
-                f"[vllm-timing] boot {_boot:.1f}s + work {_work:.1f}s = {_total:.1f}s "
-                f"({_pct:.0f}% of this job was vLLM startup)",
-                flush=True,
-            )
+            _log_timing()
 
 
 def json_schema_format(schema: dict, name: str = "reply") -> dict:

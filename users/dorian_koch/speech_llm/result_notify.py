@@ -282,13 +282,22 @@ NOT_SINK_KINDS = {
 }
 
 
+def _creator_class_name(path) -> str | None:
+    """Creator class name for ``path``, unwrapping ``FusedJobs`` to the inner job class that produced it."""
+    creator = getattr(path, "creator", None)
+    if creator is None:
+        return None
+    src_fn = getattr(creator, "source_class_for", None)
+    return (src_fn(path) if callable(src_fn) else None) or type(creator).__name__
+
+
 def unclassified_result_kinds(kinds: dict = SINK_KINDS, skip: dict = NOT_SINK_KINDS) -> dict:
     """``{class name: an output name}`` for every class with a result-like registered output in neither ``kinds`` nor
     ``skip``."""
     out = {}
     for t in sorted(tk.sis_graph.targets, key=lambda t: t.name):
         for p in t.required_full_list:
-            name = type(p.creator).__name__ if p.creator is not None else None
+            name = _creator_class_name(p)
             if name is None or name in kinds or name in skip or not _is_result(p, p.creator):
                 continue
             out.setdefault(name, t.name)
@@ -321,7 +330,8 @@ def unsinked_results(kinds: dict = SINK_KINDS, sinked: set | None = None) -> dic
     out, seen = {}, set()
     for t in sorted(tk.sis_graph.targets, key=lambda t: t.name):
         for p in t.required_full_list:
-            kind = kinds.get(type(p.creator).__name__) if p.creator is not None else None
+            cname = _creator_class_name(p)
+            kind = kinds.get(cname) if cname is not None else None
             if kind is None or not _is_result(p, p.creator):
                 continue
             key = p.get_path()

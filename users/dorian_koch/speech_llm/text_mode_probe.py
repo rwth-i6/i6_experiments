@@ -53,7 +53,7 @@ class TextModeKnowledgeProbe(MarkerProgress, Job):
         self.out_json = self.output_path("answers.jsonl")
 
     def tasks(self):
-        yield Task("run", rqmt={"gpu": 1, "cpu": 4, "mem": 48, "time": 2, "gpu_mem_gb": 40})
+        yield Task("run", rqmt={"gpu": 1, "cpu": 4, "mem": 48, "time": 1.0, "gpu_mem_gb": 40})  # p95 34.0m, max 37.9m
 
     def run(self):
         env = worker_env(offline=True)

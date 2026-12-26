@@ -95,7 +95,7 @@ class PersonaSelfPlay(Job):
             overlay_b is not None and lora_rank_b is None
         )
         big = self.batch_size > 32 or self.duration_sec > 60.0 or full_overlay
-        self.rqmt = {"gpu": 1, "cpu": 4, "mem": 32, "time": 1, "gpu_mem_gb": 94 if big else 80}
+        self.rqmt = {"gpu": 1, "cpu": 4, "mem": 32, "time": 0.5, "gpu_mem_gb": 94 if big else 80}  # p95 7.3m, max 9.7m
 
     #: Added 2026-09-23 (text-temperature grid); every earlier self-play keeps its hash.
     __sis_hash_exclude__: ClassVar[dict] = {
@@ -194,7 +194,7 @@ class SelfPlayTranscribe(MarkerProgress, Job):
         self.out_dir = self.output_path("dataset", directory=True)
 
     def tasks(self):
-        yield Task("run", rqmt={"gpu": 1, "cpu": 4, "mem": 32, "time": 1})
+        yield Task("run", rqmt={"gpu": 1, "cpu": 4, "mem": 32, "time": 0.25})  # p95 5.7m, max 7.8m
 
     def run(self):
         """Decode the self-play codes to wavs, transcribe each channel with one long-lived
