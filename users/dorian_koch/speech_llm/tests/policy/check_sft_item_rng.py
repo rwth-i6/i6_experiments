@@ -410,9 +410,9 @@ def check_policy() -> None:
 
 # ------------------------------------------------------------------------------------------------ [7]
 def check_rl() -> None:
-    from speech_llm.full_duplex.rl_spec import components as C
-    from speech_llm.full_duplex.rl_spec import job as J
-    from speech_llm.full_duplex.rl_spec import policy as P
+    from speech_llm.full_duplex.common.rl_spec import components as C
+    from speech_llm.full_duplex.common.rl_spec import job as J
+    from speech_llm.full_duplex.common.rl_spec import policy as P
 
     kw = {"name": "a", "data": "/x", "weight": 1.0}
     sft = C.SftAnchor(loss={}, **kw)
@@ -641,7 +641,7 @@ MUTANTS = {
         ", *_rank_key(item_rng)]",
         "]",
     ),
-    "rl_check_off": ("speech_llm.full_duplex.rl_spec.job", '    if want != "stream" and bad:', "    if False:"),
+    "rl_check_off": ("speech_llm.full_duplex.common.rl_spec.job", '    if want != "stream" and bad:', "    if False:"),
     "spj2_mixed_accepted": (
         "speech_llm.full_duplex.sis_recipe.doriank.tracks.persona.track_persona_spjudge",
         "assert len(set(mixed.values())) == 1, (",

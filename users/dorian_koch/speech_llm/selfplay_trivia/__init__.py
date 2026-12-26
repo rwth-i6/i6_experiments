@@ -1,4 +1,4 @@
-"""Trivia questions asked inside self-play conversations (``comprehension_tasks.TriviaAsk``).
+"""Trivia questions asked inside self-play conversations (``comprehension.TriviaAsk``).
 
 One side's prompt makes it ask 1-3 TriviaQA questions at some point in an ordinary conversation; the other side, with an
 ordinary listener or assistant prompt, answers. Neither side, nor the LLM that writes the prompts, ever sees a gold

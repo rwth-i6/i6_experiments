@@ -145,8 +145,8 @@ def _build(tr: types.ModuleType, pol: str, **kw) -> dict:
 
 # ----------------------------------------------------------------------------------------------------- 2. policy
 def check_policy(mutant: str | None) -> None:
-    from speech_llm.full_duplex.rl_spec import job as J
-    from speech_llm.full_duplex.rl_spec.iwslt import anchor_s2tt, gate_s2tt, iwslt_if_tasks
+    from speech_llm.full_duplex.common.rl_spec import job as J
+    from speech_llm.full_duplex.common.rl_spec.iwslt import anchor_s2tt, gate_s2tt, iwslt_if_tasks
     from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl import track_rl_iwslt as tr
 
     keep_anchors = mutant_if(mutant == "no_gate_policy", tr, "iwslt_s2tt_anchored",
@@ -183,7 +183,7 @@ def check_policy(mutant: str | None) -> None:
 
 # -------------------------------------------------------------------------------------------------- 3. S2TT only
 def check_s2tt_only(mutant: str | None) -> None:
-    from speech_llm.full_duplex.rl_spec import iwslt as I
+    from speech_llm.full_duplex.common.rl_spec import iwslt as I
     from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl import track_rl_iwslt as tr
 
     fixed = mutant_if(mutant == "fixed_accum", I, "iwslt_if_train", "grad_accum=n_tasks * groups_per_task",
@@ -217,7 +217,7 @@ LANG_CASES = [
 
 
 def check_lang(mutant: str | None) -> None:
-    import speech_llm.full_duplex.iwslt.tasks as T
+    import speech_llm.full_duplex.common.tasks.iwslt.tasks as T
     from speech_llm.full_duplex.moshi_family.rl.rewards import iwslt_reward as R
 
     tie = mutant_if(mutant == "tie_passes", T, "reply_in_lang", 'return target > sum(w in markers["en"]',

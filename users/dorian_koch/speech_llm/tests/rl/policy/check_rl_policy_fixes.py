@@ -69,12 +69,12 @@ def _sqa_table(d: str) -> str:
 
 
 def check_probe_recordings(mutant: str | None) -> None:
-    from speech_llm.full_duplex.iwslt.sft import segment_key
+    from speech_llm.full_duplex.common.tasks.iwslt.sft import segment_key
     from speech_llm.full_duplex.moshi_family.rl.data import iwslt_source as src
 
-    from speech_llm.full_duplex.rl_spec.components import IwsltItems
-    from speech_llm.full_duplex.rl_spec.iwslt import iwslt_if_tasks
-    from speech_llm.full_duplex.rl_spec.policy import RL2_POLICY_LATEST
+    from speech_llm.full_duplex.common.rl_spec.components import IwsltItems
+    from speech_llm.full_duplex.common.rl_spec.iwslt import iwslt_if_tasks
+    from speech_llm.full_duplex.common.rl_spec.policy import RL2_POLICY_LATEST
 
     def split(path: str, on: bool):
         spec = IwsltItems(task="sqa", datasets=(path,), instructions={"en": ("Answer.",)}, n_probe=2,
@@ -136,11 +136,11 @@ def check_probe_recordings(mutant: str | None) -> None:
 
 # ------------------------------------------------------------------------------------------------------ 2. spoken QE
 def check_spoken_qe(mutant: str | None) -> None:
-    from speech_llm.full_duplex.iwslt.tasks import qe_choice_speech, qe_choice_text
+    from speech_llm.full_duplex.common.tasks.iwslt.tasks import qe_choice_speech, qe_choice_text
 
-    from speech_llm.full_duplex.iwslt.sft import QE_REPLIES, QE_SPOKEN_WORDINGS
-    from speech_llm.full_duplex.iwslt.tasks import QE_INSTRUCTIONS, QE_SPOKEN_INSTRUCTIONS
-    from speech_llm.full_duplex.rl_spec import policy as P
+    from speech_llm.full_duplex.common.tasks.iwslt.sft import QE_REPLIES, QE_SPOKEN_WORDINGS
+    from speech_llm.full_duplex.common.tasks.iwslt.tasks import QE_INSTRUCTIONS, QE_SPOKEN_INSTRUCTIONS
+    from speech_llm.full_duplex.common.rl_spec import policy as P
     from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl import track_rl_iwslt as tr
 
     class _Stop(Exception):
@@ -191,7 +191,7 @@ class _Client:
 def _timing(policy: str, reward_module, mutant: str | None) -> tuple[dict, str, bool]:
     from speech_llm.full_duplex.moshi_family.rl.v2 import rewards as v2r
 
-    from speech_llm.full_duplex.rl_spec import presets as PR
+    from speech_llm.full_duplex.common.rl_spec import presets as PR
 
     term = PR.selfplay_task(policy, scenarios="/dev/null/s").reward.terms[0].term.replace(
         rubric="spj2_judge_v1", components=None, weights=None, transcript_format="utterance_v1",
@@ -217,7 +217,7 @@ def _timing(policy: str, reward_module, mutant: str | None) -> tuple[dict, str, 
 def check_timing_clip(mutant: str | None) -> None:
     from speech_llm.full_duplex.moshi_family.rl.rewards.selfplay import reward as sp_reward
 
-    from speech_llm.full_duplex.rl_spec.policy import RL2_POLICY_LATEST
+    from speech_llm.full_duplex.common.rl_spec.policy import RL2_POLICY_LATEST
 
     t_old, msg_old, flag_old = _timing(OLD, sp_reward, None)
     t_new, msg_new, flag_new = _timing(RL2_POLICY_LATEST, sp_reward, mutant)
@@ -229,16 +229,16 @@ def check_timing_clip(mutant: str | None) -> None:
 
 # ---------------------------------------------------------------------------------------------------- 4. policy check
 def check_policy_gate(mutant: str | None) -> None:
-    from speech_llm.full_duplex.rl_spec import job as J
-    from speech_llm.full_duplex.rl_spec import presets as PR
-    from speech_llm.full_duplex.rl_spec.iwslt import iwslt_if_tasks
-    from speech_llm.full_duplex.rl_spec.policy import RL2_POLICY_LATEST
+    from speech_llm.full_duplex.common.rl_spec import job as J
+    from speech_llm.full_duplex.common.rl_spec import presets as PR
+    from speech_llm.full_duplex.common.rl_spec.iwslt import iwslt_if_tasks
+    from speech_llm.full_duplex.common.rl_spec.policy import RL2_POLICY_LATEST
 
     data = {t: ("/dev/null/x",) for t in ("asr", "s2tt", "sqa", "qe")}
     br = {"asr": {"en": ("a",)}, "sqa": {"en": ("a",)}, "s2tt": {f"{x}:en": ("a",) for x in ("de", "it", "zh")},
           "qe": {f"{x}:en": ("{a} {b} [ANSWER: A]",) for x in ("de", "it", "zh")}}  # fmt: skip
     sp = {**br, "qe": {f"{x}:en": ("{a} {b} Say A or B.",) for x in ("de", "it", "zh")}}
-    from speech_llm.full_duplex.iwslt.sft import QE_SPOKEN_WORDINGS
+    from speech_llm.full_duplex.common.tasks.iwslt.sft import QE_SPOKEN_WORDINGS
 
     sft = {**br, "qe": {f"{x}:{il}": QE_SPOKEN_WORDINGS[il] for x in ("de", "it", "zh") for il in ("en", x)}}
     cases = {

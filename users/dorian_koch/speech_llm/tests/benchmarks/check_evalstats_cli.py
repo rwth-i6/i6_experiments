@@ -1,8 +1,8 @@
 """Guard: ``evalstats.py pair`` / ``spj2`` print the paired numbers of the shared statistics, from any python.
 
 Drives the real CLI as a subprocess in a sandbox setup root (``settings.py``, ``recipe/``, ``analysis/evalstats.py``
-and ``recipe/speech_llm/full_duplex/spj2_stats.py`` copied from the real files, fixture ``output/``), with no
-``CUDA_HOME``, no ``PYTHONPATH`` and no sisyphus on the path (``python -I``):
+and ``recipe/speech_llm/full_duplex/common/scoring/spj2_stats.py`` copied from the real files, fixture ``output/``),
+with no ``CUDA_HOME``, no ``PYTHONPATH`` and no sisyphus on the path (``python -I``):
 
   1. PAIR: n, both accuracies, delta (later - first, points), b/c and the exact McNemar p equal an independent count
      over the fixture (A right on 0..9, B on 3..15 of 20: b/c 3/6, +15 points, p from ``math.comb``).
@@ -40,10 +40,10 @@ from pathlib import Path
 
 SETUP = Path(os.getcwd())
 FD = SETUP / "recipe" / "speech_llm" / "full_duplex"
-ES_SRC = (FD / "analysis_tools" / "evalstats.py").read_text()
-ST_SRC = (FD / "spj2_stats.py").read_text()
+ES_SRC = (FD / "analysis" / "evalstats.py").read_text()
+ST_SRC = (FD / "common" / "scoring" / "spj2_stats.py").read_text()
 SB_SRC = (SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/selfplay_bench.py").read_text()
-sys.path.insert(0, str(FD / "analysis_tools"))
+sys.path.insert(0, str(FD / "analysis"))
 sys.path.insert(0, str(FD.parents[1]))  # speech_llm's parent
 
 #: (file, old, new): the source of one mutant, ``old`` exactly once
@@ -59,7 +59,7 @@ MUTANTS = {
     "own_overall": ("st", 'adh + scores["coherence"]', 'scores["adherence_a"] + scores["coherence"]'),
     "selfplay_import": (
         "es",
-        "    from speech_llm.full_duplex import spj2_stats\n",
+        "    from speech_llm.full_duplex.common.scoring import spj2_stats\n",
         "    from speech_llm.full_duplex import selfplay_bench as spj2_stats\n",
     ),
     "failed_rows_counted": ("st", 'if r.get("judged"):', "if True:"),
@@ -109,8 +109,8 @@ def build_sandbox(root: Path, mutant: str | None) -> None:
     (root / "settings.py").write_text("")
     (root / "analysis").mkdir()
     (root / "analysis" / "evalstats.py").write_text(sources["es"])
-    (root / "recipe" / "speech_llm" / "full_duplex").mkdir(parents=True)
-    (root / "recipe" / "speech_llm" / "full_duplex" / "spj2_stats.py").write_text(sources["st"])
+    (root / "recipe" / "speech_llm" / "full_duplex" / "common" / "scoring").mkdir(parents=True)
+    (root / "recipe" / "speech_llm" / "full_duplex" / "common" / "scoring" / "spj2_stats.py").write_text(sources["st"])
     import evalstats as real
 
     bench = root / "output" / "benchmark" / "llm_judge-parakeet_v3" / "n20"
@@ -227,7 +227,7 @@ def run_checks(root: Path) -> None:
         ok, f"4b spj2 --stats-version 2: means 3.00 / 4.00 (replicate-weighted), delta +1.00 (rc {rc}: {out[-200:]!r})"
     )
 
-    import speech_llm.full_duplex.spj2_stats as st
+    import speech_llm.full_duplex.common.scoring.spj2_stats as st
 
     noisy_a = {f"s{i}": [1.0 + (i * 7) % 5, 2.0 + (i * 3) % 4] for i in range(8)}
     noisy_b = {f"s{i}": [2.0 + (i * 5) % 3, 1.0 + i % 4] for i in range(8)}

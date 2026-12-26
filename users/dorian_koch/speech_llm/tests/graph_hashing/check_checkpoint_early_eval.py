@@ -38,7 +38,7 @@ from sisyphus import tk  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.knowledge_benchmark import resolve_lora  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.speech_inference import ResolveOverlayCheckpoint  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.finetune import SpeechFinetune  # noqa: E402
-from speech_llm.full_duplex.rl_spec.job import RLFinetuneV2  # noqa: E402
+from speech_llm.full_duplex.common.rl_spec.job import RLFinetuneV2  # noqa: E402
 
 
 class _Stub:

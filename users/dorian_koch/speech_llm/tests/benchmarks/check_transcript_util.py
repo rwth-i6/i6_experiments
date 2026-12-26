@@ -1,4 +1,4 @@
-"""Guard: ONE Seamless-transcript parser (``full_duplex/transcript_util.py``) for
+"""Guard: ONE Seamless-transcript parser (``full_duplex/data/transcript_util.py``) for
 ``moshi_family/rl/data/seamless_corpus.py`` and ``separation/benchmark_main.py`` (external-review refactor #10,
 2026-12-01).
 
@@ -21,7 +21,7 @@ from pathlib import Path
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 FD = SETUP / "recipe" / "speech_llm" / "full_duplex"
 sys.path.insert(0, str(FD.parents[1]))  # speech_llm's parent
-from speech_llm.full_duplex import transcript_util  # noqa: E402
+from speech_llm.full_duplex.data import transcript_util  # noqa: E402
 
 FAILURES: list[str] = []
 
@@ -113,7 +113,7 @@ for rel in ("moshi_family/rl/legacy/data/seamless_corpus.py", "evaluations/separ
     src = (FD / rel).read_text()
     check("utterances_from_transcript" not in function_defs(FD / rel), f"{rel}: does not define it")
     check(imports_util(src), f"{rel}: imports transcript_util")
-check("utterances_from_transcript" in function_defs(FD / "transcript_util.py"), "transcript_util defines it")
+check("utterances_from_transcript" in function_defs(FD / "data" / "transcript_util.py"), "transcript_util defines it")
 copy = "def utterances_from_transcript(obj):\n    return []\n"
 check(
     "utterances_from_transcript" in {n.name for n in ast.parse(copy).body if isinstance(n, ast.FunctionDef)},

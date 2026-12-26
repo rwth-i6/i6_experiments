@@ -116,13 +116,13 @@ def check_parity(es_path):
     from speech_llm.full_duplex.moshi_family.rl.rewards import knowledge_reward as kr
 
     # evalstats (a sandbox copy) must import ITS ``text_scoring``, not the cached real one
-    sys.modules.pop("speech_llm.full_duplex.text_scoring", None)
+    sys.modules.pop("speech_llm.full_duplex.common.scoring.text_scoring", None)
     es = load_evalstats(es_path)
     fails = []
     if kr._WORD.pattern != r"[A-Za-z0-9']+":
         fails.append(f"trainer pattern changed to {kr._WORD.pattern!r}: re-measure the ledger before following it")
     # the ONE word rule is ``text_scoring.count_words``: the trainer, evalstats and the prompt filter must all be it
-    import speech_llm.full_duplex.text_scoring as ts  # the stdlib module the trainer's rule lives in
+    import speech_llm.full_duplex.common.scoring.text_scoring as ts  # the stdlib module the trainer's rule lives in
 
     if ts.SPOKE_WORD.pattern != kr._WORD.pattern:
         fails.append(f"text_scoring.SPOKE_WORD {ts.SPOKE_WORD.pattern!r} != the trainer's {kr._WORD.pattern!r}")
@@ -154,7 +154,7 @@ def make_sandbox(root):
     # the checked evalstats is THIS tree's file,
     # not what the setup-root ``analysis/`` link points at (in a worktree view
     # the link leads to the main checkout)
-    shutil.copy(FD / "analysis_tools" / "evalstats.py", root / "analysis" / "evalstats.py")
+    shutil.copy(FD / "analysis" / "evalstats.py", root / "analysis" / "evalstats.py")
     d = root / "output" / "benchmark" / "llm_judge" / f"n{len(FIXTURE)}" / TAG
     d.mkdir(parents=True)
     n = len(FIXTURE)

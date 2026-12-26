@@ -355,8 +355,12 @@ def parse_or_none(text):
 
 
 def self_test(srcs: dict, cache: dict) -> bool:
-    host, other, third = FD + "dialogue_text.py", FD + "transcript_util.py", FD + "rl_metric_names.py"
-    copied = _source(srcs[FD + "text_scoring.py"], "wilson_bounds")
+    host, other, third = (
+        FD + "common/scoring/dialogue_text.py",
+        FD + "data/transcript_util.py",
+        FD + "rl_metric_names.py",
+    )
+    copied = _source(srcs[FD + "common/scoring/text_scoring.py"], "wilson_bounds")
     renamed_copy = ast.unparse(_RenameTo({"p": "frac", "c": "centre"}).visit(ast.parse(copied)))
     helper = "\ndef helper(x):\n    return str(x)\n"
     cases = [

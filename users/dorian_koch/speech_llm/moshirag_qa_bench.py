@@ -51,7 +51,7 @@ from sisyphus import Job, Task, tk
 from i6_experiments.users.dorian_koch.misc.fused_jobs import exclude_from_fusion
 from .lib.fused_evals import fusable_eval as _fusable_eval
 
-from speech_llm.full_duplex.text_scoring import count_words, wilson_bounds
+from speech_llm.full_duplex.common.scoring.text_scoring import count_words, wilson_bounds
 
 from .common import full_name, vllm_gpu_mem_gb
 

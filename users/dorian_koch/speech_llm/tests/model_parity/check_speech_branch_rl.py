@@ -83,7 +83,12 @@ from speech_llm.full_duplex.moshi_family.rl.v2 import launcher_v2
 from speech_llm.full_duplex.moshi_family.rl.v2.model import load_policy
 from speech_llm.full_duplex.moshi_family.training.train_loop import is_lora_param, save_trained_params
 from speech_llm.full_duplex.moshi_family.training.train_perf import apply_train_perf
-from speech_llm.full_duplex.rl_spec.components import FastTrainPerf, HistoricTrainPerf, PersonaPlexModel, T1Sampler
+from speech_llm.full_duplex.common.rl_spec.components import (
+    FastTrainPerf,
+    HistoricTrainPerf,
+    PersonaPlexModel,
+    T1Sampler,
+)
 
 from _tiny_ppx import install_tiny_loaders  # noqa: E402
 

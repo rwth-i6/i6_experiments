@@ -47,14 +47,14 @@ from datasets import Dataset, Features, Value, load_from_disk
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # workers/: clip_codec, asr_worker_client
 try:  # the corpus row columns: ``speech_llm`` is on the path when the job's PYTHONPATH has it, else beside the recipe
-    from speech_llm.full_duplex.sft_row_schema import sft_row_columns
+    from speech_llm.full_duplex.data.sft_row_schema import sft_row_columns
 except ImportError:
     _d = os.path.dirname(os.path.abspath(__file__))
-    while not os.path.exists(os.path.join(_d, "speech_llm", "full_duplex", "sft_row_schema.py")):
-        assert os.path.dirname(_d) != _d, "speech_llm/full_duplex/sft_row_schema.py not found above this file"
+    while not os.path.exists(os.path.join(_d, "speech_llm", "full_duplex", "data", "sft_row_schema.py")):
+        assert os.path.dirname(_d) != _d, "speech_llm/full_duplex/data/sft_row_schema.py not found above this file"
         _d = os.path.dirname(_d)
     sys.path.append(_d)
-    from speech_llm.full_duplex.sft_row_schema import sft_row_columns
+    from speech_llm.full_duplex.data.sft_row_schema import sft_row_columns
 
 import chatterbox_fast
 import chatterbox_fast_mtl

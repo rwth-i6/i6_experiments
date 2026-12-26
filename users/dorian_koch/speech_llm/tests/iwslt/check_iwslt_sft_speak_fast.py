@@ -1,4 +1,4 @@
-"""Guard (GPU, moshi_family venv): the IWSLT SFT speech worker (``full_duplex/iwslt/sft_speak.py``, ``run_speak``)
+"""Guard (GPU, moshi_family venv): the IWSLT SFT speech worker (``common/tasks/iwslt/sft_speak.py``, ``run_speak``)
 takes the batched path and keeps its output contract, on real pilot items (2 per cell), the real Seamless model,
 voices and source audio.
 
@@ -38,8 +38,8 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")
 import numpy as np  # noqa: E402
 from _guardlib import patched, source_mutant  # noqa: E402
 
-from speech_llm.full_duplex import seamless_text  # noqa: E402
-from speech_llm.full_duplex.iwslt import sft_speak as W  # noqa: E402
+from speech_llm.full_duplex.data import seamless_text  # noqa: E402
+from speech_llm.full_duplex.common.tasks.iwslt import sft_speak as W  # noqa: E402
 
 JOBS = SETUP / "work/speech_llm/full_duplex/iwslt/sft_jobs"
 ITEMS = JOBS / "IwsltSftItems.9XYzXPtZ6yp0/output"  # the pilot's items (11 cells)

@@ -38,7 +38,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 
 importlib.import_module("sisyphus.job")  # sisyphus before the recipe
 
-from speech_llm.full_duplex.rl_spec.components import AnchorMix, SftAnchor  # noqa: E402
+from speech_llm.full_duplex.common.rl_spec.components import AnchorMix, SftAnchor  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl import track_rl_v2 as m  # noqa: E402
 
 fails = []

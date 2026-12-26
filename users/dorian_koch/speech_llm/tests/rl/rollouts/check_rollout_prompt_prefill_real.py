@@ -69,9 +69,9 @@ def build() -> PpxRolloutGenerator:
     from speech_llm.full_duplex.moshi_family.rl.v2.launcher_v2 import set_process_switches
     from speech_llm.full_duplex.moshi_family.rl.v2.model import apply_sampler, load_policy
     from speech_llm.full_duplex.moshi_family.rl.v2.rollouts import MonologueRolloutRt
-    from speech_llm.full_duplex.rl_spec import policy as P
-    from speech_llm.full_duplex.rl_spec import presets
-    from speech_llm.full_duplex.rl_spec.components import MonologueRollout
+    from speech_llm.full_duplex.common.rl_spec import policy as P
+    from speech_llm.full_duplex.common.rl_spec import presets
+    from speech_llm.full_duplex.common.rl_spec.components import MonologueRollout
 
     spec = presets.personaplex(P.RL2_POLICY_LATEST)
     assert spec.perf.rollout_prompt_prefill, f"{P.RL2_POLICY_LATEST}: the prefill is not in the latest policy"

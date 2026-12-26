@@ -53,9 +53,9 @@ from speech_llm.full_duplex.moshi_family import moshirag_finetune_launcher as mo
 from speech_llm.full_duplex.moshi_family.personaplex import finetune_launcher as ppx_l  # noqa: E402
 from speech_llm.full_duplex.moshi_family.training import train_perf as tp_mod  # noqa: E402
 from speech_llm.full_duplex.moshi_family.training.train_loop import _TrackingDict  # noqa: E402
-from speech_llm.full_duplex.rl_spec import policy as rl_policy  # noqa: E402
-from speech_llm.full_duplex.rl_spec import presets as rl_presets  # noqa: E402
-from speech_llm.full_duplex.rl_spec.components import FastTrainPerf  # noqa: E402
+from speech_llm.full_duplex.common.rl_spec import policy as rl_policy  # noqa: E402
+from speech_llm.full_duplex.common.rl_spec import presets as rl_presets  # noqa: E402
+from speech_llm.full_duplex.common.rl_spec.components import FastTrainPerf  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.doriank import policies as sft_policy  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.doriank import runs  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.doriank.tracks.persona import track_persona  # noqa: E402

@@ -3,7 +3,7 @@
 A hash in a tool's path string goes stale on any re-hash of that job (a ``__sis_version__`` bump, a code change) and
 keeps the old job alive for cleanup (``prune_orphan_jobs`` keeps whatever ``analysis/*.py`` names): code audit
 2026-10-29, SCRIPTS-15. Scans every string constant (docstrings excepted: prose may name a job) in
-``recipe/speech_llm/full_duplex/analysis_tools/**/*.py`` for ``<ClassName>.<12 alphanumerics>``; the class name may end
+``recipe/speech_llm/full_duplex/analysis/**/*.py`` for ``<ClassName>.<12 alphanumerics>``; the class name may end
 in a digit (``RLFinetuneV2.4NCmW1RjdKhL``) or hold underscores / lowercase (``Export_tts.4NCmW1RjdKhL``). A file that
 deliberately keeps a hash is an ``ALLOWED`` entry (whole string constant, with the reason).
 ``--mutant``: the pre-fix path string is injected into a scanned source -> must fail.
@@ -20,7 +20,7 @@ import glob
 import re
 import sys
 
-ROOT = "recipe/speech_llm/full_duplex/analysis_tools"
+ROOT = "recipe/speech_llm/full_duplex/analysis"
 HASHED = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z0-9]{12}\b")
 #: earlier versions of the pattern, for the mutants: a LETTER before the dot (misses `...V2.<hash>`), a capital-start
 #: class of letters and digits (misses `Export_tts.<hash>`)

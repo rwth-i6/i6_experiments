@@ -5,7 +5,7 @@ in the prompt writer's input, a written prompt or the answerer's prompt turns th
 drives the real job code on a fixture (questions, a self-play set, the real MT v10 system-prompt pool):
 
   1. ISOLATION. ``TriviaQuestions.run`` writes ``{id, question}`` only; ``write_asker_prompts`` (vLLM server and
-     OpenAI client faked, the messages recorded) sees no gold answer or alias (``comprehension_tasks.gold_forms``) in
+     OpenAI client faked, the messages recorded) sees no gold answer or alias (``comprehension.gold_forms``) in
      its input file or any LLM message; ``load_questions`` refuses a file with any other field; ``TriviaAnswers.run``
      holds the answers for the same ids; the validation question is excluded from both.
   2. LEAK FILTER. ``build_trivia_pool``: a row whose question text, asker prompt or answerer prompt holds the answer
@@ -50,7 +50,7 @@ from i6_experiments.users.dorian_koch.speech_llm import selfplay_bench as SB  # 
 from i6_experiments.users.dorian_koch.speech_llm.selfplay_trivia import pool as PO  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.selfplay_trivia import prompt_writer as PW  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.selfplay_trivia import questions as QS  # noqa: E402
-from speech_llm.full_duplex import comprehension_tasks as CT  # noqa: E402
+from speech_llm.full_duplex.common.tasks import comprehension as CT  # noqa: E402
 
 FAIL: list = []
 #: MT v10's system-prompt pool (``system_prompt_pool_v10``), read by the answerer draw
@@ -311,7 +311,7 @@ def check_graph():
     from sisyphus.loader import config_manager
 
     from i6_experiments.users.dorian_koch.speech_llm import result_notify
-    from speech_llm.full_duplex.rl_spec.components import KnowledgeCorrect, SelfPlayRubric
+    from speech_llm.full_duplex.common.rl_spec.components import KnowledgeCorrect, SelfPlayRubric
     import speech_llm.full_duplex.sis_recipe.doriank.run_names as rn
     from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl import track_rl_v2 as T
 

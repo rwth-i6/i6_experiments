@@ -10,7 +10,7 @@ from unittest.mock import patch
 os.environ.setdefault("CUDA_HOME", "/usr")
 sys.path[:0] = ["recipe", "recipe/sisyphus"]
 
-from speech_llm.full_duplex.rl_spec.components import KnowledgeQuestions, WebChannel
+from speech_llm.full_duplex.common.rl_spec.components import KnowledgeQuestions, WebChannel
 from speech_llm.full_duplex.sis_recipe.doriank import arm_policy as ap, benchmarks, rl_init, run_names
 from speech_llm.full_duplex.sis_recipe.doriank import synthetic_train_data as entry
 from speech_llm.full_duplex.sis_recipe.doriank.tracks.data import track_sft_data as data
@@ -33,7 +33,7 @@ class RecipeChecks(unittest.TestCase):
         self.assertFalse(ap.observed(NS(tasks_=[task]))["audio"])
 
     def test_sft(self):
-        from speech_llm.full_duplex.rl_spec.lower import web_dict
+        from speech_llm.full_duplex.common.rl_spec.lower import web_dict
 
         web = web_dict(WebChannel(**rl.RL_MT_V9_WEB_PRESET, noise_pool="pool"))
         job = type("SpeechFinetune", (), {"hparams": {"user_web": web}})()

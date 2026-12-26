@@ -12,7 +12,7 @@ from pathlib import Path
 from sisyphus import Job, Task, tk
 
 # module level: a Sisyphus worker cannot import a recipe package lazily after its chdir (check_worker_lazy_imports)
-from speech_llm.full_duplex.comprehension_tasks import TriviaAsk, answer_forms, gold_forms, mentions
+from speech_llm.full_duplex.common.tasks.comprehension import TriviaAsk, answer_forms, gold_forms, mentions
 
 #: the answerer's persona prompts: side B of these self-play set categories (listeners and explainers who know nothing
 #: of A's topic); the other half of the rows take a general assistant prompt (``system_prompts``)

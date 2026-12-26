@@ -22,7 +22,7 @@ from i6_experiments.users.dorian_koch.speech_llm.quick_knowledge_eval import (
     alias_match,
     summarize,
 )
-from speech_llm.full_duplex.text_scoring import normalize_answer
+from speech_llm.full_duplex.common.scoring.text_scoring import normalize_answer
 
 # --- 1. scorer semantics ------------------------------------------------------------------------
 # Verbose reply that CONTAINS the answer -> correct (the common case; exact-match would miss it).
@@ -115,10 +115,10 @@ else:
 # moshi_family.training.knowledge_probe runs in the job venv (no sisyphus / i6_experiments); both it and this
 # module import text_scoring, so the in-loop probe and the quick eval cannot report different rules.
 sys.path.insert(0, "recipe")
-from speech_llm.full_duplex import text_scoring  # noqa: E402
+from speech_llm.full_duplex.common.scoring import text_scoring  # noqa: E402
 from speech_llm.full_duplex.moshi_family.training import knowledge_probe as kp  # noqa: E402
 
-# two import names (job venv: text_scoring; manager: speech_llm.full_duplex.text_scoring) = one file
+# two import names (job venv: text_scoring; manager: speech_llm.full_duplex.common.scoring.text_scoring) = one file
 _src = {os.path.realpath(f.__code__.co_filename) for f in (kp.alias_match, text_scoring.alias_match, alias_match,
                                                            kp.normalize_answer, normalize_answer)}  # fmt: skip
 assert _src == {os.path.realpath(text_scoring.__file__)}, _src

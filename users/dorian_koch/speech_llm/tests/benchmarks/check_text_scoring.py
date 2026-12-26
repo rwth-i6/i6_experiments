@@ -1,9 +1,9 @@
-"""Guard: one copy of each text scorer / normaliser, ``recipe/speech_llm/full_duplex/text_scoring.py``.
+"""Guard: one copy of each text scorer / normaliser, ``recipe/speech_llm/full_duplex/common/scoring/text_scoring.py``.
 
 ``alias_match`` existed twice (the in-training probe and the quick eval, kept equal by a test) and Whisper's text
 normaliser three times (``moshi_family.text_norm``, ``corpus_wer``, ``analysis/evalstats``). Now every environment
-imports the one module: job venvs as ``text_scoring``, the manager as ``speech_llm.full_duplex.text_scoring``,
-``analysis/`` through ``evalstats``.
+imports the one module, ``speech_llm.full_duplex.common.scoring.text_scoring`` (job venvs, the manager), ``analysis/``
+through ``evalstats``.
 
   [1] no other definition of ``alias_match`` / ``normalize_answer`` and no other ``EnglishTextNormalizer(``
       construction in the recipe trees or ``analysis/``; CAN FAIL: the pre-refactor copy is flagged;
@@ -23,7 +23,7 @@ from pathlib import Path
 
 SETUP = os.getcwd()
 FD = os.path.join(SETUP, "recipe", "speech_llm", "full_duplex")
-HOME = os.path.realpath(os.path.join(FD, "text_scoring.py"))
+HOME = os.path.realpath(os.path.join(FD, "common", "scoring", "text_scoring.py"))
 DEF = re.compile(r"^\s*def (alias_match|normalize_answer)\(|EnglishTextNormalizer\(", re.M)
 FAILURES = []
 
@@ -75,11 +75,12 @@ check(
 
 print("[2] stdlib-only import, py3.9")
 code = (
-    "import sys; sys.path.insert(0, %r); before = set(sys.modules); import text_scoring; "
+    "import sys; sys.path.insert(0, %r); before = set(sys.modules); "
+    "import speech_llm.full_duplex.common.scoring.text_scoring; "
     "new = {m.split('.')[0] for m in set(sys.modules) - before}; "
     "bad = new & {'transformers', 'huggingface_hub', 'torch', 'numpy', 'moshi_family', 'sisyphus', 'i6_experiments'}; "
     "print(sys.version_info[:2], sorted(bad)); sys.exit(1 if bad else 0)"
-) % FD
+) % os.path.join(SETUP, "recipe")
 r = subprocess.run(["/usr/bin/python3", "-c", code], capture_output=True, text=True, check=False)
 check(
     r.returncode == 0, f"system python3 imports it without third-party packages: {r.stdout.strip()} {r.stderr[-200:]}"

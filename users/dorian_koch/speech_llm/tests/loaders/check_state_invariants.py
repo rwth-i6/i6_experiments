@@ -31,7 +31,7 @@ import types
 SETUP = os.getcwd()
 LIB = os.path.join(SETUP, "recipe", "speech_llm", "full_duplex")
 sys.path.insert(0, os.path.dirname(os.path.dirname(LIB)))  # speech_llm's parent
-sys.path.insert(0, os.path.join(LIB, "analysis_tools"))
+sys.path.insert(0, os.path.join(LIB, "analysis"))
 
 import torch  # noqa: E402
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture

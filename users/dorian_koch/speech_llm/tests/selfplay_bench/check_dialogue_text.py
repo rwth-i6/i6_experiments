@@ -1,5 +1,5 @@
 """Guard: the self-play benchmark judge and the RL self-play reward share ONE two-channel transcript builder and ONE
-judge-reply parser (``full_duplex/dialogue_text.py``; external-review refactor #6, exact copies only, 2026-12-01).
+judge-reply parser (``common/scoring/dialogue_text.py``; external-review refactor #6, exact copies only, 2026-12-01).
 
   [1] PARITY with the verbatim pre-refactor copies (``OLD_*`` below: ``selfplay_judge.two_sided_transcript`` and
       ``selfplay_bench.parse_judge_reply``; the RL copies were identical to them): 3,000 seeded random word lists for
@@ -26,7 +26,7 @@ SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_d
 FD = SETUP / "recipe" / "speech_llm" / "full_duplex"
 I6 = SETUP / "recipe" / "i6_experiments" / "users" / "dorian_koch" / "speech_llm"
 sys.path.insert(0, str(FD.parents[1]))  # speech_llm's parent
-from speech_llm.full_duplex import dialogue_text  # noqa: E402
+from speech_llm.full_duplex.common.scoring import dialogue_text  # noqa: E402
 
 FAILURES: list[str] = []
 METRICS = ["adherence_a", "adherence_b", "coherence", "responsiveness"]
@@ -173,7 +173,7 @@ for rel, allowed in (
     )
     check(not parser_body(src), f"{rel}: no reply-parser body")
     check("dialogue_text" in src, f"{rel}: imports dialogue_text")
-check(parser_body((FD / "dialogue_text.py").read_text()), "dialogue_text holds the parser body")
+check(parser_body((FD / "common" / "scoring" / "dialogue_text.py").read_text()), "dialogue_text holds the parser body")
 check(
     parser_body("if isinstance(s, bool) or not isinstance(s, int) or s not in (1,):\n    pass\n"),
     "CAN FAIL: a re-added parser body is flagged",

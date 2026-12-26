@@ -4,7 +4,7 @@ The bug this exists for (2026-12-05 review): ``bench_audio_export.py`` is docume
 paths are all ``../``) but put ``"recipe"`` on ``sys.path``, i.e. ``analysis/recipe``, which does not exist, so its
 ``i6_experiments`` import failed (``ModuleNotFoundError``) before it did anything.
 
-Every ``recipe/speech_llm/full_duplex/analysis_tools/*.py`` that both edits ``sys.path`` and names ``../`` paths (the
+Every ``recipe/speech_llm/full_duplex/analysis/*.py`` that both edits ``sys.path`` and names ``../`` paths (the
 run-from-``analysis/`` tools that import recipe code) has its module level executed (imports, constants; not
 ``main()``) in a fresh setup-venv process whose cwd is ``analysis/``, with no ``PYTHONPATH``. CAN FAIL: the pre-fix
 ``sys.path.insert(0, "recipe")`` (``mutant``) must fail.
@@ -22,7 +22,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-TOOLS = "recipe/speech_llm/full_duplex/analysis_tools"
+TOOLS = "recipe/speech_llm/full_duplex/analysis"
 #: execs the tool's source as a module (``__name__`` is not ``__main__``: ``main()`` does not run)
 #: and prints where its ``i6_experiments`` came from (the tree under test, not another checkout)
 RUNNER = (

@@ -87,7 +87,7 @@ def _ctx(out_dir: str):
 def _built(policy: str, task: str):
     """The judged task ``task`` of the IWSLT task set at ``policy`` and its runtime reward (``build_task_reward``)."""
     from speech_llm.full_duplex.moshi_family.rl.v2.rewards import build_task_reward
-    from speech_llm.full_duplex.rl_spec.iwslt import iwslt_if_tasks
+    from speech_llm.full_duplex.common.rl_spec.iwslt import iwslt_if_tasks
 
     data = {t: ("/dev/null/x",) for t in INSTRUCTIONS}
     (spec,) = [t for t in iwslt_if_tasks(data, INSTRUCTIONS, policy=policy) if t.source.task == task]
@@ -106,10 +106,10 @@ def _sent_system(reward, task: str) -> str:
 
 # --------------------------------------------------------------------------- 1. the prompt reaches the judge call
 def check_prompt_reaches_judge(mutant: str | None) -> None:
-    import speech_llm.full_duplex.iwslt.tasks as T
+    import speech_llm.full_duplex.common.tasks.iwslt.tasks as T
     from speech_llm.full_duplex.moshi_family.rl.v2 import rewards as V2
-    from speech_llm.full_duplex.rl_spec import iwslt as I
-    from speech_llm.full_duplex.rl_spec import policy as P
+    from speech_llm.full_duplex.common.rl_spec import iwslt as I
+    from speech_llm.full_duplex.common.rl_spec import policy as P
 
     contribute = mutant_if(mutant == "no_contribute", V2.IwsltScoreRt, "contribute",
                            'kw["judge_prompt"] = HEDGE_WRONG', "pass")  # fmt: skip
@@ -140,10 +140,10 @@ def check_prompt_reaches_judge(mutant: str | None) -> None:
 def check_hedge_cost(mutant: str | None) -> None:
     import dataclasses
 
-    import speech_llm.full_duplex.iwslt.tasks as T
+    import speech_llm.full_duplex.common.tasks.iwslt.tasks as T
     from speech_llm.full_duplex.moshi_family.rl.rewards import iwslt_reward as R
     from speech_llm.full_duplex.moshi_family.rl.v2 import rewards as V2
-    from speech_llm.full_duplex.rl_spec import policy as P
+    from speech_llm.full_duplex.common.rl_spec import policy as P
 
     cap = mutant_if(mutant == "no_cap", R.IwsltReward, "points",
                     "return min(verdict.score, self.task_judge.hedge_max) if verdict.hedged else verdict.score",
@@ -190,7 +190,7 @@ def check_hedge_cost(mutant: str | None) -> None:
 def check_anchors_same_prompt(mutant: str | None) -> None:
     from speech_llm.full_duplex.moshi_family.rl.asr import asr_worker
     from speech_llm.full_duplex.moshi_family.rl.data import iwslt_anchors as A
-    from speech_llm.full_duplex.rl_spec import policy as P
+    from speech_llm.full_duplex.common.rl_spec import policy as P
 
     class Tts:
         def __init__(self):
@@ -222,7 +222,7 @@ def stub_judge(hedge_reply: dict, asked: list, commit_score: dict | None = None,
     hedged case ``hedge_reply[task]`` (score, hedge counted), a committed control the top (or ``commit_score[task]``).
     Records each hedge case text it is asked about in ``asked``. ``near_slip``: each near-miss's FIRST call scores
     one too high (s2tt 3, sqa 1: the real judge's rare slip), later calls as above."""
-    import speech_llm.full_duplex.iwslt.tasks as T
+    import speech_llm.full_duplex.common.tasks.iwslt.tasks as T
     from speech_llm.full_duplex.moshi_family.rl.rewards import iwslt_reward as R
 
     goods = {(f.good, f.ref) for f in R.S2TT_FIXTURES + R.SQA_FIXTURES}
@@ -251,10 +251,10 @@ def stub_judge(hedge_reply: dict, asked: list, commit_score: dict | None = None,
 def check_selftest(mutant: str | None) -> None:
     import dataclasses
 
-    import speech_llm.full_duplex.iwslt.tasks as T
+    import speech_llm.full_duplex.common.tasks.iwslt.tasks as T
     from speech_llm.full_duplex.moshi_family.rl.rewards import iwslt_reward as R
     from speech_llm.full_duplex.moshi_family.rl.v2 import rewards as V2
-    from speech_llm.full_duplex.rl_spec import policy as P
+    from speech_llm.full_duplex.common.rl_spec import policy as P
 
     single = mutant_if(mutant == "near_single_call", R, "_fixture_score", "n = reward.prompt.fixture_calls",
                        "n = 1")  # fmt: skip
@@ -296,9 +296,9 @@ def check_selftest(mutant: str | None) -> None:
 # ---------------------------------------------------------------------------------------------------- 4. policy
 def check_policy(mutant: str | None) -> None:
     from sisyphus import tk
-    from speech_llm.full_duplex.rl_spec import job as J
-    from speech_llm.full_duplex.rl_spec import policy as P
-    from speech_llm.full_duplex.rl_spec.iwslt import iwslt_if_tasks
+    from speech_llm.full_duplex.common.rl_spec import job as J
+    from speech_llm.full_duplex.common.rl_spec import policy as P
+    from speech_llm.full_duplex.common.rl_spec.iwslt import iwslt_if_tasks
     from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl import track_rl_iwslt as tr
 
     class _Stop(Exception):

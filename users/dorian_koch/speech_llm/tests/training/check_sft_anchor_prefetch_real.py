@@ -42,7 +42,7 @@ from speech_llm.full_duplex.moshi_family.rl.sft_anchor import SftAnchorRt  # noq
 from speech_llm.full_duplex.moshi_family.training import train_data_common as tdc  # noqa: E402
 
 if TYPE_CHECKING:
-    from speech_llm.full_duplex.rl_spec.components import SftAnchor
+    from speech_llm.full_duplex.common.rl_spec.components import SftAnchor
 
 assert torch.cuda.is_available(), "check_sft_anchor_prefetch_real needs a GPU"
 DATA = Path("output/rl_v2/anchor_data/sft_en_codes")  # MT v9's English SFT anchor corpus (the recipe's output alias)
@@ -53,7 +53,7 @@ def spec() -> SftAnchor:
     import importlib
 
     importlib.import_module("sisyphus.job")  # sisyphus before the recipe
-    from speech_llm.full_duplex.rl_spec.components import SftAnchor
+    from speech_llm.full_duplex.common.rl_spec.components import SftAnchor
     from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl.track_rl_v2 import SFT_ANCHOR_LOSS_0929
 
     return SftAnchor(name="sft_en", data=str(DATA), weight=1.0, loss=SFT_ANCHOR_LOSS_0929, swap_channels=False,

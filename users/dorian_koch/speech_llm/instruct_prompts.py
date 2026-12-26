@@ -32,7 +32,7 @@ import re
 
 from sisyphus import Job, Task
 
-from speech_llm.full_duplex.text_scoring import count_words
+from speech_llm.full_duplex.common.scoring.text_scoring import count_words
 
 from .common import VllmRowJob, clear_progress_markers, map_concurrent
 

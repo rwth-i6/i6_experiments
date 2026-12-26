@@ -100,10 +100,10 @@ def _text_trace():
 
 
 def _iwslt_tasks():
-    """``iwslt/tasks.py`` (``full_duplex/``) loaded by path (:func:`_load_by_path`)."""
+    """``common/tasks/iwslt/tasks.py`` (``full_duplex/``) loaded by path (:func:`_load_by_path`)."""
     from .common import full_duplex_dir
 
-    return _load_by_path("_mcif_iwslt_tasks", os.path.join(full_duplex_dir(), "iwslt/tasks.py"))
+    return _load_by_path("_mcif_iwslt_tasks", os.path.join(full_duplex_dir(), "common/tasks/iwslt/tasks.py"))
 
 
 def canonical_hyp(item: dict, hyp: str, source: str) -> str:

@@ -99,7 +99,7 @@ class CudaStubMimi(par.StubMimi):
 
 
 def policy_1216():
-    from speech_llm.full_duplex.rl_spec import policy as P
+    from speech_llm.full_duplex.common.rl_spec import policy as P
 
     return P.train_perf(P.RL2_POLICY_2026_12_16)
 
@@ -207,7 +207,7 @@ def run_real() -> None:
     from check_rollout_host_syncs_real import build, calls, conversations
     from check_rollout_prompt_prefill_real import questions
 
-    from speech_llm.full_duplex.rl_spec import policy as P
+    from speech_llm.full_duplex.common.rl_spec import policy as P
 
     assert P.RL2_POLICY_LATEST >= P.RL2_POLICY_2026_12_16, P.RL2_POLICY_LATEST
     kgen, sgen = build()

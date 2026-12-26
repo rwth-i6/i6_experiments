@@ -1,8 +1,11 @@
 """Guard: a moved Job module whose classes pin their old ``__module__`` keeps their sis hashes, and a pickle of them
 (a ``job.save``) loads in a fresh process the way a Sisyphus worker loads it: the old name resolves through
-``legacy_names`` to the moved module, never to the comment-only stub left at the old path.
+``legacy_names`` to the moved module, never to the comment-only stub left at the old path (one line naming the new
+place, nothing else).
 
-CAN FAIL: the hash of an unpinned copy differs; with the old-name finder removed, the old name hits the stub.
+CAN FAIL: the hash of an unpinned copy differs; with the old-name finder removed, the old name hits the stub. Every
+moved module and package maps back to its old path (``old_path``, path-hashed sources); CAN FAIL: without the ``.py``
+case a moved single-file module does not.
 
     CUDA_HOME=/usr .venv/bin/python \\
         recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_moved_job_pins.py
@@ -26,6 +29,12 @@ PINS = [
      "OABReplies", "clxFFtSZQ2vs"),
     ("speech_llm.full_duplex.evaluations.openaudiobench.score", "speech_llm.full_duplex.openaudiobench.score",
      "OABScore", "jXwRAtkBuK1L"),
+    ("speech_llm.full_duplex.common.rl_spec.job", "speech_llm.full_duplex.rl_spec.job",
+     "RLFinetuneV2", "r3Ecm8pPvdPD"),
+    *(("speech_llm.full_duplex.common.tasks.iwslt.sft_jobs", "speech_llm.full_duplex.iwslt.sft_jobs", c, h)
+      for c, h in (("IwsltSftSourceIndex", "1D3DUnfc9UXk"), ("IwsltSftItems", "rcIVpIWwFsYB"),
+                   ("IwsltSeamlessVoices", "X2Ju2yhDqWJY"), ("IwsltSftSpeak", "2Oh7EOrMeWA6"),
+                   ("IwsltSftFilter", "JUjHe8J61r8X"))),
 ]  # fmt: skip
 #: a frozen OABReplies value (hash-overwritten paths: the same in every setup) and its hash on main
 REPLIES_HASH = "p3NYowDzj9NF"
@@ -58,10 +67,31 @@ def child(data: bytes, mode: str) -> str:
     return next((ln for ln in out.splitlines() if ln.startswith("LOADED")), out.strip().splitlines()[-1])
 
 
+def old_paths_ok(legacy) -> list[str]:
+    """The moved paths ``legacy.old_path`` does not map back to their old paths."""
+    head, bad = legacy.PREFIX.replace(".", "/"), []
+    for old, new in legacy.MOVED.items():
+        n, o = head + new.replace(".", "/"), head + old.replace(".", "/")
+        pairs = [(n + ".py", o + ".py")] if (SETUP / "recipe" / (n + ".py")).is_file() else [(n + "/x.py", o + "/x.py")]
+        bad += [p for p, want in pairs if legacy.old_path(p) != want]
+    return bad
+
+
 def main():
+    legacy = importlib.import_module("speech_llm.full_duplex.legacy_names")
+    check(not old_paths_ok(legacy), f"old_path maps every moved module and package back ({old_paths_ok(legacy)})")
+    src = Path(legacy.__file__).read_text().replace('tail in (n, n + ".py")', "tail == n")
+    mutant = type(sys)("legacy_mutant")
+    mutant.__file__ = legacy.__file__
+    exec(compile(src, "legacy_mutant", "exec"), mutant.__dict__)
+    check(bool(old_paths_ok(mutant)), "CAN FAIL: without the .py case a moved single-file module is missed")
     for new, old, name, want in PINS:
         cls = getattr(importlib.import_module(new), name)
         check(cls.__module__ == old and sis_hash(cls) == want, f"{name}: pinned to {old}, sis hash {want} as on main")
+    for new, old in sorted({(n, o) for n, o, _, _ in PINS}):
+        stub = SETUP / "recipe" / (old.replace(".", "/") + ".py")
+        want = f"# Moved to {new.replace('.', '/')}.py.\n"
+        check(stub.read_text() == want, f"{stub.name} at the old path is one comment naming {new}")
     R = importlib.import_module(PINS[0][0]).OABReplies
     inst = R(*(tk.Path(f"/{k}", hash_overwrite=k) for k in ("r", "s", "a")))
     check(sis_hash(inst) == REPLIES_HASH, f"an OABReplies value hashes {REPLIES_HASH} as on main")

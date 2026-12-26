@@ -175,7 +175,7 @@ def check_resolvers():
               f"qwen3_tts_fast.MODEL under the env's HF_HUB_CACHE: {model or r.stderr.strip()[-150:]}")  # fmt: skip
 
     with tempfile.TemporaryDirectory() as elsewhere:
-        r = subprocess.run([sys.executable, str(FULL_DUPLEX / "analysis_tools" / "dryrun_loader.py")], cwd=elsewhere,
+        r = subprocess.run([sys.executable, str(FULL_DUPLEX / "analysis" / "dryrun_loader.py")], cwd=elsewhere,
                            env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
                            capture_output=True, text=True, check=False)  # fmt: skip
         tail = r.stderr.strip().splitlines()[-1] if r.stderr.strip() else ""

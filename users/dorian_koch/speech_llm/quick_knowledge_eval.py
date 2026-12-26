@@ -19,7 +19,7 @@ replaced by free ones. The first two data stages are constructed identically to
 ``knowledge_benchmark_py`` so they hit the SAME Sisyphus hash and reuse its cache (no recompute).
 
 Modularity:
-  * ``normalize_answer`` / ``alias_match``  -- ``speech_llm.full_duplex.text_scoring`` (one copy; the in-training
+  * ``normalize_answer`` / ``alias_match``  -- ``full_duplex.common.scoring.text_scoring`` (one copy; the in-training
     probe ``moshi_family.training.knowledge_probe`` imports the same file).
   * ``AliasMatchGrading``                   -- a drop-in, GPU-free replacement for ``LLMGrading``
     (identical eval_results.jsonl / summary.json schema, so every downstream printer/ResultNotify
@@ -61,7 +61,7 @@ from .knowledge_benchmark import (
     eval_result_row,
     llm_preprocess,
 )
-from speech_llm.full_duplex.text_scoring import ALIAS_MATCH_VERSION, alias_match, summarize_scores
+from speech_llm.full_duplex.common.scoring.text_scoring import ALIAS_MATCH_VERSION, alias_match, summarize_scores
 
 from .result_notify import notify_result
 from .speech_backends import offline_routing_kwargs

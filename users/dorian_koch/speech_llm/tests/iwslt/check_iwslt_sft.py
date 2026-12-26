@@ -1,4 +1,4 @@
-"""Guard: the IWSLT SFT cells (``full_duplex/iwslt/sft.py``, ``iwslt/sft_jobs.py``, ``iwslt/sft_speak.py``).
+"""Guard: the IWSLT SFT cells (``common/tasks/iwslt/``: ``sft.py``, ``sft_jobs.py``, ``sft_speak.py``).
 
 Checks, each through the real code:
 * [qe_reply] every spoken QE answer (``QE_REPLIES``) is read as its letter by the RL reward's speech parser
@@ -196,7 +196,7 @@ def fake_llm(reqs):
     with two words (Chinese: characters) dropped (unchanged for row numbers ending in 7 or 4); German answers of row
     numbers 1 mod 4 left in English under a German question; the QE judge scores 4 (not worse) for references ending
     in 2, else 1."""
-    from speech_llm.full_duplex.iwslt import sft as S
+    from speech_llm.full_duplex.common.tasks.iwslt import sft as S
 
     out = []
     for prompt, schema, *_ in reqs:
@@ -233,8 +233,8 @@ def fake_llm(reqs):
 
 
 def check_qe_reply():
-    from speech_llm.full_duplex.iwslt import sft as S
-    from speech_llm.full_duplex.iwslt import tasks as it
+    from speech_llm.full_duplex.common.tasks.iwslt import sft as S
+    from speech_llm.full_duplex.common.tasks.iwslt import tasks as it
 
     for x in "AB":
         for t in S.QE_REPLIES:
@@ -252,7 +252,7 @@ def check_qe_reply():
 
 
 def _cols(dirs):
-    from speech_llm.full_duplex.iwslt import sft_jobs as J
+    from speech_llm.full_duplex.common.tasks.iwslt import sft_jobs as J
 
     return {k: J.load_columns(dirs[k]) for k in ("covost2", "europarl", "librisqa")}
 
@@ -261,10 +261,10 @@ def check_rl_probe(dirs):
     from types import SimpleNamespace
 
     from speech_llm.full_duplex.moshi_family.rl.data.iwslt_source import IwsltItemSource
-    from speech_llm.full_duplex.iwslt import sft as S
-    from speech_llm.full_duplex.iwslt import sft_jobs as J
-    from speech_llm.full_duplex.rl_spec.iwslt import iwslt_if_tasks
-    from speech_llm.full_duplex.rl_spec.policy import RL2_POLICY_LATEST
+    from speech_llm.full_duplex.common.tasks.iwslt import sft as S
+    from speech_llm.full_duplex.common.tasks.iwslt import sft_jobs as J
+    from speech_llm.full_duplex.common.rl_spec.iwslt import iwslt_if_tasks
+    from speech_llm.full_duplex.common.rl_spec.policy import RL2_POLICY_LATEST
 
     rp = J.RL_PROBE
     cols = _cols(dirs)
@@ -283,7 +283,7 @@ def check_rl_probe(dirs):
             task, sorted(want), sorted(got))  # fmt: skip
     # the one probe split both sides call is pinned: 20 rows, the second language, 4 probe rows, seed 0 (the RL arm's
     # split: ``np.random.default_rng([seed, 11, language index])``); a moved split would put RL probe items into SFT
-    from speech_llm.full_duplex.iwslt import tasks as it
+    from speech_llm.full_duplex.common.tasks.iwslt import tasks as it
 
     rows = [(0, j) for j in range(20)]
     probe, train = it.probe_rows(rows, 1, n_probe=4, seed=0)
@@ -305,7 +305,7 @@ def check_rl_probe(dirs):
 
 
 def build(dirs, shards, cols=None):
-    from speech_llm.full_duplex.iwslt import sft_jobs as J
+    from speech_llm.full_duplex.common.tasks.iwslt import sft_jobs as J
     from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl.track_rl_iwslt import iwslt_instructions
 
     cfg = {"seed": 0, "wordings": iwslt_instructions(), "rl_probe": J.RL_PROBE, "shards": shards,
@@ -314,9 +314,9 @@ def build(dirs, shards, cols=None):
 
 
 def check_items(dirs):
-    from speech_llm.full_duplex.iwslt import sft as S
-    from speech_llm.full_duplex.iwslt import sft_jobs as J
-    from speech_llm.full_duplex.iwslt import tasks as it
+    from speech_llm.full_duplex.common.tasks.iwslt import sft as S
+    from speech_llm.full_duplex.common.tasks.iwslt import sft_jobs as J
+    from speech_llm.full_duplex.common.tasks.iwslt import tasks as it
 
     cols = _cols(dirs)
     shards = [{"task": t, "lang": lg, "shard": 0, "start": 0, "n": 12} for t, lg in S.CELLS]
@@ -406,12 +406,12 @@ def check_items(dirs):
 
 
 def check_assemble():
-    import speech_llm.full_duplex.seamless_text as ST
+    import speech_llm.full_duplex.data.seamless_text as ST
 
     from speech_llm.full_duplex.moshi_family.corpora.sft_dialogue_corpus import assistant_words, decode_tracks
-    from speech_llm.full_duplex.iwslt import sft as S
-    from speech_llm.full_duplex.iwslt import sft_speak as W
-    from speech_llm.full_duplex.iwslt import tasks as it
+    from speech_llm.full_duplex.common.tasks.iwslt import sft as S
+    from speech_llm.full_duplex.common.tasks.iwslt import sft_speak as W
+    from speech_llm.full_duplex.common.tasks.iwslt import tasks as it
 
     sr = W.SR_TTS
     wav = np.zeros(int(1.6 * sr), np.float32)
@@ -479,7 +479,7 @@ def check_assemble():
 
 
 def check_cer():
-    from speech_llm.full_duplex.iwslt import sft as S
+    from speech_llm.full_duplex.common.tasks.iwslt import sft as S
 
     assert S.cer("Mr. President, I know.", "Mr President I know", "en") == 0.0
     assert S.cer("", "abc", "en") == 1.0 and S.cer("xxxxxxxxxx", "ab", "en") == 1.0
@@ -506,7 +506,7 @@ def check_cer():
 
 
 def check_cell_order():
-    from speech_llm.full_duplex.iwslt import sft as S
+    from speech_llm.full_duplex.common.tasks.iwslt import sft as S
 
     rows = {("t", "asr", "en"): [5, 6, 7]}
     got = S.cell_order(("asr", "en"), {("t", "asr", "en"): 1.0}, rows, 0, 0, 3)
@@ -525,8 +525,8 @@ def check_cell_order():
 def check_speech():
     from num2words import num2words
 
-    from speech_llm.full_duplex.iwslt import sft as S
-    from speech_llm.full_duplex.iwslt import sft_speak as W
+    from speech_llm.full_duplex.common.tasks.iwslt import sft as S
+    from speech_llm.full_duplex.common.tasks.iwslt import sft_speak as W
 
     qe = {"task": "qe", "reply_lang": "en", "meta": {"answer": "A"},
           "reply": {"spoken": "The answer is A.", "numbers": {}}}  # fmt: skip
@@ -574,7 +574,7 @@ def check_speech():
 def check_voices():
     import speech_llm.full_duplex.moshi_family.rl.asr.seamless_asr as sa
 
-    from speech_llm.full_duplex.iwslt import sft_speak as W
+    from speech_llm.full_duplex.common.tasks.iwslt import sft_speak as W
 
     class Tts:
         mismatch = 0
@@ -622,7 +622,7 @@ def check_empty():
     import speech_llm.full_duplex.moshi_family.rl.asr.seamless_asr as sa
     from datasets import load_from_disk
 
-    from speech_llm.full_duplex.iwslt import sft_speak as W
+    from speech_llm.full_duplex.common.tasks.iwslt import sft_speak as W
 
     class Dummy:
         mismatch = 0
@@ -657,7 +657,7 @@ def check_empty():
 def check_llm():
     import openai
 
-    from speech_llm.full_duplex.iwslt import sft_jobs as J
+    from speech_llm.full_duplex.common.tasks.iwslt import sft_jobs as J
 
     class Down:
         def __init__(self, **_):
@@ -679,7 +679,7 @@ def check_llm():
 
 def _spoken_row(rid: str, user_text: str, reply_text: str, heard: str) -> dict:
     """A corpus row as the speech job writes it (``assemble``): 2 s of user speech, a 1 s reply."""
-    from speech_llm.full_duplex.iwslt import sft_speak as W
+    from speech_llm.full_duplex.common.tasks.iwslt import sft_speak as W
 
     wav = np.zeros(int(1.2 * W.SR_TTS), np.float32)
     wav[int(0.1 * W.SR_TTS) : int(1.1 * W.SR_TTS)] = 0.2 * np.sin(np.arange(int(1.0 * W.SR_TTS)) / 7)
@@ -702,8 +702,8 @@ def check_filter():
     from datasets import Dataset, load_from_disk
     from sisyphus import tk
 
-    from speech_llm.full_duplex.iwslt import sft_jobs as J
-    from speech_llm.full_duplex.iwslt import sft_speak as W
+    from speech_llm.full_duplex.common.tasks.iwslt import sft_jobs as J
+    from speech_llm.full_duplex.common.tasks.iwslt import sft_speak as W
 
     said = "the committee approved the budget"
 
@@ -754,7 +754,7 @@ def check_build(dirs):
     """The cells merge the filtered shards (``build_iwslt_sft``)."""
     from sisyphus import tk
 
-    from speech_llm.full_duplex.iwslt import sft_jobs as J
+    from speech_llm.full_duplex.common.tasks.iwslt import sft_jobs as J
     from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl.track_rl_iwslt import iwslt_instructions
 
     c = J.build_iwslt_sft(datasets={k: tk.Path(dirs[k]) for k in ("covost2", "europarl", "librisqa")},
@@ -805,12 +805,12 @@ def main():
                                          "no_transcript_dropped", "apostrophe_both", "probe_lang_index",
                                          "groups_all"])  # fmt: skip
     args = ap.parse_args()
-    from speech_llm.full_duplex.iwslt import sft as S
-    from speech_llm.full_duplex.iwslt import sft_jobs as J
-    from speech_llm.full_duplex.iwslt import sft_speak as W
-    from speech_llm.full_duplex.iwslt import tasks as it
+    from speech_llm.full_duplex.common.tasks.iwslt import sft as S
+    from speech_llm.full_duplex.common.tasks.iwslt import sft_jobs as J
+    from speech_llm.full_duplex.common.tasks.iwslt import sft_speak as W
+    from speech_llm.full_duplex.common.tasks.iwslt import tasks as it
     from i6_experiments.users.dorian_koch.speech_llm import sft_pipeline as sp
-    import speech_llm.full_duplex.seamless_text as ST
+    import speech_llm.full_duplex.data.seamless_text as ST
 
     with tempfile.TemporaryDirectory() as tmp:
         dirs = tiny_tables(tmp)

@@ -36,7 +36,7 @@ import re
 
 from sisyphus import Job, Task, tk
 
-from speech_llm.full_duplex.text_scoring import norm_words
+from speech_llm.full_duplex.common.scoring.text_scoring import norm_words
 
 #: Role whose speech the annotate stage transcribes, and whose turns are therefore the reference.
 #: `MoshiAnnotate.process_row` annotates `stereo[0]` == the assistant channel; the user channel is

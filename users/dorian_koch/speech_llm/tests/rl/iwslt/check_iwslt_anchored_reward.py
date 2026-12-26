@@ -208,11 +208,11 @@ def _reward(texts, asr_texts, fuse: str = "anchored_min"):
 
 # --------------------------------------------------------------------------- 1-5. reward, redraw, resume from cache
 def check_reward_source(mutant: str | None) -> None:
-    import speech_llm.full_duplex.iwslt.tasks as T
+    import speech_llm.full_duplex.common.tasks.iwslt.tasks as T
     from speech_llm.full_duplex.moshi_family.rl.data import iwslt_anchors as A
     from speech_llm.full_duplex.moshi_family.rl.data import iwslt_source as S
     from speech_llm.full_duplex.moshi_family.rl.rewards.iwslt_reward import IwsltReward
-    from speech_llm.full_duplex.rl_spec.components import IwsltItems
+    from speech_llm.full_duplex.common.rl_spec.components import IwsltItems
 
     logs: list[str] = []
     redraw = mutant_if(mutant == "no_redraw", S.IwsltItemSource, "_next_kept", "if why is None:", "if True:")
@@ -287,9 +287,9 @@ def check_reward_source(mutant: str | None) -> None:
 # -------------------------------------------------------------------------------------------------------- 6. policy
 def check_policy(mutant: str | None) -> None:
     from sisyphus import tk
-    from speech_llm.full_duplex.rl_spec import job as J
-    from speech_llm.full_duplex.rl_spec import placement as placement_lib
-    from speech_llm.full_duplex.rl_spec.iwslt import iwslt_if_tasks
+    from speech_llm.full_duplex.common.rl_spec import job as J
+    from speech_llm.full_duplex.common.rl_spec import placement as placement_lib
+    from speech_llm.full_duplex.common.rl_spec.iwslt import iwslt_if_tasks
     from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl import track_rl_iwslt as tr
 
     class _Stop(Exception):

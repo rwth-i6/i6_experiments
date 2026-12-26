@@ -463,7 +463,7 @@ from i6_experiments.users.dorian_koch.speech_llm.voicebench import VoiceBenchPac
 
 FULL_DUPLEX = Path("recipe/speech_llm/full_duplex")
 sys.path.insert(0, os.path.dirname(os.path.dirname(str(FULL_DUPLEX))))  # speech_llm's parent
-from speech_llm.full_duplex import progress_marker  # noqa: E402
+from speech_llm.full_duplex.common import progress_marker  # noqa: E402
 
 if MUT == "r2_unread":  # a reader of another file than the workers write
     for _cls in (KnowledgeForcedChoice, SystemPromptPool, AudexSpeechQA):

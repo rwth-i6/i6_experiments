@@ -24,7 +24,7 @@ import os
 import sys
 
 SETUP = os.getcwd()
-sys.path[:0] = [f"{SETUP}/recipe", f"{SETUP}/recipe/sisyphus", f"{SETUP}/recipe/speech_llm/full_duplex/analysis_tools"]
+sys.path[:0] = [f"{SETUP}/recipe", f"{SETUP}/recipe/sisyphus", f"{SETUP}/recipe/speech_llm/full_duplex/analysis"]
 
 import evalstats as es  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm import knowledge_benchmark as kb  # noqa: E402

@@ -83,7 +83,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mutant", choices=["late_keyerror"])
     mutant = ap.parse_args().mutant
-    path = SETUP / "recipe/speech_llm/full_duplex/analysis_tools/bench_audio_export.py"
+    path = SETUP / "recipe/speech_llm/full_duplex/analysis/bench_audio_export.py"
     cwd = os.getcwd()
     with tempfile.TemporaryDirectory(prefix=".check_bench_audio_export_", dir=SETUP) as td:
         os.symlink(SETUP / "recipe", Path(td, "recipe"))

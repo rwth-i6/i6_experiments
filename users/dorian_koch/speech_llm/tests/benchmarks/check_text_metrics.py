@@ -1,4 +1,4 @@
-"""Guard: ONE word rule, WER, token-soup flag and Wilson core (``full_duplex/text_scoring.py``) behind the RL reward,
+"""Guard: ONE word rule, WER, token-soup flag and Wilson core (``common/scoring/text_scoring.py``) behind the RL reward,
 the evals and the analysis, with each caller's own conventions kept (external-review refactor #5, 2026-12-01).
 
   [1] PARITY with the verbatim pre-refactor copies (``OLD_*`` below), on seeded random inputs, through the REAL callers:
@@ -41,7 +41,7 @@ SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_d
 FD = SETUP / "recipe" / "speech_llm" / "full_duplex"
 I6 = SETUP / "recipe" / "i6_experiments" / "users" / "dorian_koch" / "speech_llm"
 sys.path[:0] = [str(FD), str(SETUP / "recipe")]
-import speech_llm.full_duplex.text_scoring as TS  # noqa: E402
+import speech_llm.full_duplex.common.scoring.text_scoring as TS  # noqa: E402
 
 FAILURES: list[str] = []
 
@@ -217,9 +217,7 @@ check(
     "forced_choice.wilson, other z",
 )
 
-ES = load_by_path(
-    SETUP / "recipe" / "speech_llm" / "full_duplex" / "analysis_tools" / "evalstats.py", "evalstats_under_test"
-)
+ES = load_by_path(SETUP / "recipe" / "speech_llm" / "full_duplex" / "analysis" / "evalstats.py", "evalstats_under_test")
 check(
     all(ES.n_words(t) == OLD_count_words(t) and ES.spoke(t) == (OLD_count_words(t) >= 1) for t in TEXTS),
     "evalstats.n_words / spoke",
@@ -334,7 +332,7 @@ def evalstats_own_garble(src):
     return [ast.dump(x) for x in body] != [ast.dump(x) for x in want]
 
 
-_es_src = (FD / "analysis_tools" / "evalstats.py").read_text()
+_es_src = (FD / "analysis" / "evalstats.py").read_text()
 check(not evalstats_own_garble(_es_src), "evalstats.is_garbled is text_scoring's (no garble rule of its own)")
 check(
     evalstats_own_garble(_es_src.replace("return _text_scoring().is_garbled(text)", 'return "<0x" in (text or "")')),
@@ -426,7 +424,7 @@ def _renamed(stmt, rename):
 def evalstats_pins(es_src):
     """What differs between evalstats' own copies and ``text_scoring``'s functions (the per-caller wrapper parts
     excepted: ``wer``'s string assert, ``wilson``'s n == 0 return and [0, 1] clip)."""
-    es, ts = ast.parse(es_src), ast.parse((FD / "text_scoring.py").read_text())
+    es, ts = ast.parse(es_src), ast.parse((FD / "common" / "scoring" / "text_scoring.py").read_text())
     bad = []
     pairs = [("words", "words", {}), ("wer", "wer", {}),
              ("n_words", "count_words", {"reply": "text", "_WORD": "SPOKE_WORD"})]  # fmt: skip
@@ -446,7 +444,7 @@ def evalstats_pins(es_src):
     return bad
 
 
-es_text = (FD / "analysis_tools" / "evalstats.py").read_text()
+es_text = (FD / "analysis" / "evalstats.py").read_text()
 check(not evalstats_pins(es_text), f"evalstats' copies equal text_scoring's functions ({evalstats_pins(es_text)})")
 for label, old, new in (
     ("word regex", '_WORD = re.compile(r"[A-Za-z0-9\']+")', '_WORD = re.compile(r"[A-Za-z0-9]+")'),

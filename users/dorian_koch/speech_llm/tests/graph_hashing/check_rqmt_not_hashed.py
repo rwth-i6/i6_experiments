@@ -272,8 +272,8 @@ def check_rl_v2_walltime_not_hashed():
     """RLFinetuneV2 keeps its walltime / card memory out of the hash. The V1 RL / Audex jobs DO hash an ``rqmt`` passed
     to the constructor (excluded only at None) and are frozen that way: set ``job.rqmt`` after construction there."""
     sys.path.insert(0, "recipe")
-    from speech_llm.full_duplex.rl_spec.job import RLFinetuneV2
-    from speech_llm.full_duplex.rl_spec.tests import refs
+    from speech_llm.full_duplex.common.rl_spec.job import RLFinetuneV2
+    from speech_llm.full_duplex.common.rl_spec.tests import refs
 
     import sisyphus.job
 

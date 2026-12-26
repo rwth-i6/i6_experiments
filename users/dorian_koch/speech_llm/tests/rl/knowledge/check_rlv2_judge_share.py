@@ -33,7 +33,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 from _guardlib import patched, source_mutant  # noqa: E402
 
 if TYPE_CHECKING:
-    from speech_llm.full_duplex.rl_spec.job import RLFinetuneV2
+    from speech_llm.full_duplex.common.rl_spec.job import RLFinetuneV2
 
 FAILS: list[str] = []
 #: name -> (module, function, old source, new source): no reserve for the measurer, the measurer never detected, the
@@ -71,8 +71,8 @@ def check(ok: bool, what: str) -> None:
 
 def mutated(mutant: str | None):
     """The named mutant patched into the real module (``MUTANTS``), else nothing."""
-    from speech_llm.full_duplex.rl_spec import job as J
-    from speech_llm.full_duplex.rl_spec import placement as P
+    from speech_llm.full_duplex.common.rl_spec import job as J
+    from speech_llm.full_duplex.common.rl_spec import placement as P
 
     if mutant is None:
         return contextlib.nullcontext()
@@ -86,8 +86,8 @@ def build(arm: dict, runtime: str = "native", rollout_workers: int = 0) -> RLFin
     import sisyphus.job
     from sisyphus import tk
 
-    from speech_llm.full_duplex.rl_spec.job import RLFinetuneV2
-    from speech_llm.full_duplex.rl_spec.tests import refs
+    from speech_llm.full_duplex.common.rl_spec.job import RLFinetuneV2
+    from speech_llm.full_duplex.common.rl_spec.tests import refs
 
     sisyphus.job.created_jobs.clear()
     venv = tk.Path("/dev/null/venv", hash_overwrite="judge_share_guard_venv")
@@ -98,8 +98,8 @@ def build(arm: dict, runtime: str = "native", rollout_workers: int = 0) -> RLFin
 
 def run_shares(job, card_gib: float) -> list[float]:
     """The ``gpu_memory_utilization`` the real ``run()`` hands each judge's vLLM on cards of ``card_gib``."""
-    from speech_llm.full_duplex.rl_spec import job as J
-    from speech_llm.full_duplex.rl_spec import placement as P
+    from speech_llm.full_duplex.common.rl_spec import job as J
+    from speech_llm.full_duplex.common.rl_spec import placement as P
 
     got = []
 
@@ -126,8 +126,8 @@ def main() -> int:
 
     import sisyphus.job  # noqa: F401  (sisyphus before the recipe)
 
-    from speech_llm.full_duplex.rl_spec import placement as P
-    from speech_llm.full_duplex.rl_spec.components import (
+    from speech_llm.full_duplex.common.rl_spec import placement as P
+    from speech_llm.full_duplex.common.rl_spec.components import (
         AsrTranscript,
         Center,
         Parakeet,
@@ -137,7 +137,7 @@ def main() -> int:
         TextStream,
         Weighted,
     )
-    from speech_llm.full_duplex.rl_spec.tests import refs
+    from speech_llm.full_duplex.common.rl_spec.tests import refs
 
     R = P.ASR_CARD_RESERVE_GIB
     mt = refs.mt_v2()

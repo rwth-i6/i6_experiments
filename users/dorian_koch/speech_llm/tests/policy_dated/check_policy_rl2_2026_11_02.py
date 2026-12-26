@@ -1,6 +1,6 @@
 """Guard: the RL2_POLICY_2026_11_02 default (``max_staleness`` 1) reaches new RL V2 arms and no existing one.
 
-``Train.max_staleness`` hashes when non-default, so it is dated (``rl_spec/policy.py``):
+``Train.max_staleness`` hashes when non-default, so it is dated (``common/rl_spec/policy.py``):
 
   [1] epochs: rl2-2026-10-30 < rl2-2026-11-02 = RL2_POLICY_LATEST, both known.
   [2] ``presets.train`` at rl2-2026-11-02 gives ``max_staleness`` 1, and an explicit ``max_staleness=0`` is kept.
@@ -18,8 +18,8 @@ from pathlib import Path
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 sys.path.insert(0, str(SETUP / "recipe"))
 
-from speech_llm.full_duplex.rl_spec import policy as P  # noqa: E402
-from speech_llm.full_duplex.rl_spec import presets  # noqa: E402
+from speech_llm.full_duplex.common.rl_spec import policy as P  # noqa: E402
+from speech_llm.full_duplex.common.rl_spec import presets  # noqa: E402
 
 fails = []
 

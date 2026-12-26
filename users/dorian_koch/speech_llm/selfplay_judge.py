@@ -26,7 +26,10 @@ from .common import json_schema_format, map_concurrent, vllm_gpu_mem_gb, vllm_se
 from .hashing.label_free_hash import label_free_hash, values_canon
 
 # re-exported; a mutation anchor of check_ppx_selfplay_rl
-from speech_llm.full_duplex.dialogue_text import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT, two_sided_transcript
+from speech_llm.full_duplex.common.scoring.dialogue_text import (
+    EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT,
+    two_sided_transcript,
+)
 
 #: Versioned rubrics. The CONTENT is hashed into every job (``rubric_digest``): editing one re-runs.
 COHERENCE_RUBRICS = {

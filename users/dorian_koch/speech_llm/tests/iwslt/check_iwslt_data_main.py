@@ -36,14 +36,14 @@ def _deps(job, seen: dict) -> dict:
 
 def build(mutant: str | None = None) -> dict:
     """``{arm name: (run job, {id: dependency job})}`` with both flags on."""
-    from speech_llm.full_duplex.rl_spec.components import (
+    from speech_llm.full_duplex.common.rl_spec.components import (
         ConstantNorm,
         FastTrainPerf,
         PersonaPlexModel,
         T1Sampler,
         Train,
     )
-    from speech_llm.full_duplex.rl_spec.policy import RL2_POLICY_2026_11_06
+    from speech_llm.full_duplex.common.rl_spec.policy import RL2_POLICY_2026_11_06
     from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl import track_rl_iwslt as ti
 
     from speech_llm.prefix_lm.sis_recipe.exp2026_09_09_iwslt26_if import data as d

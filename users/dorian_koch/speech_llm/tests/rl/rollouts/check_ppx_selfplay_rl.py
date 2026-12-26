@@ -390,7 +390,8 @@ def _dialogue_bindings(src, fname="<src>"):
     out = {}
     for node in ast.walk(ast.parse(src)):
         if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[-1] == "dialogue_text":
-            mod = ast.ImportFrom(module="speech_llm.full_duplex.dialogue_text", names=node.names, level=0)
+            full = "speech_llm.full_duplex.common.scoring.dialogue_text"
+            mod = ast.ImportFrom(module=full, names=node.names, level=0)
             exec(compile(ast.Module([ast.fix_missing_locations(mod)], []), fname, "exec"), out)
     return {k: v for k, v in out.items() if k != "__builtins__"}
 
@@ -433,7 +434,7 @@ def _i6_namespace(judge_src=None, bench_src=None):
     ns["EMPTY_TRANSCRIPT"] = judge["EMPTY_TRANSCRIPT"]  # KeyError = selfplay_judge no longer provides it
     ns["two_sided_transcript"] = judge["two_sided_transcript"]
     for fdir, fname, names in (
-        (FD, "spj2_stats.py", ("SPJ2_METRICS",)),  # the pure spj2 statistics module owns the metric names
+        (FD, "common/scoring/spj2_stats.py", ("SPJ2_METRICS",)),  # the pure spj2 statistics module owns the names
         (I6, "selfplay_bench.py", ("SPJ2_REASON_CHARS", "SPJ2_RUBRICS", "_ITEM_SCHEMA", "SPJ2_JSON_SCHEMA",
                                    "render_judge_message", "parse_judge_reply")),
     ):  # fmt: skip
@@ -492,7 +493,7 @@ def check_dialogue_imports():
           _try_branches_cover(transcript_src, need_j))  # fmt: skip
     check("the reward binds parse_reply on every import path",
           _try_branches_cover(reward_src, need_b))  # fmt: skip
-    handler_import = "from speech_llm.full_duplex.dialogue_text import"
+    handler_import = "from speech_llm.full_duplex.common.scoring.dialogue_text import"
     handler = [ln for ln in transcript_src.splitlines(keepends=True) if handler_import in ln]
     assert len(handler) == 1, "mutation anchor moved in selfplay/transcript.py (its dialogue_text import)"
     dropped = transcript_src.replace(handler[0], "pass\n", 1)
@@ -504,8 +505,8 @@ def check_dialogue_imports():
         "CAN FAIL: selfplay_judge importing only EMPTY_TRANSCRIPT is caught",
         not _try_branches_cover(
             judge_src.replace(
-                "import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT, two_sided_transcript",
-                "import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT",
+                "    EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT,\n    two_sided_transcript,\n",
+                "    EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT,\n",
             ),
             need_j,
         ),
@@ -517,8 +518,8 @@ def check_dialogue_imports():
         ),
     )
     dropped = judge_src.replace(
-        "import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT, two_sided_transcript",
-        "import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT",
+        "    EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT,\n    two_sided_transcript,\n",
+        "    EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT,\n",
     )
     assert dropped != judge_src, "mutation anchor moved in selfplay_judge.py"
     try:
@@ -533,7 +534,7 @@ def check_dialogue_imports():
         "CAN FAIL: selfplay_bench without the parse_reply import is caught",
         "parse_reply" not in _dialogue_bindings(dropped),
     )
-    anchor = "from speech_llm.full_duplex.dialogue_text import parse_judge_reply as parse_reply\n"
+    anchor = "from speech_llm.full_duplex.common.scoring.dialogue_text import parse_judge_reply as parse_reply\n"
     dropped = reward_src.replace(anchor, "pass\n")
     assert dropped != reward_src, "mutation anchor moved in selfplay/reward.py"
     check("CAN FAIL: the reward missing parse_reply is caught",

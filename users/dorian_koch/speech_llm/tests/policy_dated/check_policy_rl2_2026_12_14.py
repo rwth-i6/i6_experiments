@@ -1,6 +1,6 @@
 """Guard: the RL2_POLICY_2026_12_14 default (``decode_skip_user_depformer``) reaches new RL V2 arms and no existing one.
 
-``FastTrainPerf.decode_skip_user_depformer`` hashes when non-default, so it is dated (``rl_spec/policy.py``):
+``FastTrainPerf.decode_skip_user_depformer`` hashes when non-default, so it is dated (``common/rl_spec/policy.py``):
 
   [1] epochs: rl2-2026-12-11 < rl2-2026-12-14 = RL2_POLICY_LATEST, both known.
   [2] ``policy.train_perf`` at rl2-2026-12-14 has it on (an explicit ``perf.replace(...=False)`` keeps it off), and
@@ -20,9 +20,9 @@ from pathlib import Path
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 sys.path.insert(0, str(SETUP / "recipe"))
 
-from speech_llm.full_duplex.rl_spec import policy as P  # noqa: E402
-from speech_llm.full_duplex.rl_spec import presets  # noqa: E402
-from speech_llm.full_duplex.rl_spec.components import FastTrainPerf  # noqa: E402
+from speech_llm.full_duplex.common.rl_spec import policy as P  # noqa: E402
+from speech_llm.full_duplex.common.rl_spec import presets  # noqa: E402
+from speech_llm.full_duplex.common.rl_spec.components import FastTrainPerf  # noqa: E402
 
 fails = []
 

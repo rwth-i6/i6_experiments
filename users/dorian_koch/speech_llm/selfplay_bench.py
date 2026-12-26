@@ -49,9 +49,9 @@ from .row_filters import lexicon_digest, lexicon_hits, lexicon_patterns, norm_wo
 from .selfplay_judge import EMPTY_TRANSCRIPT as EMPTY_TRANSCRIPT, two_sided_transcript  # the v1 transcript builder
 
 # module level: a Sisyphus worker cannot import a recipe package lazily after its chdir (check_worker_lazy_imports)
-from speech_llm.full_duplex.comprehension_tasks import KINDS as COMPREHENSION_KINDS
-from speech_llm.full_duplex.dialogue_text import parse_judge_reply as parse_reply
-from speech_llm.full_duplex.spj2_stats import (  # the pure spj2 statistics, shared with analysis/evalstats.py
+from speech_llm.full_duplex.common.tasks.comprehension import KINDS as COMPREHENSION_KINDS
+from speech_llm.full_duplex.common.scoring.dialogue_text import parse_judge_reply as parse_reply
+from speech_llm.full_duplex.common.scoring.spj2_stats import (  # the pure spj2 statistics, shared with evalstats.py
     SPJ2_METRICS as SPJ2_METRICS,
     by_prompt_scores as by_prompt_scores,
     derived_scores as derived_scores,
@@ -4348,7 +4348,7 @@ def filter_vocab(words: list, name: str) -> tuple:
 
 
 class ComprehensionScenarioPool(Job):
-    """One category of self-play scenarios with a verifiable goal (``speech_llm.full_duplex.comprehension_tasks``:
+    """One category of self-play scenarios with a verifiable goal (``full_duplex.common.tasks.comprehension``:
     ``kind`` = ``word_relay`` | ``number_dictation``, or any kind added there): ``n`` scenarios, each made by the kind's
     ``make`` from a seeded ``random.Random``; the prompts, grader notes and task specs come from that module, so making
     and scoring a task share one definition. ``word_relay`` draws its words from the ``wordfreq`` English list, ranks
