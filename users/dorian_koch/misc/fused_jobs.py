@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from contextlib import ExitStack, contextmanager
+import copy
 from dataclasses import dataclass, fields as dc_fields, is_dataclass, replace
 from functools import wraps
 import gc
@@ -337,7 +338,12 @@ def _reconstruct_subjob(
     mod = importlib.import_module(spec.cls_module)
     cls = getattr(mod, spec.cls_name)
     obj = object.__new__(cls)
-    obj.__dict__.update(_map_tree(spec.state, lambda v: resolver(v) if isinstance(v, InternalRef) else v))
+    hydrated = _map_tree(spec.state, lambda v: resolver(v) if isinstance(v, InternalRef) else v)
+    # Deep-copy mutable slot state (preserving intra-slot aliases and init=False dataclass fields via copy.deepcopy)
+    # while keeping SisPath instances identical via memo so slot mutations never leak into sibling slots or spec.state.
+    sis_paths: list[SisPath] = []
+    collect_paths(hydrated, sis_paths)
+    obj.__dict__.update(copy.deepcopy(hydrated, {id(p): p for p in sis_paths}))
     obj._sis_id_cache = spec.orig_sis_id
     obj._sis_tags = set()
     obj._sis_outputs = {}

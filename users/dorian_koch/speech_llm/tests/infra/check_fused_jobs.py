@@ -936,6 +936,55 @@ def test_real_class_leaf_batch_with_finished_sink() -> None:
     assert sorted(len(b.specs) for b in rb1) == [2, 2]
     print("[ok] 15: unmocked real-class leaf batching & finished ResultNotify stability")
 
+class _MutatingConfigJob(Job):
+    """Mutates shared config, intra-slot aliases, and ``init=False`` dataclass state to verify deepcopy isolation."""
+
+    def __init__(self, tag: str, cfg: dict, holder: _DcHolder):
+        self.tag = tag
+        self.cfg = cfg
+        self.items_alias = cfg["items"]
+        self.holder = holder
+        self.out_seen = self.output_path("seen.json")
+
+    def tasks(self):
+        yield Task("run", rqmt={"cpu": 1, "mem": 2, "time": 0.1})
+
+    def run(self):
+        assert self.items_alias is self.cfg["items"], "intra-slot list alias must be preserved"
+        seen = {"items": list(self.cfg["items"]), "meta_list": list(self.holder.meta_list)}
+        self.items_alias.pop(0)
+        self.holder.meta_list.append("mutated_in_run")
+        with open(self.out_seen.get_path(), "w", encoding="utf-8") as f:
+            json.dump(seen, f)
+
+
+def test_slot_mutable_state_isolation() -> None:
+    """Verify per-slot isolation while preserving intra-slot aliases and mutated ``init=False`` dataclass fields."""
+    _reset_state()
+    _sis_job.created_jobs.clear()
+    tk.sis_graph.targets.clear()
+    shared_cfg = {"items": ["a", "b"]}
+    holder = _DcHolder(path=tk.Path("/fake/p"), tag="base")
+    holder.meta_list.append("selected")  # post-__post_init__ mutation on init=False field
+    with fuse_jobs(label="mut_iso") as ctx:
+        j1 = _MutatingConfigJob("m1", shared_cfg, holder)
+        j2 = _MutatingConfigJob("m2", shared_cfg, holder)
+        tk.register_output("mut_iso/j1", j1.out_seen)
+        tk.register_output("mut_iso/j2", j2.out_seen)
+    assert ctx.fused_job is not None
+    _setup_job_dirs(ctx.fused_job)
+    ctx.fused_job.run()
+    for j in (j1, j2):
+        with open(j.out_seen.get_path(), encoding="utf-8") as f:
+            assert json.load(f) == {"items": ["a", "b"], "meta_list": ["base", "selected"]}
+    assert shared_cfg["items"] == ["a", "b"]
+    assert holder.meta_list == ["base", "selected"]
+    for spec in ctx.fused_job.specs:
+        assert spec.state["cfg"]["items"] == ["a", "b"]
+        assert spec.state["holder"].meta_list == ["base", "selected"]
+    print("[ok] 16: deepcopy slot isolation (preserves intra-slot aliases & init=False dataclass state)")
+
+
 def main() -> None:
     old_base = gs.BASE_DIR
     old_work = gs.WORK_DIR
@@ -956,6 +1005,7 @@ def main() -> None:
             test_acyclic_exclude_and_dataclass_collect_paths()
             test_fused_sharded_merge_reuse_and_reply_key()
             test_real_class_leaf_batch_with_finished_sink()
+            test_slot_mutable_state_isolation()
         finally:
             gs.BASE_DIR = old_base
             gs.WORK_DIR = old_work
