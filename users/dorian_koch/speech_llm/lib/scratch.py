@@ -67,10 +67,9 @@ def node_local_scratch(name: str, *, fresh: bool = False) -> Path:
     puts every worker on the same node. A multi-node job would need shared storage
     and should not use this.
 
-    Falls back to the job-dir path when ``$TMPDIR`` is unset (login node, mini_task), so
-    behaviour off the batch system is unchanged.
+    Outside a SLURM job (login node, mini_task) it is the job-dir path: there ``$TMPDIR`` is shared by every local job.
     """
-    base = os.environ.get("TMPDIR")
+    base = os.environ.get("TMPDIR") if os.environ.get("SLURM_JOB_ID") else None
     p = Path(base) / name if base and os.path.isdir(base) and usable_scratch(base) else Path(name).absolute()
     if fresh:
         return fresh_scratch(p)

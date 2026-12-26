@@ -117,6 +117,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
     (root / "stub" / "driver.py").write_text(STUB_DRIVER)
     record = root / "stub" / "record.jsonl"
     os.environ["TMPDIR"] = str(node)
+    os.environ.setdefault("SLURM_JOB_ID", "1")  # node-local scratch is used only inside a SLURM job
 
     # 1. knowledge
     inp = root / "questions"

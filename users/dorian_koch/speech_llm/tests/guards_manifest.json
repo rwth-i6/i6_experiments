@@ -703,6 +703,12 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_pythonpath_prepend.py": {
     "env": "setup"
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_scratch_per_job.py": {
+    "env": "setup",
+    "mutants": [
+      "shared_tmpdir"
+    ]
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_settings_env.py": {
     "env": "setup"
   },
