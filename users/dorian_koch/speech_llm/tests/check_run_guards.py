@@ -84,8 +84,10 @@ if MUTANT == "allow_undersized_pool":
 
     run_guards.run = _run_no_check
 
-if MUTANT == "slurm_allowed":
-    run_guards.slurm_stub_dir = tempfile.mkdtemp  # no stubs: the real commands run
+if MUTANT == "slurm_allowed":  # no stubs: the real commands run, also when run_guards itself started this guard
+    run_guards.slurm_stub_dir = tempfile.mkdtemp
+    _path = os.environ["PATH"].split(os.pathsep)
+    os.environ["PATH"] = os.pathsep.join(d for d in _path if "guard_slurm_stubs_" not in d)
 
 #: fake guard body when run with ``--mutant m``, and the verdict ``run_one`` must give
 CASES = {
