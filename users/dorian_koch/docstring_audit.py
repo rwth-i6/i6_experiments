@@ -58,14 +58,19 @@ def statements(fn: ast.AST) -> int:
 
 
 def staged_lines(paths: list[str]) -> dict[str, set[int]]:
-    """Per file, the line numbers git diff --cached adds or changes (new-file numbering)."""
-    cmd = ["git", "diff", "--cached", "-U0", "--no-color", "--", *paths]
+    """Per file, the line numbers git diff --cached adds or changes (new-file numbering). Renames are detected, so a
+    moved file counts only its changed lines (the whole diff is read: a pathspec of new paths alone hides renames)."""
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True)
+    root = os.path.realpath(top.stdout.strip())
+    asked = {os.path.relpath(os.path.realpath(p), root): p for p in paths}  # git's repo-root names -> the caller's
+    cmd = ["git", "-C", root, "diff", "--cached", "-M", "-U0", "--no-color"]
     out = subprocess.run(cmd, capture_output=True, text=True, check=True)
     lines: dict[str, set[int]] = {}
     cur = None
     for row in out.stdout.splitlines():
         if row.startswith("+++ "):
-            cur = lines.setdefault(row[6:] if row.startswith("+++ b/") else row[4:], set())
+            name = row[6:] if row.startswith("+++ b/") else row[4:]
+            cur = lines.setdefault(asked[name], set()) if name in asked else None
         elif row.startswith("@@") and cur is not None:
             m = re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", row)
             start, n = int(m.group(1)), int(m.group(2) or 1)

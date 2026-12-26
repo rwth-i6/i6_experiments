@@ -504,6 +504,10 @@
     "env": "setup",
     "timeout": 900
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_docstring_audit_staged.py": {
+    "env": "setup",
+    "timeout": 60
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_no_duplicate_functions.py": {
     "env": "setup",
     "timeout": 120
