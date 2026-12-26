@@ -26,7 +26,7 @@ Key guarantees:
 from __future__ import annotations
 
 from collections import defaultdict
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from functools import wraps
 import gc
@@ -58,6 +58,7 @@ __all__ = [
     "TaskSpec",
     "aggregate_rqmt",
     "collect_paths",
+    "disable_fusing",
     "fuse_jobs",
     "job_all_paths",
     "path_key",
@@ -95,6 +96,7 @@ class SubJobSpec:
     outputs: tuple[tuple[str, bool], ...]
     tasks: tuple[TaskSpec, ...]
     resource_key: Any = None
+    adoptable: bool = False
 
 
 @dataclass(frozen=True)
@@ -111,6 +113,7 @@ class FuseOptions:
     include_finished: bool = False
     continue_on_error: bool = True
     adopt_standalone: bool = True
+    min_jobs: int = 2
     min_time_h: float = 0.5
     max_time_h: float = 23.0
     rqmt_override: dict | None = None
@@ -252,7 +255,9 @@ def aggregate_rqmt(
             mem = max(mem, float(r.get("mem", 4) or 4))
             gpu_mem_gb = max(gpu_mem_gb, int(r.get("gpu_mem_gb", 0) or 0))
             if not is_mini:
-                total_time += float(r.get("time", 0.25) or 0.25)
+                task_args = getattr(t, "_args", None)
+                n_calls = len(task_args) if isinstance(task_args, (list, tuple)) and task_args else 1
+                total_time += float(r.get("time", 0.25) or 0.25) * n_calls
             requires.update(str(req) for req in (r.get("requires", ()) or ()))
     if all_mini:
         rqmt: dict[str, Any] = {"cpu": cpu, "mem": mem, "time": min_time_h, "_mini_only": True}
@@ -421,6 +426,7 @@ class FusedJobs(Job):
                 s.outputs,
                 tuple((t.start, t.args, t.mini_task) for t in s.tasks),
                 {k: v for k, v in s.state.items() if k != "rqmt"},
+                *(("non_adoptable",) if not s.adoptable else ()),
             )
             for s in parsed_args["specs"]
         ]
@@ -505,7 +511,7 @@ class FusedJobs(Job):
 
     def _try_adopt_standalone(self, spec: SubJobSpec) -> bool:
         """If the original standalone work dir already finished on disk, symlink its outputs into this slot."""
-        if not self.adopt_standalone:
+        if not (self.adopt_standalone and spec.adoptable):
             return False
         orig_root = os.path.join(gs.BASE_DIR, gs.WORK_DIR, spec.orig_sis_id)
         finished = os.path.exists(os.path.join(orig_root, "finished")) or os.path.isfile(
@@ -584,7 +590,8 @@ class FusedJobs(Job):
         t0 = time.monotonic()
         sub_work, sub_out = self._prepare_slot_dirs(spec)
         orig_cwd = os.getcwd()
-        orig_tmpdir = os.environ.get("TMPDIR")
+        orig_env = os.environ.copy()
+        orig_tmpdir = orig_env.get("TMPDIR")
         slot_tmpdir = None
         if orig_tmpdir and os.path.isdir(orig_tmpdir):
             slot_tmpdir = os.path.join(orig_tmpdir, f"fused_{spec.slot}")
@@ -602,10 +609,8 @@ class FusedJobs(Job):
                 raise RuntimeError(f"{spec.cls_name} ({spec.slot}) missing outputs: {missing}")
         finally:
             os.chdir(orig_cwd)
-            if orig_tmpdir is not None:
-                os.environ["TMPDIR"] = orig_tmpdir
-            elif "TMPDIR" in os.environ:
-                del os.environ["TMPDIR"]
+            os.environ.clear()
+            os.environ.update(orig_env)
             if slot_tmpdir and os.path.isdir(slot_tmpdir):
                 shutil.rmtree(slot_tmpdir, ignore_errors=True)
         return time.monotonic() - t0
@@ -831,8 +836,28 @@ def _resolve_alias_chain(p: SisPath, alias_paths: dict[tuple[str, str], SisPath]
         cur = alias_paths[k]
 
 
+_FUSE_DEPTH: int = 0
+
+
+@contextmanager
+def disable_fusing():
+    """Suppress nested :func:`fuse_jobs` scopes inside this block (makes ``fuse_evals=False`` recursive)."""
+    global _FUSE_DEPTH
+    _FUSE_DEPTH += 1
+    try:
+        yield
+    finally:
+        _FUSE_DEPTH -= 1
+
+
+def _job_state_digest(job: Job) -> bytes:
+    """Hash a job's non-internal state (minus ``rqmt``) so passes that mutate state disable standalone adoption."""
+    state = {k: v for k, v in job.__dict__.items() if not k.startswith("_sis_") and k not in ("current_block", "rqmt")}
+    return sis_hash_helper(state)
+
+
 class _FuseContext:
-    """Context manager / decorator backend for :func:`fuse_jobs`."""
+    """Context manager / decorator backend for :func:`fuse_jobs` (nested scopes pass through to the outermost)."""
 
     def __init__(self, opts: FuseOptions):
         self.opts = opts
@@ -842,14 +867,21 @@ class _FuseContext:
         self.proxies: dict[str, FusedJobProxy] = {}
         self._before_ids: set[str] = set()
         self._before_targets: set = set()
+        self._nested: bool = False
 
     def __enter__(self) -> _FuseContext:
-        self._before_ids = set(_sis_job.created_jobs.keys())
-        self._before_targets = set(tk.sis_graph.targets)
+        global _FUSE_DEPTH
+        self._nested = _FUSE_DEPTH > 0
+        _FUSE_DEPTH += 1
+        if not self._nested:
+            self._before_ids = set(_sis_job.created_jobs.keys())
+            self._before_targets = set(tk.sis_graph.targets)
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        if exc_type is not None:
+        global _FUSE_DEPTH
+        _FUSE_DEPTH -= 1
+        if exc_type is not None or self._nested:
             return False
         self._finalize()
         return False
@@ -884,6 +916,9 @@ class _FuseContext:
                 or (not self.opts.include_finished and j._sis_finished())
             ):
                 continue
+            wrapper = getattr(j, "_sis_worker_wrapper", gs.worker_wrapper)
+            if wrapper is not None and wrapper is not gs.worker_wrapper:
+                raise ValueError(f"FusedJobs does not support custom _sis_worker_wrapper on {jid}")
             seen.add(jid)
             jobs.append(j)
         return jobs
@@ -893,6 +928,7 @@ class _FuseContext:
         ordered: list[Job],
         deps_by_id: dict[str, set[str]],
         alias_paths: dict[tuple[str, str], SisPath],
+        orig_digests: dict[str, bytes],
     ) -> tuple[list[SubJobSpec], tuple[SisPath, ...], dict[str, str], dict[str, list[tuple[str, bool]]]]:
         """Serialize captured jobs into pickle-safe :class:`SubJobSpec`s and external inputs."""
         id_to_slot = {
@@ -930,6 +966,7 @@ class _FuseContext:
             return val
 
         specs: list[SubJobSpec] = []
+        adoptable_by_id: dict[str, bool] = {}
         external_by_key: dict[tuple[str | None, str], SisPath] = {}
         for j in ordered:
             jid, slot = j._sis_id(), id_to_slot[j._sis_id()]
@@ -961,6 +998,14 @@ class _FuseContext:
                     outputs=tuple(job_outputs[jid]),
                     tasks=tasks,
                     resource_key=self.opts.resource_key_fn(j) if self.opts.resource_key_fn is not None else None,
+                    adoptable=(
+                        adoptable_by_id.setdefault(
+                            jid,
+                            jid in orig_digests
+                            and _job_state_digest(j) == orig_digests[jid]
+                            and all(adoptable_by_id.get(d, True) for d in deps_by_id[jid]),
+                        )
+                    ),
                 )
             )
         external_inputs = tuple(external_by_key[k] for k in sorted(external_by_key, key=lambda x: (x[0] or "", x[1])))
@@ -997,14 +1042,21 @@ class _FuseContext:
             for p in getattr(target, "required_full_list", ())
             if isinstance(p, SisPath)
         )
-        paths_to_redirect.extend(
-            p
+        excluded_jobs = [
+            j
             for jid, j in list(_sis_job.created_jobs.items())
             if jid not in self._before_ids and isinstance(j, self.opts.exclude)
-            for p in job_all_paths(j)
-        )
+        ]
+        # Collect excluded jobs' paths BEFORE clearing _sis_inputs (preserves paths added only via add_input),
+        # then re-insert _sis_inputs after in-place Path mutation so set hashes stay valid.
+        saved_ex_inputs = [(j, list(j._sis_inputs)) for j in excluded_jobs]
+        paths_to_redirect.extend(p for j in excluded_jobs for p in job_all_paths(j))
+        for j, _ in saved_ex_inputs:
+            j._sis_inputs.clear()
         for p in paths_to_redirect:
             self._redirect_path(p, fused)
+        for j, items in saved_ex_inputs:
+            j._sis_inputs.update(items)
 
     def _redirect_path(self, p: SisPath, fused: FusedJobs) -> None:
         pk = path_key(p)
@@ -1020,9 +1072,10 @@ class _FuseContext:
 
     def _finalize(self) -> None:
         new_jobs = self._collect_captured_jobs()
-        if not new_jobs:
+        if len(new_jobs) < self.opts.min_jobs:
             return
 
+        orig_digests = {j._sis_id(): _job_state_digest(j) for j in new_jobs}
         jobs = list(new_jobs)
         alias_paths: dict[tuple[str, str], SisPath] = {}
         for pass_fn in self.opts.passes:
@@ -1034,7 +1087,7 @@ class _FuseContext:
 
         ordered, deps_by_id = _topo_sort_jobs(jobs, lambda p: _resolve_alias_chain(p, alias_paths))
         specs, external_inputs, id_to_slot, job_outputs = self._build_specs_and_externals(
-            ordered, deps_by_id, alias_paths
+            ordered, deps_by_id, alias_paths, orig_digests
         )
         self.id_to_slot = id_to_slot
         rqmt = aggregate_rqmt(

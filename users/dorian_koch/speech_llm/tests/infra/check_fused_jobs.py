@@ -47,6 +47,7 @@ from i6_experiments.users.dorian_koch.speech_llm.knowledge_benchmark import (
 )
 from i6_experiments.users.dorian_koch.speech_llm.lib.fused_evals import (
     fuse_checkpoint_evals,
+    fused_scope,
     speech_llm_phase_order,
     speech_llm_resource_key,
 )
@@ -73,6 +74,9 @@ class _DummyProduce(Job):
         _CALL_COUNTS[self.tag] = _CALL_COUNTS.get(self.tag, 0) + 1
         _EXEC_ORDER.append(self.tag)
         FsPath("local_scratch.txt").write_text(self.tag, encoding="utf-8")
+        # Verify os.environ changes do not leak across slots
+        assert "FUSED_ENV_LEAK_PROBE" not in os.environ, "os.environ leaked from previous slot"
+        os.environ["FUSED_ENV_LEAK_PROBE"] = self.tag
         tmp = os.environ.get("TMPDIR")
         if tmp:
             p = FsPath(tmp) / "probe.txt"
@@ -290,7 +294,25 @@ def test_passthrough_hashing_notify_and_adoption() -> None:
     (FsPath(pre._sis_path(abspath=True)) / "finished").write_text("", encoding="utf-8")
     pre._sis_is_finished = True
 
-    with fuse_jobs(label="pass_test_a", min_time_h=0.5) as ctx_a:
+    # Default min_jobs=2 leaves a single-job leaf standalone
+    with fuse_jobs(label="single_leaf_skip") as ctx_skip:
+        _DummyConsume("single_leaf", [pre.out_file])
+    assert ctx_skip.fused_job is None
+
+    # Nested fuse_jobs scopes pass through transparently to the outermost scope
+    with fuse_jobs(label="outer_nest") as ctx_outer:
+        n1 = _DummyProduce("nest1", "v1")
+        with fuse_jobs(label="inner_nest") as ctx_inner:
+            _DummyConsume("nest2", [n1.out_file])
+    assert ctx_inner.fused_job is None and ctx_outer.fused_job is not None and len(ctx_outer.fused_job.specs) == 2
+
+    # fused_scope(False, ...) recursively suppresses inner fused_scope(True, ...)
+    with fused_scope(False, "outer_off"), fused_scope(True, "inner_on") as ctx_suppressed:
+        o1 = _DummyProduce("off1", "v1")
+        o2 = _DummyConsume("off2", [o1.out_file])
+    assert ctx_suppressed.fused_job is None and o2.out_summary.creator is o2
+
+    with fuse_jobs(label="pass_test_a", min_time_h=0.5, min_jobs=1) as ctx_a:
         post = _DummyConsume("post_after_pre", [pre.out_file])
 
     fused_a = ctx_a.fused_job
@@ -308,6 +330,18 @@ def test_passthrough_hashing_notify_and_adoption() -> None:
     )
     assert fused_a._sis_id() == fused_b._sis_id()
 
+    # Multi-arg Task walltime scales with len(args)
+    class _MultiArg(Job):
+        def __init__(self):
+            self.out = self.output_path("o.txt")
+
+        def tasks(self):
+            yield Task("run", args=[1, 2, 3], rqmt={"gpu": 1, "cpu": 2, "mem": 8, "time": 0.5})
+
+    with fuse_jobs(label="multi_arg_rqmt", min_jobs=1) as ctx_ma:
+        _MultiArg()
+    assert ctx_ma.fused_job is not None and abs(ctx_ma.fused_job.rqmt["time"] - 1.5) < 1e-6
+
     s0 = fused_a.specs[0]
     mutated = SubJobSpec(
         slot=s0.slot,
@@ -319,9 +353,10 @@ def test_passthrough_hashing_notify_and_adoption() -> None:
         outputs=s0.outputs,
         tasks=s0.tasks,
         resource_key=s0.resource_key,
+        adoptable=s0.adoptable,
     )
     fused_mut = FusedJobs(specs=[mutated], external_inputs=fused_a.external_inputs, rqmt=fused_a.rqmt)
-    assert fused_mut._sis_id() != fused_a._sis_id(), "hash must cover executable state"
+    assert fused_mut._sis_id() != fused_a._sis_id(), "hash must cover executable state (with adoptable unchanged)"
 
     _setup_job_dirs(fused_a)
     fused_a.run()
@@ -331,21 +366,34 @@ def test_passthrough_hashing_notify_and_adoption() -> None:
     deferred_group: list[tk.Path] = []
 
     class _ExcludedSink(Job):
-        def __init__(self, p: tk.Path):
+        def __init__(self, p: tk.Path, extra_only: tk.Path):
             self.p = p
+            self.add_input(extra_only)
             self.out_digest = self.output_path("digest.json")
 
         def tasks(self):
             yield Task("run", mini_task=True)
 
-    with fuse_jobs(label="deferred_ref_test", exclude=(_ExcludedSink,)) as ctx_d:
+    with fuse_jobs(label="deferred_ref_test", exclude=(_ExcludedSink,), min_jobs=1) as ctx_d:
         prod = _DummyProduce("ext_ref_prod", "hello")
         deferred_group.append(prod.out_file)
-        sink = _ExcludedSink(prod.out_dir.join_right("item.txt"))
+        sink = _ExcludedSink(prod.out_dir.join_right("item.txt"), prod.out_dir.join_right("extra_only.txt"))
     assert deferred_group[0].creator is ctx_d.fused_job
-    assert sink.p.creator is ctx_d.fused_job and all(p.creator is ctx_d.fused_job for p in sink._sis_inputs)
+    assert sink.p.creator is ctx_d.fused_job and sink.p in sink._sis_inputs
+    assert len(sink._sis_inputs) == 2 and all(p.creator is ctx_d.fused_job for p in sink._sis_inputs)
 
-    with fuse_jobs(label="adopt_test") as ctx_ad:
+    # Pass mutating upstream A marks A AND transitive downstream B adoptable=False
+    def _mutate_pass(jobs):
+        jobs[0].payload = "rewritten_by_pass"
+        return jobs, {}
+
+    with fuse_jobs(label="pass_mut_test", passes=(_mutate_pass,), min_jobs=1) as ctx_pm:
+        pm_a = _DummyProduce("pass_mut_prod", "orig")
+        _DummyConsume("pass_mut_down", [pm_a.out_file])
+    assert ctx_pm.fused_job is not None
+    assert all(not s.adoptable for s in ctx_pm.fused_job.specs), [s.adoptable for s in ctx_pm.fused_job.specs]
+
+    with fuse_jobs(label="adopt_test", min_jobs=1) as ctx_ad:
         ad = _DummyProduce("adopt_me", "standalone_val")
     fused_ad = ctx_ad.fused_job
     assert fused_ad is not None
@@ -357,6 +405,28 @@ def test_passthrough_hashing_notify_and_adoption() -> None:
     fused_ad.run()
     assert _CALL_COUNTS.get("adopt_me", 0) == 0
     assert FsPath(ctx_ad.remap(ad.out_file).get_path()).read_text(encoding="utf-8") == "adopt_me:standalone_val"
+    # Manually constructed mutated spec (adoptable=False) must NOT adopt the original standalone output
+    s_ad = fused_ad.specs[0]
+    non_adopt = FusedJobs(
+        specs=[
+            SubJobSpec(
+                slot=s_ad.slot,
+                cls_module=s_ad.cls_module,
+                cls_name=s_ad.cls_name,
+                orig_sis_id=s_ad.orig_sis_id,
+                state={**s_ad.state, "payload": "fresh_payload"},
+                deps=s_ad.deps,
+                outputs=s_ad.outputs,
+                tasks=s_ad.tasks,
+                resource_key=s_ad.resource_key,
+            )
+        ],
+        external_inputs=(),
+        rqmt=fused_ad.rqmt,
+    )
+    _setup_job_dirs(non_adopt)
+    non_adopt.run()
+    assert _CALL_COUNTS.get("adopt_me", 0) == 1
     print("[ok] 4: pass-through, state hash, result_notify real kind, external/join_right redirect, adoption")
 
 

@@ -20,6 +20,7 @@ from sisyphus.job_path import Path as SisPath
 
 from i6_experiments.users.dorian_koch.misc.fused_jobs import (
     FuseOptions,
+    disable_fusing,
     fuse_jobs,
     job_all_paths,
     path_key,
@@ -29,6 +30,7 @@ from i6_experiments.users.dorian_koch.speech_llm.common import vllm_server_pool
 __all__ = [
     "collapse_sharded_inference",
     "fuse_checkpoint_evals",
+    "fused_scope",
     "speech_llm_phase_order",
     "speech_llm_resource_key",
 ]
@@ -181,6 +183,7 @@ def fuse_checkpoint_evals(
     """
     from i6_experiments.users.dorian_koch.speech_llm.result_notify import ResultNotify
 
+    kwargs.setdefault("max_time_h", 6.0)  # resumable per-slot; settings.py doubles on timeout for better backfill
     opts = FuseOptions(
         passes=((collapse_sharded_inference,) if collapse_shards else ()) + tuple(extra_passes),
         resource_key_fn=speech_llm_resource_key,
@@ -190,3 +193,10 @@ def fuse_checkpoint_evals(
         **kwargs,
     )
     return fuse_jobs(fn, opts=opts)
+
+
+def fused_scope(enabled: bool, label: str, *, alias: str | None = None, **kwargs):
+    """Return a checkpoint fusion context when ``enabled=True``, else recursively suppress inner fusion."""
+    if not enabled:
+        return disable_fusing()
+    return fuse_checkpoint_evals(label=label, alias=alias or f"fused_eval/{label}", **kwargs)
