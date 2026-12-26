@@ -31,6 +31,7 @@ ap.add_argument(
         "strict_ignored",
         "testnode_drops_strict",
         "slurm_allowed",
+        "pytest_mutant_run",
     ],
 )
 MUTANT = ap.parse_args().mutant
@@ -232,6 +233,21 @@ check(sig_v == "crashed", f"signal-killed mutant (-9): verdict {sig_v!r}, want '
 if MUTANT == "strict_ignored":
     run_guards.exit_code = lambda results, unlisted, missing, strict=False: 0
 skipped = run_guards.run_one("fake.py", {"env": "venv:__no_such_venv__"}, root)
+# a mutant of a guard pytest runs is an error: pytest's exit 4 on the unknown --mutant read as caught
+import contextlib  # noqa: E402
+
+from _guardlib import source_mutant  # noqa: E402
+
+refusal = 'if spec.get("must_fail") and argv[1:3] == ["-m", "pytest"]:'
+old_code = source_mutant(run_guards, "run_one", refusal, "if False:") if MUTANT == "pytest_mutant_run" else None
+_cmd = run_guards.command
+run_guards.command = lambda p, s, r: ([sys.executable, "-m", "pytest", "-q", p, *s["args"]], dict(os.environ))
+try:
+    with old_code or contextlib.nullcontext():
+        pm = run_guards.run_one("test_x.py", {"env": "module", "args": ["--mutant", "m"], "must_fail": True}, root)
+finally:
+    run_guards.command = _cmd
+check(pm["status"] == "error", f"a mutant run of a pytest-run guard is 'error' ({pm['status']!r}: {pm['tail'][:80]})")
 check(skipped["status"] == "skip", f"a guard of an unbuilt venv is 'skip' ({skipped['status']!r})")
 check(run_guards.exit_code([skipped], [], []) == 0, "a skip alone: exit 0 by default")
 check(run_guards.exit_code([skipped], [], [], strict=True) == 1, "a skip under --strict: exit 1")

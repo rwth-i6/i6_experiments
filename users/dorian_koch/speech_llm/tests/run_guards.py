@@ -17,7 +17,8 @@ this file) says for each guard how it runs:
   from there, not invented); ``all_mutants``: it has a ``--mutants`` mode that runs all of them itself and passes when
   each is caught. Ignored by a normal run; ``--mutants`` runs only these: each ``--mutant <name>`` run must FAIL
   THROUGH A CHECK (``mutant_verdict``): exit 0 = ``survived``; 2 = an argparse usage error = a stale name, reported
-  as ``error``, as is a run that died on a stale mutant text (``NOT_A_CATCH``); exit nonzero whose output ends in an
+  as ``error``, as is a run that died on a stale mutant text (``NOT_A_CATCH``) and any mutant of a guard pytest
+  runs (pytest refuses ``--mutant`` with exit 4); exit nonzero whose output ends in an
   uncaught exception other than ``AssertionError`` (``TypeError``, ``ImportError``, ... from a changed signature)
   = ``crashed``: no check ran, so it is red like ``survived``; any other nonzero exit (an ``AssertionError``
   traceback, or the guard's own ``FAIL`` lines then ``sys.exit(1)`` / pytest failures) = ``caught``.
@@ -320,6 +321,9 @@ def run_one(path: str, spec: dict, root: str) -> dict:
         return {"guard": label, "status": "skip", "seconds": 0.0, "env": spec["env"],
                 "tail": f"venv {venv} is not built on this cluster (no finished CreateVenv.{venv})"}  # fmt: skip
     argv, env = command(path, spec, root)
+    if spec.get("must_fail") and argv[1:3] == ["-m", "pytest"]:  # pytest exits 4 on --mutant: read as caught
+        return {"guard": label, "status": "error", "seconds": 0.0, "env": spec["env"],
+                "tail": "a guard run by pytest takes no --mutant: give it a __main__ that parses one"}  # fmt: skip
     cards = CARDS.take(spec.get("gpus", 1)) if spec.get("gpu") and CARDS is not None else None
     if cards is not None:
         env["CUDA_VISIBLE_DEVICES"] = ",".join(cards)
