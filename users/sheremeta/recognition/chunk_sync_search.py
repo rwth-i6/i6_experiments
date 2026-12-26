@@ -1,6 +1,8 @@
 import math
 from dataclasses import dataclass
-from typing import Generic, Tuple
+from typing import Generic, Hashable, List, Tuple
+
+import torch
 
 import returnn.frontend as rf
 from returnn.tensor import Dim, Tensor
@@ -303,6 +305,7 @@ class _FrameLoop(Generic[StateT]):
         :param recombination: "none", "max" or "sum"
         """
         self.view = view
+        self.beam_size = beam_size
         self.recombination = recombination
 
         batch_dims, num_chunks, device = list(view.batch_dims), view.num_chunks, view.num_chunks.device
@@ -324,6 +327,24 @@ class _FrameLoop(Generic[StateT]):
         # the slot every picked hypothesis goes into, and on the host the most labels a hypothesis has after the frame
         self.into = rf.set_sparse_dim(rf.range_over_dim(self.picked_dim, dtype="int64", device=device), self.slots_dim)
         self.most_labels = 0
+
+    @property
+    def program(self) -> Hashable:
+        """
+        :return: what the part does besides the sizes of its tensors (see ``CompiledParts``)
+        """
+        return self.view.program, self.beam_size, self.recombination
+
+    def tensors(self) -> List[torch.Tensor]:
+        """
+        :return: every tensor the part reads or writes and does not make itself
+        """
+        found: List[torch.Tensor] = []
+        for tensor in (self.labels, self.lengths, self.scores, self.last_chunk, self.index, self.into):
+            assert isinstance(tensor.raw_tensor, torch.Tensor)
+            found.append(tensor.raw_tensor)
+
+        return [*found, *self.view.tensors(self.state)]
 
     def step(self) -> None:
         """Gives every hypothesis every symbol of the next frame and keeps the best of them."""
@@ -447,18 +468,19 @@ def chunk_sync_search(
     :param record: whether the parts of the loop are recorded into CUDA graphs and replayed, which wants the model on
         cuda
     :param compiled: whether the part of the loop is compiled, for a strictly monotonic model whose batch has one of a
-        few sizes (``fixed_sizes``)
+        few sizes (``fixed_sizes``). With ``record`` the compiled part is what is recorded
     :return: the closed hypotheses of the last chunk of every sequence
     """
     assert beam_size >= 1 and max_labels_per_chunk >= 1, (beam_size, max_labels_per_chunk)
     assert recombination in ("none", "max", "sum"), recombination
     assert 0.0 <= sum_stop_ratio <= 1.0, sum_stop_ratio
-    assert not compiled or (view.strictly_monotonic and not record), "only the frame loop is compiled, unrecorded"
+    assert not compiled or view.strictly_monotonic, "only the frame loop is compiled"
 
     if view.strictly_monotonic:
         frames = _FrameLoop(view, beam_size=beam_size, recombination=recombination)
         # after the state, which takes its memory from the cache that a new recorder empties
-        runner = CompiledParts(device=str(view.num_chunks.device)) if compiled else GraphRecorder(record=record)
+        recorder = GraphRecorder(record=record)
+        runner = CompiledParts(frames.tensors, program=frames.program, recorder=recorder) if compiled else recorder
         for _ in range(largest(view.num_chunks)):
             if frames.make_room():
                 runner.forget()
