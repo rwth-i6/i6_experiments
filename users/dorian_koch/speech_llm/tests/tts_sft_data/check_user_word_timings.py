@@ -453,7 +453,7 @@ def stage_codes(mutant, tmp):
 
     import speech_llm.full_duplex.moshi_family.corpora.knowledge_codes as kc
     import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc
-    from speech_llm.full_duplex.moshi_family.personaplex import train_data as td
+    from speech_llm.full_duplex.internal_models.personaplex import train_data as td
 
     ann_on, ann_off = os.path.join(tmp, "ann_on"), os.path.join(tmp, "ann_off")
     if not os.path.isdir(ann_on):

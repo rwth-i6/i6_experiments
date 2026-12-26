@@ -54,7 +54,7 @@ import torch  # noqa: E402
 
 import speech_llm.full_duplex.moshi_family.corpora.knowledge_concat as kcat  # noqa: E402
 import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc  # noqa: E402
-from speech_llm.full_duplex.moshi_family.personaplex import train_data as td  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex import train_data as td  # noqa: E402
 
 #: the fixture (codes + meta.npz); CHECK_UTA_FIXTURE=<dir> runs the same checks on another build of the same 20 rows,
 #: e.g. ``.../fixture_ctc`` (2026-10-13: user words by CTC forced alignment, ``ctc_user_words`` +
@@ -111,7 +111,7 @@ def user_frame_db(user_codes: torch.Tensor) -> np.ndarray:
         if not _MIMI:
             from huggingface_hub import hf_hub_download
 
-            from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+            from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 
             _MIMI.append(loaders.get_mimi(hf_hub_download("nvidia/personaplex-7b-v1", loaders.MIMI_NAME), "cpu"))
         mimi = _MIMI[0]
@@ -328,7 +328,7 @@ GONE_FROM_TDC = ("paper_weight_loss",)
 def old_module_names(old_kc=None):
     """Bind the pre-move dotted names an ``OLD_REV`` module imports (``moshi_family.train_data_common`` -> today's;
     ``moshi_family.knowledge_concat`` -> ``old_kc``, on its new name too), restored afterwards: independent of the
-    readability-step-6 alias (``moshi_family/_moved.py``), and nothing stays bound to the old revision."""
+    readability-step-6 alias (``legacy_names.RENAMED``), and nothing stays bound to the old revision."""
     bind = {}
     for pre in ("", "speech_llm.full_duplex."):  # an old revision imports the old top-level names
         bind[pre + "moshi_family.train_data_common"] = tdc

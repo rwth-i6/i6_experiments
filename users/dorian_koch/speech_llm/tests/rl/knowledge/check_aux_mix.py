@@ -38,7 +38,7 @@ sys.path.insert(0, os.path.join(SETUP, "recipe"))
 
 import numpy as np  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family.personaplex import train_data as td  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex import train_data as td  # noqa: E402
 from speech_llm.full_duplex.moshi_family.training.train_data_common import (  # noqa: E402
     read_arrow_table,
     row_item_stream,
@@ -157,7 +157,7 @@ check(
     all(f"{k}: " in src_ft for k in ("aux_data", "aux_share", "aux_train_rows")),
 )
 src_l = Path(
-    os.path.join(SETUP, "recipe/speech_llm/full_duplex/moshi_family/personaplex/finetune_launcher.py")
+    os.path.join(SETUP, "recipe/speech_llm/full_duplex/internal_models/personaplex/finetune_launcher.py")
 ).read_text()
 check("[5] launcher reads them", all(f'cfg.get("{k}")' in src_l for k in ("aux_data", "aux_share", "aux_train_rows")))
 print("ALL PASS" if not FAILS else f"FAILED: {FAILS}")

@@ -45,7 +45,7 @@ _MOVED = {
 }  # fmt: skip
 
 
-# As moshi_family/_moved.py; not imported: off sys.path in a sisyphus worker, and its __init__ pulls in torch.
+# As full_duplex/legacy_names.py; not imported: off sys.path in a sisyphus worker, and its __init__ pulls in torch.
 class _MovedFinder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
     """``speech_llm.<old>`` -> the moved module itself (one module object, its own ``__name__`` / ``__spec__``)."""
 

@@ -52,8 +52,8 @@ import numpy as np
 import torch
 
 import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc
-from speech_llm.full_duplex.moshi_family.personaplex.eval import heldout_loss as HL
-from speech_llm.full_duplex.moshi_family.personaplex.train_data import (
+from speech_llm.full_duplex.internal_models.personaplex.eval import heldout_loss as HL
+from speech_llm.full_duplex.internal_models.personaplex.train_data import (
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
     build_data_loader,
@@ -70,7 +70,7 @@ from speech_llm.full_duplex.moshi_family.training.train_data_common import (
 )
 
 LIB = os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex")
-LAUNCHER = os.path.join(LIB, "moshi_family", "personaplex", "finetune_launcher.py")
+LAUNCHER = os.path.join(LIB, "internal_models", "personaplex", "finetune_launcher.py")
 P4 = "output/persona_v4/p1_data"  # AttachPersonaPrompts.DHvnX2ifpvad: the 2-hour standard's corpus
 PRE_CHANGE = "27625233"  # full_duplex HEAD before the turn cap
 CAP, W, GAP, FR = 10.0, 0.3, 1.0, 12.5  # tail after 10 s, weight 0.3 (ab2_turntail03)

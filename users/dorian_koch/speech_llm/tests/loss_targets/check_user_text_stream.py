@@ -38,8 +38,8 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import torch
 
-from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
-from speech_llm.full_duplex.moshi_family.personaplex.models.lm import AUDIO_TOKENS_PER_STREAM, LMGen, LMModel
+from speech_llm.full_duplex.internal_models.personaplex.models import loaders
+from speech_llm.full_duplex.internal_models.personaplex.models.lm import AUDIO_TOKENS_PER_STREAM, LMGen, LMModel
 from speech_llm.full_duplex.moshi_family.training.train_data_common import TEXT_PADDING_ID, USER_TEXT_IGNORE
 from speech_llm.full_duplex.moshi_family.training.user_text_stream import (
     USER_STREAM_NONE,
@@ -278,7 +278,7 @@ def part_reset():
         torch.equal(again, fresh),
     )
     # CAN FAIL: a reset that keeps the stream's last token
-    from speech_llm.full_duplex.moshi_family.personaplex.models import lm as lmmod
+    from speech_llm.full_duplex.internal_models.personaplex.models import lm as lmmod
 
     orig = lmmod._LMGenState.reset
 
@@ -316,7 +316,10 @@ def part_oracle_tokens():
     import random
 
     from huggingface_hub import hf_hub_download
-    from speech_llm.full_duplex.moshi_family.personaplex.train_data import PersonaPlexDataConfig, PersonaPlexTokenizer
+    from speech_llm.full_duplex.internal_models.personaplex.train_data import (
+        PersonaPlexDataConfig,
+        PersonaPlexTokenizer,
+    )
     from speech_llm.full_duplex.moshi_family.training.train_data_common import user_text_targets
     from speech_llm.full_duplex.moshi_family.training.user_text_stream import oracle_tokens
 

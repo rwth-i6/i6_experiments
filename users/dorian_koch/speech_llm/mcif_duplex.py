@@ -509,7 +509,7 @@ def mcif_duplex_py(
     from .common import full_name
 
     assert (
-        full_name(backend.offline_module) != "speech_llm.full_duplex.moshi_family.offline_inference"
+        full_name(backend.offline_module) != "speech_llm.full_duplex.internal_models.moshi.offline_inference"
         or "--trim_to_input" in driver_args
     ), tag
     data = _mcif_data()

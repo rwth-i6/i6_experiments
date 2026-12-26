@@ -289,7 +289,7 @@ print("[ok] moshi_lib_full: fused_lora_add refused; moshi_lib renders it")
 # failed). Drives the real chain: AudioAugment.to_hparams -> render_config -> YAML -> read_knobs.
 # --------------------------------------------------------------------------------------------
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
-from speech_llm.full_duplex.moshi_family.moshi_finetune_launcher import read_knobs  # noqa: E402
+from speech_llm.full_duplex.internal_models.moshi.finetune_launcher import read_knobs  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.doriank.train_config import AudioAugment  # noqa: E402
 
 AUG = {"gain_prob": 0.11, "noise_prob": 0.0, "echo_reverb_prob": 0.13, "telephone_prob": 0.15, "codec_prob": 0.17}

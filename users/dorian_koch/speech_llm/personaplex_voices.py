@@ -1,4 +1,4 @@
-"""PersonaPlex voice-prompt embeddings from wav clips (``moshi_family.personaplex.voice_embeddings``)."""
+"""PersonaPlex voice-prompt embeddings from wav clips (``internal_models.personaplex.voice_embeddings``)."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ class PersonaPlexVoiceEmbeddings(Job):
             self.venv_python_path.get(),
             "-u",
             "-m",
-            "speech_llm.full_duplex.moshi_family.personaplex.voice_embeddings",
+            "speech_llm.full_duplex.internal_models.personaplex.voice_embeddings",
         ]
         cmd += ["--out_dir", self.out_dir.get_path(), "--hf_repo", self.hf_repo]
         for name, path in self.wavs.items():

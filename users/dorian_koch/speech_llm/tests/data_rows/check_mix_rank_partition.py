@@ -138,7 +138,7 @@ def check_loader() -> None:
 
 
 def check_wiring() -> None:
-    import speech_llm.full_duplex.moshi_family.moshi_finetune_launcher as ml
+    import speech_llm.full_duplex.internal_models.moshi.finetune_launcher as ml
 
     from i6_experiments.users.dorian_koch.speech_llm.lib import finetune_adapters as fa
     from speech_llm.full_duplex.sis_recipe.doriank import policies as P

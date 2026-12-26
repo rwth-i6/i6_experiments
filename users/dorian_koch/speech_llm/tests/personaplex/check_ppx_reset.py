@@ -28,9 +28,9 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 import numpy as np
 import torch
 
-from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
-from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen, LMModel
-import speech_llm.full_duplex.moshi_family.personaplex.selfplay as sp
+from speech_llm.full_duplex.internal_models.personaplex.models import loaders
+from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMGen, LMModel
+import speech_llm.full_duplex.internal_models.personaplex.selfplay as sp
 
 torch.manual_seed(0)
 torch.set_default_dtype(torch.float64)

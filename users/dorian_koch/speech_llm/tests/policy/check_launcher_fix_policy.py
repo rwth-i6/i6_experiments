@@ -34,6 +34,7 @@ import sys
 import textwrap
 from pathlib import Path
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
+from _guardlib import moved_source
 from _launcher_readers import reader_functions
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
@@ -57,7 +58,6 @@ from speech_llm.full_duplex.sis_recipe.doriank.train_config import (  # noqa: E4
 )
 
 FAILURES: list[str] = []
-LIB = SETUP / "recipe" / "speech_llm" / "full_duplex" / "moshi_family"
 FIX = set(finetune.LAUNCHER_FIX_KEYS)
 #: What each launcher did before its fix -- the value an ABSENT key must reproduce.
 OLD_BEHAVIOUR = {
@@ -72,7 +72,7 @@ OLD_BEHAVIOUR = {
 #: Keys whose ABSENT behaviour was changed on purpose for every arm, old ones included: a resumed run continues its data
 #: stream (decided 2026-12-01; the default lives in the launchers, so no job re-hashes).
 DEFAULT_CHANGED = {"resume_data_position"}
-CORE_SRC = (LIB / "training" / "finetune_core.py").read_text()
+CORE_SRC = Path(moved_source(SETUP, "training/finetune_core.py")).read_text()
 LAUNCHER_OF = {
     "moshi_lib": "moshi_finetune_launcher.py",
     "moshi_lib_full": "moshi_finetune_launcher.py",
@@ -94,7 +94,7 @@ def check(cond, msg, extra=""):
 def launcher_defaults(rel: str) -> dict:
     """{key: literal default} of every ``cfg.get("key", <literal>)`` in the launcher's ``main()`` and its readers."""
     out = {}
-    for n in (m for f in reader_functions(ast.parse((LIB / rel).read_text())) for m in ast.walk(f)):
+    for n in (m for f in reader_functions(ast.parse(Path(moved_source(SETUP, rel)).read_text())) for m in ast.walk(f)):
         if (
             isinstance(n, ast.Call)
             and getattr(n.func, "attr", "") == "get"
@@ -265,7 +265,7 @@ def run_checks(fix_hparams):
                         and defaults[k] is None
                         and "RESUME_DATA_POSITION_DEFAULT = True" in CORE_SRC
                         and f'read_resume_data_position(cfg.get("{k}")'
-                        in "".join((LIB / LAUNCHER_OF[fam]).read_text().split()),
+                        in "".join(Path(moved_source(SETUP, LAUNCHER_OF[fam])).read_text().split()),
                         f"{fam}: {LAUNCHER_OF[fam]} reads {k!r} through the core's helper, absent = on (2026-12-01)",
                     )
                     continue

@@ -62,7 +62,7 @@ import torch  # noqa: E402
 # check_ppx_batch_parity
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "personaplex"))
 import check_ppx_batch_parity as bp  # noqa: E402  (the tiny float64 PersonaPlex; sets float64 as the default dtype)
-from speech_llm.full_duplex.moshi_family.personaplex import engine  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex import engine  # noqa: E402
 
 FAILS: list[str] = []
 MUTANTS = (
@@ -141,7 +141,7 @@ def stubbed_loaders(built: list):
     import sentencepiece
 
     from speech_llm.full_duplex.moshi_family.training import io_prefetch
-    from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+    from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 
     def get_mimi(_path, _device):
         torch.randn(16)  # the weight init's draw
@@ -213,7 +213,7 @@ def check_d11(d, clips, mutant):
 def check_d9(mutant):
     import pyarrow as pa
 
-    from speech_llm.full_duplex.moshi_family import moshi_finetune_launcher as L
+    from speech_llm.full_duplex.internal_models.moshi import finetune_launcher as L
     from speech_llm.full_duplex.moshi_family.training import train_data_common as tdc
 
     if mutant == "d9_no_checks":
@@ -396,7 +396,7 @@ def check_d10(td: Path, mutant):
     # PersonaPlex driver --silence_user
     import json
 
-    from speech_llm.full_duplex.moshi_family.personaplex import offline_inference as ppi
+    from speech_llm.full_duplex.internal_models.personaplex import offline_inference as ppi
 
     if mutant == "d10_mkdtemp":
         mutate(ppi, "main", 'sil_tmp = tempfile.TemporaryDirectory(prefix="ppx_silence_user_")',
@@ -429,7 +429,7 @@ def check_d10(td: Path, mutant):
           f"({used[0].parent.name})")  # fmt: skip
 
     # MoshiRAG reference encoder work dir
-    from speech_llm.full_duplex.moshi_family.moshirag import offline_inference as mri
+    from speech_llm.full_duplex.external_models.moshirag import offline_inference as mri
 
     saved = (mri.subprocess.Popen, mri._materialize_arc_tokenizer, mri._patched_conditioner_config, mri._wait_for_port)
     mri.subprocess.Popen = lambda *a, **k: types.SimpleNamespace(poll=lambda: None)
@@ -477,7 +477,7 @@ def check_d10(td: Path, mutant):
     check(len(stopped) == 1, "4g' D10: a reference encoder that never comes up is stopped before the error propagates")
 
     # MiniCPM-o wav: voices
-    from speech_llm.full_duplex.moshi_family.minicpm_o.duplex import MiniCPMODuplexAdapter
+    from speech_llm.full_duplex.external_models.minicpm_o.duplex import MiniCPMODuplexAdapter
 
     if mutant == "d10_minicpm_prefix":
         mutate(MiniCPMODuplexAdapter, "voice_path", "voice = path\n", "pass\n")
@@ -538,7 +538,7 @@ def check_d12(mutant):
         import sentencepiece
         from huggingface_hub import hf_hub_download
 
-        from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+        from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 
         sp = sentencepiece.SentencePieceProcessor(
             hf_hub_download("nvidia/personaplex-7b-v1", loaders.TEXT_TOKENIZER_NAME)

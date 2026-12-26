@@ -133,13 +133,12 @@ class StubLM(torch.nn.Module):
 
 def families():
     """(name, factory() -> a fresh adapter, placement kwargs, old config.json text) per family."""
-    from speech_llm.full_duplex import moshi_family
-    from speech_llm.full_duplex.moshi_family.bayling.duplex import BayLingDuplex
-    from speech_llm.full_duplex.moshi_family.haru import duplex as hd
-    from speech_llm.full_duplex.moshi_family.haru.session import DuplexConfig
-    from speech_llm.full_duplex.moshi_family.lychee.duplex import LycheeDuplex
+    from speech_llm.full_duplex.external_models.bayling.duplex import BayLingDuplex
+    from speech_llm.full_duplex.internal_models.haru import duplex as hd
+    from speech_llm.full_duplex.internal_models.haru.session import DuplexConfig
+    from speech_llm.full_duplex.external_models.lychee.duplex import LycheeDuplex
 
-    sys.path.insert(0, os.path.join(os.path.dirname(moshi_family.__file__), "haru", "tests"))
+    sys.path.insert(0, os.path.join(os.path.dirname(hd.__file__), "tests"))
     from check_haru_duplex import tiny_model
 
     def stub(cls):
@@ -345,12 +344,12 @@ def old_codes_loop(lm, sp, args, rows, out) -> None:
     prefix = " ".join(f"Question: {q} Answer: {a}." for q, a in SHOTS)
     persona = args.prompt == "persona"
     if persona:
-        from speech_llm.full_duplex.moshi_family.personaplex.components import (
+        from speech_llm.full_duplex.internal_models.personaplex.components import (
             SystemPrompt,
             encode_system_prompt,
             question_context,
         )
-        from speech_llm.full_duplex.moshi_family.personaplex.engine import DEFAULT_SYSTEM_PROMPT
+        from speech_llm.full_duplex.internal_models.personaplex.engine import DEFAULT_SYSTEM_PROMPT
     gen = torch.Generator(device="cpu").manual_seed(args.seed)
 
     def pick(logits):

@@ -112,7 +112,7 @@ def direct_eval_calls(tree) -> list:
     ]
 
 
-for rel in ("moshi_family/personaplex/finetune_launcher.py", "moshi_family/moshi_finetune_launcher.py"):
+for rel in ("internal_models/personaplex/finetune_launcher.py", "internal_models/moshi/finetune_launcher.py"):
     src = (SETUP / "recipe/speech_llm/full_duplex" / rel).read_text()
     tree = ast.parse(src)
     direct = direct_eval_calls(tree)
@@ -126,7 +126,7 @@ for rel in ("moshi_family/personaplex/finetune_launcher.py", "moshi_family/moshi
     mutant = src.replace(anchor, anchor + "        self._eval_fn(0)\n", 1)
     check(bool(direct_eval_calls(ast.parse(mutant))), f"{rel}: CAN FAIL: self._eval_fn(0) in the adapter is flagged")
 
-ppx = (SETUP / "recipe/speech_llm/full_duplex/moshi_family/personaplex/finetune_launcher.py").read_text()
+ppx = (SETUP / "recipe/speech_llm/full_duplex/internal_models/personaplex/finetune_launcher.py").read_text()
 check(
     "if step == 0:\n                raise" in ppx,
     "PersonaPlex eval_fn raises at step 0 (a broken eval stops the run before it trains blind)",

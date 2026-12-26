@@ -611,7 +611,7 @@ class KnowledgeAttachUserWords(Job):
 
 class KnowledgeKnownScore(Job):
     """Which TriviaQA-train questions does base PersonaPlex already know? (ablation ab2_know_known, 2026-09-29; worker
-    ``moshi_family.personaplex.knowledge_known_score``, whose docstring has the method.)
+    ``internal_models.personaplex.knowledge_known_score``, whose docstring has the method.)
 
     Goal: train only on examples the base model already knows (Gekhman et al. 2024), with a length-normalised score
     from the speech model itself, not from a text model.
@@ -694,7 +694,7 @@ class KnowledgeKnownScore(Job):
             self.venv_python_path.get(),
             "-u",
             "-m",
-            "speech_llm.full_duplex.moshi_family.personaplex.eval.knowledge_known_score",
+            "speech_llm.full_duplex.internal_models.personaplex.eval.knowledge_known_score",
         ]
         cmd += ["--codes", self.codes.get_path(), "--dialogues", self.dialogues.get_path(), "--out", out]
         cmd += ["--settings", json.dumps(self.settings, sort_keys=True), "--quantile", str(self.quantile)]

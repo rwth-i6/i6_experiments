@@ -1,5 +1,5 @@
 """Guard: ``KnowledgeKnownScore`` scores the ANSWER tokens, length-normalised, on the right frames (ablation
-ab2_know_known, 2026-09-29; worker ``moshi_family.personaplex.knowledge_known_score``).
+ab2_know_known, 2026-09-29; worker ``internal_models.personaplex.knowledge_known_score``).
 
 WHY. The known-only arm trains on whatever this score calls "known". Three silent ways to get it wrong: score frames
 that are not the answer (an off-by-one between the text row and the per-frame CE, or a word split that grabs the
@@ -48,9 +48,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(LIB)))  # speech_llm's parent
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-import speech_llm.full_duplex.moshi_family.personaplex.eval.heldout_loss as HL  # noqa: E402
-import speech_llm.full_duplex.moshi_family.personaplex.eval.knowledge_known_score as KKS  # noqa: E402
-from speech_llm.full_duplex.moshi_family.personaplex.train_data import persona_item_builder  # noqa: E402
+import speech_llm.full_duplex.internal_models.personaplex.eval.heldout_loss as HL  # noqa: E402
+import speech_llm.full_duplex.internal_models.personaplex.eval.knowledge_known_score as KKS  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex.train_data import persona_item_builder  # noqa: E402
 from speech_llm.full_duplex.moshi_family.training.train_data_common import (  # noqa: E402
     TEXT_EPAD_ID,
     TEXT_PADDING_ID,
@@ -324,7 +324,7 @@ NAN_FIRST_ROW[0] = False
 
 # ---------------------------------------------------------------------------------------------------------------
 print("[4] the mix loader draws every concatenated knowledge piece from knowledge_rows (the arm's knob)")
-from speech_llm.full_duplex.moshi_family.personaplex.train_data import build_knowledge_mix_loader  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex.train_data import build_knowledge_mix_loader  # noqa: E402
 
 CONCAT = {
     "barge_lead_sec": [0.2, 0.8],

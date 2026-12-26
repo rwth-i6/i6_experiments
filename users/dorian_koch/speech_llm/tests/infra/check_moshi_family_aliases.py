@@ -1,7 +1,8 @@
-"""Guard: an old dotted name of a moved ``moshi_family`` module (``moshi_family/_moved.py``) is the moved module itself.
+"""Guard: the old dotted name of a moved module (``full_duplex/legacy_names.py``: ``MOVED``, ``RENAMED``) is the moved
+module itself.
 
-Readability steps 5 and 6 moved modules into topic subpackages; the alias finder keeps the old names importable for
-jobs set up before the merge. For every entry, imported old-name-first and new-name-first (each in a fresh process):
+The old-name finder keeps old names importable for jobs set up before a move. For every entry, imported
+old-name-first and new-name-first (each in a fresh process):
 the old name gives the same object as the new one, and that module keeps its canonical identity (``__name__``,
 ``__spec__.name``, ``sys.modules[__name__]``, ``inspect.getmodule`` of what it defines), so loggers, pickles and
 tracebacks name the new module. ``-m <old name>`` runs the new module.
@@ -22,17 +23,18 @@ ENV = {**os.environ, "PYTHONPATH": os.pathsep.join([FD, os.path.join(os.getcwd()
 #: run in a fresh process: argv[1] = old | new | mutant; prints one line per broken alias, then "N checked"
 CHILD = r"""
 import importlib, inspect, sys
-import speech_llm.full_duplex.moshi_family._moved as mv
+import speech_llm.full_duplex.legacy_names as ln
 
 mode = sys.argv[1]
 if mode == "mutant":  # the bug the guard exists for: the alias name left in __name__
     def exec_module(self, module):
         alias = module.__spec__.name
-        module.__spec__ = module.__spec__.loader_state[0]
+        module.__spec__ = module.__spec__.loader_state
         module.__name__ = alias
-    mv._MovedFinder.exec_module = exec_module
+    ln._OldNameFinder.exec_module = exec_module
 bad = []
-for old, new in sorted(mv.MOVED.items()):
+names = {ln.PREFIX + o: ln.full_name(ln.PREFIX + o) for o in ln._NAMES}
+for old, new in sorted(names.items()):
     first, second = (new, old) if mode == "new" else (old, new)
     a = importlib.import_module(first)
     b = importlib.import_module(second)
@@ -48,7 +50,7 @@ for old, new in sorted(mv.MOVED.items()):
     if why:
         bad.append(f"{old} -> {new}: {'; '.join(why)}")
 print("\n".join(bad))
-print(len(mv.MOVED), "checked")
+print(len(names), "checked")
 """
 
 

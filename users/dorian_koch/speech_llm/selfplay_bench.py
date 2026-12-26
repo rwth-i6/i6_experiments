@@ -477,7 +477,7 @@ def check_scenarios(
 def scenario_rows(scenarios: list, voices: list[dict], *, replicates: int, seed: int, minimal: str) -> list[dict]:
     """The self-play input rows: every scenario ``replicates`` times (replicate-major), each scenario with a fixed
     seeded voice PAIR (``voices``: ``{label, codes}``, two distinct clips per scenario, none reused). Row columns are
-    what ``moshi_family.personaplex.selfplay`` reads plus ``scenario`` / ``category`` / ``replicate``."""
+    what ``internal_models.personaplex.selfplay`` reads plus ``scenario`` / ``category`` / ``replicate``."""
     import numpy as np
 
     check_scenarios(scenarios)

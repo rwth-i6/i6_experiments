@@ -34,9 +34,9 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 import numpy as np
 import torch
 
-from speech_llm.full_duplex.moshi_family.personaplex.duplex import PersonaPlexDuplex
-from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
-from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen, LMModel
+from speech_llm.full_duplex.internal_models.personaplex.duplex import PersonaPlexDuplex
+from speech_llm.full_duplex.internal_models.personaplex.models import loaders
+from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMGen, LMModel
 
 torch.manual_seed(0)
 torch.set_default_dtype(torch.float64)
@@ -166,8 +166,8 @@ def main():
     assert not second_equals_fresh(make_no_reset), "check 1 cannot fail: it passes without the reset"
     print("[ok] 3 without lm_gen.reset_streaming() check 1 fails (the guard can fail)")
 
-    from speech_llm.full_duplex.moshi_family.personaplex.components import encode_system_prompt
-    from speech_llm.full_duplex.moshi_family.personaplex.selfplay import prime_from_codes
+    from speech_llm.full_duplex.internal_models.personaplex.components import encode_system_prompt
+    from speech_llm.full_duplex.internal_models.personaplex.selfplay import prime_from_codes
 
     live = session(make_core(), "You are a pirate.", 4, voice="jre:v0")
     ref = make_core().model

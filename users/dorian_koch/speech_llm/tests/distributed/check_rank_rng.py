@@ -131,7 +131,7 @@ def main():
           "its own saved stream (sharded layout) keeps it")  # fmt: skip
 
     from i6_experiments.users.dorian_koch.speech_llm import finetune
-    from speech_llm.full_duplex.moshi_family.moshi_finetune_launcher import _read_schedule_knobs
+    from speech_llm.full_duplex.internal_models.moshi.finetune_launcher import _read_schedule_knobs
     from speech_llm.full_duplex.sis_recipe.doriank import policies as P
 
     assert _read_schedule_knobs({}, False)["rank_rng"] is False

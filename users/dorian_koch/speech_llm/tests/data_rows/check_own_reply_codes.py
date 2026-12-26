@@ -69,8 +69,8 @@ class FakeSession:
     def start(self, voice, role):
         import torch
 
-        from speech_llm.full_duplex.moshi_family.personaplex.duplex import stack_prefixes
-        from speech_llm.full_duplex.moshi_family.personaplex.train_data import system_prompt_prefix
+        from speech_llm.full_duplex.internal_models.personaplex.duplex import stack_prefixes
+        from speech_llm.full_duplex.internal_models.personaplex.train_data import system_prompt_prefix
 
         pre = [system_prompt_prefix(list(r), np.asarray(v), n_q=2 * N_CB, silence_frames=6, initial_ids=(32000, 2048))
                for v, r in zip(voice, role)]  # fmt: skip

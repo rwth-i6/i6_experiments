@@ -41,7 +41,7 @@ from _guardlib import patched  # noqa: E402
 from speech_llm.full_duplex.moshi_family.models import prompt_cache as prompt_kv  # noqa: E402
 from speech_llm.full_duplex.moshi_family.modules import transformer as tr  # noqa: E402
 from speech_llm.full_duplex.moshi_family.modules.paged_kv import PagedKVCache  # noqa: E402
-from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMGen  # noqa: E402
 from speech_llm.full_duplex.moshi_family.rl.data import aux_tasks  # noqa: E402
 from speech_llm.full_duplex.moshi_family.rl.rollout import AXIS_KNOWLEDGE, Segment  # noqa: E402
 from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_rollout as pr  # noqa: E402
@@ -108,7 +108,7 @@ def questions() -> list[Segment]:
 
 def prompted(segs: list[Segment]) -> list[Segment]:
     """The 4 questions under 4 prompts of different lengths (the aux tasks' own transforms)."""
-    from speech_llm.full_duplex.moshi_family.personaplex.engine import DEFAULT_SYSTEM_PROMPT
+    from speech_llm.full_duplex.internal_models.personaplex.engine import DEFAULT_SYSTEM_PROMPT
 
     tasks = (aux_tasks.TASK_KNOWLEDGE, aux_tasks.TASK_ECHO, aux_tasks.TASK_SYSQ, aux_tasks.TASK_SYSQ)
     return [aux_tasks.transform(s, t, persona_prompt=DEFAULT_SYSTEM_PROMPT) for s, t in zip(segs, tasks)]
@@ -219,7 +219,7 @@ def check_a(gen: PpxRolloutGenerator, segs: list[Segment]) -> None:
 
 
 def check_b(gen: PpxRolloutGenerator, segs: list[Segment]) -> None:
-    from speech_llm.full_duplex.moshi_family.personaplex.engine import DEFAULT_SYSTEM_PROMPT
+    from speech_llm.full_duplex.internal_models.personaplex.engine import DEFAULT_SYSTEM_PROMPT
 
     gen.prompt_prefill = True
     lens = aux_tasks.prompt_selftest(gen, segs[0], persona_prompt=DEFAULT_SYSTEM_PROMPT)

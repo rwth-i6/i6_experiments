@@ -63,7 +63,7 @@ import torch  # noqa: E402
 from speech_llm.full_duplex.moshi_family.training.train_data_common import batched_row_loader  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))  # the tests/ root: _guardlib
-from _guardlib import source_mutant  # noqa: E402
+from _guardlib import family_sources, moved_source, source_mutant  # noqa: E402
 
 FAILURES: list[str] = []
 
@@ -198,7 +198,7 @@ def _seek_checks(label, make, k=K, tail=TAIL):
 
 
 def check_personaplex_loader_seeks():
-    import speech_llm.full_duplex.moshi_family.personaplex.train_data as ptd
+    import speech_llm.full_duplex.internal_models.personaplex.train_data as ptd
 
     class Tok:
         n_q = 16
@@ -244,7 +244,7 @@ def _fake_moshi_build_data_loader(path, tok, *, batch_size, seed=0, infinite=Tru
 
 
 def check_audex_loaders_seek():
-    import speech_llm.full_duplex.moshi_family.audex.train_data as atd
+    import speech_llm.full_duplex.internal_models.audex.train_data as atd
     import speech_llm.full_duplex.moshi_family.training.moshi_train_data as mtd
 
     with _patched(mtd, build_data_loader=_fake_moshi_build_data_loader):
@@ -301,12 +301,7 @@ def check_audex_loaders_seek():
 
 
 def _launcher_sources():
-    root = SETUP / "recipe/speech_llm/full_duplex/moshi_family"
-    return {
-        str(p.relative_to(root)): p.read_text()
-        for p in sorted(root.glob("**/*launcher.py"))
-        if "__pycache__" not in p.parts
-    }
+    return {n: p.read_text() for n, p in family_sources(SETUP).items() if n.endswith("launcher.py")}
 
 
 def seek_problems(src):
@@ -385,7 +380,7 @@ def core_sequence_src() -> str:
     """``finetune_core.run_finetune``'s source: the seek of every launcher on the shared core."""
     import ast
 
-    src = (SETUP / "recipe/speech_llm/full_duplex/moshi_family/training/finetune_core.py").read_text()
+    src = Path(moved_source(SETUP, "training/finetune_core.py")).read_text()
     fn = next(n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == "run_finetune")
     return ast.get_source_segment(src, fn)
 
@@ -730,7 +725,7 @@ def check_bucketed_resume():
         got, n = bad_resumes(1, "stream", set(), build=_DrawSized)
     check(len(got) > 0, f"the refusal is needed: 'stream' with a draw-dependent length, unrefused -> {len(got)}/{n} "
           "resumes differ")  # fmt: skip
-    launcher = (FD / "moshi_family/personaplex/finetune_launcher.py").read_text()
+    launcher = (FD / "internal_models/personaplex/finetune_launcher.py").read_text()
     check('seekable=not (length_bucket_pool and la.item_rng == "stream")' in launcher,
           "PersonaPlex launcher: no seek under bucketing + item_rng 'stream' (absent = off, true refused)")  # fmt: skip
     # non-vacuous: the toy bucketing does regroup (an epoch: 40 of the 41 rows once, batches not in length order)
@@ -743,7 +738,7 @@ def check_bucketed_resume():
 def check_personaplex_bucketed_loader_seeks():
     """PersonaPlex ``build_data_loader(bucket_pool=...)`` (the launcher's ``length_bucket_pool``) seeks; before
     2026-12-23 it raised on ``skip_batches`` and the launcher turned the seek off."""
-    import speech_llm.full_duplex.moshi_family.personaplex.train_data as ptd
+    import speech_llm.full_duplex.internal_models.personaplex.train_data as ptd
 
     class Tok:
         n_q = 16
@@ -779,7 +774,7 @@ def check_failed_rows_through_the_loaders():
     ``build_mixed_data_loader`` (two, also with per-item draws: rows AND draws)."""
     import types
 
-    import speech_llm.full_duplex.moshi_family.personaplex.train_data as ptd
+    import speech_llm.full_duplex.internal_models.personaplex.train_data as ptd
     import speech_llm.full_duplex.moshi_family.training.moshi_train_data as mtd
     import speech_llm.full_duplex.moshi_family.training.moshirag_train_data as mrd
     import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc
@@ -896,13 +891,13 @@ def check_every_launcher_keeps_its_ledger():
     old = ", failed_rows_log=self.k.out_dir / \"loader_failed_rows\""
     src = srcs["moshi_finetune_launcher.py"]
     check(old in src and ledger_problems(src.replace(old, "", 1)), "can fail: base Moshi without the ledger is flagged")
-    anchor = (SETUP / "recipe/speech_llm/full_duplex/moshi_family/rl/sft_anchor.py").read_text()
+    anchor = Path(moved_source(SETUP, "rl/sft_anchor.py")).read_text()
     calls = [c for c in ast.walk(ast.parse(anchor)) if isinstance(c, ast.Call)
              and getattr(c.func, "id", None) == "build_data_loader"]  # fmt: skip
     check(len(calls) == 1 and any(k.arg == "failed_rows_log" and "anchor_failed_rows_log" in ast.unparse(k.value)
                                   for k in calls[0].keywords),
           "RL SFT anchor: build_data_loader(failed_rows_log=anchor_failed_rows_log(...))")  # fmt: skip
-    haru = ast.parse((SETUP / "recipe/speech_llm/full_duplex/moshi_family/haru/sft.py").read_text())
+    haru = ast.parse((SETUP / "recipe/speech_llm/full_duplex/internal_models/haru/sft.py").read_text())
     for cls in ("HaruSftAnchorRt", "HaruIsftAnchorRt"):
         node = next(n for n in haru.body if isinstance(n, ast.ClassDef) and n.name == cls)
         calls = [c for c in ast.walk(node) if isinstance(c, ast.Call)

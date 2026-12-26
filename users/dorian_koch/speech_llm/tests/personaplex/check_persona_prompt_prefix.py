@@ -19,7 +19,7 @@ finetuned under a prompt it never sees at inference. Nothing in a loss curve sho
      em dash, NBSP, ...) gets the SAME ids on the training path (``system_prompt_text_tokens``) and
      the engine path (``SystemPrompt.configure_generation``) as its ASCII spelling, with no
      sentencepiece byte-fallback pieces; the raw pre-fix encode produces byte pieces (so the check
-     can fail). No module under ``moshi_family/personaplex`` encodes a system prompt any other way
+     can fail). No module under ``internal_models/personaplex`` encodes a system prompt any other way
      than ``components.encode_system_prompt`` (self-play's main and ``offline.main`` included).
 
 Runs in moshi_family_venv (sphn/sentencepiece), CPU, ~1 min (loads the mimi + spm from the HF cache):
@@ -37,8 +37,8 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 import numpy as np
 import torch
 
-from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen
-from speech_llm.full_duplex.moshi_family.personaplex.train_data import (
+from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMGen
+from speech_llm.full_duplex.internal_models.personaplex.train_data import (
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
     build_data_loader,
@@ -270,8 +270,8 @@ print(f"[4] swap_channels: {n_sw}/200 reads used the other side (prompt, voice, 
 import glob  # noqa: E402
 import re  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family.personaplex import components  # noqa: E402
-from speech_llm.full_duplex.moshi_family.personaplex.offline import wrap_with_system_tags  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex import components  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex.offline import wrap_with_system_tags  # noqa: E402
 
 for ch, rep in components.PROMPT_ASCII_MAP.items():
     assert components.normalize_prompt_text(f"a{ch}b") == f"a{rep}b", repr(ch)

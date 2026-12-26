@@ -33,19 +33,21 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
 
 import numpy as np
 import sentencepiece as spm
 import sphn
 import torch
+from _guardlib import family_sources, moved_source
 
-from speech_llm.full_duplex.moshi_family import moshi_duplex, moshi_engine
+from speech_llm.full_duplex.internal_models.moshi import duplex as moshi_duplex, engine as moshi_engine
 from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_selfplay
 from speech_llm.full_duplex.moshi_family.text_trace import TEXT_SPECIAL_IDS, decode_monologue
 
 FAILURES: list[str] = []
 SR = 24000
-PKG = Path(moshi_engine.__file__).parent
+SETUP = os.getcwd()
 #: upstream files kept verbatim (their (0, 3) display filters are the released code's)
 VENDORED = ("personaplex/offline.py", "run_inference.py", "flmaudio/", "/models/", "third_party/", "/tests/")
 
@@ -126,15 +128,15 @@ def selfplay_eval_decode(bench_src: str, family_src: str) -> tuple[bool, str]:
     return ok, f"{vals}; PersonaPlex family decode_text returns {rets}"
 
 
-BENCH_SRC = (PKG / "duplex" / "selfplay_bench.py").read_text()
-FAMILY_SRC = (PKG / "personaplex" / "selfplay.py").read_text()
+BENCH_SRC = Path(moved_source(SETUP, "duplex/selfplay_bench.py")).read_text()
+FAMILY_SRC = Path(moved_source(SETUP, "personaplex/selfplay.py")).read_text()
 
 
 def ast_checks():
     ok, detail = selfplay_eval_decode(BENCH_SRC, FAMILY_SRC)
     check(ok, f"[5] self-play eval text_a / text_b = family.decode_text = decode_monologue(...): {detail}")
-    from speech_llm.full_duplex.moshi_family.moshi_duplex import MoshiDuplex
-    from speech_llm.full_duplex.moshi_family.personaplex.duplex import PersonaPlexDuplex
+    from speech_llm.full_duplex.internal_models.moshi.duplex import MoshiDuplex
+    from speech_llm.full_duplex.internal_models.personaplex.duplex import PersonaPlexDuplex
 
     for cls in (PersonaPlexDuplex, MoshiDuplex):  # the per-frame text of the live server (adapter.piece)
         a = cls.__new__(cls)
@@ -145,8 +147,7 @@ def ast_checks():
             f"[5] {cls.__name__}.piece: no text for TEXT_SPECIAL_IDS, text for a word",
         )
     hits = []
-    for f in sorted(PKG.rglob("*.py")):
-        rel = str(f.relative_to(PKG))
+    for rel, f in family_sources(SETUP).items():
         if any(v in "/" + rel for v in VENDORED):
             continue
         for node in ast.walk(ast.parse(f.read_text())):
@@ -183,7 +184,7 @@ def main():
     check(out_wav.with_suffix(".txt").read_text() == mono, "<i>.txt sidecar == decode_monologue")
 
     print("== [3] Audex: _AudexTextTokenizer through run_pairs keeps its (0, 3) decode")
-    from speech_llm.full_duplex.moshi_family.audex.engine import _AudexTextTokenizer
+    from speech_llm.full_duplex.internal_models.audex.engine import _AudexTextTokenizer
 
     vocab = {1: "▁Hi", 2: "!", 5: "▁there", 7: "s"}
     hf = SimpleNamespace(eos_token_id=None, convert_ids_to_tokens=lambda i: vocab.get(int(i), f"<{i}>"))

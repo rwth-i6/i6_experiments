@@ -32,6 +32,7 @@ import sys
 import textwrap
 from pathlib import Path
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
+from _guardlib import moved_source
 from _launcher_readers import CFG_READERS
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
@@ -55,7 +56,6 @@ from speech_llm.full_duplex.sis_recipe.doriank.train_config import (  # noqa: E4
 )
 
 FAILURES: list[str] = []
-LIB = SETUP / "recipe" / "speech_llm" / "full_duplex" / "moshi_family"
 PERF = set(finetune.TRAIN_PERF_KEYS)
 
 
@@ -70,7 +70,7 @@ READ_HELPERS = CFG_READERS
 
 
 def launcher_keys(rel: str) -> set:
-    tree = ast.parse((LIB / rel).read_text())
+    tree = ast.parse(Path(moved_source(SETUP, rel)).read_text())
     fns = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name in READ_HELPERS]
     return {
         n.args[0].value

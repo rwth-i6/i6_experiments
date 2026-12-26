@@ -42,7 +42,7 @@ from speech_llm.full_duplex.moshi_family.training.knowledge_probe import (  # no
 )
 from speech_llm.full_duplex.moshi_family.training.train_loop import TrainConfig, run_training  # noqa: E402
 
-LAUNCHER = SETUP / "recipe/speech_llm/full_duplex/moshi_family/moshi_finetune_launcher.py"
+LAUNCHER = SETUP / "recipe/speech_llm/full_duplex/internal_models/moshi/finetune_launcher.py"
 
 
 def check_selection_partitions_and_tags():

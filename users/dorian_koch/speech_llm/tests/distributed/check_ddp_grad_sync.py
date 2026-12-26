@@ -59,11 +59,16 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 from pathlib import Path as _FsPath
+
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import family_sources, moved_source  # noqa: E402
 
 # abspath, NOT resolve(): entries under `recipe/` are symlinks into the `projects/` repos.
 RECIPE = _FsPath(os.path.abspath(__file__)).parents[6]
 FULL_DUPLEX = RECIPE / "speech_llm/full_duplex"
+
 
 #: The worker's tolerance tests, NaN-safe: a NaN spread (a rank's gradient NaN) is neither "synchronised" nor "differs"
 #: (``nan > tol`` and ``nan < tol`` are both False, so the plain comparisons passed it). Exec'd into the worker and
@@ -125,9 +130,9 @@ from speech_llm.full_duplex.moshi_family.modules.lora import replace_all_linear_
 from speech_llm.full_duplex.moshi_family.modules.transformer import StreamingTransformer
 from speech_llm.full_duplex.moshi_family.models import loaders as moshi_loaders
 from speech_llm.full_duplex.moshi_family.models.lm import LMModel as MoshiLM
-from speech_llm.full_duplex.moshi_family.personaplex.finetune_launcher import _ForwardTrain
-from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
-from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMModel
+from speech_llm.full_duplex.internal_models.personaplex.finetune_launcher import _ForwardTrain
+from speech_llm.full_duplex.internal_models.personaplex.models import loaders
+from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMModel
 from speech_llm.full_duplex.moshi_family.training.train_data_common import (
     MOSHI_FORK_CE_WEIGHTS,
     PAPER_CE_WEIGHTS,
@@ -378,8 +383,8 @@ def main():
             print("       " + line)
 
     # ---- source half: our launchers must go through the wrapper -------------------------------
-    launchers = sorted(p for p in FULL_DUPLEX.glob("moshi_family/**/*launcher.py") if "__pycache__" not in p.parts)
-    assert len(launchers) >= 5, f"expected >= 5 launchers under {FULL_DUPLEX}/moshi_family, got {launchers}"
+    launchers = sorted(p for n, p in family_sources(RECIPE.parent).items() if n.endswith("launcher.py"))
+    assert len(launchers) >= 5, f"expected >= 5 launchers under {FULL_DUPLEX}, got {launchers}"
 
     def ddp_kwarg_offenders(name, tree):
         """DDP(...) calls whose ``static_graph`` is not a literal False, as a keyword OR inside a ``**{...}`` dict
@@ -486,14 +491,14 @@ def main():
         )
         raise SystemExit(1)
     print(f"[ok] no direct .forward   {len(launchers)} launcher(s) (moshi_family/**) invoke modules via __call__")
-    ppx = FULL_DUPLEX / "moshi_family/personaplex/finetune_launcher.py"
+    ppx = FULL_DUPLEX / "internal_models/personaplex/finetune_launcher.py"
     src = ppx.read_text()
     anchor = "            out = model(codes, **fw)\n"
     assert anchor in src, "mutation anchor moved: update the source can-fail check"
     mutated = offenders_in("personaplex", src.replace(anchor, "            out = core.forward_train(codes, **fw)\n", 1))
     assert mutated, "the source half does not flag loss_step calling core.forward_train -- it cannot catch bug 3"
     print(f"[ok] source can fail      core.forward_train in loss_step is flagged ({mutated[0].split(': ', 1)[1]})")
-    moshi_src = (FULL_DUPLEX / "moshi_family/moshi_finetune_launcher.py").read_text()
+    moshi_src = (FULL_DUPLEX / "internal_models/moshi/finetune_launcher.py").read_text()
     anchor = "static_graph=False)"
     assert moshi_src.count(anchor) == 1, "mutation anchor moved: update the static_graph can-fail check"
     mutated = offenders_in("moshi", moshi_src.replace(anchor, "static_graph=ddp_static_graph)", 1))
@@ -503,7 +508,7 @@ def main():
         f"({mutated[0].split(': ', 1)[1]})"
     )
 
-    core_src = (FULL_DUPLEX / "moshi_family/training/finetune_core.py").read_text()
+    core_src = Path(moved_source(RECIPE.parent, "training/finetune_core.py")).read_text()
     assert "ddp_wrap" in core_src
     core_bad = ddp_kwarg_offenders("finetune_core", ast.parse(core_src))
     assert not core_bad, core_bad

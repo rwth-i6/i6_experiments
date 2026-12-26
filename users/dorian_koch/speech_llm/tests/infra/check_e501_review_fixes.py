@@ -236,7 +236,7 @@ def check_attention(mutant: str | None) -> None:
 
 # ---------------------------------------------------------------------------------------------------- 7. known ties
 def check_known_ties(mutant: str | None) -> None:
-    from speech_llm.full_duplex.moshi_family.personaplex.eval import knowledge_known_score as kks
+    from speech_llm.full_duplex.internal_models.personaplex.eval import knowledge_known_score as kks
 
     rows = {}
     for k in range(8):  # stratum 1: eight questions, all the same score

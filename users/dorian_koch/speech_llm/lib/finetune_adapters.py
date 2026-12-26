@@ -19,10 +19,10 @@ if TYPE_CHECKING:
     from i6_experiments.users.dorian_koch.speech_llm.legacy_fork.moshi_finetune_launcher import (  # noqa: F401
         main as legacy_moshi_main,
     )
-    from speech_llm.full_duplex.moshi_family.haru.finetune_launcher import main as haru_main  # noqa: F401
-    from speech_llm.full_duplex.moshi_family.moshi_finetune_launcher import main as moshi_main  # noqa: F401
-    from speech_llm.full_duplex.moshi_family.moshirag_finetune_launcher import main as moshirag_main  # noqa: F401
-    from speech_llm.full_duplex.moshi_family.personaplex.finetune_launcher import main as personaplex_main  # noqa: F401
+    from speech_llm.full_duplex.internal_models.haru.finetune_launcher import main as haru_main  # noqa: F401
+    from speech_llm.full_duplex.internal_models.moshi.finetune_launcher import main as moshi_main  # noqa: F401
+    from speech_llm.full_duplex.external_models.moshirag.finetune_launcher import main as moshirag_main  # noqa: F401
+    from speech_llm.full_duplex.internal_models.personaplex.finetune_launcher import main as personaplex_main  # noqa: F401
 
 
 # --------------------------------------------------------------------------- #
@@ -158,7 +158,7 @@ run_dir: "{run_dir}"  # Fill
 
 
 def _render_personaplex_config(job: "SpeechFinetune", batch_size: int, max_steps: int, *, hf_repo_id: str) -> str:
-    """Render the PersonaPlex training config (consumed by moshi_family.personaplex.finetune_launcher, NOT the
+    """Render the PersonaPlex training config (consumed by internal_models.personaplex.finetune_launcher, NOT the
     moshi_finetune schema). Paper values (arXiv 2602.06053): Adam+cosine, depformer LR 4e-6 /
     temporal 2e-6, batch 32, 24,576 steps, 163.84 s seq, full finetune; loss down-weights + system
     -prompt masking live in the launcher's duplex_ce_loss. ``system_prompt_key`` lets service rows
@@ -199,7 +199,7 @@ MOSHI_ADAPTER = FinetuneAdapter(
 
 
 # PersonaPlex on the OWNED moshi_family lib (Phase 5): same paper recipe + config schema, but the
-# launcher builds on moshi_family.personaplex (no fork) via the SHARED moshi_family.training.train_loop, and
+# launcher builds on internal_models.personaplex (no fork) via the SHARED moshi_family.training.train_loop, and
 # runs in moshi_family_venv. New ``name`` -> fresh hash (intended; this is the fork->lib migration).
 # pythonpath_package="moshi_family" is located via the lib path launch_training now adds to PYTHONPATH.
 PERSONAPLEX_LIB_ADAPTER = FinetuneAdapter(
@@ -252,7 +252,7 @@ def render_train_perf_keys(hp: dict, supported, *, who: str, rendered_elsewhere=
 def _render_personaplex_lora_config(
     job: "SpeechFinetune", batch_size: int, max_steps: int, *, hf_repo_id: str, train_scope: str = "lora"
 ) -> str:
-    """Render a PersonaPlex LoRA config (``moshi_family.personaplex.finetune_launcher``, train_scope=lora).
+    """Render a PersonaPlex LoRA config (``internal_models.personaplex.finetune_launcher``, train_scope=lora).
 
     ``train_scope="full"`` (``PERSONAPLEX_LIB_FULL_ADAPTER``, 2026-09-23): the same template for a FULL
     finetune -- no ``lora_*`` keys, and no ``fused_lora_add`` (refused). On more than one GPU the launcher
@@ -920,7 +920,7 @@ def _yaml_float(x) -> str:
 
 
 def _render_moshi_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: int, *, hf_repo_id: str) -> str:
-    """Render the base-Moshi LoRA config (consumed by ``moshi_family.moshi_finetune_launcher``, NOT
+    """Render the base-Moshi LoRA config (consumed by ``internal_models.moshi.finetune_launcher``, NOT
     the moshi-finetune fork schema). LoRA over the whole trunk via the shared ``train_loop``; the
     fork's loss weighting is replicated in ``train_data_common.MOSHI_FORK_CE_WEIGHTS``. SINGLE-GPU: per-gpu batch
     1 x grad_accum 16 = effective batch 16 (matching the fork's ``batch_size=16``); gradient
@@ -1032,7 +1032,7 @@ MOSHI_LIB_PERF_KEYS = (
 
 
 # Base Moshi on the OWNED moshi_family lib (Phase 5): fork-free LoRA finetune of moshiko via
-# ``moshi_family.moshi_finetune_launcher`` on the SHARED ``train_loop`` + uniform ``modules.lora``,
+# ``internal_models.moshi.finetune_launcher`` on the SHARED ``train_loop`` + uniform ``modules.lora``,
 # in moshi_family_venv. New ``name`` -> fresh hash (intended fork->lib migration). Eval routes the
 # saved adapter through ``moshi_family_backend_spec(lora_rank=...)`` (--overlay + --lora_rank/scaling).
 MOSHI_LIB_ADAPTER = FinetuneAdapter(
@@ -1067,7 +1067,7 @@ MOSHI_LIB_FULL_ADAPTER = FinetuneAdapter(
 
 
 def _render_moshirag_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: int, *, hf_repo_id: str) -> str:
-    """Render the MoshiRAG LoRA config (consumed by ``moshi_family.moshirag_finetune_launcher``). Same
+    """Render the MoshiRAG LoRA config (consumed by ``external_models.moshirag.finetune_launcher``). Same
     single-GPU LoRA recipe as base Moshi (eff batch 16, grad-ckpt on, lr 2e-6), plus the RAG-only knobs
     the reference path needs: ``ref_dropout`` 0.2 (paper) and ``reference_key`` (the arrow column with
     the retrieved passage; ``ragify_dialogue`` writes ``reference_text``). The launcher builds the
@@ -1116,7 +1116,7 @@ seed: {getattr(job, "seed", 0)}
 
 
 # MoshiRAG on the OWNED moshi_family lib (Phase 5): fork-free LoRA finetune of the released moshika-rag
-# via ``moshi_family.moshirag_finetune_launcher`` on the SHARED ``train_loop``. The reference is injected
+# via ``external_models.moshirag.finetune_launcher`` on the SHARED ``train_loop``. The reference is injected
 # as a per-frame ``ref_schedule`` (see moshirag_train_data.py). New ``name`` -> fresh hash. Needs RAG
 # training data (a ``reference_text`` column); smokes on plain QA data run ungrounded (mechanism only).
 MOSHIRAG_LIB_ADAPTER = FinetuneAdapter(
@@ -1132,7 +1132,7 @@ MOSHIRAG_LIB_ADAPTER = FinetuneAdapter(
 
 
 def _render_haru_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: int, *, hf_repo_id: str) -> str:
-    """Render the Haru-4B instruction-SFT config (``moshi_family.haru.finetune_launcher``): a rank ``job.lora_rank``
+    """Render the Haru-4B instruction-SFT config (``internal_models.haru.finetune_launcher``): a rank ``job.lora_rank``
     LoRA on the released backbone, Haru's reader of the SFT dialogue corpus (``train_data``: the corpus mix of
     ``sft_pipeline.mix_train_data``) and the Haru SFT anchor's loss. Upstream released no training recipe, so every
     knob comes from ``job.hparams`` and the required ones have no default here: ``voice_dir`` (the voice pool, a
@@ -1253,7 +1253,7 @@ def _render_haru_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: i
 
 
 # Haru-4B on the OWNED moshi_family lib: instruction SFT of the released checkpoint (a LoRA on the Qwen3.5 backbone,
-# head and codec frozen) via ``moshi_family.haru.finetune_launcher`` on the shared ``train_loop``. Saves
+# head and codec frozen) via ``internal_models.haru.finetune_launcher`` on the shared ``train_loop``. Saves
 # ``HaruDuplex.save_checkpoint``'s layout, which the Haru eval backend (``haru_family_backend_spec(lora_rank=...)``)
 # overlays. New ``name`` -> fresh hash.
 HARU_LIB_ADAPTER = FinetuneAdapter(
@@ -1268,7 +1268,7 @@ HARU_LIB_ADAPTER = FinetuneAdapter(
 )
 
 
-# MoshiRAG finetuning lives on MOSHIRAG_LIB_ADAPTER above (the vendored moshi_family.moshirag
+# MoshiRAG finetuning lives on MOSHIRAG_LIB_ADAPTER above (the vendored external_models.moshirag
 # stack). A second, fork-based MOSHIRAG_ADAPTER used to sit here pointing at a launcher stub that
 # only raised: the released moshi-rag fork is inference-only, so its training seams (the ARC-Encoder
 # reference conditioner's forward/collate, the <ret> trigger supervision, reference dropout and the

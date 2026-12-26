@@ -530,7 +530,7 @@ with tempfile.TemporaryDirectory() as job_dir:
     try:
         progress_marker.write_progress(10, 40)  # the default path: ./progress.json
         assert C.job_progress_fraction(_job(KnowledgeForcedChoice, job_dir), ("progress.json",)) == 0.25
-        censor = importlib.import_module("speech_llm.full_duplex.moshi_family.personaplex.censor_words")
+        censor = importlib.import_module("speech_llm.full_duplex.internal_models.personaplex.censor_words")
         write = censor._progress_writer("shard_0", 8)
         assert _job(CensorFlaggedWords, job_dir).completed_fraction() == 0.0
         write(2)
@@ -609,7 +609,7 @@ for rel, min_calls in (
     ("moshi_family/rl/forced_choice.py", 2),
     ("moshi_family/training/text_mode_probe.py", 2),
     ("moshi_family/corpora/ctc_user_words.py", 2),
-    ("moshi_family/personaplex/censor_words.py", 1),
+    ("internal_models/personaplex/censor_words.py", 1),
     ("evaluations/interaction_bench/driver.py", 2),
     ("evaluations/mtr/asr_runner.py", 2),
     ("evaluations/mtr/dq_asr_runner.py", 2),
@@ -620,7 +620,7 @@ for rel, min_calls in (
     calls = [c for c in ast.walk(ast.parse(text)) if isinstance(c, ast.Call)]
     n = sum(getattr(c.func, "id", "") == "write_progress" for c in calls)
     assert n >= min_calls, f"{rel}: {n} write_progress calls, want >= {min_calls}"
-censor_main = ast.parse((FULL_DUPLEX / "moshi_family/personaplex/censor_words.py").read_text())
+censor_main = ast.parse((FULL_DUPLEX / "internal_models/personaplex/censor_words.py").read_text())
 assert any(isinstance(c, ast.Call) and getattr(c.func, "id", "") == "progress" for c in ast.walk(censor_main)) or \
     MUT == "r2_silent", "censor_words.main never reports progress"
 for fn in (AudexSpeechQA.run, AudexSpeechS2S.run, AudexSelfDistillGen.run, SelfPlayTranscribe.run,

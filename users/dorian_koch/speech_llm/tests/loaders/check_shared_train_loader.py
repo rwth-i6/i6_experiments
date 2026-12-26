@@ -8,7 +8,7 @@ tokenizer.
 
   [1] the launcher's main() builds its loader and tokenizer only through them (no direct loader-builder call);
   [2] no analysis script imports the PersonaPlex loader builders (``build_data_loader`` / ``build_knowledge_mix_loader``
-      from ``moshi_family.personaplex.train_data``); CAN FAIL: the pre-refactor dryrun script is flagged.
+      from ``internal_models.personaplex.train_data``); CAN FAIL: the pre-refactor dryrun script is flagged.
 
 Run from the setup root: python3
 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_shared_train_loader.py
@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
-LAUNCHER = SETUP / "recipe/speech_llm/full_duplex/moshi_family/personaplex/finetune_launcher.py"
+LAUNCHER = SETUP / "recipe/speech_llm/full_duplex/internal_models/personaplex/finetune_launcher.py"
 BUILDERS = {"build_data_loader", "build_knowledge_mix_loader"}  # a bare tokenizer (eval probes) is fine
 FAILURES = []
 
@@ -66,7 +66,7 @@ check(not (calls & BUILDERS), f"main() and its adapter call no builder directly 
 
 print("[2] analysis scripts use them too")
 MUTANT = (
-    "from speech_llm.full_duplex.moshi_family.personaplex.train_data import "
+    "from speech_llm.full_duplex.internal_models.personaplex.train_data import "
     "PersonaPlexDataConfig, PersonaPlexTokenizer, build_data_loader\n"
 )
 check(direct_builder_use(MUTANT) == {"build_data_loader"}, "CAN FAIL: the old dryrun import")

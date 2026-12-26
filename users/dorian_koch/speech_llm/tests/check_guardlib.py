@@ -12,7 +12,7 @@ import tempfile
 import types
 
 sys.path[:0] = ["recipe", "recipe/sisyphus"]
-from _guardlib import expect_fail, patched, raises, run_job, source_mutant  # noqa: E402
+from _guardlib import expect_fail, family_sources, patched, raises, run_job, source_mutant  # noqa: E402
 
 FAILS = []
 
@@ -220,6 +220,22 @@ with tempfile.TemporaryDirectory() as tmp:
     check(
         fails(lambda: run_job(job, "sub2", tmp), RuntimeError) and os.getcwd() == cwd,
         "run_job: a failing job propagates and cwd is restored",
+    )
+
+with tempfile.TemporaryDirectory() as setup:
+    fd = os.path.join(setup, "recipe", "speech_llm", "full_duplex")
+    for rel in ("internal_models/haru/sft.py", "internal_models/newmodel/finetune_launcher.py", "common/tool.py"):
+        os.makedirs(os.path.dirname(os.path.join(fd, rel)), exist_ok=True)
+        open(os.path.join(fd, rel), "w").close()
+    with (
+        open("recipe/speech_llm/full_duplex/legacy_names.py") as src,
+        open(os.path.join(fd, "legacy_names.py"), "w") as f,
+    ):
+        f.write(src.read())
+    keys = set(family_sources(setup))
+    check(
+        keys == {"haru/sft.py", "internal_models/newmodel/finetune_launcher.py"},
+        f"family_sources: a moved file keeps its old name, a new model's file is walked, other files are not ({keys})",
     )
 
 print(f"\n{'ALL OK' if not FAILS else 'FAILED: ' + str(FAILS)}")

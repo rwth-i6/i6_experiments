@@ -48,10 +48,13 @@ RECIPES = SETUP / "recipe" / "i6_experiments" / "users" / "dorian_koch" / "speec
 #: launcher file -> (recipe file, name of the function rendering its YAML).
 #: The fork launcher under ``i6_experiments/`` is the live A/B reference and is checked too.
 PAIRS = {
-    LIB / "moshi_family/moshi_finetune_launcher.py": ("lib/finetune_adapters.py", "_render_moshi_lib_config"),
-    LIB / "moshi_family/moshirag_finetune_launcher.py": ("lib/finetune_adapters.py", "_render_moshirag_lib_config"),
-    LIB / "moshi_family/personaplex/finetune_launcher.py": ("lib/finetune_adapters.py", "_render_personaplex_config"),
-    LIB / "moshi_family/audex/finetune_launcher.py": ("audex_finetune.py", "_render_audex_config"),
+    LIB / "internal_models/moshi/finetune_launcher.py": ("lib/finetune_adapters.py", "_render_moshi_lib_config"),
+    LIB / "external_models/moshirag/finetune_launcher.py": ("lib/finetune_adapters.py", "_render_moshirag_lib_config"),
+    LIB / "internal_models/personaplex/finetune_launcher.py": (
+        "lib/finetune_adapters.py",
+        "_render_personaplex_config",
+    ),
+    LIB / "internal_models/audex/finetune_launcher.py": ("audex_finetune.py", "_render_audex_config"),
     LIB / "moshi_family/rl/legacy/launcher.py": ("rl_finetune.py", "_render_rl_config"),
     RECIPES / "legacy_fork/moshi_finetune_launcher.py": ("lib/finetune_adapters.py", "_render_moshi_finetune_config"),
 }
@@ -60,7 +63,7 @@ PAIRS = {
 #: must be read by the same launcher, under the same rules.
 EXTRA_RENDERERS = [
     (
-        LIB / "moshi_family/personaplex/finetune_launcher.py",
+        LIB / "internal_models/personaplex/finetune_launcher.py",
         "lib/finetune_adapters.py",
         "_render_personaplex_lora_config",
     ),

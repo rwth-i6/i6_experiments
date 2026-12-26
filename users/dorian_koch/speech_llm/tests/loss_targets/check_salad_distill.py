@@ -44,10 +44,10 @@ import torch  # noqa: E402
 
 from speech_llm.full_duplex.moshi_family import stable_softmax  # noqa: E402
 from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to  # noqa: E402
-from speech_llm.full_duplex.moshi_family.personaplex import finetune_launcher as FL  # noqa: E402
-from speech_llm.full_duplex.moshi_family.personaplex.models import lm as ppx_lm  # noqa: E402
-from speech_llm.full_duplex.moshi_family.personaplex.models import loaders  # noqa: E402
-from speech_llm.full_duplex.moshi_family.personaplex.train_data import (  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex import finetune_launcher as FL  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex.models import lm as ppx_lm  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex.models import loaders  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex.train_data import (  # noqa: E402
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
     build_data_loader,

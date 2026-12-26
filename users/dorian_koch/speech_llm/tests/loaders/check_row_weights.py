@@ -51,13 +51,13 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 import numpy as np
 import torch
 
-import speech_llm.full_duplex.moshi_family.personaplex.train_data as td
+import speech_llm.full_duplex.internal_models.personaplex.train_data as td
 import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc
-from speech_llm.full_duplex.moshi_family.personaplex.eval import heldout_loss as HL
+from speech_llm.full_duplex.internal_models.personaplex.eval import heldout_loss as HL
 from speech_llm.full_duplex.moshi_family.training.train_data_common import TEXT_EPAD_ID, read_arrow_table
 
 LIB = os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex")
-LAUNCHER = os.path.join(LIB, "moshi_family", "personaplex", "finetune_launcher.py")
+LAUNCHER = os.path.join(LIB, "internal_models", "personaplex", "finetune_launcher.py")
 W = os.path.join(os.getcwd(), "work/i6_experiments/users/dorian_koch/speech_llm")
 JRE = f"{W}/persona_prompts/AttachPersonaPrompts.DHvnX2ifpvad/output/dataset"
 KNOW = f"{W}/persona_knowledge/KnowledgeDialogueCodes.DMgw9Srb4bmg/output/dataset"

@@ -174,7 +174,7 @@ def gate_names(test: ast.AST) -> set:
 
 
 def check_eval_actually_runs():
-    launcher = LIB / "moshi_family/moshi_finetune_launcher.py"
+    launcher = LIB / "internal_models/moshi/finetune_launcher.py"
     names = gate_names(eval_fn_gate(launcher))
     assert "eval_iter" in names, (
         f"moshi_finetune_launcher gates eval_fn on {sorted(names)}, which does not include "
@@ -209,7 +209,7 @@ def _eval_source_and_gate(src: str):
     (fixed batches built, the callback reaches run_training)."""
     import speech_llm.full_duplex.moshi_family.training.moshi_train_data as mtd
 
-    g: dict = {"__name__": "speech_llm.full_duplex.moshi_family.moshi_finetune_launcher"}
+    g: dict = {"__name__": "speech_llm.full_duplex.internal_models.moshi.finetune_launcher"}
     exec(compile(src, "<launcher>", "exec"), g)
     knobs = g["read_knobs"]({"train_data": "/fake/corpus", "holdout_every": 4, "eval_fixed_batches": True,
                              "eval_batches": 3})  # fmt: skip
@@ -231,7 +231,7 @@ def check_fixed_batches_evaluate():
     silent until an arm set the knob: the 2026-11-26 launcher split read ``knobs.evalfixed_batches_batches`` (an
     AttributeError at startup for every holdout/eval_data arm, after the model load), and the gate passed eval_fn only
     when ``eval_iter`` was set, which the fixed-batch path sets to None (no eval at all)."""
-    src = (LIB / "moshi_family/moshi_finetune_launcher.py").read_text()
+    src = (LIB / "internal_models/moshi/finetune_launcher.py").read_text()
     fixed, passed = _eval_source_and_gate(src)
     assert fixed == [0, 1, 2] and passed, (fixed, passed)
     # CAN FAIL: each bug re-introduced in the real source is caught.

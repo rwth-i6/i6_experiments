@@ -241,7 +241,7 @@ def job_part():
     )
 
     # ---- 5 ----
-    src = Path("recipe/speech_llm/full_duplex/moshi_family/personaplex/finetune_launcher.py").read_text()
+    src = Path("recipe/speech_llm/full_duplex/internal_models/personaplex/finetune_launcher.py").read_text()
     # Since the shared train loader: train_loader_args reads the key, make_train_loader builds both loaders.
     fns = {n.name: n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef)}
     reads = [
@@ -267,7 +267,7 @@ def loader_part():
     import torch
 
     sys.path.insert(0, os.path.join(SETUP, "recipe"))
-    import speech_llm.full_duplex.moshi_family.personaplex.train_data as td
+    import speech_llm.full_duplex.internal_models.personaplex.train_data as td
     from speech_llm.full_duplex.moshi_family.training.train_data_common import read_arrow_table
 
     keep, dropped = np.load(os.path.join(OUT, "keep.npy")), np.load(os.path.join(OUT, "dropped.npy"))

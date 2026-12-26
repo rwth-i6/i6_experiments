@@ -153,7 +153,7 @@ try:
     check(False, "refused without emit_epad")
 except ValueError:
     check(True, "refused without emit_epad")
-launcher = (SETUP / "recipe/speech_llm/full_duplex/moshi_family/personaplex/finetune_launcher.py").read_text()
+launcher = (SETUP / "recipe/speech_llm/full_duplex/internal_models/personaplex/finetune_launcher.py").read_text()
 check('cfg.get("text_epad_weight")' in launcher, "the PersonaPlex launcher reads text_epad_weight")
 check("text_epad_weight=text_epad_weight" in launcher, "...and passes it to the loss")
 

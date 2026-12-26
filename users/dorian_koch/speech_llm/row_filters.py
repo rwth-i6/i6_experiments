@@ -938,7 +938,7 @@ class CensorFlaggedWords(MarkerProgress, Job):
     re-encode round trip changes ~40% of codes, so a whole-window swap would degrade the rest). The hit's words in that
     side's alignments become one word ``text`` over the hit's span. The loader (``train_censor``) swaps this copy in
     only when the channel is THIS read's assistant; read as the user, a channel keeps its stored clean codes /
-    augmented variants. Worker: ``moshi_family.personaplex.censor_words`` (``num_shards`` GPU tasks + a merge).
+    augmented variants. Worker: ``internal_models.personaplex.censor_words`` (``num_shards`` GPU tasks + a merge).
 
     Outputs: ``out_dir`` (``dataset/``: row, side, n_codebooks, n_frames, codes, alignments; ``meta.json``) and
     ``out_summary``."""
@@ -977,7 +977,7 @@ class CensorFlaggedWords(MarkerProgress, Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "speech_llm.full_duplex.moshi_family.personaplex.censor_words",
+            "speech_llm.full_duplex.internal_models.personaplex.censor_words",
             "--data",
             self.data.get_path(),
             "--spans",

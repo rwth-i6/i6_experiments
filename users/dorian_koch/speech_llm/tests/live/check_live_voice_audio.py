@@ -43,10 +43,10 @@ import torch
 
 from speech_llm.full_duplex.moshi_family.corpora import persona_voice_codes as pvc
 from speech_llm.full_duplex.moshi_family.live import server as ls
-from speech_llm.full_duplex.moshi_family.personaplex import engine
-from speech_llm.full_duplex.moshi_family.personaplex import live as pl
-from speech_llm.full_duplex.moshi_family.personaplex import selfplay as sp
-from speech_llm.full_duplex.moshi_family.personaplex.duplex import PersonaPlexDuplex
+from speech_llm.full_duplex.internal_models.personaplex import engine
+from speech_llm.full_duplex.internal_models.personaplex import live as pl
+from speech_llm.full_duplex.internal_models.personaplex import selfplay as sp
+from speech_llm.full_duplex.internal_models.personaplex.duplex import PersonaPlexDuplex
 from speech_llm.full_duplex.moshi_family.rl.tests.trainer import check_ppx_rollout_parity as tiny
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import patched
@@ -205,7 +205,7 @@ def check_server():
 def check_real_mimi(path: str, stored: np.ndarray):
     from huggingface_hub import hf_hub_download
 
-    from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+    from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 
     torch.set_default_dtype(torch.float32)
     mimi = loaders.get_mimi(hf_hub_download(pl.DEFAULT_REPO, loaders.MIMI_NAME), "cpu")

@@ -66,13 +66,13 @@ from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
 from speech_llm.full_duplex.moshi_family.modules.lora import LoRALinear, adapters_disabled, decode_merged
 from speech_llm.full_duplex.moshi_family.modules.transformer import StreamingMultiheadAttention
 from speech_llm.full_duplex.moshi_family.modules import speech_branch as sb
-from speech_llm.full_duplex.moshi_family.personaplex import engine, finetune_launcher
-from speech_llm.full_duplex.moshi_family.personaplex.models import LMGen
-from speech_llm.full_duplex.moshi_family.personaplex.engine import (  # bound before a mutant replaces the module's
+from speech_llm.full_duplex.internal_models.personaplex import engine, finetune_launcher
+from speech_llm.full_duplex.internal_models.personaplex.models import LMGen
+from speech_llm.full_duplex.internal_models.personaplex.engine import (  # bound before a mutant replaces the module's
     _reopen_streaming,
 )
-from speech_llm.full_duplex.moshi_family.personaplex.models import lm as ppx_lm
-from speech_llm.full_duplex.moshi_family.personaplex.offline import warmup
+from speech_llm.full_duplex.internal_models.personaplex.models import lm as ppx_lm
+from speech_llm.full_duplex.internal_models.personaplex.offline import warmup
 from speech_llm.full_duplex.moshi_family.rl import lora_utils
 from speech_llm.full_duplex.moshi_family.rl.lora_utils import (  # bound before a mutant replaces the module's
     combined_lora_state,

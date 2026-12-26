@@ -184,7 +184,7 @@ check(out.dtype == c.dtype and out.shape == c.shape, "dtype and shape preserved"
 #     caller is where this would actually break: the model must get the corrupted copy and the loss
 #     the pristine tensor.
 # ---------------------------------------------------------------------------------------------
-LAUNCHER = SETUP / "recipe/speech_llm/full_duplex/moshi_family/moshi_finetune_launcher.py"
+LAUNCHER = SETUP / "recipe/speech_llm/full_duplex/internal_models/moshi/finetune_launcher.py"
 tree = ast.parse(LAUNCHER.read_text())
 loss_step = None
 for node in ast.walk(tree):

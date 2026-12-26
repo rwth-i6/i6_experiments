@@ -94,7 +94,7 @@ ALLOWLIST = {
     frozenset(
         {
             f"{DK}speech_llm/lib/personaplex_engine.py:PersonaPlexModel.set_voice",
-            f"{MF}personaplex/engine.py:PersonaPlexModel.set_voice",
+            f"{FD}internal_models/personaplex/engine.py:PersonaPlexModel.set_voice",
         }
     ): "the legacy fork-based PersonaPlex engine (personaplex_offline_inference.py backend) runs in PersonaPlex's fork "
     "venv and is loaded by path without moshi_family; its moshi_family port is the other copy",

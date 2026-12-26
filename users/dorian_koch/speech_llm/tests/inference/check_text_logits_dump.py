@@ -1,6 +1,6 @@
 """Guard: the PersonaPlex text-logit dump (``--text_logits_out``) records the monologue without changing it.
 
-``TextLogitRecorder`` (moshi_family/personaplex/text_logits.py) sits in ``LMGen``'s ``text_sample_fn`` seam and
+``TextLogitRecorder`` (internal_models/personaplex/text_logits.py) sits in ``LMGen``'s ``text_sample_fn`` seam and
 re-implements the released text sampling call. Two ways it could silently go wrong: it consumes the RNG or samples
 differently (the probe's replies would then no longer be the scored benchmark replies its logits are meant to
 explain), or its rows are misaligned with the frames (a logit row labelled frame t would describe another frame).
@@ -38,10 +38,10 @@ import numpy as np
 import sphn
 import torch
 
-from speech_llm.full_duplex.moshi_family.personaplex import engine
-from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
-from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen, LMModel
-from speech_llm.full_duplex.moshi_family.personaplex.eval.text_logits import TextLogitRecorder, decode_monologue
+from speech_llm.full_duplex.internal_models.personaplex import engine
+from speech_llm.full_duplex.internal_models.personaplex.models import loaders
+from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMGen, LMModel
+from speech_llm.full_duplex.internal_models.personaplex.eval.text_logits import TextLogitRecorder, decode_monologue
 
 torch.set_default_dtype(torch.float64)
 SR, FR = 24000, 12.5

@@ -244,7 +244,7 @@ expected_exports = {
         "build_data_loader",
         "build_mixed_data_loader",
     ],
-    "speech_llm.full_duplex.moshi_family.personaplex.train_data": [
+    "speech_llm.full_duplex.internal_models.personaplex.train_data": [
         "PersonaPlexDataConfig",
         "PersonaPlexTokenizer",
         "build_data_loader",
@@ -265,7 +265,7 @@ for module_name, names in expected_exports.items():
 # the constants must be the same objects everywhere, not re-declared per module
 import speech_llm.full_duplex.moshi_family.training.moshi_train_data as m  # noqa: E402
 import speech_llm.full_duplex.moshi_family.training.moshirag_train_data as g  # noqa: E402
-import speech_llm.full_duplex.moshi_family.personaplex.train_data as p  # noqa: E402
+import speech_llm.full_duplex.internal_models.personaplex.train_data as p  # noqa: E402
 
 assert m.TEXT_PADDING_ID == p.TEXT_PADDING_ID == g.TEXT_PADDING_ID == TEXT_PADDING_ID == 3
 assert m.TEXT_ROW == p.TEXT_ROW == g.TEXT_ROW == TEXT_ROW == 0

@@ -23,7 +23,7 @@ from .common import MarkerProgress, write_progress
 
 
 def _resolve_audex_dir() -> str:
-    # Match moshi_family.audex.backbone.audex_snapshot_dir: the model lives in the repo SUBFOLDER
+    # Match internal_models.audex.backbone.audex_snapshot_dir: the model lives in the repo SUBFOLDER
     # `checkpoint_folder_full`; snapshot_download resolves it from the HF cache (HF_HUB_OFFLINE in-job).
     from huggingface_hub import snapshot_download
 

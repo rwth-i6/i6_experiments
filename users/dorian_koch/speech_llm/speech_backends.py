@@ -239,7 +239,7 @@ def moshi_family_backend_spec(
 
 def audex_duplex_backend_spec() -> BackendSpec:
     """AudexDuplex: Moshi full-duplex machinery grafted onto the Audex-2B knowledge backbone
-    (``moshi_family.audex``). Runs the offline driver ``python -m moshi_family.audex.offline_inference``
+    (``internal_models.audex``). Runs the offline driver ``python -m moshi_family.audex.offline_inference``
     through the same ``offline_module`` seam as base Moshi. The ``--overlay`` is a Stage-0/finetune
     checkpoint (partial state_dict of the trained Mimi audio emb + depformer) -- there is NO LoRA. Mimi +
     sampling config come from moshiko (``--hf_repo``); the Audex-2B trunk downloads lazily. ``inference_venv``
@@ -271,7 +271,7 @@ def personaplex_family_backend_spec(
     extra_inputs: tuple = (),
     eval_perf: str | None = None,
 ) -> BackendSpec:
-    """PersonaPlex via the local ``moshi_family.personaplex`` sub-package (latest torch, owned code).
+    """PersonaPlex via the local ``internal_models.personaplex`` sub-package (latest torch, owned code).
 
     Runs ``python -m moshi_family.personaplex.offline_inference`` through the same ``offline_module``
     seam as base-Moshi (no external personaplex fork). Used to validate PersonaPlex fidelity
@@ -334,7 +334,7 @@ def personaplex_family_backend_spec(
 def moshirag_family_backend_spec(
     retrieval_llm: str = "google/gemma-4-31B-it", lora_rank: int | None = None, lora_scaling: float = 2.0
 ) -> BackendSpec:
-    """MoshiRAG via the local ``moshi_family.moshirag`` sub-package (latest torch, owned code).
+    """MoshiRAG via the local ``external_models.moshirag`` sub-package (latest torch, owned code).
 
     Runs ``python -m moshi_family.moshirag.offline_inference`` through the ``offline_module`` seam
     (no external moshi-rag fork). The driver co-launches the ARC reference-encoder server; the job
@@ -399,7 +399,7 @@ def kame_family_backend_spec(hf_repo: str = "SakanaAI/kame", inject_at_s: float 
 #: string it was declared with before 2026-11-30 (``legacy_path_hash``, frozen site): moving the file re-hashes them.
 # hash pinned to its pre-2026-11-30 value (a raw str hash: no hash_overwrite can give it, a Path hashes as "(Path, ...")
 HARU_EVAL_VOICE = legacy_str_hashed(tk.Path("/hpcwork/p0023999/tt201262/talk/voice_bank/previews/jre00.wav"))
-#: PersonaPlex's default role (``moshi_family.personaplex.engine.DEFAULT_SYSTEM_PROMPT``), as Haru's persona.
+#: PersonaPlex's default role (``internal_models.personaplex.engine.DEFAULT_SYSTEM_PROMPT``), as Haru's persona.
 TEACHER_PERSONA = "You are a wise and friendly teacher. Answer questions or provide advice in a clear and engaging way."
 
 
@@ -414,7 +414,7 @@ def haru_family_backend_spec(
     dry: bool | None = None,
     eval_perf: str | None = None,
 ) -> BackendSpec:
-    """Haru-4B (``higurashi-ai/Haru-4B``) via ``moshi_family.haru`` and the architecture-neutral reply driver
+    """Haru-4B (``higurashi-ai/Haru-4B``) via ``internal_models.haru`` and the architecture-neutral reply driver
     (``moshi_family.duplex.reply``): ``python -m moshi_family.haru.offline_inference``.
 
     ``system_prompt``: the persona of Haru's character card (``card:<preset>`` = an upstream preset card);
@@ -457,7 +457,7 @@ def bayling_family_backend_spec(
     temperature: float | None = None,
     max_truncated_frac: float | None = None,
 ) -> BackendSpec:
-    """BayLing-Duplex (``BayLing-Models/BayLing-Duplex``, GLM-4-Voice based) via ``moshi_family.bayling`` and the
+    """BayLing-Duplex (``BayLing-Models/BayLing-Duplex``, GLM-4-Voice based) via ``external_models.bayling`` and the
     architecture-neutral reply driver: ``python -m moshi_family.bayling.offline_inference``.
 
     ``user_tokens``: ``stream`` = causal (each 0.8-s block tokenized from the audio heard so far); ``window`` =
@@ -493,7 +493,7 @@ def bayling_family_backend_spec(
 
 
 def lychee_family_backend_spec(greedy: bool = False, max_truncated_frac: float | None = None) -> BackendSpec:
-    """Lychee-FD (``HIT-TMG/Lychee-FD``, StepAudio-2-mini based) via ``moshi_family.lychee`` and the
+    """Lychee-FD (``HIT-TMG/Lychee-FD``, StepAudio-2-mini based) via ``external_models.lychee`` and the
     architecture-neutral reply driver: ``python -m moshi_family.lychee.offline_inference``. Decoding = the released
     realtime app's (text and control argmax, speech tokens at temperature 0.7); ``greedy`` = speech tokens argmax too
     (the paper's decoding). Fixed system prompt, Token2Wav speaker prompt = upstream's ``default_female.wav``.

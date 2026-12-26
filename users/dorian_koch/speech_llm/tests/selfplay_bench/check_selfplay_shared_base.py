@@ -34,11 +34,11 @@ import numpy as np
 import torch
 from safetensors.torch import save_file
 
-import speech_llm.full_duplex.moshi_family.personaplex.selfplay as sp
+import speech_llm.full_duplex.internal_models.personaplex.selfplay as sp
 from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to
-from speech_llm.full_duplex.moshi_family.personaplex import engine
-from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
-from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen, LMModel
+from speech_llm.full_duplex.internal_models.personaplex import engine
+from speech_llm.full_duplex.internal_models.personaplex.models import loaders
+from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMGen, LMModel
 from speech_llm.full_duplex.moshi_family.training.train_loop import is_lora_param
 
 TINY = {

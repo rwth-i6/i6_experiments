@@ -196,7 +196,7 @@ def check_user_semantic_weight():
 
 
 def check_wiring():
-    launcher = (SETUP / "recipe/speech_llm/full_duplex/moshi_family/moshi_finetune_launcher.py").read_text()
+    launcher = (SETUP / "recipe/speech_llm/full_duplex/internal_models/moshi/finetune_launcher.py").read_text()
     assert re.search(r'^\s*loss_norm = str\(cfg\.get\("loss_norm", "count"\)\)', launcher, re.M), (
         "the launcher must read loss_norm unconditionally (report_unread_config is strict)"
     )
@@ -206,7 +206,7 @@ def check_wiring():
     assert calls >= 3 and built == calls, f"{calls} duplex_ce_loss call sites, {built} take the built weights"
     from types import SimpleNamespace
 
-    from speech_llm.full_duplex.moshi_family import moshi_finetune_launcher as ML
+    from speech_llm.full_duplex.internal_models.moshi import finetune_launcher as ML
 
     for wm in (False, True):
         kn = SimpleNamespace(audio_other_weight=0.02, text_pad_weight=0.3, text_pad_target_share=None,
@@ -228,10 +228,10 @@ def check_ppx_loss_weight_wiring():
     ``PAPER_CE_WEIGHTS``' (so an old config means what it meant), and passes both at every ``personaplex_ce_weights``
     call, which puts them in the weights; the held-out loss (``heldout_loss.make_loss_step``) does the same; the
     renderer emits the keys only when set."""
-    from speech_llm.full_duplex.moshi_family.personaplex.train_data import personaplex_ce_weights
+    from speech_llm.full_duplex.internal_models.personaplex.train_data import personaplex_ce_weights
     from speech_llm.full_duplex.moshi_family.training.train_data_common import PAPER_CE_WEIGHTS
 
-    ppx = SETUP / "recipe/speech_llm/full_duplex/moshi_family/personaplex"
+    ppx = SETUP / "recipe/speech_llm/full_duplex/internal_models/personaplex"
     launcher = (ppx / "finetune_launcher.py").read_text()
     default = PAPER_CE_WEIGHTS.text_pad_weight
     for key in ("text_pad_weight", "user_semantic_weight"):
@@ -254,7 +254,7 @@ def check_ppx_loss_weight_wiring():
     w = personaplex_ce_weights(loss_norm="weight", emit_epad=True, text_pad_weight=0.5, text_epad_weight=None,
                                user_semantic_weight=1.0)  # fmt: skip
     assert (w.text_pad_weight, w.user_semantic_weight, w.weighted_mean) == (0.5, 1.0, True), w
-    from speech_llm.full_duplex.moshi_family.personaplex.eval.heldout_loss import loss_settings
+    from speech_llm.full_duplex.internal_models.personaplex.eval.heldout_loss import loss_settings
 
     s = loss_settings({})
     assert s["text_pad_weight"] == default and s["user_semantic_weight"] is None, s

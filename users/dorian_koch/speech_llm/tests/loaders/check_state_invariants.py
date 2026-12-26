@@ -55,7 +55,7 @@ check("an old sidecar (no key) resumes", not raises(lambda: train_loop.check_res
 check(
     "another world is refused", raises(lambda: train_loop.check_resume_world({"world": world + 1}, "x"), RuntimeError)
 )
-src = pathlib.Path(os.path.join(LIB, "moshi_family", "moshi_finetune_launcher.py")).read_text()
+src = pathlib.Path(os.path.join(LIB, "internal_models", "moshi", "finetune_launcher.py")).read_text()
 check('the full-FT sidecar records "world"', '"world": world,' in src)
 check("the full-FT resume calls check_resume_world", "check_resume_world(state, trainer_state_path(cdir))" in src)
 
@@ -147,11 +147,11 @@ with tempfile.TemporaryDirectory() as d:
     check("CAN FAIL: the count would reuse part_00002", f"part_{len(finished):05d}" in os.listdir(d))
 
 print("[7] the prompt spacer")
-from speech_llm.full_duplex.moshi_family.personaplex import train_data as ptd  # noqa: E402
-from speech_llm.full_duplex.moshi_family.personaplex.finetune_launcher import train_loader_args  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex import train_data as ptd  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex.finetune_launcher import train_loader_args  # noqa: E402
 
 for f in ("engine.py", "offline.py"):
-    txt = pathlib.Path(os.path.join(LIB, "moshi_family", "personaplex", f)).read_text()
+    txt = pathlib.Path(os.path.join(LIB, "internal_models", "personaplex", f)).read_text()
     m = re.findall(r"audio_silence_frame_cnt=int\(([\d.]+) \* (?:self\.)?mimi\.frame_rate\)", txt)
     check(f"{f} primes int(0.5 * 12.5) spacer frames", m == ["0.5"], m)
 check(
@@ -174,7 +174,7 @@ check(
 )
 
 print("[9] a loaded voice replaces stored codes")
-from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMGen  # noqa: E402
 
 with tempfile.TemporaryDirectory() as d:
     pt = os.path.join(d, "v.pt")

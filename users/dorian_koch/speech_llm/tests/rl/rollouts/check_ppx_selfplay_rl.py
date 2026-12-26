@@ -66,10 +66,10 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 import numpy as np
 import torch
 
-from speech_llm.full_duplex.moshi_family.personaplex import selfplay as sp
-from speech_llm.full_duplex.moshi_family.personaplex.components import encode_system_prompt
-from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
-from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen, LMModel
+from speech_llm.full_duplex.internal_models.personaplex import selfplay as sp
+from speech_llm.full_duplex.internal_models.personaplex.components import encode_system_prompt
+from speech_llm.full_duplex.internal_models.personaplex.models import loaders
+from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMGen, LMModel
 from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_rollout as pr
 from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_selfplay as ps
 from speech_llm.full_duplex.moshi_family.rl.rollouts import selfplay_rollouts as spr

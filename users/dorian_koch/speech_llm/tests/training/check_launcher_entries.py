@@ -91,7 +91,7 @@ def main() -> None:
     assert text.count(pp) == 3, "expected 3 PersonaPlex adapters"
     third = text.rindex(pp)  # the last PersonaPlex adapter
     haru = 'launcher_module="moshi_family.haru.finetune_launcher",  # entry: main'
-    imp = "from speech_llm.full_duplex.moshi_family.haru.finetune_launcher import main as haru_main"
+    imp = "from speech_llm.full_duplex.internal_models.haru.finetune_launcher import main as haru_main"
     # name -> (mutated text, substring the error that catches it must contain)
     mutants = {
         "string points at another launcher": (
@@ -109,7 +109,7 @@ def main() -> None:
         "stale import": (
             text.replace(
                 imp,
-                "from speech_llm.full_duplex.moshi_family.audex.finetune_launcher import "
+                "from speech_llm.full_duplex.internal_models.audex.finetune_launcher import "
                 "main as audex_main\n    " + imp,
                 1,
             ),

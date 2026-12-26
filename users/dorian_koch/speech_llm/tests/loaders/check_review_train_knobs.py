@@ -186,7 +186,7 @@ def section_1():
                      TL._TrackingDict({}))  # fmt: skip
         check(rec.calls == [False, False, True], f"1h run_finetune passes adapter.grad_sync_module(): {rec.calls}")
 
-    from speech_llm.full_duplex.moshi_family.haru.finetune_launcher import HaruSftAdapter, read_knobs
+    from speech_llm.full_duplex.internal_models.haru.finetune_launcher import HaruSftAdapter, read_knobs
 
     base = {"train_data": "/c", "voice_dir": "/v", "out_dir": "/o", "max_steps": 3, "grad_accum": 2, "lr": 1e-5,
             "warmup_steps": 1, "lora_rank": 4, "audio_weight": 1.0, "save_every": 1, "lead_in_frames": 4, "max_s": 60.0,
@@ -281,8 +281,8 @@ def section_3():
           and not raises(lambda: tdc.text_kl_to_reference(out(big, one), out(big, one), one, check_nonfinite=True)),
           "3j finite logits near the fp32 limit do not raise (max / min, no overflowing row sum)")  # fmt: skip
 
-    from speech_llm.full_duplex.moshi_family import moshi_finetune_launcher as MFL
-    from speech_llm.full_duplex.moshi_family.personaplex import finetune_launcher as PFL
+    from speech_llm.full_duplex.internal_models.moshi import finetune_launcher as MFL
+    from speech_llm.full_duplex.internal_models.personaplex import finetune_launcher as PFL
 
     got = {}
     for on in (None, True):
@@ -430,9 +430,9 @@ def section_5():
 
     # the scripts: configure only with the flag (heldout_loss, heldout_turnpos) / the settings key (known score)
     from speech_llm.full_duplex.moshi_family import stable_softmax
-    from speech_llm.full_duplex.moshi_family.personaplex.eval import heldout_loss as HL
-    from speech_llm.full_duplex.moshi_family.personaplex.eval import heldout_turnpos as HT
-    from speech_llm.full_duplex.moshi_family.personaplex.eval import knowledge_known_score as KS
+    from speech_llm.full_duplex.internal_models.personaplex.eval import heldout_loss as HL
+    from speech_llm.full_duplex.internal_models.personaplex.eval import heldout_turnpos as HT
+    from speech_llm.full_duplex.internal_models.personaplex.eval import knowledge_known_score as KS
 
     class Stop(Exception):
         pass
@@ -492,7 +492,7 @@ def section_5():
 
 # ---- 6. B6 ---------------------------------------------------------------------------------------------------------
 def section_6():
-    from speech_llm.full_duplex.moshi_family import moshi_finetune_launcher as MFL
+    from speech_llm.full_duplex.internal_models.moshi import finetune_launcher as MFL
 
     class Boom(torch.nn.Module):
         def forward(self, *a, **k):

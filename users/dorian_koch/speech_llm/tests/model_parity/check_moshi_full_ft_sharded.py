@@ -59,7 +59,7 @@ from torch.distributed.device_mesh import init_device_mesh
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.environ["FULL_DUPLEX"])))  # speech_llm's parent
 import speech_llm.full_duplex.moshi_family.training.fsdp_full_ft as F
-import speech_llm.full_duplex.moshi_family.moshi_finetune_launcher as ml
+import speech_llm.full_duplex.internal_models.moshi.finetune_launcher as ml
 from speech_llm.full_duplex.moshi_family.build import overlay_state_dict
 from speech_llm.full_duplex.moshi_family.training.finetune_core import ShardedFullCheckpoints
 from speech_llm.full_duplex.moshi_family.models import loaders

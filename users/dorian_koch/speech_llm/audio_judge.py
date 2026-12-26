@@ -15,7 +15,7 @@ Two populations with audio AND a text grader's verdict:
 * self-play (``selfplay``: ``{label: {"conversations": SelfPlayTranscribe.out_dir, "grades":
   SelfPlayJudgeV2.out_rows}}``;
   reference = gpt-oss-120b on the two-sided Whisper transcript, rows of that label): every conversation, both channels
-  decoded from the stored Mimi codes with ``moshi_family.personaplex.selfplay_decode`` (the transcribe job's decoder).
+  decoded from the stored Mimi codes with ``personaplex.selfplay_decode`` (the transcribe job's decoder).
 
 Conditions, one server of ``judge_model`` (``common.vllm_server``), sampling as the reference graders:
   K_text  the benchmark's ``GRADING_PROMPT_TEMPLATE`` with the Whisper transcript -- the judge-model effect alone
@@ -251,7 +251,8 @@ class AudioJudgeAgreement(Job):
             if (d / "energy.jsonl").exists():
                 continue
             d.mkdir(parents=True, exist_ok=True)
-            cmd = [self.venv_python_path.get(), "-m", "speech_llm.full_duplex.moshi_family.personaplex.selfplay_decode"]
+            decoder = "speech_llm.full_duplex.internal_models.personaplex.selfplay_decode"
+            cmd = [self.venv_python_path.get(), "-m", decoder]
             cmd += ["--data", v["conversations"].get_path(), "--out_dir", str(d)]
             subprocess.run(cmd, env=worker_env(offline=True), check=True)
             print(f"[audio-judge] decoded self-play {label}", flush=True)

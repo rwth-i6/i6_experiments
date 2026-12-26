@@ -77,6 +77,8 @@ ROOTS = (
     "recipe/speech_llm/full_duplex/moshi_family/rl/tests/**/test_*.py",
     # every architecture's own tests (haru, duplex, bayling, lychee, minicpm_o, rl's main() checks, ...)
     "recipe/speech_llm/full_duplex/moshi_family/*/tests/**/check_*.py",
+    "recipe/speech_llm/full_duplex/external_models/*/tests/**/check_*.py",
+    "recipe/speech_llm/full_duplex/internal_models/*/tests/**/check_*.py",
     "recipe/speech_llm/full_duplex/evaluations/interaction_bench/tests/test_*.py",
     "recipe/speech_llm/full_duplex/evaluations/humdial/tests/test_*.py",
 )

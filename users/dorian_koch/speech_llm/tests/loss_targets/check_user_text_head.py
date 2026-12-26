@@ -72,7 +72,7 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc  # noqa: E402
-from speech_llm.full_duplex.moshi_family.personaplex import train_data as td  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex import train_data as td  # noqa: E402
 
 PPX_WEIGHTS = dataclasses.replace(
     tdc.PAPER_CE_WEIGHTS, weighted_mean=True, text_epad_id=tdc.TEXT_EPAD_ID, text_epad_weight=1.0
@@ -316,8 +316,8 @@ def part_loss():
 
 
 def tiny_lm():
-    from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
-    from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMModel
+    from speech_llm.full_duplex.internal_models.personaplex.models import loaders
+    from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMModel
 
     torch.manual_seed(0)
     kw = dict(loaders._lm_kwargs)
@@ -450,8 +450,8 @@ def part_model():
 
 
 def tiny_lm4():
-    from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
-    from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMModel
+    from speech_llm.full_duplex.internal_models.personaplex.models import loaders
+    from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMModel
 
     torch.manual_seed(0)
     kw = dict(loaders._lm_kwargs)

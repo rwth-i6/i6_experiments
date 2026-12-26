@@ -112,7 +112,7 @@ def check_persona(mutant):
 
 # ---------------------------------------------------------------------------------------------------- b. moshirag
 def check_moshirag(mutant):
-    from speech_llm.full_duplex.moshi_family.moshirag.models import loaders
+    from speech_llm.full_duplex.external_models.moshirag.models import loaders
 
     if mutant == "moshirag_shared":
         mutate(
@@ -261,7 +261,7 @@ def check_concat(mutant):
 def check_lora(mutant):
     import torch
 
-    from speech_llm.full_duplex.moshi_family.bayling.duplex import BayLingDuplex
+    from speech_llm.full_duplex.external_models.bayling.duplex import BayLingDuplex
     from speech_llm.full_duplex.moshi_family.duplex.lora_overlay import LoraOverlay
 
     if mutant == "lora_remove_first":

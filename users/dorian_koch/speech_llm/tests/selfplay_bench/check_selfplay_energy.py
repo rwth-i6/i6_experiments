@@ -40,8 +40,8 @@ from datasets import Dataset, load_from_disk
 from sisyphus import tk
 
 import huggingface_hub
-import speech_llm.full_duplex.moshi_family.personaplex.selfplay_decode as spd
-from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+import speech_llm.full_duplex.internal_models.personaplex.selfplay_decode as spd
+from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 
 import i6_experiments.users.dorian_koch.speech_llm.persona_selfplay as ps
 
@@ -96,7 +96,7 @@ Dataset.from_list(
 
 
 def fake_run(cmd, **_kw):
-    assert "speech_llm.full_duplex.moshi_family.personaplex.selfplay_decode" in cmd, cmd
+    assert "speech_llm.full_duplex.internal_models.personaplex.selfplay_decode" in cmd, cmd
     spd.main(cmd[cmd.index("--data") :])
     return subprocess.CompletedProcess(cmd, 0)
 

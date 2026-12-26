@@ -34,12 +34,12 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 import torch
 
 from speech_llm.full_duplex.moshi_family.models.lm import LMModel as CanonicalLM
-from speech_llm.full_duplex.moshi_family.personaplex.models.lm import (
+from speech_llm.full_duplex.internal_models.personaplex.models.lm import (
     AUDIO_TOKENS_PER_STREAM,
     LMGen,
     LMModel as PersonaPlexLM,
 )
-from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 
 TOL = 1e-4
 DEP_Q = 16

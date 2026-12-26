@@ -448,7 +448,7 @@ class SpeechInference(BackendInferenceMixin, Job):
         # (fdb mode: since 2026-10-14 the output is ALWAYS a packed tree, file_tree_store; that is a run()-side
         # change with no knob, so no hash moves -- see _run_fdb.)
         # Opt-in text-logit probe (knowledge mode, PersonaPlex lib driver only): the first ``max_clips`` clips of
-        # this job's shard, and a per-frame dump of the inner-monologue text logits (moshi_family/personaplex/
+        # this job's shard, and a per-frame dump of the inner-monologue text logits (internal_models/personaplex/
         # text_logits.py). Excluded at the defaults so no existing job re-hashes.
         "max_clips": None,
         "dump_text_logits": False,
@@ -458,7 +458,7 @@ class SpeechInference(BackendInferenceMixin, Job):
     }
 
     #: The only driver that implements ``--text_logits_out``.
-    TEXT_LOGITS_MODULE = "speech_llm.full_duplex.moshi_family.personaplex.offline_inference"
+    TEXT_LOGITS_MODULE = "speech_llm.full_duplex.internal_models.personaplex.offline_inference"
 
     @classmethod
     def hash(cls, parsed_args):

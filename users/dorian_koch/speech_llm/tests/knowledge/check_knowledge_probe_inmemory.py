@@ -50,7 +50,7 @@ from speech_llm.full_duplex.moshi_family.training.knowledge_probe import (  # no
     channels_look_swapped,
     coherence_stats,
 )
-from speech_llm.full_duplex.moshi_family.moshi_engine import (  # noqa: E402
+from speech_llm.full_duplex.internal_models.moshi.engine import (  # noqa: E402
     RunPairsResult,
     run_pairs,
 )

@@ -28,8 +28,8 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 import torch
 from safetensors import safe_open
 
-from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
-from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMModel
+from speech_llm.full_duplex.internal_models.personaplex.models import loaders
+from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMModel
 
 #: The shared hub cache; the checkpoint is resolved as the engines resolve it (the current snapshot), so an upstream
 #: re-upload is the file this reads.

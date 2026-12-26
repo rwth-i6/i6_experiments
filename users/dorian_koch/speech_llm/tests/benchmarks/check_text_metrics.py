@@ -190,7 +190,7 @@ check(
     all(ppx_policy.PpxRolloutGenerator.garbled(t) == OLD_is_garbled(t) for t in TEXTS),
     "PpxRolloutGenerator.garbled (the engine's flag)",
 )
-from speech_llm.full_duplex.moshi_family.haru.rl import HaruRolloutGenerator, HaruSelfPlayGenerator  # noqa: E402
+from speech_llm.full_duplex.internal_models.haru.rl import HaruRolloutGenerator, HaruSelfPlayGenerator  # noqa: E402
 
 HARU_TEXTS = TEXTS + [t.replace("<0x9F>", "\ufffd") for t in TEXTS if t]
 check(
@@ -312,7 +312,7 @@ for rel in (
     "moshi_family/rl/data/aux_tasks.py",
     "moshi_family/rl/rollouts/ppx_policy.py",
     "moshi_family/rl/rollouts/ppx_selfplay.py",
-    "moshi_family/haru/rl.py",
+    "internal_models/haru/rl.py",
     "moshi_family/rl/rewards/knowledge_reward.py",
     "moshi_family/rl/forced_choice.py",
     "moshi_family/corpora/eval_voice_codes.py",

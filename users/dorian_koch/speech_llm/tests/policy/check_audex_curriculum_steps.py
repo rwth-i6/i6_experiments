@@ -41,8 +41,8 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 
-import speech_llm.full_duplex.moshi_family.audex.finetune_launcher as afl  # noqa: E402
-import speech_llm.full_duplex.moshi_family.audex.train_data as atd  # noqa: E402
+import speech_llm.full_duplex.internal_models.audex.finetune_launcher as afl  # noqa: E402
+import speech_llm.full_duplex.internal_models.audex.train_data as atd  # noqa: E402
 
 FAILS: list[str] = []
 MAX_STEPS, GRAD_ACCUM = 40, 8

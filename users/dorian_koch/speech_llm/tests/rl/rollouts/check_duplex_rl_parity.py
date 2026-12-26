@@ -41,11 +41,11 @@ import torch
 
 import check_moshi_rl_logprob as mg
 import check_ppx_selfplay_rl as sg
-from speech_llm.full_duplex.moshi_family import moshi_duplex as md
+from speech_llm.full_duplex.internal_models.moshi import duplex as md
 from speech_llm.full_duplex.moshi_family.duplex.rollouts import DuplexRolloutGenerator
 from speech_llm.full_duplex.moshi_family.duplex.selfplay import selfplay_native
-from speech_llm.full_duplex.moshi_family.personaplex import duplex as pd
-from speech_llm.full_duplex.moshi_family.personaplex.duplex import PersonaPlexDuplex
+from speech_llm.full_duplex.internal_models.personaplex import duplex as pd
+from speech_llm.full_duplex.internal_models.personaplex.duplex import PersonaPlexDuplex
 from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_rollout as pr
 from speech_llm.full_duplex.moshi_family.rl.rollouts.moshi_policy import MoshiRolloutGenerator
 from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_rollout import TARGET_ROW

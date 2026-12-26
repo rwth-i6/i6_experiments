@@ -1,6 +1,6 @@
 """Guard: the PersonaPlex FULL finetune under FSDP2 trains the same model as one process would (p5, 2026-09-23).
 
-``moshi_family/personaplex/finetune_launcher.py`` with ``train_scope="full"`` on more than one rank shards the
+``internal_models/personaplex/finetune_launcher.py`` with ``train_scope="full"`` on more than one rank shards the
 LM with ``fsdp_full_ft.shard_for_full_ft(core, root=_ForwardTrain(core), master_dtype=float32)`` and saves /
 resumes with ``save_sharded_checkpoint`` / ``resume_sharded_checkpoint``. Every failure below would be
 silent -- a finished run, a loadable checkpoint, a plausible loss curve -- so each is driven for real on a
@@ -55,9 +55,9 @@ from speech_llm.full_duplex.moshi_family.training.fsdp_full_ft import (
     RESUME_DIR, RESUME_MARKER, complete_resume_states, global_norm, like_sharded,
     resume_sharded_checkpoint, save_sharded_checkpoint, shard_for_full_ft,
 )
-from speech_llm.full_duplex.moshi_family.personaplex.finetune_launcher import _ForwardTrain
-from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
-from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMModel
+from speech_llm.full_duplex.internal_models.personaplex.finetune_launcher import _ForwardTrain
+from speech_llm.full_duplex.internal_models.personaplex.models import loaders
+from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMModel
 from speech_llm.full_duplex.moshi_family.training.train_data_common import PAPER_CE_WEIGHTS, duplex_ce_loss
 from speech_llm.full_duplex.moshi_family.training.train_loop import (
     TrainConfig,
@@ -406,7 +406,7 @@ def check_loader_device():
     import inspect
 
     sys.path.insert(0, str(FULL_DUPLEX.parents[1]))  # speech_llm's parent
-    from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+    from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 
     class _Stop(Exception):
         pass

@@ -40,7 +40,7 @@ from datasets import Dataset, Sequence, load_from_disk
 from moshi.models import loaders as ml
 from speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main import encode_pair
 from speech_llm.full_duplex.moshi_family.ingest.podcast_mimi_encode import part_features, user_stream_variants
-from speech_llm.full_duplex.moshi_family.personaplex.train_data import (
+from speech_llm.full_duplex.internal_models.personaplex.train_data import (
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
     build_data_loader,

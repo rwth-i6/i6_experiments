@@ -1,7 +1,7 @@
 """Guard: a ``.pt`` voice prompt is replayed with the finetune's OWN input embeddings, never the base model's.
 
 A ``.pt`` voice stores the saving (base) model's summed input embeddings per frame; a full finetune trains ``emb.*`` /
-``text_emb``, so replaying the file primed it with stale embeddings (audit PPX-04). ``moshi_family.personaplex.
+``text_emb``, so replaying the file primed it with stale embeddings (audit PPX-04). ``internal_models.personaplex.
 voice_reembed`` recovers the frame tokens with the base tables (snapshotted by ``build.overlay_state_dict``) and embeds
 them with the current ones; ``LMGen.load_voice_prompt_embeddings`` calls it.
 
@@ -42,8 +42,8 @@ def unit():
     from safetensors.torch import save_file
 
     from speech_llm.full_duplex.moshi_family.build import BASE_TABLES_ATTR, overlay_state_dict
-    from speech_llm.full_duplex.moshi_family.personaplex import voice_reembed as vr
-    from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen, LMModel, ScaledEmbedding
+    from speech_llm.full_duplex.internal_models.personaplex import voice_reembed as vr
+    from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMGen, LMModel, ScaledEmbedding
 
     snap = sorted(glob.glob(f"{HF}/*/"))[-1]
     with safe_open(os.path.join(snap, "model.safetensors"), "pt") as f:

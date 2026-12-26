@@ -138,13 +138,13 @@ class Driver(NamedTuple):
 #: ~15 s before its speech), 18 (BayLing) and 5 (Haru); on none for MiniCPM-o, whose text leads by ~1 s, but it shares
 #: the late starts.
 DRIVERS = {
-    "speech_llm.full_duplex.moshi_family.offline_inference": Driver("text", ceiling=True),
-    "speech_llm.full_duplex.moshi_family.personaplex.offline_inference": Driver("text", ceiling=False),
-    "speech_llm.full_duplex.moshi_family.moshirag.offline_inference": Driver("text", ceiling=False),
-    "speech_llm.full_duplex.moshi_family.haru.offline_inference": Driver("text_audio", ceiling=True),
-    "speech_llm.full_duplex.moshi_family.bayling.offline_inference": Driver("text_audio", ceiling=True),
-    "speech_llm.full_duplex.moshi_family.lychee.offline_inference": Driver("text_audio", ceiling=True),
-    "speech_llm.full_duplex.moshi_family.minicpm_o.offline_inference": Driver("text_audio", ceiling=True),
+    "speech_llm.full_duplex.internal_models.moshi.offline_inference": Driver("text", ceiling=True),
+    "speech_llm.full_duplex.internal_models.personaplex.offline_inference": Driver("text", ceiling=False),
+    "speech_llm.full_duplex.external_models.moshirag.offline_inference": Driver("text", ceiling=False),
+    "speech_llm.full_duplex.internal_models.haru.offline_inference": Driver("text_audio", ceiling=True),
+    "speech_llm.full_duplex.external_models.bayling.offline_inference": Driver("text_audio", ceiling=True),
+    "speech_llm.full_duplex.external_models.lychee.offline_inference": Driver("text_audio", ceiling=True),
+    "speech_llm.full_duplex.external_models.minicpm_o.offline_inference": Driver("text_audio", ceiling=True),
 }
 #: Frame peak above this is speech (``moshi_family.duplex.reply.SPEECH_THRESHOLD``).
 SPEECH_PEAK = 0.02
@@ -800,7 +800,7 @@ def mrqa_backend(spec):
     Anything else (pip server, cloud, fork drivers) is refused rather than run and found empty afterwards.
     """
     module = full_name(spec.offline_module or "")
-    if module == "speech_llm.full_duplex.moshi_family.moshirag.offline_inference":
+    if module == "speech_llm.full_duplex.external_models.moshirag.offline_inference":
         return spec
     assert module in DRIVERS, (
         f"MRQA needs a per-frame text trace; backend {spec.name!r} ({module or 'no offline module'}) has none"

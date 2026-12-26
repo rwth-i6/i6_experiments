@@ -1,4 +1,4 @@
-"""Guard: Audex's text-replay branch (``moshi_family/audex``; code review 2026-12-03, A14).
+"""Guard: Audex's text-replay branch (``internal_models/audex``; code review 2026-12-03, A14).
 
   1. LOSS. ``train_data.text_only_loss`` on bf16 logits: the default is the historical bf16 CE, bit for bit
      (every Audex run so far trained with it); ``fp32=True`` equals the float32 reference CE (``F.cross_entropy`` of
@@ -34,8 +34,8 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 import torch  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family.audex import finetune_launcher as AFL  # noqa: E402
-from speech_llm.full_duplex.moshi_family.audex import train_data as ATD  # noqa: E402
+from speech_llm.full_duplex.internal_models.audex import finetune_launcher as AFL  # noqa: E402
+from speech_llm.full_duplex.internal_models.audex import train_data as ATD  # noqa: E402
 from speech_llm.full_duplex.moshi_family.training.moshi_train_data import TEXT_ROW  # noqa: E402
 
 FAILS: list[str] = []

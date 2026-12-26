@@ -4,7 +4,7 @@ Each conversation takes one training window's two sides -- per side its own pers
 chosen level) and its own speaker's voice prompt, from ``AttachPersonaPrompts(with_other_side=True)``
 -- and lets two models talk for ``duration_sec``, each hearing the other's output codes. The worker
 is ``moshi_family.duplex.selfplay_bench`` (every family; PersonaPlex's frame-level protocol:
-``moshi_family.personaplex.selfplay``); the output is one arrow dataset of the audio + text streams
+``internal_models.personaplex.selfplay``); the output is one arrow dataset of the audio + text streams
 per conversation (PersonaPlex: codes, in the podcast codes schema).
 """
 
@@ -81,7 +81,7 @@ class PersonaSelfPlay(Job):
         self.batch_size = int(batch_size)
         #: Text sampling temperature of both sides (None = the engine's default, 0.7; audio unchanged).
         self.temp_text = None if temp_text is None else float(temp_text)
-        #: Opt-in text sampler of both sides (None = the released one; moshi_family.personaplex.text_sampling).
+        #: Opt-in text sampler of both sides (None = the released one; internal_models.personaplex.text_sampling).
         self.text_sampler = text_sampler
         self.partner_aligned = bool(partner_aligned) and family == "personaplex"
         self.out_dir = self.output_path("dataset", directory=True)
@@ -170,7 +170,7 @@ def persona_selfplay(**kwargs) -> PersonaSelfPlay:
 class SelfPlayTranscribe(MarkerProgress, Job):
     """Per-channel word-level ASR of self-play conversations, with the podcast corpus's OWN ASR.
 
-    Decodes each conversation's two code streams to audio (``moshi_family.personaplex.selfplay_decode``)
+    Decodes each conversation's two code streams to audio (``internal_models.personaplex.selfplay_decode``)
     and transcribes each channel separately with ``moshi_family/ingest/podcast_asr.py --serve`` -- the same
     backend and model (faster_whisper/medium) and the same word cleaning that produced the JRE
     corpus's ``words_a``/``words_b``. So turn-taking statistics computed on this output and on the
@@ -216,7 +216,7 @@ class SelfPlayTranscribe(MarkerProgress, Job):
             [
                 self.venv_python_path.get(),
                 "-m",
-                "speech_llm.full_duplex.moshi_family.personaplex.selfplay_decode",
+                "speech_llm.full_duplex.internal_models.personaplex.selfplay_decode",
                 "--data",
                 self.selfplay_data.get_path(),
                 "--out_dir",
@@ -302,7 +302,7 @@ class CustomSelfPlayPrompts(Job):
     is prepended). Each pair is used ``voice_pairs`` times, each time with the two speakers of a
     different seeded JRE window from ``voice_data`` (an ``AttachPersonaPrompts(with_other_side=True)``
     output), so a pair is heard in more than one voice combination. Rows carry the columns
-    ``moshi_family.personaplex.selfplay`` reads, with the single level ``custom``.
+    ``internal_models.personaplex.selfplay`` reads, with the single level ``custom``.
     """
 
     def __init__(self, *, pairs: list, voice_data: tk.Path, voice_pairs: int = 2, seed: int = 0):

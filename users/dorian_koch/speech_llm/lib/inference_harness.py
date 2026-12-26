@@ -69,10 +69,10 @@ def fdb_files_for_tasks(ds_path: Path, tasks: Sequence[str]) -> List[Tuple[str, 
 #: 4.5 (verified 2026-11-27: the pinned snapshot loads with HF_HUB_OFFLINE=1; its voice is a vendored file).
 HF_OFFLINE_DRIVERS = frozenset(
     {
-        "speech_llm.full_duplex.moshi_family.offline_inference",
-        "speech_llm.full_duplex.moshi_family.personaplex.offline_inference",
-        "speech_llm.full_duplex.moshi_family.haru.offline_inference",
-        "speech_llm.full_duplex.moshi_family.minicpm_o.offline_inference",
+        "speech_llm.full_duplex.internal_models.moshi.offline_inference",
+        "speech_llm.full_duplex.internal_models.personaplex.offline_inference",
+        "speech_llm.full_duplex.internal_models.haru.offline_inference",
+        "speech_llm.full_duplex.external_models.minicpm_o.offline_inference",
     }
 )
 

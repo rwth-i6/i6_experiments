@@ -33,7 +33,7 @@ import torch
 SETUP = os.path.abspath(__file__).rsplit("/recipe/", 1)[0]  # the setup or worktree view running this file
 sys.path.insert(0, os.path.join(SETUP, "recipe"))
 
-import speech_llm.full_duplex.moshi_family.personaplex.train_data as td  # noqa: E402
+import speech_llm.full_duplex.internal_models.personaplex.train_data as td  # noqa: E402
 import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc  # noqa: E402
 from speech_llm.full_duplex.moshi_family.training.train_data_common import (  # noqa: E402
     AUDIO_OFFSET,

@@ -1,6 +1,6 @@
 """Sisyphus job: AudexDuplex Stage-0 (frozen-backbone audio warmup).
 
-Renders the ``moshi_family.audex.finetune_launcher`` YAML and runs it under the same torchrun + PYTHONPATH
+Renders the ``internal_models.audex.finetune_launcher`` YAML and runs it under the same torchrun + PYTHONPATH
 machinery as the other finetunes (``FinetuneAdapter`` + ``launch_training``), mirroring ``RLFinetune``.
 Single GPU: the Audex-2B trunk is frozen and only the fresh Mimi audio embeddings + depformer train
 (``AudexDuplexLM.freeze_backbone``). ``synthetic=True`` is the dependency-free GPU smoke (random codes,
@@ -27,7 +27,7 @@ from .finetune import (
 
 
 def _render_audex_config(job: "AudexDuplexFinetune") -> str:
-    """Render the ``moshi_family.audex.finetune_launcher`` YAML (Stage-0 audio-warmup knobs)."""
+    """Render the ``internal_models.audex.finetune_launcher`` YAML (Stage-0 audio-warmup knobs)."""
     train_data = job.train_data.get() if job.train_data is not None else ""
     init_checkpoint = job.init_checkpoint.get() if job.init_checkpoint is not None else ""
     curriculum_json = json.dumps(job.curriculum) if job.curriculum is not None else "null"
@@ -88,7 +88,7 @@ def _audex_render_shim(job: "AudexDuplexFinetune", _batch_size: int, _max_steps:
 
 
 if TYPE_CHECKING:  # go-to-definition target of launcher_module (run as a subprocess, never imported)
-    from speech_llm.full_duplex.moshi_family.audex.finetune_launcher import main as audex_launcher_main  # noqa: F401
+    from speech_llm.full_duplex.internal_models.audex.finetune_launcher import main as audex_launcher_main  # noqa: F401
 
 
 AUDEX_STAGE0_ADAPTER = FinetuneAdapter(

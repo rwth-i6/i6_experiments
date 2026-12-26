@@ -19,7 +19,7 @@ import random
 import sys
 
 RUN_NAMES = "output/run_names.json"
-ENGINE = "recipe/speech_llm/full_duplex/moshi_family/personaplex/engine.py"
+ENGINE = "recipe/speech_llm/full_duplex/internal_models/personaplex/engine.py"
 KNOWLEDGE_KINDS = ("knowledge_questions", "knowledge_episodes")
 PROMPT_COLUMNS = ("context", "system_prompt")  # PersonaPlex / base-Moshi rows, Haru rows
 

@@ -282,7 +282,7 @@ def main_hands_flag(tmp, flag, drop_flag=False):
     from speech_llm.full_duplex.moshi_family.corpora import knowledge_codes as kc
     from speech_llm.full_duplex.moshi_family.corpora import persona_voice_codes
     from speech_llm.full_duplex.moshi_family.ingest import podcast_ingest_main, podcast_mimi_encode
-    from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+    from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 
     wav = os.path.join(tmp, "voice.wav")
     sf.write(wav, np.zeros(5 * 24000, np.float32), 24000)

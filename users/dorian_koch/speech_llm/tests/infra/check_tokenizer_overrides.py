@@ -26,9 +26,13 @@ Run from the setup root, no GPU needed:
 import ast
 import os
 import re
+import sys
 from pathlib import Path
 
-PKG = os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex", "moshi_family")
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import family_sources, moved_source  # noqa: E402
+
+SETUP = os.getcwd()
 
 # Every module that defines a duplex tokenizer, plus the base they all derive from.
 SOURCES = [
@@ -45,7 +49,7 @@ def load_classes():
     """Map class name -> (base names, {method name: lineno}, source file), across the tokenizer modules."""
     classes, missing = {}, []
     for rel in SOURCES:
-        path = os.path.join(PKG, rel)
+        path = moved_source(SETUP, rel)
         if not os.path.exists(path):
             missing.append(rel)
             continue
@@ -89,15 +93,8 @@ def derives_from_root(name, classes, _seen=None):
 
 
 def package_sources():
-    """Every .py under moshi_family, so 'is this name referenced anywhere' is answered package-wide."""
-    blobs = {}
-    for dirpath, dirnames, filenames in os.walk(PKG):
-        dirnames[:] = [d for d in dirnames if d != "__pycache__"]
-        for fn in filenames:
-            if fn.endswith(".py"):
-                p = os.path.join(dirpath, fn)
-                blobs[p] = Path(p).read_text(encoding="utf-8", errors="replace")
-    return blobs
+    """Every .py that is or was under moshi_family, so 'is this name referenced anywhere' is answered package-wide."""
+    return {old: Path(p).read_text(encoding="utf-8", errors="replace") for old, p in family_sources(SETUP).items()}
 
 
 def referenced_outside(method, defining_file, blobs):
@@ -148,7 +145,7 @@ print(f"\nall {len(subclasses)} tokenizer subclasses have reachable overrides")
 # keywords: every Stage-1 row raised TypeError inside the loader and was skipped until the skip limit killed the run.
 def signatures(path_rel):
     """{class: {method: (parameter names, takes **kwargs)}} of one module."""
-    path = os.path.join(PKG, path_rel)
+    path = moved_source(SETUP, path_rel)
     out = {}
     for node in ast.walk(ast.parse(Path(path).read_text(), filename=path)):
         if isinstance(node, ast.ClassDef):

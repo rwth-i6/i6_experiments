@@ -65,6 +65,7 @@ import textwrap
 from pathlib import Path
 from types import SimpleNamespace
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
+from _guardlib import moved_source
 from _launcher_readers import CFG_READERS
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
@@ -78,8 +79,8 @@ from speech_llm.full_duplex.moshi_family.models import lm as base_lm
 from speech_llm.full_duplex.moshi_family.models import loaders as base_loaders
 from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
 from speech_llm.full_duplex.moshi_family.modules import transformer as tr
-from speech_llm.full_duplex.moshi_family.personaplex.models import lm as ppx_lm
-from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+from speech_llm.full_duplex.internal_models.personaplex.models import lm as ppx_lm
+from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 from speech_llm.full_duplex.moshi_family.training.train_data_common import (
     MOSHI_FORK_CE_WEIGHTS,
     PAPER_CE_WEIGHTS,
@@ -535,7 +536,7 @@ def _cfg_keys(fn):
 
 
 for rel, (want, marker, cfg_call) in LAUNCHERS.items():
-    src = (LIBDIR / rel).read_text()
+    src = Path(moved_source(os.getcwd(), rel)).read_text()
     tree = ast.parse(src)
     # the whole module: main() hands model setup and the loss step to helpers
     main = tree
@@ -604,7 +605,7 @@ try:
 finally:
     tp_mod.apply_train_perf = _orig_atp
 ck(
-    "forward_train(codes, **kw)" in (LIBDIR / "personaplex/finetune_launcher.py").read_text(),
+    "forward_train(codes, **kw)" in Path(moved_source(os.getcwd(), "personaplex/finetune_launcher.py")).read_text(),
     "PersonaPlex loss_step keeps the plain forward_train(codes) call for runs without the row skip",
 )
 
@@ -791,8 +792,8 @@ reset_flags()
 
 # ---------------------------------------------------------------------------------------------
 print("[8] MoshiRAG LoRA (moshirag/models/lm.py + ref_schedule, LoRA on the trunk)")
-from speech_llm.full_duplex.moshi_family.moshirag.models import lm as rag_lm  # noqa: E402
-from speech_llm.full_duplex.moshi_family.moshirag.models import loaders as rag_loaders  # noqa: E402
+from speech_llm.full_duplex.external_models.moshirag.models import lm as rag_lm  # noqa: E402
+from speech_llm.full_duplex.external_models.moshirag.models import loaders as rag_loaders  # noqa: E402
 
 torch.manual_seed(3)
 rag = rag_lm.LMModel(device="cpu", dtype=torch.float32, **tiny_kwargs(rag_loaders._lm_kwargs))
@@ -819,7 +820,7 @@ check_family(
 
 # ---------------------------------------------------------------------------------------------
 print("[9] Audex-style: LMModel with a non-Moshi trunk (stage1: trunk LoRA + trainable depformer)")
-from speech_llm.full_duplex.moshi_family.audex.models.lm import _AudexTrunkAdapter  # noqa: E402
+from speech_llm.full_duplex.internal_models.audex.models.lm import _AudexTrunkAdapter  # noqa: E402
 
 
 class _FakeAudexBackbone(torch.nn.Module):

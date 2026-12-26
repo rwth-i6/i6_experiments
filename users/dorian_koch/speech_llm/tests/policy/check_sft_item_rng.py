@@ -190,7 +190,7 @@ def check_batched_row_loader() -> None:
 
 # ------------------------------------------------------------------------------------------------ [2]
 def check_personaplex_loaders() -> None:
-    import speech_llm.full_duplex.moshi_family.personaplex.train_data as ptd
+    import speech_llm.full_duplex.internal_models.personaplex.train_data as ptd
 
     def builder(table, tok, **kw):
         return toy_item({"knowledge": 1000.0, "aux": 2000.0}.get(kw.get("source"), 0.0))
@@ -257,8 +257,8 @@ def check_personaplex_loaders() -> None:
 
 # ------------------------------------------------------------------------------------------------ [3]
 def check_personaplex_launcher() -> None:
-    import speech_llm.full_duplex.moshi_family.personaplex.finetune_launcher as fl
-    import speech_llm.full_duplex.moshi_family.personaplex.train_data as ptd
+    import speech_llm.full_duplex.internal_models.personaplex.finetune_launcher as fl
+    import speech_llm.full_duplex.internal_models.personaplex.train_data as ptd
 
     base = {"train_data": "x", "silence_frames": 6}
     la = {
@@ -293,7 +293,7 @@ def check_personaplex_launcher() -> None:
 
 # ------------------------------------------------------------------------------------------------ [4]
 def check_moshi() -> None:
-    import speech_llm.full_duplex.moshi_family.moshi_finetune_launcher as ml
+    import speech_llm.full_duplex.internal_models.moshi.finetune_launcher as ml
     import speech_llm.full_duplex.moshi_family.training.moshi_train_data as mtd
 
     class Corpus:
@@ -350,7 +350,7 @@ def check_moshi() -> None:
 
 # ------------------------------------------------------------------------------------------------ [5]
 def check_moshirag() -> None:
-    import speech_llm.full_duplex.moshi_family.moshirag_finetune_launcher as rl
+    import speech_llm.full_duplex.external_models.moshirag.finetune_launcher as rl
     import speech_llm.full_duplex.moshi_family.training.moshirag_train_data as mrd
 
     class Tok:
@@ -389,7 +389,7 @@ def check_policy() -> None:
     import yaml
 
     from i6_experiments.users.dorian_koch.speech_llm.lib.finetune_adapters import render_launcher_fix_keys
-    import speech_llm.full_duplex.moshi_family.personaplex.finetune_launcher as fl
+    import speech_llm.full_duplex.internal_models.personaplex.finetune_launcher as fl
     from speech_llm.full_duplex.sis_recipe.doriank import policies as pol
 
     fams = ("personaplex_lib_lora", "personaplex_lib_full", "moshi_lib", "moshi_lib_full", "moshirag_lib")
@@ -457,11 +457,11 @@ _RUN_DIRS = tempfile.TemporaryDirectory(prefix="sft_item_rng_")
 
 
 def make_sft_rt(item_rng: str, start_step: int):
-    import speech_llm.full_duplex.moshi_family.personaplex.finetune_launcher as fl
-    import speech_llm.full_duplex.moshi_family.personaplex.eval.heldout_loss as hl
+    import speech_llm.full_duplex.internal_models.personaplex.finetune_launcher as fl
+    import speech_llm.full_duplex.internal_models.personaplex.eval.heldout_loss as hl
     import pyarrow as pa
 
-    import speech_llm.full_duplex.moshi_family.personaplex.train_data as ptd
+    import speech_llm.full_duplex.internal_models.personaplex.train_data as ptd
     import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc
     from speech_llm.full_duplex.moshi_family.rl.sft_anchor import SftAnchorRt
 
@@ -502,7 +502,7 @@ def make_sft_rt(item_rng: str, start_step: int):
 def make_haru_rt(item_rng: str, start_step: int):
     import pyarrow as pa
 
-    import speech_llm.full_duplex.moshi_family.haru.sft as hs
+    import speech_llm.full_duplex.internal_models.haru.sft as hs
     import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc
 
     spec = types.SimpleNamespace(
@@ -607,12 +607,12 @@ MUTANTS = {
         "item_rng_at(seed, pos, item_rank) if per_item else rng",
     ),
     "ppx_plain_drops_knob": (
-        "speech_llm.full_duplex.moshi_family.personaplex.train_data",
+        "speech_llm.full_duplex.internal_models.personaplex.train_data",
         "        rows=load_row_subset(train_rows, table.num_rows),\n        item_rng=item_rng,\n",
         "        rows=load_row_subset(train_rows, table.num_rows),\n",
     ),
     "ppx_launcher_drops_knob": (
-        "speech_llm.full_duplex.moshi_family.personaplex.finetune_launcher",
+        "speech_llm.full_duplex.internal_models.personaplex.finetune_launcher",
         "            item_rng=la.item_rng,\n            floor_weight=la.floor_weight,\n",
         "            floor_weight=la.floor_weight,\n",
     ),
@@ -622,7 +622,7 @@ MUTANTS = {
         "r = rng",
     ),
     "rag_adapter_drops_knob": (
-        "speech_llm.full_duplex.moshi_family.moshirag_finetune_launcher",
+        "speech_llm.full_duplex.external_models.moshirag.finetune_launcher",
         ", item_rng=k.item_rng,\n",
         ",\n",
     ),
@@ -632,12 +632,12 @@ MUTANTS = {
         "",
     ),
     "mix_knowledge_drops_knob": (
-        "speech_llm.full_duplex.moshi_family.personaplex.train_data",
+        "speech_llm.full_duplex.internal_models.personaplex.train_data",
         "            rows=load_row_subset(knowledge_rows, knowledge_table.num_rows),\n            item_rng=item_rng,\n",
         "            rows=load_row_subset(knowledge_rows, knowledge_table.num_rows),\n",
     ),
     "concat_without_rank": (
-        "speech_llm.full_duplex.moshi_family.personaplex.train_data",
+        "speech_llm.full_duplex.internal_models.personaplex.train_data",
         ", *_rank_key(item_rng)]",
         "]",
     ),
@@ -648,7 +648,7 @@ MUTANTS = {
         "assert True, (",
     ),
     "haru_anchor_drops_knob": (
-        "speech_llm.full_duplex.moshi_family.haru.sft",
+        "speech_llm.full_duplex.internal_models.haru.sft",
         "item_rng=spec.item_rng, failed_rows_log=failed_log)",
         "failed_rows_log=failed_log)",
     ),

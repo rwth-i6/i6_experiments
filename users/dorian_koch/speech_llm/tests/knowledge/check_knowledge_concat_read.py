@@ -36,7 +36,7 @@ import textwrap
 
 import numpy as np
 
-HARU_TESTS = os.path.join(os.getcwd(), "recipe/speech_llm/full_duplex/moshi_family/haru/tests")
+HARU_TESTS = os.path.join(os.getcwd(), "recipe/speech_llm/full_duplex/internal_models/haru/tests")
 sys.path.insert(0, HARU_TESTS)
 import _haru_paths as _haru_paths  # noqa: E402  (check_haru_duplex, check_haru_sft_anchor)
 import check_haru_sft_anchor as anc  # noqa: E402

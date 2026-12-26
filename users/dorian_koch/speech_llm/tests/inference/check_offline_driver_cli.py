@@ -62,17 +62,17 @@ EXTRA_ARGS = {
 
 #: (module, the per-backend defaults that must stay distinct).
 DRIVERS = {
-    "moshi": ("speech_llm.full_duplex.moshi_family.offline_inference", {"capture_s": 60.0, "batch_size": 16}),
-    "audex": ("speech_llm.full_duplex.moshi_family.audex.offline_inference", {"capture_s": 60.0, "batch_size": 16}),
+    "moshi": ("speech_llm.full_duplex.internal_models.moshi.offline_inference", {"capture_s": 60.0, "batch_size": 16}),
+    "audex": ("speech_llm.full_duplex.internal_models.audex.offline_inference", {"capture_s": 60.0, "batch_size": 16}),
     "personaplex": (
-        "speech_llm.full_duplex.moshi_family.personaplex.offline_inference",
+        "speech_llm.full_duplex.internal_models.personaplex.offline_inference",
         {"capture_s": 60.0, "batch_size": 1},
     ),
     "moshirag": (
-        "speech_llm.full_duplex.moshi_family.moshirag.offline_inference",
+        "speech_llm.full_duplex.external_models.moshirag.offline_inference",
         {"capture_s": 24.0, "batch_size": 1},
     ),
-    "kame": ("speech_llm.full_duplex.moshi_family.kame_offline_inference", {"capture_s": 24.0, "batch_size": 1}),
+    "kame": ("speech_llm.full_duplex.internal_models.kame.offline_inference", {"capture_s": 24.0, "batch_size": 1}),
     # flmaudio is the one LIB driver NOT built on offline_cli -- it is a foreign backbone vendored
     # for inference only and carries its own argparse. That is exactly why it belongs here: the
     # harness decides what to send from `module is not None`, not from which parser the driver uses,
@@ -86,7 +86,7 @@ DRIVERS = {
     # MiniCPM-o runs in its own venv (transformers 4.51) but its parser is built before any upstream import, so the
     # setup venv can build it: the real parser is checked. One conversation at a time (batch 1).
     "minicpm_o": (
-        "speech_llm.full_duplex.moshi_family.minicpm_o.offline_inference",
+        "speech_llm.full_duplex.external_models.minicpm_o.offline_inference",
         {"capture_s": 60.0, "batch_size": 1},
     ),
 }
@@ -221,7 +221,7 @@ def _fake_run_pairs(duplex, pairs, **kw):
 
 _orig_run_pairs, _reply.run_pairs = _reply.run_pairs, _fake_run_pairs
 try:
-    _args = parser_for("speech_llm.full_duplex.moshi_family.minicpm_o.offline_inference").parse_args(
+    _args = parser_for("speech_llm.full_duplex.external_models.minicpm_o.offline_inference").parse_args(
         ["--seed", "3", "--batch_size", "4"]
     )
     _run = OfflineRun([("a.wav", "b.wav")], 1.5, 7.0)

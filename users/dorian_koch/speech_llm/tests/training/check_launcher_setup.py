@@ -52,8 +52,10 @@ import ast
 import sys
 from pathlib import Path
 
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import family_sources, moved_source  # noqa: E402
+
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
-MOSHI_FAMILY = SETUP / "recipe" / "speech_llm" / "full_duplex" / "moshi_family"
 
 CONCERNS = ("fp32_master_weights", "resume_data_position", "ddp", "loss_norm", "train_perf")
 #: The duplex CE loss (text + audio streams); ``loss_norm`` is about its denominator (``CeWeights.weighted_mean``).
@@ -62,7 +64,7 @@ DUPLEX_LOSSES = {"duplex_ce_loss"}
 CE_WEIGHT_BUILDERS = {"CeWeights", "personaplex_ce_weights"}
 RESUME_CALLS = {"resume_from_checkpoint", "restore_trainer_state", "resume"}
 #: The shared launcher core (not a launcher itself: no ``*launcher.py`` name).
-CORE = MOSHI_FAMILY / "training" / "finetune_core.py"
+CORE = Path(moved_source(SETUP, "training/finetune_core.py"))
 #: Calls that build a DDP wrapper.
 DDP_BUILDERS = {"DistributedDataParallel", "ddp_wrap"}
 EXPECTED_AT_LEAST = {
@@ -414,8 +416,7 @@ MUTATIONS = [
 
 
 def main():
-    launchers = sorted(p for p in MOSHI_FAMILY.glob("**/*launcher.py") if "__pycache__" not in p.parts)
-    rel = {str(p.relative_to(MOSHI_FAMILY)): p for p in launchers}
+    rel = {n: p for n, p in family_sources(SETUP).items() if n.endswith("launcher.py")}
     missing = EXPECTED_AT_LEAST - set(rel)
     assert not missing, f"launchers not found (moved? renamed?): {sorted(missing)}"
     failed = False

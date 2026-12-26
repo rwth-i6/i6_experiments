@@ -38,8 +38,8 @@ import numpy as np
 import torch
 from datasets import Dataset, load_from_disk
 
-import speech_llm.full_duplex.moshi_family.personaplex.train_data as ptd
-from speech_llm.full_duplex.moshi_family.personaplex.train_data import (
+import speech_llm.full_duplex.internal_models.personaplex.train_data as ptd
+from speech_llm.full_duplex.internal_models.personaplex.train_data import (
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
     build_data_loader,

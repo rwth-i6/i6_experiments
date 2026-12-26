@@ -38,7 +38,7 @@ import tempfile
 
 import numpy as np
 
-HARU_TESTS = os.path.join(os.getcwd(), "recipe/speech_llm/full_duplex/moshi_family/haru/tests")
+HARU_TESTS = os.path.join(os.getcwd(), "recipe/speech_llm/full_duplex/internal_models/haru/tests")
 sys.path.insert(0, HARU_TESTS)
 import _haru_paths as _haru_paths  # noqa: E402  (check_haru_duplex, check_haru_sft_anchor)
 import check_haru_sft_anchor as anc  # noqa: E402
@@ -138,7 +138,7 @@ def apply_mutant(name):
 
         tdc.read_stored_dialogue = fork
     elif name == "split_fork":
-        from speech_llm.full_duplex.moshi_family.haru import sft_data
+        from speech_llm.full_duplex.internal_models.haru import sft_data
 
         def split_rows(table, every):
             ids = table.column("id").to_pylist()
@@ -151,10 +151,10 @@ def apply_mutant(name):
 def row_read_checks(td):
     import torch
 
-    from speech_llm.full_duplex.moshi_family.haru import duplex as hd
-    from speech_llm.full_duplex.moshi_family.haru import sft
-    from speech_llm.full_duplex.moshi_family.haru.session import DuplexConfig
-    from speech_llm.full_duplex.moshi_family.personaplex.train_data import persona_item_builder
+    from speech_llm.full_duplex.internal_models.haru import duplex as hd
+    from speech_llm.full_duplex.internal_models.haru import sft
+    from speech_llm.full_duplex.internal_models.haru.session import DuplexConfig
+    from speech_llm.full_duplex.internal_models.personaplex.train_data import persona_item_builder
     from speech_llm.full_duplex.moshi_family.training.train_data_common import normalize_alignments
 
     table, data = toy_table(td)
@@ -247,7 +247,7 @@ def corpus_checks(td):
     import pyarrow as pa
 
     from speech_llm.full_duplex.moshi_family.corpora import sft_dialogue_corpus as sdc
-    from speech_llm.full_duplex.moshi_family.haru import sft_data
+    from speech_llm.full_duplex.internal_models.haru import sft_data
     from speech_llm.full_duplex.moshi_family.corpora.sft_dialogue_codes import select_rows
 
     shared = ("COLUMNS", "ROLES", "CJK_LANGS", "heldout", "split_rows", "assistant_words", "decode_tracks",
@@ -273,7 +273,7 @@ def main() -> int:
     ap.add_argument("--mutant", choices=["voice_early", "voice_unswapped", "coin_always", "aug_side", "split_fork"])
     args = ap.parse_args()
     # PersonaPlex binds the shared names at import; a mutant forks only the family that looks them up per call
-    importlib.import_module("speech_llm.full_duplex.moshi_family.personaplex.train_data")  # binds before the mutant
+    importlib.import_module("speech_llm.full_duplex.internal_models.personaplex.train_data")  # binds before the mutant
 
     if args.mutant:
         apply_mutant(args.mutant)

@@ -1,11 +1,11 @@
 """Held-out teacher-forced loss of PersonaPlex checkpoints (2026-09-25).
 
-  PersonaHeldoutSet      a FIXED window set in the training table's schema (``moshi_family.personaplex.heldout_set``):
+  PersonaHeldoutSet      a FIXED window set in the training table's schema (``personaplex.heldout_set``):
                          ``heldout`` = JRE windows no PersonaPlex arm trained on, or ``train_sample`` = seeded rows of
                          a training table; both read with the minimal prompt, the row's voice clip, the clean user
                          stream and no channel swap
   PersonaHeldoutLoss     one checkpoint (or base) on one or more sets: per window exactly the launcher's
-                         ``loss_step`` (``moshi_family.personaplex.heldout_loss``), eval mode, the run's own loss
+                         ``loss_step`` (``internal_models.personaplex.heldout_loss``), eval mode, the run's own loss
                          settings from its ``config.yaml``; mean over windows + 95% bootstrap CI
   PersonaHeldoutSummary  merges many PersonaHeldoutLoss outputs into one JSON (run, step, windows_seen, set, metrics,
                          CI; plus held-out minus train-sample per checkpoint with a bootstrap CI)
@@ -137,7 +137,7 @@ class PersonaHeldoutSet(Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "speech_llm.full_duplex.moshi_family.personaplex.eval.heldout_set",
+            "speech_llm.full_duplex.internal_models.personaplex.eval.heldout_set",
             self.mode,
             "--out",
             out,
@@ -224,7 +224,7 @@ class PersonaHeldoutLoss(Job):
             self.venv_python_path.get(),
             "-u",
             "-m",
-            "speech_llm.full_duplex.moshi_family.personaplex.eval.heldout_loss",
+            "speech_llm.full_duplex.internal_models.personaplex.eval.heldout_loss",
         ]
         cmd += ["--train_config", self.train_config.get_path(), "--out", self.out_dir.get_path()]
         cmd += ["--seed", str(self.seed)]
@@ -242,7 +242,7 @@ class PersonaHeldoutLoss(Job):
 
 class PersonaHeldoutTurnPos(Job):
     """Held-out CE by position within the assistant's current turn, 0-5 / 5-10 / 10-20 / 20+ s and outside a turn
-    (``moshi_family.personaplex.heldout_turnpos``; 2026-09-25: does training degrade on turns longer
+    (``internal_models.personaplex.heldout_turnpos``; 2026-09-25: does training degrade on turns longer
     than 10 s?). Text word CE and assistant semantic CE, frame-pooled per bucket, 95% cluster bootstrap over windows.
 
     ``heldout``: one ``PersonaHeldoutSet.out_dataset``. ``train_config``: the config.yaml whose loss / text-stream
@@ -307,7 +307,7 @@ class PersonaHeldoutTurnPos(Job):
             self.venv_python_path.get(),
             "-u",
             "-m",
-            "speech_llm.full_duplex.moshi_family.personaplex.eval.heldout_turnpos",
+            "speech_llm.full_duplex.internal_models.personaplex.eval.heldout_turnpos",
         ]
         cmd += ["--train_config", self.train_config.get_path(), "--set", self.heldout.get_path()]
         cmd += ["--out", self.out_dir.get_path(), "--gap", str(self.gap_s), "--seed", str(self.seed)]

@@ -20,7 +20,7 @@ SETUP = os.path.abspath(__file__).rsplit("/recipe/", 1)[0]  # the setup or workt
 sys.path.insert(0, f"{SETUP}/recipe")
 sys.path.insert(0, f"{SETUP}/recipe")
 
-from speech_llm.full_duplex.moshi_family.moshi_engine import MoshiModel  # noqa: E402
+from speech_llm.full_duplex.internal_models.moshi.engine import MoshiModel  # noqa: E402
 
 PAD_ID, EPAD_ID = 3, 0          # run_inference.py skips exactly {0, 3} when printing
 CLIPS = f"{SETUP}/output/rehearsal_v1/user_audio"

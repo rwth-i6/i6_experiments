@@ -35,7 +35,7 @@ import numpy as np
 
 from speech_llm.full_duplex.moshi_family.live import server as ls
 from speech_llm.full_duplex.moshi_family.live import voice_index as vx
-from speech_llm.full_duplex.moshi_family.personaplex.duplex import PersonaPlexDuplex
+from speech_llm.full_duplex.internal_models.personaplex.duplex import PersonaPlexDuplex
 
 FAILS: list[str] = []
 DIST = os.environ["SPEECH_LLM_HF_HOME"] + "/hub/models--nvidia--personaplex-7b-v1/snapshots/*/dist"

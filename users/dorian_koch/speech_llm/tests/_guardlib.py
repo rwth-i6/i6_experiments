@@ -6,8 +6,11 @@
 from __future__ import annotations
 
 import contextlib
+import functools
+import importlib.util
 import inspect
 import os
+import pathlib
 import re
 import textwrap
 import types
@@ -142,3 +145,49 @@ def run_job(job, sub, tmp):
     finally:
         os.chdir(cwd)
     return load_from_disk(os.path.join(tmp, sub))
+
+
+@functools.cache
+def _legacy_names(setup: str) -> types.ModuleType:
+    """``full_duplex/legacy_names.py`` of the setup at ``setup`` (standard library only), loaded by path."""
+    path = os.path.join(setup, "recipe", "speech_llm", "full_duplex", "legacy_names.py")
+    spec = importlib.util.spec_from_file_location("_guard_legacy_names", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def moved_source(setup: str, old: str) -> str:
+    """The current path of ``moshi_family/<old>`` (a ``.py`` file or a directory), wherever the moves put it."""
+    ln = _legacy_names(setup)
+    stem = old[: -len(".py")] if old.endswith(".py") else old.rstrip("/")
+    new = ln.full_name(ln.PREFIX + "moshi_family." + stem.replace("/", "."))
+    path = os.path.join(setup, "recipe", *new.split("."))
+    return path + ".py" if old.endswith(".py") else path
+
+
+def old_source_name(setup: str, path: str) -> str | None:
+    """``path`` (a file under ``full_duplex/``) as its path below ``moshi_family/`` before the moves, else ``None``."""
+    ln = _legacy_names(setup)
+    lib = os.path.realpath(os.path.join(setup, "recipe", "speech_llm"))
+    rel = ln.old_path("speech_llm/" + os.path.relpath(os.path.realpath(path), lib))
+    head = "speech_llm/full_duplex/moshi_family/"
+    return rel[len(head) :] if rel.startswith(head) else None
+
+
+def family_sources(setup: str) -> dict[str, pathlib.Path]:
+    """Every ``.py`` of the model framework: ``{its path below moshi_family/ before the moves: current path}``; a
+    file under ``internal_models/`` or ``external_models/`` never there is keyed by its ``full_duplex/`` path."""
+    fd = os.path.join(setup, "recipe", "speech_llm", "full_duplex")
+    out = {}
+    for top in ("moshi_family", "common", "data", "internal_models", "external_models"):
+        for dirpath, dirs, files in os.walk(os.path.join(fd, top)):
+            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            for fn in (f for f in files if f.endswith(".py")):
+                path = os.path.join(dirpath, fn)
+                key = old_source_name(setup, path)
+                if key is None and top.endswith("_models"):
+                    key = os.path.relpath(path, fd)
+                if key is not None:
+                    out[key] = pathlib.Path(path)
+    return dict(sorted(out.items()))

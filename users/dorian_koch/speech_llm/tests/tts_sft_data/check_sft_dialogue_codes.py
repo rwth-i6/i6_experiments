@@ -118,7 +118,7 @@ ck(rows.num_rows == len(job.cells) and summary["failed"] == 0, f"{rows.num_rows}
 from huggingface_hub import hf_hub_download  # noqa: E402
 
 from speech_llm.full_duplex.moshi_family.corpora.persona_voice_codes import encode_voice_prompt  # noqa: E402
-from speech_llm.full_duplex.moshi_family.personaplex.models import loaders  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex.models import loaders  # noqa: E402
 from speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main import encode_pair  # noqa: E402
 from speech_llm.full_duplex.moshi_family.ingest.openyap_ingest_main import normalize_per_track  # noqa: E402
 
@@ -173,7 +173,7 @@ for r in range(rows.num_rows):
        f"(differing codes {[round(float((v != cu).mean()), 2) for v in var]})")  # fmt: skip
 
 # ---- 3. through the anchor reader ----------------------------------------------------------------------------------
-import speech_llm.full_duplex.moshi_family.personaplex.train_data as td  # noqa: E402
+import speech_llm.full_duplex.internal_models.personaplex.train_data as td  # noqa: E402
 from speech_llm.full_duplex.moshi_family.rl.sft_anchor import SftAnchorRt  # noqa: E402
 
 

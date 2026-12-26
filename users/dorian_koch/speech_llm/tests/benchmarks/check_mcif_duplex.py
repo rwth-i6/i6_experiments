@@ -193,8 +193,8 @@ def c5():
 
 def c6():
     import speech_llm.full_duplex.moshi_family.duplex.reply as reply
-    import speech_llm.full_duplex.moshi_family.personaplex.duplex as ppd
-    import speech_llm.full_duplex.moshi_family.personaplex.engine as eng
+    import speech_llm.full_duplex.internal_models.personaplex.duplex as ppd
+    import speech_llm.full_duplex.internal_models.personaplex.engine as eng
 
     seen = {}
     orig = reply.run_pairs, ppd.PersonaPlexDuplex
@@ -224,9 +224,9 @@ def c7():
         Path(f"{d}/p.json").write_text(json.dumps({"0": "翻译成中文。"}, ensure_ascii=False), encoding="utf-8")
         Path(f"{d}/card.json").write_text(json.dumps({"0": "Transcribe.", "1": "card: chat"}))
         base = ["--in_dir", f"{d}/in", "--out_dir", f"{d}/out", "--clip_prompts", f"{d}/p.json"]
-        for mod, want in (("speech_llm.full_duplex.moshi_family.offline_inference", "argparse"),
-                          ("speech_llm.full_duplex.moshi_family.personaplex.offline_inference", "refused"),
-                          ("speech_llm.full_duplex.moshi_family.haru.offline_inference", "refused")):  # fmt: skip
+        for mod, want in (("speech_llm.full_duplex.internal_models.moshi.offline_inference", "argparse"),
+                          ("speech_llm.full_duplex.internal_models.personaplex.offline_inference", "refused"),
+                          ("speech_llm.full_duplex.internal_models.haru.offline_inference", "refused")):  # fmt: skip
             r = subprocess.run([sys.executable, "-m", mod, *base], env=env, cwd=d, capture_output=True, text=True,
                                timeout=600, check=False)  # fmt: skip
             err = r.stderr[-2000:]
@@ -241,7 +241,7 @@ def c7():
         haru = [
             sys.executable,
             "-m",
-            "speech_llm.full_duplex.moshi_family.haru.offline_inference",
+            "speech_llm.full_duplex.internal_models.haru.offline_inference",
             *base[:4],
             "--clip_prompts",
             f"{d}/card.json",

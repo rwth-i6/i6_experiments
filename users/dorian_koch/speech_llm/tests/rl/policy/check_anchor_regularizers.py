@@ -205,7 +205,7 @@ def check_kl_temperature_scaling():
 
 
 def check_launcher_refuses_full_ft():
-    src = (SETUP / "recipe/speech_llm/full_duplex/moshi_family/moshi_finetune_launcher.py").read_text()
+    src = (SETUP / "recipe/speech_llm/full_duplex/internal_models/moshi/finetune_launcher.py").read_text()
     assert "full_finetuning and (kl_weight > 0 or l2sp_weight > 0)" in src, (
         "the launcher must refuse full-FT + an anchor term: a full finetune has already moved the "
         "pretrained weights, so there is nothing to anchor to and both terms would be no-ops that "

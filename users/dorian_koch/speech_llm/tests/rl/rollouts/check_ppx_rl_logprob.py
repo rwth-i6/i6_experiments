@@ -32,8 +32,8 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 import numpy as np
 import torch
 
-from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
-from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen, LMModel
+from speech_llm.full_duplex.internal_models.personaplex.models import loaders
+from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMGen, LMModel
 from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_policy import TARGET_ROW, PpxRolloutGenerator
 from speech_llm.full_duplex.moshi_family.rl.rollout import AXIS_KNOWLEDGE, Segment
 from speech_llm.full_duplex.moshi_family.training.train_data_common import TEXT_PADDING_ID

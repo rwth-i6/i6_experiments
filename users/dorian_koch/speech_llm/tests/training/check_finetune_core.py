@@ -411,8 +411,8 @@ def lora_save_scenario(save, out: Path, model, head) -> tuple[bool, bool]:
 
 def check_launcher_lora_saves():
     print("[6] the launchers' LoRA saves (base Moshi, PersonaPlex + user-text head)")
-    import speech_llm.full_duplex.moshi_family.moshi_finetune_launcher as ml
-    import speech_llm.full_duplex.moshi_family.personaplex.finetune_launcher as pl
+    import speech_llm.full_duplex.internal_models.moshi.finetune_launcher as ml
+    import speech_llm.full_duplex.internal_models.personaplex.finetune_launcher as pl
 
     def fresh():
         torch.manual_seed(0)

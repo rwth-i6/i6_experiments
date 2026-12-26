@@ -238,7 +238,7 @@ for bad, what in (
 
 # ---- 5 ----
 print("[5] launcher")
-src = (SETUP / "recipe/speech_llm/full_duplex/moshi_family/personaplex/finetune_launcher.py").read_text()
+src = (SETUP / "recipe/speech_llm/full_duplex/internal_models/personaplex/finetune_launcher.py").read_text()
 main = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "main")
 # top level of main() or of a config reader it calls up front
 top = {

@@ -209,7 +209,7 @@ check(
     not any(k in cfg0928b for k in ("train_word_pad_frames", "aux_train_row_weights", "aux_train_word_spans")),
     "ab2_base_0928b's config carries none of the new keys (rendered only when set)",
 )
-src = Path("recipe/speech_llm/full_duplex/moshi_family/personaplex/finetune_launcher.py").read_text()
+src = Path("recipe/speech_llm/full_duplex/internal_models/personaplex/finetune_launcher.py").read_text()
 # main() and the loader helpers it calls (the reads and loader calls moved there on 2026-10-29)
 _fns = {n.name: n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef)}
 main = ast.Module(body=[_fns[k] for k in ("main", "train_loader_args", "make_train_loader")], type_ignores=[])

@@ -1,4 +1,4 @@
-"""Guard: the PersonaPlex held-out loss (``moshi_family.personaplex.heldout_loss`` / ``heldout_set``, Sisyphus jobs in
+"""Guard: the PersonaPlex held-out loss (``personaplex.heldout_loss`` / ``heldout_set``, Sisyphus jobs in
 ``persona_heldout.py``) is the TRAINING loss, on a fixed set, in eval mode (2026-09-25).
 
 A held-out number that is computed differently from the logged training loss is worse than none: the train vs
@@ -50,7 +50,7 @@ import textwrap
 import types
 from pathlib import Path
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
-from _guardlib import FakePath  # noqa: E402
+from _guardlib import FakePath, moved_source  # noqa: E402
 from _launcher_readers import CFG_READERS, function_named, ppx_loss_names
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
@@ -62,17 +62,16 @@ import torch
 import yaml
 
 from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to
-from speech_llm.full_duplex.moshi_family.personaplex.eval import heldout_loss as HL
-from speech_llm.full_duplex.moshi_family.personaplex.eval import heldout_set as HS
-from speech_llm.full_duplex.moshi_family.personaplex.models import lm as ppx_lm
-from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
-from speech_llm.full_duplex.moshi_family.personaplex.train_data import build_data_loader
+from speech_llm.full_duplex.internal_models.personaplex.eval import heldout_loss as HL
+from speech_llm.full_duplex.internal_models.personaplex.eval import heldout_set as HS
+from speech_llm.full_duplex.internal_models.personaplex.models import lm as ppx_lm
+from speech_llm.full_duplex.internal_models.personaplex.models import loaders
+from speech_llm.full_duplex.internal_models.personaplex.train_data import build_data_loader
 from speech_llm.full_duplex.moshi_family.training.train_data_common import TEXT_EPAD_ID
 
 SETUP = os.getcwd()
-LIB = os.path.join(SETUP, "recipe", "speech_llm", "full_duplex", "moshi_family")
-LAUNCHER = os.path.join(LIB, "personaplex", "finetune_launcher.py")
-HL_SRC = os.path.join(LIB, "personaplex", "eval", "heldout_loss.py")
+LAUNCHER = moved_source(SETUP, "personaplex/finetune_launcher.py")
+HL_SRC = moved_source(SETUP, "personaplex/eval/heldout_loss.py")
 I6 = os.path.join(SETUP, "recipe", "i6_experiments", "users", "dorian_koch", "speech_llm")
 OUT = os.path.join(SETUP, "output")
 WORK = os.path.join(SETUP, "work", "i6_experiments", "users", "dorian_koch", "speech_llm", "finetune")
@@ -189,7 +188,7 @@ with torch.no_grad():
 # The launcher's loss_step, verbatim: its source cut out of the launcher and executed with main()'s variables.
 ls_node = function_named(tree, "loss_step")
 LOSS_STEP_SRC = textwrap.dedent(ast.get_source_segment(Path(LAUNCHER).read_text(), ls_node))
-from speech_llm.full_duplex.moshi_family.personaplex.finetune_launcher import _ForwardTrain  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex.finetune_launcher import _ForwardTrain  # noqa: E402
 
 
 def launcher_loss_step(cfg: dict, model, **over):

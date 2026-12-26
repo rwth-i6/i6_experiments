@@ -48,9 +48,9 @@ from sisyphus import tk  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm import finetune  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.lib import finetune_adapters  # noqa: E402
-from speech_llm.full_duplex.moshi_family import moshi_finetune_launcher as moshi_l  # noqa: E402
-from speech_llm.full_duplex.moshi_family import moshirag_finetune_launcher as moshirag_l  # noqa: E402
-from speech_llm.full_duplex.moshi_family.personaplex import finetune_launcher as ppx_l  # noqa: E402
+from speech_llm.full_duplex.internal_models.moshi import finetune_launcher as moshi_l  # noqa: E402
+from speech_llm.full_duplex.external_models.moshirag import finetune_launcher as moshirag_l  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex import finetune_launcher as ppx_l  # noqa: E402
 from speech_llm.full_duplex.moshi_family.training import train_perf as tp_mod  # noqa: E402
 from speech_llm.full_duplex.moshi_family.training.train_loop import _TrackingDict  # noqa: E402
 from speech_llm.full_duplex.common.rl_spec import policy as rl_policy  # noqa: E402

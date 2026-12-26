@@ -21,7 +21,7 @@ Names are resolved through module constants and ``from ... import`` (relative an
   [4] no registered site has vanished (renamed? moved? update the registry).
 
 CAN FAIL: the self-test applies each mutation to the REAL source in memory and requires a flag: RL's training
-lead-in drifts to 1.5; ``moshi_engine`` goes back to a literal 2.0; the canonical value changes; a clip-mode default
+lead-in drifts to 1.5; the Moshi engine goes back to a literal 2.0; the canonical value changes; a clip-mode default
 (``personaplex/engine.reply``) becomes 2.0.
 
 Run from the setup root, no GPU, ~1 s:
@@ -45,11 +45,11 @@ KNOWLEDGE_SITES = {
     "speech_llm/full_duplex/moshi_family/offline_cli.py::DEFAULT_LEAD_IN_S",
     "speech_llm/full_duplex/moshi_family/offline_cli.py::--lead_in_s",
     "speech_llm/full_duplex/moshi_family/duplex/reply.py::run_pairs",
-    "speech_llm/full_duplex/moshi_family/moshi_engine.py::run_pairs",
-    "speech_llm/full_duplex/moshi_family/kame_engine.py::run_pairs",
+    "speech_llm/full_duplex/internal_models/moshi/engine.py::run_pairs",
+    "speech_llm/full_duplex/internal_models/kame/engine.py::run_pairs",
     "speech_llm/full_duplex/moshi_family/training/knowledge_probe.py::run_knowledge_probe",
     "speech_llm/full_duplex/moshi_family/rl/data/knowledge_segments.py::LEAD_IN_S",
-    "speech_llm/full_duplex/moshi_family/haru/rl.py::HaruRolloutGenerator.__init__",
+    "speech_llm/full_duplex/internal_models/haru/rl.py::HaruRolloutGenerator.__init__",
     "speech_llm/full_duplex/moshi_family/rl/rollouts/ppx_policy.py::PpxRolloutGenerator.__init__",
     "speech_llm/full_duplex/moshi_family/rl/rollouts/moshi_policy.py::MoshiRolloutGenerator.__init__",
     "speech_llm/full_duplex/external_models/flmaudio/offline_inference.py::--lead_in_s",
@@ -227,11 +227,11 @@ MUTATIONS = [
         "rl/data/knowledge_segments.py::LEAD_IN_S: lead-in 1.5",
     ),
     (
-        "speech_llm/full_duplex/moshi_family/moshi_engine.py",
+        "speech_llm/full_duplex/internal_models/moshi/engine.py",
         "lead_in_s: float = DEFAULT_LEAD_IN_S,",
         "lead_in_s: float = 2.0,",
         "moshi_engine back to a literal copy",
-        "moshi_engine.py::run_pairs: a literal",
+        "moshi/engine.py::run_pairs: a literal",
     ),
     (
         "speech_llm/full_duplex/moshi_family/offline_cli.py",
@@ -241,7 +241,7 @@ MUTATIONS = [
         "flmaudio/offline_inference.py::--lead_in_s: lead-in 2.0 != DEFAULT_LEAD_IN_S 2.5",
     ),
     (
-        "speech_llm/full_duplex/moshi_family/personaplex/engine.py",
+        "speech_llm/full_duplex/internal_models/personaplex/engine.py",
         "    lead_in_s: float = 0.0,",
         "    lead_in_s: float = 2.0,",
         "an unregistered new copy (a clip-mode default set to 2.0)",

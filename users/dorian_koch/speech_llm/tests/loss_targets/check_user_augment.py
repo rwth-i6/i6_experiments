@@ -30,6 +30,7 @@ sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
 sys.path.insert(0, str(SETUP / "recipe"))
 
+from i6_experiments.users.dorian_koch.speech_llm.tests._guardlib import moved_source  # noqa: E402
 from speech_llm.full_duplex.moshi_family.training.train_data_common import (  # noqa: E402
     UserAugmentCfg,
     augment_user_stream,
@@ -475,7 +476,7 @@ check(
     _build(runs.POLICY_2026_09_24, {**_aug_hp, "aug_clip_peak": 1e9}).hparams["aug_clip_peak"] == 1e9,
     "an arm that states aug_clip_peak keeps it (ablation possible)",
 )
-_launcher = (FD / "moshi_family" / "moshi_finetune_launcher.py").read_text()
+_launcher = Path(moved_source(SETUP, "moshi_finetune_launcher.py")).read_text()
 check(
     'cfg.get("aug_clip_peak")' in _launcher and "clip_peak=knobs.aug_clip_peak" in _launcher,
     "base-Moshi launcher reads aug_clip_peak and passes it to UserAugmentCfg",

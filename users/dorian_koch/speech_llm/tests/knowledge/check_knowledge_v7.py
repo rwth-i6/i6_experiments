@@ -405,7 +405,7 @@ ck(
 from huggingface_hub import hf_hub_download  # noqa: E402
 
 from speech_llm.full_duplex.moshi_family.corpora.knowledge_codes import prepare_row  # noqa: E402
-from speech_llm.full_duplex.moshi_family.personaplex.models import loaders  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex.models import loaders  # noqa: E402
 from speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main import encode_pair  # noqa: E402
 
 mimi = loaders.get_mimi(hf_hub_download("nvidia/personaplex-7b-v1", loaders.MIMI_NAME), "cpu")
@@ -428,7 +428,7 @@ print("[5] mixed loader + concat on p4's corpus and a 3-voice table of the worke
 from datasets import Dataset  # noqa: E402
 
 import speech_llm.full_duplex.moshi_family.corpora.knowledge_concat as kc  # noqa: E402
-from speech_llm.full_duplex.moshi_family.personaplex.train_data import (  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex.train_data import (  # noqa: E402
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
     build_knowledge_mix_loader,
@@ -672,7 +672,7 @@ ck(
     'if hp.get("knowledge_user_augment"):' in src_f and "knowledge_user_augment: true" in src_f,
     "renderer emits the key only when set",
 )
-with open(os.path.join(LIB, "moshi_family", "personaplex", "finetune_launcher.py")) as fh:
+with open(os.path.join(LIB, "internal_models", "personaplex", "finetune_launcher.py")) as fh:
     src_l = fh.read()
 ck(
     'knowledge_user_augment = bool(cfg.get("knowledge_user_augment", False))' in src_l

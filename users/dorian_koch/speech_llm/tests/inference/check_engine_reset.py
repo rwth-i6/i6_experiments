@@ -198,7 +198,7 @@ def small_kw(loaders, **extra):
 # ------------------------------------------------------------------------------------------------
 # base Moshi / Audex: moshi_engine.run_pairs
 # ------------------------------------------------------------------------------------------------
-from speech_llm.full_duplex.moshi_family import moshi_engine  # noqa: E402
+from speech_llm.full_duplex.internal_models.moshi import engine as moshi_engine  # noqa: E402
 from speech_llm.full_duplex.moshi_family.client_utils import RawPrinter  # noqa: E402
 from speech_llm.full_duplex.moshi_family.models import loaders as mloaders  # noqa: E402
 from speech_llm.full_duplex.moshi_family.models.lm import LMGen, LMModel  # noqa: E402
@@ -292,7 +292,7 @@ def check_moshi_upstream_loop():
     offline loop (``run_inference.InferenceState.run``, vendored) is the reference it must reproduce."""
     print("\n== base Moshi: the seam's session == upstream's offline loop (InferenceState.run), sampled, batch 2")
     from speech_llm.full_duplex.moshi_family.duplex.reply import reply_batch
-    from speech_llm.full_duplex.moshi_family.moshi_duplex import MoshiDuplex, moshi_protocol
+    from speech_llm.full_duplex.internal_models.moshi.duplex import MoshiDuplex, moshi_protocol
 
     r = np.random.default_rng(5)
     clips = [(0.3 * r.standard_normal(n)).astype(np.float32) for n in (7 * FRAME + 300, 9 * FRAME, 5 * FRAME + 10)]
@@ -364,8 +364,8 @@ def check_moshi_trim():
 def audex_lm():
     """A tiny AudexDuplexLM: the real class over a tiny random Nemotron-dense trunk (the vendored
     ``modeling_nemotron_dense.py`` from the HF cache; no weights read)."""
-    import speech_llm.full_duplex.moshi_family.audex.models.lm as alm
-    from speech_llm.full_duplex.moshi_family.audex.backbone import AudexBackbone
+    import speech_llm.full_duplex.internal_models.audex.models.lm as alm
+    from speech_llm.full_duplex.internal_models.audex.backbone import AudexBackbone
 
     from huggingface_hub import snapshot_download
 
@@ -399,7 +399,7 @@ def audex_lm():
 
 def check_audex():
     print("\n== Audex: AudexLMGen through moshi_engine.run_pairs (its driver's loop; batch 2)")
-    from speech_llm.full_duplex.moshi_family.audex.engine import AudexLMGen
+    from speech_llm.full_duplex.internal_models.audex.engine import AudexLMGen
 
     class NoCacheResetAudexLMGen(AudexLMGen):
         """AudexLMGen with its own reset (the trunk DynamicCache) removed; the LMGen reset stays."""
@@ -421,7 +421,7 @@ def check_audex():
 # ------------------------------------------------------------------------------------------------
 def check_kame():
     print("\n== KAME: kame_engine.run_pairs (B=1, per-clip oracle)")
-    from speech_llm.full_duplex.moshi_family import kame_engine
+    from speech_llm.full_duplex.internal_models.kame import engine as kame_engine
 
     def make(cls=LMGen):
         m = kame_engine.KameModel.__new__(kame_engine.KameModel)
@@ -473,14 +473,14 @@ def check_kame():
 # ------------------------------------------------------------------------------------------------
 def check_moshirag():
     print("\n== MoshiRAG: moshirag.engine.run_pairs (B=1 lockstep pump, local STT, retrieval)")
-    from speech_llm.full_duplex.moshi_family.moshirag import engine as reng
-    from speech_llm.full_duplex.moshi_family.moshirag.inference_utils import utils as rutils
-    from speech_llm.full_duplex.moshi_family.moshirag.inference_utils.audio_processor import AudioProcessor
-    from speech_llm.full_duplex.moshi_family.moshirag.inference_utils.batch_runner import BatchRunner
-    from speech_llm.full_duplex.moshi_family.moshirag.models import loaders as rloaders
-    from speech_llm.full_duplex.moshi_family.moshirag.models.lm import LMGen as RLMGen
-    from speech_llm.full_duplex.moshi_family.moshirag.models.lm import LMModel as RLMModel
-    from speech_llm.full_duplex.moshi_family.moshirag.stt.local_stt import LocalSpeechToText
+    from speech_llm.full_duplex.external_models.moshirag import engine as reng
+    from speech_llm.full_duplex.external_models.moshirag.inference_utils import utils as rutils
+    from speech_llm.full_duplex.external_models.moshirag.inference_utils.audio_processor import AudioProcessor
+    from speech_llm.full_duplex.external_models.moshirag.inference_utils.batch_runner import BatchRunner
+    from speech_llm.full_duplex.external_models.moshirag.models import loaders as rloaders
+    from speech_llm.full_duplex.external_models.moshirag.models.lm import LMGen as RLMGen
+    from speech_llm.full_duplex.external_models.moshirag.models.lm import LMModel as RLMModel
+    from speech_llm.full_duplex.external_models.moshirag.stt.local_stt import LocalSpeechToText
 
     kw = small_kw(rloaders)
     kw["conditioners"] = {"first_speaker": copy.deepcopy(rloaders._lm_kwargs["conditioners"]["first_speaker"])}

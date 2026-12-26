@@ -39,6 +39,10 @@ sys.path.insert(0, os.path.join(SETUP, "recipe"))
 import torch  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
 
+from i6_experiments.users.dorian_koch.speech_llm.tests._guardlib import (  # noqa: E402
+    family_sources,
+    moved_source,
+)
 import speech_llm.full_duplex.moshi_family.stable_softmax as ss  # noqa: E402
 import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc  # noqa: E402
 
@@ -212,7 +216,6 @@ check(
 check(torch.allclose(ga_on, ga_off, atol=1e-7), "audio grads on ~ off (no high margins there)")
 
 print("[6] wiring")
-MF = Path(SETUP) / "recipe" / "speech_llm" / "full_duplex" / "moshi_family"
 RAW = re.compile(r"\bF\.(cross_entropy|log_softmax)\(|torch\.log_softmax\(")
 
 
@@ -257,7 +260,11 @@ def wiring(src: dict) -> list[str]:
     return bad
 
 
-SRC = {str(p.relative_to(MF)): p.read_text() for p in MF.rglob("*launcher.py") if "tests" not in p.parts}
+SRC = {
+    n: p.read_text()
+    for n, p in family_sources(SETUP).items()
+    if n.endswith("launcher.py") and "tests" not in n.split("/")
+}
 for n in (
     "training/train_data_common.py",
     "audex/train_data.py",
@@ -267,7 +274,7 @@ for n in (
     "rl/v2/launcher_v2.py",
     "training/finetune_core.py",
 ):
-    SRC[n] = (MF / n).read_text()
+    SRC[n] = Path(moved_source(SETUP, n)).read_text()
 launchers = sorted(n for n in SRC if n.endswith("launcher.py"))
 check(len(launchers) >= 5, f"{len(launchers)} launchers: {launchers}")
 bad = wiring(SRC)

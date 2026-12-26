@@ -68,7 +68,7 @@ def mutant_if(on: bool, owner: object, name: str, old: str, new: str) -> context
 
 # ---------------------------------------------------------------------------------------------------- 1. zero tail
 def check_zero_tail(mutant: str | None) -> None:
-    from speech_llm.full_duplex.moshi_family import moshi_engine
+    from speech_llm.full_duplex.internal_models.moshi import engine as moshi_engine
     from speech_llm.full_duplex.moshi_family.duplex import reply
 
     path = TESTS / "knowledge" / "check_knowledge_probe_inmemory.py"
@@ -276,7 +276,7 @@ def check_offline_tail(mutant: str | None) -> None:
 def check_t5_dims(mutant: str | None) -> None:
     import torch
 
-    from speech_llm.full_duplex.moshi_family.moshirag.conditioners import text
+    from speech_llm.full_duplex.external_models.moshirag.conditioners import text
 
     class _Stub:  # stands in for the HF tokenizer and encoder: no download
         @classmethod

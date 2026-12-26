@@ -63,7 +63,7 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from datasets import load_from_disk  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family.personaplex.train_data import (  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex.train_data import (  # noqa: E402
     KNOWLEDGE_STREAM_TAG,
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
@@ -178,7 +178,7 @@ ck(all(len({a["speaker"] for a in al}) <= 1 for al in K["alignments"]), "one spe
 
 import soundfile as sf  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family.personaplex.models import loaders  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex.models import loaders  # noqa: E402
 from speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main import encode_pair  # noqa: E402
 from speech_llm.full_duplex.moshi_family.ingest.podcast_mimi_encode import apply_loudness_norm  # noqa: E402
 from huggingface_hub import hf_hub_download  # noqa: E402
@@ -337,7 +337,7 @@ ck(
 )
 
 print("[5] launcher")
-src_l = Path(os.path.join(LIB, "moshi_family", "personaplex", "finetune_launcher.py")).read_text()
+src_l = Path(os.path.join(LIB, "internal_models", "personaplex", "finetune_launcher.py")).read_text()
 ck(
     'knowledge_data = cfg.get("knowledge_data")' in src_l and 'knowledge_share = cfg.get("knowledge_share")' in src_l,
     "reads both keys",
@@ -350,7 +350,7 @@ import ast  # noqa: E402
 import collections  # noqa: E402
 
 import speech_llm.full_duplex.moshi_family.corpora.knowledge_concat as kc  # noqa: E402
-from speech_llm.full_duplex.moshi_family.personaplex.models.lm import SINE_TOKENS  # noqa: E402
+from speech_llm.full_duplex.internal_models.personaplex.models.lm import SINE_TOKENS  # noqa: E402
 
 V6C = os.path.realpath("output/persona_knowledge/v6_codes")
 V6_NAMES = sorted(json.loads(Path("output/persona_knowledge/v6_codes_summary.json").read_text())["by_source"])
