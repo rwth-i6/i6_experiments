@@ -6,10 +6,11 @@ Also: a guard's env gets ``HF_HOME`` from ``settings.py``'s ``SPEECH_LLM_HF_HOME
 job: offline ``hf_hub_download`` then looked in ``~/.cache`` and every real-model guard crashed, 2026-12-18);
 ``--mutant no_hf_home`` drops it again. And: concurrent GPU guards each see only their own card (``CardPool``: 3 fake
 GPU guards on a 2-card pool, one needing 2 cards), never a card another one holds; ``--mutant shared_cards`` hands
-every guard all cards again (the 2026-12-19 JSC OOMs).
+every guard all cards again (the 2026-12-19 JSC OOMs). And a guard never reaches SLURM: no ``SLURM_*`` variable, and
+a SLURM command it runs fails it (``--mutant slurm_allowed``: the real commands run).
 
     python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_run_guards.py [--mutant M]
-    (M: old_rule, no_hf_home, shared_cards, allow_dup_manifest)
+    (M: old_rule, no_hf_home, shared_cards, allow_dup_manifest, slurm_allowed, ...)
 """
 
 import argparse
@@ -29,6 +30,7 @@ ap.add_argument(
         "old_rule", "no_hf_home", "shared_cards", "allow_dup_manifest", "signal_as_caught", "allow_undersized_pool",
         "strict_ignored",
         "testnode_drops_strict",
+        "slurm_allowed",
     ],
 )
 MUTANT = ap.parse_args().mutant
@@ -82,6 +84,9 @@ if MUTANT == "allow_undersized_pool":
 
     run_guards.run = _run_no_check
 
+if MUTANT == "slurm_allowed":
+    run_guards.slurm_stub_dir = tempfile.mkdtemp  # no stubs: the real commands run
+
 #: fake guard body when run with ``--mutant m``, and the verdict ``run_one`` must give
 CASES = {
     "typeerror": ("def f(a):\n    pass\nf(1, 2)\n", "crashed"),
@@ -123,6 +128,28 @@ with tempfile.TemporaryDirectory() as tmp:
     with open(path, "w") as f:
         f.write("raise TypeError('x')\n")
     check(run_guards.run_one(path, {"env": "login"}, root)["status"] == "fail", "plain run: a crash is 'fail'")
+
+# no SLURM: a guard sees no SLURM_* variable, and a SLURM command it runs fails it (tests never contact the controller)
+with tempfile.TemporaryDirectory() as tmp:
+    calls, quiet = os.path.join(tmp, "fake_slurm.py"), os.path.join(tmp, "fake_quiet.py")
+    with open(calls, "w") as f:
+        f.write("import os, subprocess\nassert 'SLURM_JOB_ID' not in os.environ, 'a SLURM job id reached the guard'\n"
+                "subprocess.run(['squeue', '--version'], capture_output=True)\n")
+    with open(quiet, "w") as f:
+        f.write("print('ok')\n")
+    saved_job = os.environ.get("SLURM_JOB_ID")
+    os.environ["SLURM_JOB_ID"] = "1"
+    try:
+        r = run_guards.run_one(calls, {"env": "login"}, root)
+        q = run_guards.run_one(quiet, {"env": "login"}, root)
+    finally:
+        if saved_job is None:
+            os.environ.pop("SLURM_JOB_ID")
+        else:
+            os.environ["SLURM_JOB_ID"] = saved_job
+    check(r["status"] == "fail" and "never contact the controller" in r["tail"] and "squeue" in r["tail"],
+          f"a guard running squeue fails, named: {r['status']} {r['tail'][:120]!r}")  # fmt: skip
+    check(q["status"] == "pass", f"a guard without SLURM calls passes: {q['status']}")
 
 # HF_HOME: from settings.py's SPEECH_LLM_HF_HOME when the shell has none; a shell value wins
 want_hf = run_guards.cluster_paths(root).get("SPEECH_LLM_HF_HOME")

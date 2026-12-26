@@ -162,7 +162,7 @@ print(f"[ok] {'partition table well-formed':38s} ({', '.join(GPU_PARTITIONS)})")
 # --- routing by estimated start (GPU_PARTITION_BY_START) ----------------------------------------------
 # Hit 2026-10-18: the hash spread is blind to queues and put about half of all short jobs on a stalled c25g
 # (27 jobs estimated to start 2-4 days out) while c23g started jobs in minutes. The probe is replaced by a
-# fake here; one live probe is smoke-tested at the end.
+# fake here (tests never contact the SLURM controller).
 ns["GPU_PARTITION_BY_START"] = True
 _real_probe = ns.get("_estimated_start")
 _now = 1_800_000_000.0
@@ -374,13 +374,5 @@ finally:
 assert _n_dead == 1 and "cannot run any job now" in _plines[0], f"dead partition logged {_n_dead}x, want 1: {_plines}"
 assert len(_plines) == 2 and "can run jobs again" in _plines[1], f"recovery must log once: {_plines}"
 print(f"[ok] {'dead partition logged once':38s} -> 40 probes over 4 shapes: 1 line; recovery: +1")
-
-ns["_estimated_start"] = _real_probe
-_t = _real_probe("c23g", _r8)
-assert _t is None or isinstance(_t, float), _t
-print(
-    f"[ok] {'live sbatch --test-only probe':38s} -> "
-    f"{'no sbatch here' if _t is None else 'start %+.1f h' % ((_t - __import__('time').time()) / 3600)}"
-)
 
 print("\nALL CHECKS PASSED")

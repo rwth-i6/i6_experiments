@@ -51,14 +51,18 @@ from __future__ import annotations
 
 import argparse
 import ast
+import atexit
 import concurrent.futures as cf
 import datetime as dt
+import functools
 import glob
 import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -149,6 +153,21 @@ class CardPool:
 CARDS = None
 
 
+@functools.lru_cache(maxsize=None)
+def slurm_stub_dir() -> str:
+    """A dir of stubs for the SLURM commands that reach the controller, first on every guard's ``PATH``: tests never
+    contact it. A stub logs the call to ``$GUARD_SLURM_LOG`` (``run_one`` then fails the guard) and exits 1."""
+    stub = '#!/bin/sh\necho "$(basename "$0") $*" >> "${GUARD_SLURM_LOG:-/dev/null}"\nexit 1\n'
+    d = tempfile.mkdtemp(prefix="guard_slurm_stubs_")
+    atexit.register(shutil.rmtree, d, True)
+    for name in ("squeue", "sbatch", "scontrol", "sacct", "scancel", "srun", "salloc", "sattach", "sinfo", "sprio",
+                 "sshare", "sstat", "sreport", "strigger", "r_wlm_usage"):  # fmt: skip
+        with open(os.path.join(d, name), "w") as f:
+            f.write(stub)
+        os.chmod(os.path.join(d, name), 0o755)
+    return d
+
+
 def setup_root() -> str:
     d = HERE
     while d != "/":
@@ -196,6 +215,8 @@ def cluster_paths(root: str) -> dict:
 def command(path: str, spec: dict, root: str):
     """(argv, env) of one guard."""
     env = dict(cluster_paths(root), **os.environ)  # a value already in the environment wins, as in settings.py
+    env = {k: v for k, v in env.items() if not k.startswith(("SLURM_", "SBATCH_"))}
+    env["PATH"] = slurm_stub_dir() + os.pathsep + env.get("PATH", "")
     env.update(CUDA_HOME="/usr", HF_HUB_OFFLINE="1")
     if "SPEECH_LLM_HF_HOME" in env:  # offline hf_hub_download reads HF_HOME (unset in a JSC batch job: ~/.cache misses)
         env.setdefault("HF_HOME", env["SPEECH_LLM_HF_HOME"])
@@ -295,6 +316,9 @@ def run_one(path: str, spec: dict, root: str) -> dict:
     cards = CARDS.take(spec.get("gpus", 1)) if spec.get("gpu") and CARDS is not None else None
     if cards is not None:
         env["CUDA_VISIBLE_DEVICES"] = ",".join(cards)
+    fd, log = tempfile.mkstemp(prefix="guard_slurm_", suffix=".log")
+    os.close(fd)
+    env["GUARD_SLURM_LOG"] = log
     t0 = time.time()
     try:
         p = subprocess.run(argv, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -314,6 +338,12 @@ def run_one(path: str, spec: dict, root: str) -> dict:
     finally:
         if cards is not None:
             CARDS.give(cards)
+        with open(log) as f:
+            called = f.read().split("\n")[:-1]
+        os.unlink(log)
+    if called:
+        status = "error" if spec.get("must_fail") else "fail"
+        tail = f"ran SLURM commands (tests never contact the controller): {called[:5]}\n" + tail
     return {"guard": label, "status": status, "seconds": round(time.time() - t0, 1), "env": spec["env"], "tail": tail}
 
 
