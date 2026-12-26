@@ -594,8 +594,8 @@ class FusedJobs(Job):
         orig_tmpdir = orig_env.get("TMPDIR")
         slot_tmpdir = None
         if orig_tmpdir and os.path.isdir(orig_tmpdir):
-            slot_tmpdir = os.path.join(orig_tmpdir, f"fused_{spec.slot}")
-            os.makedirs(slot_tmpdir, exist_ok=True)
+            # mkdtemp: a fixed name would collide with the same slot of another FusedJobs sharing this $TMPDIR
+            slot_tmpdir = tempfile.mkdtemp(prefix=f"fused_{spec.slot}.", dir=orig_tmpdir)
             os.environ["TMPDIR"] = slot_tmpdir
         try:
             inner = _reconstruct_subjob(spec, sub_work=sub_work, sub_out=sub_out, resolver=resolver)

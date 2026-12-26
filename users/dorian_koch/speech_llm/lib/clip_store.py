@@ -487,6 +487,7 @@ def repack_wav_dir(path, *, dry_run=True, follow_symlinks=False):
       re-run over a list that partly succeeded.
     """
     import shutil
+    import tempfile
 
     path = Path(path)
     stats = {"path": str(path), "clips": 0, "freed": 0, "action": "none"}
@@ -529,13 +530,15 @@ def repack_wav_dir(path, *, dry_run=True, follow_symlinks=False):
     # "[Errno 122] Disk quota exceeded: ....repack_tmp" before a single inode is freed
     # (hit 2026-09-11). $TMPDIR is node-local (1.5 TB NVMe, per-job, auto-cleaned), so staging there
     # costs the project nothing and the copy back happens only AFTER the originals are gone.
+    # A fresh mkdtemp dir there (on the login node $TMPDIR is shared by every process), else beside the original.
     stage_base = os.environ.get("TMPDIR")
     if stage_base and os.path.isdir(stage_base):
-        tmp = Path(stage_base) / f"repack_{abs(hash(str(path)))}"
+        stage = Path(tempfile.mkdtemp(prefix="repack.", dir=stage_base))
+        tmp = stage / "ds"
     else:
-        tmp = path.parent / (path.name + ".repack_tmp")
-    if tmp.exists():
-        shutil.rmtree(tmp)
+        stage = tmp = path.parent / (path.name + ".repack_tmp")
+        if tmp.exists():
+            shutil.rmtree(tmp)
     write_clips(tmp, items, monologues=monologues, traces=traces)
 
     # Read back from the NEW dataset and compare against what we just read off disk. Comparing the
@@ -551,7 +554,7 @@ def repack_wav_dir(path, *, dry_run=True, follow_symlinks=False):
     err = _round_trip_error(ds, items, monologues, traces)
     del ds
     if err is not None:
-        shutil.rmtree(tmp)
+        shutil.rmtree(stage)
         raise ValueError(f"{path}: {err}")
 
     # Only now is it safe to drop the originals. Files (and symlinks) only -- a subdirectory here is
@@ -568,6 +571,6 @@ def repack_wav_dir(path, *, dry_run=True, follow_symlinks=False):
         shutil.copy2(e.path, path / e.name)  # cross-device: stage is node-local, target is Lustre
     if not is_clip_dataset(path):
         raise ValueError(f"{path}: copy back did not produce a readable dataset -- staged copy is at {tmp}")
-    shutil.rmtree(tmp)
+    shutil.rmtree(stage)
     stats["action"] = "repacked"
     return stats

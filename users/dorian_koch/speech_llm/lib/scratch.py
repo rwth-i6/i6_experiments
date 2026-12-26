@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import tempfile
 from pathlib import Path
 
 #: A staging dir must be real disk with room. Both halves are load-bearing:
@@ -51,26 +52,17 @@ def fresh_scratch(p: Path) -> Path:
 
 
 def node_local_scratch(name: str, *, fresh: bool = False) -> Path:
-    """Per-job NODE-LOCAL scratch for loose wavs, falling back to the job work dir; ``fresh``: emptied first.
+    """Per-job scratch dir for loose wavs; ``fresh``: emptied first.
 
-    SLURM sets ``$TMPDIR`` to ``/w0/tmp/slurm_<user>.<jobid>`` -- a 1.5 TB node-local NVMe with
-    ~1.4 TB free, created and cleaned per job (measured 2026-09-11, probe job 3984135).
-
-    This exists because ``storage="hf"`` saved inodes at WRITE time and spent them straight back
-    at READ time. ``materialise_clips`` unpacks an arrow corpus to one wav per clip for the
-    offline drivers, and the same is true of the reply scratch before it is packed; on B6's
-    12,000-clip corpus that is ~24,000 project inodes per job. Four evals ran at once on
-    2026-09-11, exhausted ``/hpcwork/p0023999``'s inode quota, and stalled the whole graph with
-    ``[Errno 122]``. Node-local costs ZERO project inodes and is faster for many small files.
-
-    ⚠ Node-local only works because these jobs are single-node -- the per-GPU fan-out
-    puts every worker on the same node. A multi-node job would need shared storage
-    and should not use this.
-
-    Outside a SLURM job (login node, mini_task) it is the job-dir path: there ``$TMPDIR`` is shared by every local job.
+    Inside a SLURM job with a usable ``$TMPDIR`` (node-local disk, see ``usable_scratch``): a NEW ``mkdtemp`` dir per
+    call (``name`` only its prefix), always empty, never shared; SLURM removes it with the job. Otherwise (login node,
+    mini_task, unusable ``$TMPDIR``): the job-dir path ``name`` (``$TMPDIR`` there is shared by all local jobs).
+    Single-node jobs only: a multi-node job needs shared storage.
     """
     base = os.environ.get("TMPDIR") if os.environ.get("SLURM_JOB_ID") else None
-    p = Path(base) / name if base and os.path.isdir(base) and usable_scratch(base) else Path(name).absolute()
+    if base and os.path.isdir(base) and usable_scratch(base):
+        return Path(tempfile.mkdtemp(prefix=f"{name}.", dir=base))
+    p = Path(name).absolute()
     if fresh:
         return fresh_scratch(p)
     p.mkdir(parents=True, exist_ok=True)

@@ -709,6 +709,13 @@
       "shared_tmpdir"
     ]
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_scratch_unique.py": {
+    "env": "setup",
+    "mutants": [
+      "fixed_name",
+      "login_tmpdir"
+    ]
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_settings_env.py": {
     "env": "setup"
   },
