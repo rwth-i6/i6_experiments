@@ -32,10 +32,12 @@ extend-exclude = [
     "**/bayling/runtime/**",
     "**/lychee/upstream/**",
     "**/full_duplex/flmaudio/**",
+    "**/full_duplex/external_models/flmaudio/**",
     "**/sis_recipe/schmitt/**",
     "**/sis_recipe/datasets/**",
     "**/speech_llm/lib/mrqa_upstream.py",
     "**/full_duplex/openaudiobench/upstream.py",
+    "**/full_duplex/evaluations/openaudiobench/upstream.py",
     "**/sis_recipe/train/**",
     # frozen pre-de-dup copy, the old side of a parity guard
     "**/moshirag/tests/moshirag_reference/**",
