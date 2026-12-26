@@ -482,7 +482,7 @@ def chunk_sync_search(
 
     if view.strictly_monotonic:
         num_frames = largest(view.num_chunks)
-        # a compiled version belongs to one size of the state, which therefore does not grow
+        # the state of a compiled loop has room for every frame from the start and keeps its size
         max_symbols = next_num_frames(num_frames) if compiled else None
         frames = _FrameLoop(view, beam_size=beam_size, recombination=recombination, max_symbols=max_symbols)
         # after the state, which takes its memory from the cache that a new recorder empties
