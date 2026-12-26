@@ -185,6 +185,8 @@ def moshi_family_backend_spec(
     lora_scaling: float = 2.0,
     max_truncated_frac: float | None = None,
     eval_perf: str | None = None,
+    temp_text: float | None = None,
+    top_k_text: int | None = None,
 ) -> BackendSpec:
     """Base Moshi via the local ``moshi_family`` library (latest torch, owned code).
 
@@ -201,6 +203,9 @@ def moshi_family_backend_spec(
     ``max_truncated_frac``: knowledge mode's truncation ceiling (``run_pairs``); ``None`` = the driver default (0.75),
     no extra arg. 1.0 records the rate without failing -- for a model that keeps talking after its answer, where a
     longer window would capture more rambling and break the paired protocol.
+
+    ``temp_text`` / ``top_k_text``: the text sampler (None = the checkpoint's ``lm_gen_config``, moshiko: T 0.7 /
+    top-k 25; passed only when set, so no existing eval re-hashes; ``temp_text`` 0 = greedy).
     """
 
     def _venv():
@@ -218,6 +223,10 @@ def moshi_family_backend_spec(
     if eval_perf is not None:
         assert eval_perf in ("off", "fast"), eval_perf
         extra += ("--eval_perf", eval_perf)
+    if temp_text is not None:
+        extra += ("--temp_text", str(temp_text))
+    if top_k_text is not None:
+        extra += ("--top_k_text", str(top_k_text))
 
     return BackendSpec(
         name="moshi_family" if lora_rank is None else f"moshi_family_lora{lora_rank}",
