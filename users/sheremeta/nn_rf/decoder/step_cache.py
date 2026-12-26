@@ -31,7 +31,7 @@ are stepped in a state of their own and written back into some rows of the kept 
 write the same column, so only one of them is stepped before it is written back.
 """
 
-from typing import Any, Callable, Dict, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 import torch
 import torch.nn.functional as F
@@ -107,18 +107,32 @@ class Store:
         width = feat_dim.dimension
         assert width is not None, "the key dim per head is static"
 
+        return self._rope_table(base, width, length=length)[positions]
+
+    def _rope_table(self, base: float, width: int, *, length: int) -> torch.Tensor:
+        """
+        :param base: a rotary base
+        :param width: the key width per head
+        :param length: the positions the table has at least
+        :return: the rotary encoding of the positions (P, D), a larger table where the one so far is too short
+        """
         rope = self.ropes.get((base, width))
         if rope is None or rope.size(0) < length:
             # a window decodes past its columns, so the table follows the positions
             size = max(length, self.capacity, 2 * (rope.size(0) if rope is not None else 0))
-            positions_dim = Dim(size, name="history_positions")
+            positions_dim, feat_dim = Dim(size, name="history_positions"), Dim(width, name="key_dim_per_head")
             table = rf.sinusoidal_positional_encoding(spatial_dim=positions_dim, feat_dim=feat_dim, base=base)
             rope = table.copy_compatible_to_dims_raw([positions_dim, feat_dim]).to(
                 device=self.device, dtype=torch.float32
             )
             self.ropes[(base, width)] = rope
 
-        return rope[positions]
+        return rope
+
+    def grow_ropes(self) -> None:
+        """Makes the rotary tables as long as the buffers, before a step asks for the new positions."""
+        for base, width in list(self.ropes):
+            self._rope_table(base, width, length=self.capacity)
 
 
 def _in_order(rows: int, capacity: int, device: torch.device) -> torch.Tensor:
@@ -337,6 +351,7 @@ class History:
         if store.capacity == self.bound:
             return self
 
+        store.grow_ropes()
         new = self._new()
         new.writers = self._with_capacity(self.writers, self.rows)
         new.columns = self._with_capacity(self.columns, None)
@@ -592,6 +607,23 @@ def _tables(history: History) -> Dict[str, torch.Tensor]:
     if history.columns is not None:
         tables["columns"] = history.columns
     return tables
+
+
+def tensors(state: Dict[str, Any]) -> List[torch.Tensor]:
+    """
+    :param state: a decoder state of a fixed cache that was stepped before
+    :return: every tensor of the cache that a step, a reorder or :func:`assign` reads or writes, in a fixed order
+    """
+    history, store = state["history"], state["history"].store
+    assert history.fixed, "only a fixed cache keeps the storage of its tables"
+
+    # the backbone adds one to the position of the state in every step
+    found = [state["rf_state"].pos.raw_tensor, history.rows, store.in_order]
+    found += [*_tables(history).values(), *store.ropes.values()]
+    for k_buffer, v_buffer in store.buffers.values():
+        found += [k_buffer, v_buffer]
+
+    return found
 
 
 def snapshot(state: Dict[str, Any]) -> Dict[str, Any]:
