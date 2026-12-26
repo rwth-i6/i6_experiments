@@ -33,7 +33,7 @@ sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
 from _guardlib import FakePath, patched, source_mutant  # noqa: E402
 
 import transcript_util  # noqa: E402
-from moshi_family.rl.data import seamless_encode_main  # noqa: E402
+from moshi_family.rl.legacy.data import seamless_encode_main  # noqa: E402
 from separation import benchmark_main  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm import seamless_jobs as SJ  # noqa: E402

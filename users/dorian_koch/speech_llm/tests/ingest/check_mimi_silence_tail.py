@@ -43,10 +43,10 @@ import torch
 from datasets import load_from_disk
 
 from moshi.models import loaders as ml
-from moshi_family.rl.data import seamless_encode_main
+from moshi_family.rl.legacy.data import seamless_encode_main
 from moshi_family.rl.rollouts.generator import RolloutGenerator
 from moshi_family.rl.rollout import Segment
-from moshi_family.rl.data.seamless_encode_main import encode_span_with_tail
+from moshi_family.rl.legacy.data.seamless_encode_main import encode_span_with_tail
 from moshi_family.rl.data.segments import CodesSegmentSource
 
 FS = 1920

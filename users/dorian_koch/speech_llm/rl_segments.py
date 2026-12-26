@@ -53,7 +53,7 @@ class RLFisherSegments(Job):
 
     def run(self):
         lib_parent = _moshi_family_pythonpath()
-        script = os.path.join(lib_parent, "moshi_family", "rl", "data", "extract_main.py")
+        script = os.path.join(lib_parent, "moshi_family", "rl", "legacy", "data", "extract_main.py")
         args = [
             "--manifest",
             self.cutset_manifest.get(),

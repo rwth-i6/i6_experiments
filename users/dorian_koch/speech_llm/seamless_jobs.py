@@ -163,7 +163,7 @@ class SeamlessAudioDownloadJob(Job):
 
     def run(self):
         lib_parent = _moshi_family_pythonpath()
-        script = os.path.join(lib_parent, "moshi_family", "rl", "data", "seamless_download_main.py")
+        script = os.path.join(lib_parent, "moshi_family", "rl", "legacy", "data", "seamless_download_main.py")
         shard_json = os.path.join(self.shards_dir.get(), f"{self.shard_index}.json")
         args = [
             "--shard_json",
@@ -313,7 +313,7 @@ class SeamlessSegmentEncodeJob(MarkerProgress, Job):
 
     def run(self):
         lib_parent = _moshi_family_pythonpath()
-        script = os.path.join(lib_parent, "moshi_family", "rl", "data", "seamless_encode_main.py")
+        script = os.path.join(lib_parent, "moshi_family", "rl", "legacy", "data", "seamless_encode_main.py")
         args = [
             "--audio_dir",
             self.audio_dir.get(),
