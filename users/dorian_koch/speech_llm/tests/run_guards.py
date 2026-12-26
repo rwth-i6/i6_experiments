@@ -53,6 +53,7 @@ from __future__ import annotations
 import argparse
 import ast
 import atexit
+import contextlib
 import concurrent.futures as cf
 import datetime as dt
 import functools
@@ -314,15 +315,25 @@ def mutant_verdict(returncode: int, output: str) -> str:
     return "caught"
 
 
+def label(path: str, spec: dict) -> str:
+    """A guard run's name in the reports: its path and arguments."""
+    return " ".join([path, *spec.get("args", [])])
+
+
+def recent_reports(out: str) -> list:
+    """The run reports in ``out``, oldest first (by mtime: the pid in the name does not sort)."""
+    return sorted(glob.glob(os.path.join(out, "guards_*.json")), key=os.path.getmtime)
+
+
 def run_one(path: str, spec: dict, root: str) -> dict:
-    label = " ".join([path, *spec.get("args", [])])
+    guard = label(path, spec)
     venv = unbuilt_venv(spec, root)
     if venv:
-        return {"guard": label, "status": "skip", "seconds": 0.0, "env": spec["env"],
+        return {"guard": guard, "status": "skip", "seconds": 0.0, "env": spec["env"],
                 "tail": f"venv {venv} is not built on this cluster (no finished CreateVenv.{venv})"}  # fmt: skip
     argv, env = command(path, spec, root)
     if spec.get("must_fail") and argv[1:3] == ["-m", "pytest"]:  # pytest exits 4 on --mutant: read as caught
-        return {"guard": label, "status": "error", "seconds": 0.0, "env": spec["env"],
+        return {"guard": guard, "status": "error", "seconds": 0.0, "env": spec["env"],
                 "tail": "a guard run by pytest takes no --mutant: give it a __main__ that parses one"}  # fmt: skip
     cards = CARDS.take(spec.get("gpus", 1)) if spec.get("gpu") and CARDS is not None else None
     if cards is not None:
@@ -355,7 +366,7 @@ def run_one(path: str, spec: dict, root: str) -> dict:
     if called:
         status = "error" if spec.get("must_fail") else "fail"
         tail = f"ran SLURM commands (tests never contact the controller): {called[:5]}\n" + tail
-    return {"guard": label, "status": status, "seconds": round(time.time() - t0, 1), "env": spec["env"], "tail": tail}
+    return {"guard": guard, "status": status, "seconds": round(time.time() - t0, 1), "env": spec["env"], "tail": tail}
 
 
 def select(root: str, manifest: dict, only, gpu: int):
@@ -384,6 +395,16 @@ def select(root: str, manifest: dict, only, gpu: int):
     return todo, skipped, unlisted, missing
 
 
+def longest_first(todo: list, out: str) -> list:
+    """``todo`` by the guards' last measured seconds (the newest of the recent reports in ``out``), longest first;
+    a guard with no time yet first of all: the wall is the slowest guard's, so it must not start last."""
+    secs = {}
+    for f in recent_reports(out)[-20:]:
+        with contextlib.suppress(OSError, ValueError), open(f) as fh:
+            secs.update({r["guard"]: r["seconds"] for r in json.load(fh)["results"] if r["status"] != "skip"})
+    return sorted(todo, key=lambda t: -secs.get(label(*t), float("inf")))
+
+
 def run(root: str, args) -> int:
     global THREADS_PER_GUARD, CARDS
     cpus = usable_cpus()
@@ -405,6 +426,7 @@ def run(root: str, args) -> int:
     todo, skipped, unlisted, missing = select(root, manifest, args.only, args.gpu)
     if args.mutants:
         todo = mutant_runs(todo)
+    todo = longest_first(todo, args.out)
     graph = [t for t in todo if t[1].get("graph")]
     rest = [t for t in todo if t not in graph]
     print(f"run_guards: {len(todo)} to run ({len(graph)} graph), {len(skipped)} GPU skipped, {len(unlisted)} unlisted, "
@@ -551,7 +573,7 @@ def main(argv=None) -> int:
             print(f"{'MISSING':30s}     {'':10s} {p}")
         return 0
     if args.report:
-        runs = sorted(glob.glob(os.path.join(args.out, "guards_*.json")), key=os.path.getmtime)  # pid in the name
+        runs = recent_reports(args.out)
         if not runs:
             print("no guard run yet")
             return 1

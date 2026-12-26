@@ -15,6 +15,8 @@ a SLURM command it runs fails it (``--mutant slurm_allowed``: the real commands 
 
 import argparse
 import concurrent.futures as cf
+import contextlib
+import json
 import os
 import sys
 import tempfile
@@ -32,6 +34,7 @@ ap.add_argument(
         "testnode_drops_strict",
         "slurm_allowed",
         "pytest_mutant_run",
+        "no_longest_first",
     ],
 )
 MUTANT = ap.parse_args().mutant
@@ -225,6 +228,18 @@ with tempfile.TemporaryDirectory() as tmp:
         refused_dup = True
     check(refused_dup, "load_manifest refuses duplicate keys in guards_manifest.json")
 
+# longest first: by the newest measured time, a guard never measured before all others
+if MUTANT == "no_longest_first":
+    run_guards.longest_first = lambda todo, out: todo
+with tempfile.TemporaryDirectory() as tmp:
+    for name, res in (("guards_a.json", {"a.py": 50.0, "b.py": 1.0, "c.py": 9.0}), ("guards_b.json", {"b.py": 99.0})):
+        with open(os.path.join(tmp, name), "w") as f:
+            json.dump({"results": [{"guard": g, "seconds": s, "status": "pass"} for g, s in res.items()]}, f)
+        os.utime(os.path.join(tmp, name), (1, 1 if name == "guards_a.json" else 2))
+    todo = [(g, {}) for g in ("c.py", "a.py", "new.py", "b.py")]
+    order = [p for p, _ in run_guards.longest_first(todo, tmp)]
+check(order == ["new.py", "b.py", "a.py", "c.py"], f"longest first, the newest time wins, unmeasured first: {order}")
+
 # Signal-killed mutant (e.g. OOM SIGKILL -9) must be classified as crashed, not caught
 sig_v = run_guards.mutant_verdict(-9, "")
 check(sig_v == "crashed", f"signal-killed mutant (-9): verdict {sig_v!r}, want 'crashed'")
@@ -233,9 +248,11 @@ check(sig_v == "crashed", f"signal-killed mutant (-9): verdict {sig_v!r}, want '
 if MUTANT == "strict_ignored":
     run_guards.exit_code = lambda results, unlisted, missing, strict=False: 0
 skipped = run_guards.run_one("fake.py", {"env": "venv:__no_such_venv__"}, root)
-# a mutant of a guard pytest runs is an error: pytest's exit 4 on the unknown --mutant read as caught
-import contextlib  # noqa: E402
+check(skipped["status"] == "skip", f"a guard of an unbuilt venv is 'skip' ({skipped['status']!r})")
+check(run_guards.exit_code([skipped], [], []) == 0, "a skip alone: exit 0 by default")
+check(run_guards.exit_code([skipped], [], [], strict=True) == 1, "a skip under --strict: exit 1")
 
+# a mutant of a guard pytest runs is an error: pytest's exit 4 on the unknown --mutant read as caught
 from _guardlib import source_mutant  # noqa: E402
 
 refusal = 'if spec.get("must_fail") and argv[1:3] == ["-m", "pytest"]:'
@@ -248,9 +265,6 @@ try:
 finally:
     run_guards.command = _cmd
 check(pm["status"] == "error", f"a mutant run of a pytest-run guard is 'error' ({pm['status']!r}: {pm['tail'][:80]})")
-check(skipped["status"] == "skip", f"a guard of an unbuilt venv is 'skip' ({skipped['status']!r})")
-check(run_guards.exit_code([skipped], [], []) == 0, "a skip alone: exit 0 by default")
-check(run_guards.exit_code([skipped], [], [], strict=True) == 1, "a skip under --strict: exit 1")
 
 # --testnode forwards --strict to the run it starts on the node
 sent = []
