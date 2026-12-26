@@ -685,7 +685,7 @@ class KnowledgeKnownScore(Job):
 
         env = worker_env(offline=True)
         out = self.out_dir.get_path()
-        cmd = [self.venv_python_path.get(), "-u", "-m", "moshi_family.personaplex.knowledge_known_score"]
+        cmd = [self.venv_python_path.get(), "-u", "-m", "moshi_family.personaplex.eval.knowledge_known_score"]
         cmd += ["--codes", self.codes.get_path(), "--dialogues", self.dialogues.get_path(), "--out", out]
         cmd += ["--settings", json.dumps(self.settings, sort_keys=True), "--quantile", str(self.quantile)]
         cmd += ["--max_rows", str(self.max_rows), "--batch", str(self.batch), "--control_n", str(self.control_n)]

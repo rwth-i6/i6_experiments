@@ -52,7 +52,7 @@ import numpy as np
 import torch
 
 import moshi_family.training.train_data_common as tdc
-from moshi_family.personaplex import heldout_loss as HL
+from moshi_family.personaplex.eval import heldout_loss as HL
 from moshi_family.personaplex.train_data import (
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,

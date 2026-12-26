@@ -37,7 +37,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) 
 import torch  # noqa: E402
 
 from _guardlib import patched, source_mutant  # noqa: E402
-from moshi_family.personaplex import heldout_loss as hl  # noqa: E402
+from moshi_family.personaplex.eval import heldout_loss as hl  # noqa: E402
 from moshi_family.rl.sft_anchor import SftAnchorRt  # noqa: E402
 from moshi_family.training import train_data_common as tdc  # noqa: E402
 

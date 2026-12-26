@@ -458,7 +458,7 @@ _RUN_DIRS = tempfile.TemporaryDirectory(prefix="sft_item_rng_")
 
 def make_sft_rt(item_rng: str, start_step: int):
     import moshi_family.personaplex.finetune_launcher as fl
-    import moshi_family.personaplex.heldout_loss as hl
+    import moshi_family.personaplex.eval.heldout_loss as hl
     import pyarrow as pa
 
     import moshi_family.personaplex.train_data as ptd

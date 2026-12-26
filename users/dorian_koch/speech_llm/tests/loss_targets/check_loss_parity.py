@@ -240,7 +240,7 @@ def check_ppx_loss_weight_wiring():
     assert re.search(rf"^    text_pad_weight = {default} if text_pad_weight is None", launcher, re.M), (
         f"the launcher's PAD default must be PAPER_CE_WEIGHTS' ({default})"
     )
-    for name, src in (("launcher", launcher), ("heldout_loss", (ppx / "heldout_loss.py").read_text())):
+    for name, src in (("launcher", launcher), ("heldout_loss", (ppx / "eval" / "heldout_loss.py").read_text())):
         # the keywords INSIDE each personaplex_ce_weights(...) call (the user-text head's add_user_text_loss call
         # passes text_pad_weight too, 2026-10-12), and every loss call takes those weights
         blocks = re.findall(r"personaplex_ce_weights\(\n(.*?)\n\s*\)", src, re.S)
@@ -255,7 +255,7 @@ def check_ppx_loss_weight_wiring():
     w = personaplex_ce_weights(loss_norm="weight", emit_epad=True, text_pad_weight=0.5, text_epad_weight=None,
                                user_semantic_weight=1.0)  # fmt: skip
     assert (w.text_pad_weight, w.user_semantic_weight, w.weighted_mean) == (0.5, 1.0, True), w
-    from moshi_family.personaplex.heldout_loss import loss_settings
+    from moshi_family.personaplex.eval.heldout_loss import loss_settings
 
     s = loss_settings({})
     assert s["text_pad_weight"] == default and s["user_semantic_weight"] is None, s

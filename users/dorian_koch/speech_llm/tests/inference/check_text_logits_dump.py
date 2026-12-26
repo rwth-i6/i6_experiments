@@ -41,7 +41,7 @@ import torch
 from moshi_family.personaplex import engine
 from moshi_family.personaplex.models import loaders
 from moshi_family.personaplex.models.lm import LMGen, LMModel
-from moshi_family.personaplex.text_logits import TextLogitRecorder, decode_monologue
+from moshi_family.personaplex.eval.text_logits import TextLogitRecorder, decode_monologue
 
 torch.set_default_dtype(torch.float64)
 SR, FR = 24000, 12.5

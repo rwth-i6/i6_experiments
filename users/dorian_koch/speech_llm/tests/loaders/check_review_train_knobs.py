@@ -430,9 +430,9 @@ def section_5():
 
     # the scripts: configure only with the flag (heldout_loss, heldout_turnpos) / the settings key (known score)
     from moshi_family import stable_softmax
-    from moshi_family.personaplex import heldout_loss as HL
-    from moshi_family.personaplex import heldout_turnpos as HT
-    from moshi_family.personaplex import knowledge_known_score as KS
+    from moshi_family.personaplex.eval import heldout_loss as HL
+    from moshi_family.personaplex.eval import heldout_turnpos as HT
+    from moshi_family.personaplex.eval import knowledge_known_score as KS
 
     class Stop(Exception):
         pass

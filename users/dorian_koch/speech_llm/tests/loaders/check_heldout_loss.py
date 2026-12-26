@@ -62,8 +62,8 @@ import torch
 import yaml
 
 from moshi_family.build import LoraConfig, apply_lora_to
-from moshi_family.personaplex import heldout_loss as HL
-from moshi_family.personaplex import heldout_set as HS
+from moshi_family.personaplex.eval import heldout_loss as HL
+from moshi_family.personaplex.eval import heldout_set as HS
 from moshi_family.personaplex.models import lm as ppx_lm
 from moshi_family.personaplex.models import loaders
 from moshi_family.personaplex.train_data import build_data_loader
@@ -72,7 +72,7 @@ from moshi_family.training.train_data_common import TEXT_EPAD_ID
 SETUP = os.getcwd()
 LIB = os.path.join(SETUP, "recipe", "speech_llm", "full_duplex", "moshi_family")
 LAUNCHER = os.path.join(LIB, "personaplex", "finetune_launcher.py")
-HL_SRC = os.path.join(LIB, "personaplex", "heldout_loss.py")
+HL_SRC = os.path.join(LIB, "personaplex", "eval", "heldout_loss.py")
 I6 = os.path.join(SETUP, "recipe", "i6_experiments", "users", "dorian_koch", "speech_llm")
 OUT = os.path.join(SETUP, "output")
 WORK = os.path.join(SETUP, "work", "i6_experiments", "users", "dorian_koch", "speech_llm", "finetune")

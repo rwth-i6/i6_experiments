@@ -48,8 +48,8 @@ sys.path.insert(0, LIB)
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-import moshi_family.personaplex.heldout_loss as HL  # noqa: E402
-import moshi_family.personaplex.knowledge_known_score as KKS  # noqa: E402
+import moshi_family.personaplex.eval.heldout_loss as HL  # noqa: E402
+import moshi_family.personaplex.eval.knowledge_known_score as KKS  # noqa: E402
 from moshi_family.personaplex.train_data import persona_item_builder  # noqa: E402
 from moshi_family.training.train_data_common import TEXT_EPAD_ID, TEXT_PADDING_ID, TEXT_ROW, read_arrow_table  # noqa: E402
 

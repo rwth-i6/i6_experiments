@@ -134,7 +134,7 @@ class PersonaHeldoutSet(Job):
 
     def run(self):
         out = os.path.dirname(self.out_dataset.get_path())
-        cmd = [self.venv_python_path.get(), "-m", "moshi_family.personaplex.heldout_set", self.mode, "--out", out]
+        cmd = [self.venv_python_path.get(), "-m", "moshi_family.personaplex.eval.heldout_set", self.mode, "--out", out]
         cmd += ["--n", str(self.n), "--seed", str(self.seed)]
         if self.mode == "heldout":
             cmd += ["--windows", self.windows.get_path(), "--context", self.context.get_path()]
@@ -213,7 +213,7 @@ class PersonaHeldoutLoss(Job):
 
     def run(self):
         env = worker_env(offline=True)
-        cmd = [self.venv_python_path.get(), "-u", "-m", "moshi_family.personaplex.heldout_loss"]
+        cmd = [self.venv_python_path.get(), "-u", "-m", "moshi_family.personaplex.eval.heldout_loss"]
         cmd += ["--train_config", self.train_config.get_path(), "--out", self.out_dir.get_path()]
         cmd += ["--seed", str(self.seed)]
         if getattr(self, "stable_softmax_from_config", False):  # a job pickled before the knob has no attribute
@@ -291,7 +291,7 @@ class PersonaHeldoutTurnPos(Job):
 
     def run(self):
         env = worker_env(offline=True)
-        cmd = [self.venv_python_path.get(), "-u", "-m", "moshi_family.personaplex.heldout_turnpos"]
+        cmd = [self.venv_python_path.get(), "-u", "-m", "moshi_family.personaplex.eval.heldout_turnpos"]
         cmd += ["--train_config", self.train_config.get_path(), "--set", self.heldout.get_path()]
         cmd += ["--out", self.out_dir.get_path(), "--gap", str(self.gap_s), "--seed", str(self.seed)]
         if getattr(self, "stable_softmax_from_config", False):  # a job pickled before the knob has no attribute

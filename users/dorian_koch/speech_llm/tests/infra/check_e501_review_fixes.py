@@ -236,7 +236,7 @@ def check_attention(mutant: str | None) -> None:
 
 # ---------------------------------------------------------------------------------------------------- 7. known ties
 def check_known_ties(mutant: str | None) -> None:
-    from moshi_family.personaplex import knowledge_known_score as kks
+    from moshi_family.personaplex.eval import knowledge_known_score as kks
 
     rows = {}
     for k in range(8):  # stratum 1: eight questions, all the same score
