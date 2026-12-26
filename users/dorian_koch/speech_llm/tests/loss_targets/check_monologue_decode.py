@@ -32,16 +32,16 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np
 import sentencepiece as spm
 import sphn
 import torch
 
-from moshi_family import moshi_duplex, moshi_engine
-from moshi_family.rl.rollouts import ppx_selfplay
-from moshi_family.text_trace import TEXT_SPECIAL_IDS, decode_monologue
+from speech_llm.full_duplex.moshi_family import moshi_duplex, moshi_engine
+from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_selfplay
+from speech_llm.full_duplex.moshi_family.text_trace import TEXT_SPECIAL_IDS, decode_monologue
 
 FAILURES: list[str] = []
 SR = 24000
@@ -133,8 +133,8 @@ FAMILY_SRC = (PKG / "personaplex" / "selfplay.py").read_text()
 def ast_checks():
     ok, detail = selfplay_eval_decode(BENCH_SRC, FAMILY_SRC)
     check(ok, f"[5] self-play eval text_a / text_b = family.decode_text = decode_monologue(...): {detail}")
-    from moshi_family.moshi_duplex import MoshiDuplex
-    from moshi_family.personaplex.duplex import PersonaPlexDuplex
+    from speech_llm.full_duplex.moshi_family.moshi_duplex import MoshiDuplex
+    from speech_llm.full_duplex.moshi_family.personaplex.duplex import PersonaPlexDuplex
 
     for cls in (PersonaPlexDuplex, MoshiDuplex):  # the per-frame text of the live server (adapter.piece)
         a = cls.__new__(cls)
@@ -183,7 +183,7 @@ def main():
     check(out_wav.with_suffix(".txt").read_text() == mono, "<i>.txt sidecar == decode_monologue")
 
     print("== [3] Audex: _AudexTextTokenizer through run_pairs keeps its (0, 3) decode")
-    from moshi_family.audex.engine import _AudexTextTokenizer
+    from speech_llm.full_duplex.moshi_family.audex.engine import _AudexTextTokenizer
 
     vocab = {1: "▁Hi", 2: "!", 5: "▁there", 7: "s"}
     hf = SimpleNamespace(eos_token_id=None, convert_ids_to_tokens=lambda i: vocab.get(int(i), f"<{i}>"))

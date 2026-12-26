@@ -29,7 +29,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/: _guardlib
@@ -37,9 +37,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) 
 import torch  # noqa: E402
 
 from _guardlib import patched, source_mutant  # noqa: E402
-from moshi_family.personaplex.eval import heldout_loss as hl  # noqa: E402
-from moshi_family.rl.sft_anchor import SftAnchorRt  # noqa: E402
-from moshi_family.training import train_data_common as tdc  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.eval import heldout_loss as hl  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.sft_anchor import SftAnchorRt  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training import train_data_common as tdc  # noqa: E402
 
 if TYPE_CHECKING:
     from speech_llm.full_duplex.rl_spec.components import SftAnchor

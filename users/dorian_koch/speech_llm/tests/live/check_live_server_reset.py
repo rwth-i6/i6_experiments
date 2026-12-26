@@ -19,7 +19,7 @@ on a tiny random PersonaPlex LM (real LMModel + LMGen, greedy, float64):
 
 moshi_family venv, CPU, seconds (no checkpoint download):
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && \
-        PYTHONPATH=recipe/speech_llm/full_duplex:recipe \
+        PYTHONPATH=recipe \
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_live_server_reset.py'
 """
 
@@ -29,14 +29,14 @@ import os
 import sys
 import types
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np
 import torch
 
-from moshi_family.personaplex.duplex import PersonaPlexDuplex
-from moshi_family.personaplex.models import loaders
-from moshi_family.personaplex.models.lm import LMGen, LMModel
+from speech_llm.full_duplex.moshi_family.personaplex.duplex import PersonaPlexDuplex
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen, LMModel
 
 torch.manual_seed(0)
 torch.set_default_dtype(torch.float64)
@@ -166,8 +166,8 @@ def main():
     assert not second_equals_fresh(make_no_reset), "check 1 cannot fail: it passes without the reset"
     print("[ok] 3 without lm_gen.reset_streaming() check 1 fails (the guard can fail)")
 
-    from moshi_family.personaplex.components import encode_system_prompt
-    from moshi_family.personaplex.selfplay import prime_from_codes
+    from speech_llm.full_duplex.moshi_family.personaplex.components import encode_system_prompt
+    from speech_llm.full_duplex.moshi_family.personaplex.selfplay import prime_from_codes
 
     live = session(make_core(), "You are a pirate.", 4, voice="jre:v0")
     ref = make_core().model

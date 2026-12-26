@@ -25,7 +25,7 @@ Through the REAL ``personaplex.live.build_live_core`` (its ``PersonaPlexModel`` 
 moshi_family venv, CPU, ~1 min, from the setup root::
 
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'CUDA_VISIBLE_DEVICES= HF_HUB_OFFLINE=1 \\
-        PYTHONPATH=recipe/speech_llm/full_duplex:recipe python \\
+        PYTHONPATH=recipe python \\
         recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_live_voice_audio.py'
 """
 
@@ -41,13 +41,13 @@ import types
 import numpy as np
 import torch
 
-from moshi_family.corpora import persona_voice_codes as pvc
-from moshi_family.live import server as ls
-from moshi_family.personaplex import engine
-from moshi_family.personaplex import live as pl
-from moshi_family.personaplex import selfplay as sp
-from moshi_family.personaplex.duplex import PersonaPlexDuplex
-from moshi_family.rl.tests.trainer import check_ppx_rollout_parity as tiny
+from speech_llm.full_duplex.moshi_family.corpora import persona_voice_codes as pvc
+from speech_llm.full_duplex.moshi_family.live import server as ls
+from speech_llm.full_duplex.moshi_family.personaplex import engine
+from speech_llm.full_duplex.moshi_family.personaplex import live as pl
+from speech_llm.full_duplex.moshi_family.personaplex import selfplay as sp
+from speech_llm.full_duplex.moshi_family.personaplex.duplex import PersonaPlexDuplex
+from speech_llm.full_duplex.moshi_family.rl.tests.trainer import check_ppx_rollout_parity as tiny
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import patched
 
@@ -205,7 +205,7 @@ def check_server():
 def check_real_mimi(path: str, stored: np.ndarray):
     from huggingface_hub import hf_hub_download
 
-    from moshi_family.personaplex.models import loaders
+    from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
 
     torch.set_default_dtype(torch.float32)
     mimi = loaders.get_mimi(hf_hub_download(pl.DEFAULT_REPO, loaders.MIMI_NAME), "cpu")

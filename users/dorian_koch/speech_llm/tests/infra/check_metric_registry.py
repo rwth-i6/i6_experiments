@@ -22,8 +22,8 @@ import sys
 
 SETUP = os.environ.get("SETUP_ROOT", os.getcwd())  # run from the setup root (run_guards does)
 assert os.path.isdir(os.path.join(SETUP, "work")), f"run from the setup root (no work/ in {SETUP})"
-sys.path.insert(0, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"))
-import rl_metric_names as M  # noqa: E402
+sys.path.insert(0, os.path.join(SETUP, "recipe"))
+import speech_llm.full_duplex.rl_metric_names as M  # noqa: E402
 
 W = os.path.join(SETUP, "work")
 RUN_DIRS = (

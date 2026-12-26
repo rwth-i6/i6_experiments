@@ -28,18 +28,18 @@ import sys
 import tempfile
 import types
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np
 import torch
 from safetensors.torch import save_file
 
-import moshi_family.personaplex.selfplay as sp
-from moshi_family.build import LoraConfig, apply_lora_to
-from moshi_family.personaplex import engine
-from moshi_family.personaplex.models import loaders
-from moshi_family.personaplex.models.lm import LMGen, LMModel
-from moshi_family.training.train_loop import is_lora_param
+import speech_llm.full_duplex.moshi_family.personaplex.selfplay as sp
+from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to
+from speech_llm.full_duplex.moshi_family.personaplex import engine
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen, LMModel
+from speech_llm.full_duplex.moshi_family.training.train_loop import is_lora_param
 
 TINY = {
     "dim": 64,

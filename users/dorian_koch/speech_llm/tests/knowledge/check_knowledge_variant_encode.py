@@ -279,10 +279,10 @@ def main_hands_flag(tmp, flag, drop_flag=False):
     import pyarrow as pa
     import soundfile as sf
 
-    from moshi_family.corpora import knowledge_codes as kc
-    from moshi_family.corpora import persona_voice_codes
-    from moshi_family.ingest import podcast_ingest_main, podcast_mimi_encode
-    from moshi_family.personaplex.models import loaders
+    from speech_llm.full_duplex.moshi_family.corpora import knowledge_codes as kc
+    from speech_llm.full_duplex.moshi_family.corpora import persona_voice_codes
+    from speech_llm.full_duplex.moshi_family.ingest import podcast_ingest_main, podcast_mimi_encode
+    from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
 
     wav = os.path.join(tmp, "voice.wav")
     sf.write(wav, np.zeros(5 * 24000, np.float32), 24000)
@@ -330,8 +330,8 @@ def main_hands_flag(tmp, flag, drop_flag=False):
 
 def old_user_variant_columns(mimi, a, waves, recs, aug_cfg, n_frames, device):
     """``user_variant_columns`` as it was before 2026-12-05 (verbatim)."""
-    from moshi_family.ingest.podcast_ingest_main import encode_pair
-    from moshi_family.training.train_data_common import UserAugmentCfg
+    from speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main import encode_pair
+    from speech_llm.full_duplex.moshi_family.training.train_data_common import UserAugmentCfg
 
     var = []
     for w in waves:
@@ -351,10 +351,10 @@ def old_user_variant_columns(mimi, a, waves, recs, aug_cfg, n_frames, device):
 def stage_enc(mutant, _tmp):
     import torch
 
-    sys.path.insert(0, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"))
     sys.path.insert(0, os.path.join(SETUP, "recipe"))
-    from moshi_family.corpora import knowledge_codes as kc
-    from moshi_family.ingest import podcast_ingest_main as pim
+    sys.path.insert(0, os.path.join(SETUP, "recipe"))
+    from speech_llm.full_duplex.moshi_family.corpora import knowledge_codes as kc
+    from speech_llm.full_duplex.moshi_family.ingest import podcast_ingest_main as pim
 
     real_uvc = kc.user_variant_columns
     if mutant == "default_batched":

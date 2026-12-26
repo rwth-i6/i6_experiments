@@ -43,7 +43,7 @@ from pathlib import Path
 import numpy as np
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
-sys.path[:0] = [str(SETUP / "recipe"), str(SETUP / "recipe" / "sisyphus"), str(SETUP / "recipe/speech_llm/full_duplex")]
+sys.path[:0] = [str(SETUP / "recipe"), str(SETUP / "recipe" / "sisyphus"), str(SETUP / "recipe")]
 UP = (SETUP / "output" / "mtr" / "code" / "Eval").resolve()
 FD_MTR = SETUP / "recipe" / "speech_llm" / "full_duplex" / "mtr"
 JOB = SETUP / "recipe" / "i6_experiments" / "users" / "dorian_koch" / "speech_llm" / "mtr_duplexbench.py"
@@ -128,10 +128,23 @@ def _load(path: Path, modname: str, package: str, mutate: tuple[str, str] | None
 
 def _ours(mut: dict) -> dict:
     return {
-        "eval_runner": _load(FD_MTR / "eval_runner.py", "mtr._guard_eval_runner", "mtr", mut.get("eval_runner.py")),
-        "asr_runner": _load(FD_MTR / "asr_runner.py", "mtr._guard_asr_runner", "mtr", mut.get("asr_runner.py")),
+        "eval_runner": _load(
+            FD_MTR / "eval_runner.py",
+            "speech_llm.full_duplex.mtr._guard_eval_runner",
+            "speech_llm.full_duplex.mtr",
+            mut.get("eval_runner.py"),
+        ),
+        "asr_runner": _load(
+            FD_MTR / "asr_runner.py",
+            "speech_llm.full_duplex.mtr._guard_asr_runner",
+            "speech_llm.full_duplex.mtr",
+            mut.get("asr_runner.py"),
+        ),
         "dq_asr_runner": _load(
-            FD_MTR / "dq_asr_runner.py", "mtr._guard_dq_asr_runner", "mtr", mut.get("dq_asr_runner.py")
+            FD_MTR / "dq_asr_runner.py",
+            "speech_llm.full_duplex.mtr._guard_dq_asr_runner",
+            "speech_llm.full_duplex.mtr",
+            mut.get("dq_asr_runner.py"),
         ),
         "job": _load(
             JOB,
@@ -193,7 +206,7 @@ def check(ours: dict) -> list[str]:
             }
             bad.append(f"{what}: transcribe keywords differ from {ref} (ours, {ref}): {diff}")
     models = _up_load_models()
-    from mtr import upstream_asr
+    from speech_llm.full_duplex.mtr import upstream_asr
 
     wrong = {m for m in models if m[1] != upstream_asr.WHISPER_MODEL}
     if wrong or not models:
@@ -310,7 +323,7 @@ MUTATIONS = [
 
 def main():
     assert UP.is_dir(), f"vendored upstream Eval/ not found at {UP} (output/mtr/code -> MTRCodeDownload)"
-    upstream_asr = importlib.import_module("mtr.upstream_asr")
+    upstream_asr = importlib.import_module("speech_llm.full_duplex.mtr.upstream_asr")
     bad = check(_ours({}))
     failed = bool(bad)
     print(f"[{'ok' if not bad else 'FAIL'}] v2 ASR/judge = upstream, v1 = the original calls ({UP})")

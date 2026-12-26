@@ -32,13 +32,13 @@ import sys
 import tempfile
 from collections import Counter
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np
 from datasets import Dataset, Sequence, load_from_disk
 
-from moshi_family.ingest.podcast_mimi_encode import part_features
-from moshi_family.ingest.podcast_slice_main import channel_collision
+from speech_llm.full_duplex.moshi_family.ingest.podcast_mimi_encode import part_features
+from speech_llm.full_duplex.moshi_family.ingest.podcast_slice_main import channel_collision
 
 
 # ---- the reviewer's detector, verbatim (tsp_check.py, 2026-09-22) ---------------------------------
@@ -185,7 +185,7 @@ def run_slicer(tag, *extra):
         ],
         check=True,
         cwd=tmp,
-        env={**os.environ, "PYTHONPATH": os.path.abspath("recipe/speech_llm/full_duplex")},
+        env={**os.environ, "PYTHONPATH": os.path.abspath("recipe")},
         stdout=subprocess.DEVNULL,
     )
     rows = [r for p in sorted(glob.glob(os.path.join(out, "parts", "part_*"))) for r in load_from_disk(p)]

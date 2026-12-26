@@ -67,20 +67,20 @@ from types import SimpleNamespace
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _launcher_readers import CFG_READERS
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np
 import torch
 
-from moshi_family.training import train_perf as tp_mod
-from moshi_family.build import LoraConfig, apply_lora_to
-from moshi_family.models import lm as base_lm
-from moshi_family.models import loaders as base_loaders
-from moshi_family.modules import lora as lora_mod
-from moshi_family.modules import transformer as tr
-from moshi_family.personaplex.models import lm as ppx_lm
-from moshi_family.personaplex.models import loaders
-from moshi_family.training.train_data_common import (
+from speech_llm.full_duplex.moshi_family.training import train_perf as tp_mod
+from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to
+from speech_llm.full_duplex.moshi_family.models import lm as base_lm
+from speech_llm.full_duplex.moshi_family.models import loaders as base_loaders
+from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
+from speech_llm.full_duplex.moshi_family.modules import transformer as tr
+from speech_llm.full_duplex.moshi_family.personaplex.models import lm as ppx_lm
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+from speech_llm.full_duplex.moshi_family.training.train_data_common import (
     MOSHI_FORK_CE_WEIGHTS,
     PAPER_CE_WEIGHTS,
     TEXT_EPAD_ID,
@@ -89,8 +89,8 @@ from moshi_family.training.train_data_common import (
     collate_codes,
     duplex_ce_loss,
 )
-from moshi_family.training.train_loop import is_lora_param
-from moshi_family.training.train_perf import apply_train_perf
+from speech_llm.full_duplex.moshi_family.training.train_loop import is_lora_param
+from speech_llm.full_duplex.moshi_family.training.train_perf import apply_train_perf
 
 fails = []
 
@@ -477,7 +477,8 @@ ck(all(torch.equal(a, b) for x, y in zip(_fresh, _resumed) for a, b in zip(x, y)
 
 # ---------------------------------------------------------------------------------------------
 print("[5] launcher wiring (every launcher on these modules)")
-LIBDIR = Path(inspect.getsourcefile(sys.modules["moshi_family.training.train_perf"])).parent.parent  # moshi_family/
+TRAIN_PERF = sys.modules["speech_llm.full_duplex.moshi_family.training.train_perf"]
+LIBDIR = Path(inspect.getsourcefile(TRAIN_PERF)).parent.parent  # moshi_family/
 ALL_BOOL = {"contiguous_step_inputs", "fused_causal_attention", "fused_lora_add", "depformer_skip_masked"}
 #: launcher -> (keys it must read, the fast-forward marker that must sit under `if depformer_skip_masked`,
 #: the call that must carry model_flops_per_frame=)
@@ -790,8 +791,8 @@ reset_flags()
 
 # ---------------------------------------------------------------------------------------------
 print("[8] MoshiRAG LoRA (moshirag/models/lm.py + ref_schedule, LoRA on the trunk)")
-from moshi_family.moshirag.models import lm as rag_lm  # noqa: E402
-from moshi_family.moshirag.models import loaders as rag_loaders  # noqa: E402
+from speech_llm.full_duplex.moshi_family.moshirag.models import lm as rag_lm  # noqa: E402
+from speech_llm.full_duplex.moshi_family.moshirag.models import loaders as rag_loaders  # noqa: E402
 
 torch.manual_seed(3)
 rag = rag_lm.LMModel(device="cpu", dtype=torch.float32, **tiny_kwargs(rag_loaders._lm_kwargs))
@@ -818,7 +819,7 @@ check_family(
 
 # ---------------------------------------------------------------------------------------------
 print("[9] Audex-style: LMModel with a non-Moshi trunk (stage1: trunk LoRA + trainable depformer)")
-from moshi_family.audex.models.lm import _AudexTrunkAdapter  # noqa: E402
+from speech_llm.full_duplex.moshi_family.audex.models.lm import _AudexTrunkAdapter  # noqa: E402
 
 
 class _FakeAudexBackbone(torch.nn.Module):
@@ -877,7 +878,7 @@ reset_flags()
 
 # ---------------------------------------------------------------------------------------------
 print("[10] RL: text-only log-prob forward")
-from moshi_family.rl.rollouts import generator as rl_gen  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rollouts import generator as rl_gen  # noqa: E402
 
 _g = torch.Generator().manual_seed(6)
 RL_CODES = torch.randint(0, 50, (3, 17, 30), generator=_g)
@@ -943,7 +944,7 @@ def hook_macs_per_frame(model, run, n_frames):
 
     A plain-Linear ``ActivationGating`` runs its two weights through ``F.linear`` inside a compiled
     kernel, so no Linear hook fires there; it is counted from the gating module's own call instead."""
-    from moshi_family.modules.gating import ActivationGating
+    from speech_llm.full_duplex.moshi_family.modules.gating import ActivationGating
 
     tot = [0]
 
@@ -1024,7 +1025,7 @@ ck(
 import json as _json  # noqa: E402
 import tempfile  # noqa: E402
 
-from moshi_family.training.train_loop import TrainConfig, run_training  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_loop import TrainConfig, run_training  # noqa: E402
 
 
 def _loop(peak):

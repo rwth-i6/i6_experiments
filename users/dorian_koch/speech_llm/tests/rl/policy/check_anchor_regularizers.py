@@ -30,19 +30,19 @@ from types import SimpleNamespace
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
-sys.path.insert(0, str(SETUP / "recipe" / "speech_llm" / "full_duplex"))
+sys.path.insert(0, str(SETUP / "recipe"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 import torch.nn as nn  # noqa: E402
 
-from moshi_family.modules.lora import (  # noqa: E402
+from speech_llm.full_duplex.moshi_family.modules.lora import (  # noqa: E402
     LoRALinear,
     adapters_disabled,
     lora_delta_sq_norm,
     replace_all_linear_with_lora,
 )
-from moshi_family.training.train_data_common import text_kl_to_reference  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_data_common import text_kl_to_reference  # noqa: E402
 
 
 def _lora_mlp(scaling=2.0, rank=4, seed=0):

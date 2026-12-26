@@ -53,7 +53,7 @@ sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _l
 from _guardlib import FakePath  # noqa: E402
 from _launcher_readers import CFG_READERS, function_named, ppx_loss_names
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))
 
@@ -61,13 +61,13 @@ import numpy as np
 import torch
 import yaml
 
-from moshi_family.build import LoraConfig, apply_lora_to
-from moshi_family.personaplex.eval import heldout_loss as HL
-from moshi_family.personaplex.eval import heldout_set as HS
-from moshi_family.personaplex.models import lm as ppx_lm
-from moshi_family.personaplex.models import loaders
-from moshi_family.personaplex.train_data import build_data_loader
-from moshi_family.training.train_data_common import TEXT_EPAD_ID
+from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to
+from speech_llm.full_duplex.moshi_family.personaplex.eval import heldout_loss as HL
+from speech_llm.full_duplex.moshi_family.personaplex.eval import heldout_set as HS
+from speech_llm.full_duplex.moshi_family.personaplex.models import lm as ppx_lm
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+from speech_llm.full_duplex.moshi_family.personaplex.train_data import build_data_loader
+from speech_llm.full_duplex.moshi_family.training.train_data_common import TEXT_EPAD_ID
 
 SETUP = os.getcwd()
 LIB = os.path.join(SETUP, "recipe", "speech_llm", "full_duplex", "moshi_family")
@@ -189,7 +189,7 @@ with torch.no_grad():
 # The launcher's loss_step, verbatim: its source cut out of the launcher and executed with main()'s variables.
 ls_node = function_named(tree, "loss_step")
 LOSS_STEP_SRC = textwrap.dedent(ast.get_source_segment(Path(LAUNCHER).read_text(), ls_node))
-from moshi_family.personaplex.finetune_launcher import _ForwardTrain  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.finetune_launcher import _ForwardTrain  # noqa: E402
 
 
 def launcher_loss_step(cfg: dict, model, **over):
@@ -418,7 +418,7 @@ n_rows = int(ts0.num_rows)
 w8 = os.path.join(tmp, "row_weights.npy")
 np.save(w8, np.array([0.3, 1.0, 0.5, 1.0][:n_rows] + [1.0] * max(0, n_rows - 4), dtype=np.float32))
 sp8 = os.path.join(tmp, "spans.json")
-from moshi_family.training.train_data_common import normalize_alignments  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_data_common import normalize_alignments  # noqa: E402
 
 
 def _hits(i):

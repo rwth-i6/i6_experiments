@@ -13,7 +13,7 @@ round timing is dumped up front. What must hold, so that only the MODEL's random
   Can fail: a mutant ``_run_batched`` that hands a group's outputs back in reverse order is caught.
 
 moshi_family venv (numpy, soundfile, sphn, torch), CPU, a few seconds, from the setup root:
-    PYTHONPATH=recipe/speech_llm/full_duplex <moshi_family venv python> \
+    PYTHONPATH=recipe <moshi_family venv python> \
         recipe/i6_experiments/users/dorian_koch/speech_llm/tests/mtr/check_mtr_batched_driver.py
 """
 
@@ -26,9 +26,9 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-sys.path.insert(0, "recipe/speech_llm/full_duplex")
+sys.path.insert(0, "recipe")
 
-from mtr import driver
+from speech_llm.full_duplex.mtr import driver
 
 SR = 24000
 RNG = np.random.default_rng(0)

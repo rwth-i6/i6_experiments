@@ -59,18 +59,6 @@ def fdb_files_for_tasks(ds_path: Path, tasks: Sequence[str]) -> List[Tuple[str, 
     return files
 
 
-def _moshi_family_pythonpath() -> str:
-    """Dir to put on PYTHONPATH so ``python -m moshi_family.<driver>`` resolves the local library
-    (``common.moshi_family_lib_parent``: ``recipe/speech_llm/full_duplex``, found by an UNRESOLVED walk up from the
-    recipe tree -- the recipe top level is not importable as ``speech_llm`` in a Sisyphus worker)."""
-    from ..common import moshi_family_lib_parent
-
-    lib = moshi_family_lib_parent()
-    if not os.path.isdir(os.path.join(lib, "moshi_family")):
-        raise RuntimeError(f"could not locate speech_llm/full_duplex/moshi_family at {lib}")
-    return lib
-
-
 #: Offline drivers whose every HF file is in the shared cache (verified 2026-10-12 with local_files_only: model,
 #: Mimi, text tokenizer, PersonaPlex voices.tgz / config.json for nvidia/personaplex-7b-v1,
 #: kyutai/personaplex-rl-seamless, kyutai/moshiko|moshika-pytorch-bf16, kyutai/moshika-rl-seamless; a repo without
@@ -81,10 +69,10 @@ def _moshi_family_pythonpath() -> str:
 #: 4.5 (verified 2026-11-27: the pinned snapshot loads with HF_HUB_OFFLINE=1; its voice is a vendored file).
 HF_OFFLINE_DRIVERS = frozenset(
     {
-        "moshi_family.offline_inference",
-        "moshi_family.personaplex.offline_inference",
-        "moshi_family.haru.offline_inference",
-        "moshi_family.minicpm_o.offline_inference",
+        "speech_llm.full_duplex.moshi_family.offline_inference",
+        "speech_llm.full_duplex.moshi_family.personaplex.offline_inference",
+        "speech_llm.full_duplex.moshi_family.haru.offline_inference",
+        "speech_llm.full_duplex.moshi_family.minicpm_o.offline_inference",
     }
 )
 
@@ -282,6 +270,9 @@ def run_offline_driver(
     is merged into the subprocess env (e.g. ``CUDA_VISIBLE_DEVICES`` to pin a
     retrieval-LLM-backed driver to a different GPU than the co-running vLLM server)."""
     if module is not None:
+        from ..common import full_name
+
+        module = full_name(module)  # a hashed spec may carry an old top-level name
         cmd = [python_exe, "-m", module]
     else:
         assert script_path is not None, "run_offline_driver needs script_path or module"
@@ -427,7 +418,9 @@ class BackendInferenceMixin:
         driver's ``(argv, env)`` is appended to it instead (the per-GPU fan-out runs them all)."""
         module = getattr(self, "offline_module", None)
         script_path = None if module else Path(__file__).resolve().parents[2] / self.offline_script
-        pythonpath = _moshi_family_pythonpath() if module else None
+        from ..common import speech_llm_src
+
+        pythonpath = speech_llm_src() if module else None
         lora_weights = self.lora_weights.get() if self.lora_weights is not None else None
         lora_config = self.lora_config.get() if self.lora_config is not None else None
 

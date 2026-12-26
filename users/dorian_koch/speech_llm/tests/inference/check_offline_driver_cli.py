@@ -23,9 +23,9 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
-from moshi_family.offline_cli import build_parser
+from speech_llm.full_duplex.moshi_family.offline_cli import build_parser
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 HARNESS = SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/lib/inference_harness.py"
@@ -62,21 +62,30 @@ EXTRA_ARGS = {
 
 #: (module, the per-backend defaults that must stay distinct).
 DRIVERS = {
-    "moshi": ("moshi_family.offline_inference", {"capture_s": 60.0, "batch_size": 16}),
-    "audex": ("moshi_family.audex.offline_inference", {"capture_s": 60.0, "batch_size": 16}),
-    "personaplex": ("moshi_family.personaplex.offline_inference", {"capture_s": 60.0, "batch_size": 1}),
-    "moshirag": ("moshi_family.moshirag.offline_inference", {"capture_s": 24.0, "batch_size": 1}),
-    "kame": ("moshi_family.kame_offline_inference", {"capture_s": 24.0, "batch_size": 1}),
+    "moshi": ("speech_llm.full_duplex.moshi_family.offline_inference", {"capture_s": 60.0, "batch_size": 16}),
+    "audex": ("speech_llm.full_duplex.moshi_family.audex.offline_inference", {"capture_s": 60.0, "batch_size": 16}),
+    "personaplex": (
+        "speech_llm.full_duplex.moshi_family.personaplex.offline_inference",
+        {"capture_s": 60.0, "batch_size": 1},
+    ),
+    "moshirag": (
+        "speech_llm.full_duplex.moshi_family.moshirag.offline_inference",
+        {"capture_s": 24.0, "batch_size": 1},
+    ),
+    "kame": ("speech_llm.full_duplex.moshi_family.kame_offline_inference", {"capture_s": 24.0, "batch_size": 1}),
     # flmaudio is the one LIB driver NOT built on offline_cli -- it is a foreign backbone vendored
     # for inference only and carries its own argparse. That is exactly why it belongs here: the
     # harness decides what to send from `module is not None`, not from which parser the driver uses,
     # so a flag added to offline_cli's shared parser silently skips this one. It did: --seed was
     # emitted for every `offline_module=` backend and this driver did not declare it, which is an
     # argparse exit(2) after the GPU is allocated. Found 2026-09-15 by reading, before it fired.
-    "flmaudio": ("flmaudio.offline_inference", {"capture_s": 24.0, "batch_size": 1}),
+    "flmaudio": ("speech_llm.full_duplex.flmaudio.offline_inference", {"capture_s": 24.0, "batch_size": 1}),
     # MiniCPM-o runs in its own venv (transformers 4.51) but its parser is built before any upstream import, so the
     # setup venv can build it: the real parser is checked. One conversation at a time (batch 1).
-    "minicpm_o": ("moshi_family.minicpm_o.offline_inference", {"capture_s": 60.0, "batch_size": 1}),
+    "minicpm_o": (
+        "speech_llm.full_duplex.moshi_family.minicpm_o.offline_inference",
+        {"capture_s": 60.0, "batch_size": 1},
+    ),
 }
 
 #: KAME has no FDB mode (each clip needs an oracle row), so it alone must not take --manifest.
@@ -98,7 +107,7 @@ assert "lora" not in BACKENDS.read_text().split("def flm_audio_backend_spec")[1]
 #: so its parser is read from SOURCE instead. That is a weaker check than building the real parser
 #: -- it cannot see a flag added dynamically -- but it is far stronger than skipping the driver,
 #: which is what let the --seed gap exist in the first place. Keyed by module -> source path.
-SOURCE_ONLY = {"flmaudio.offline_inference": "flmaudio/offline_inference.py"}
+SOURCE_ONLY = {"speech_llm.full_duplex.flmaudio.offline_inference": "flmaudio/offline_inference.py"}
 
 
 def _parser_from_source(rel_path: str):
@@ -193,8 +202,8 @@ for tag, (module, expected_defaults) in sorted(DRIVERS.items()):
 # and combining it with the caller's after_batch is refused (it used to replace the callback silently).
 import types  # noqa: E402
 
-import moshi_family.duplex.reply as _reply  # noqa: E402
-from moshi_family.offline_cli import OfflineRun, run_duplex  # noqa: E402
+import speech_llm.full_duplex.moshi_family.duplex.reply as _reply  # noqa: E402
+from speech_llm.full_duplex.moshi_family.offline_cli import OfflineRun, run_duplex  # noqa: E402
 
 _seen_kw = {}
 
@@ -207,7 +216,9 @@ def _fake_run_pairs(duplex, pairs, **kw):
 
 _orig_run_pairs, _reply.run_pairs = _reply.run_pairs, _fake_run_pairs
 try:
-    _args = parser_for("moshi_family.minicpm_o.offline_inference").parse_args(["--seed", "3", "--batch_size", "4"])
+    _args = parser_for("speech_llm.full_duplex.moshi_family.minicpm_o.offline_inference").parse_args(
+        ["--seed", "3", "--batch_size", "4"]
+    )
     _run = OfflineRun([("a.wav", "b.wav")], 1.5, 7.0)
     if run_duplex(None, _run, _args, "t", collect_info=True, batch_size=1) != [{"n": 1}] or _seen_kw["batch_size"] != 1:
         failures.append("run_duplex: collect_info / override did not reach run_pairs")

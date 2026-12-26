@@ -34,11 +34,11 @@ import time
 from types import SimpleNamespace
 
 SETUP = os.getcwd()
-sys.path.insert(0, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(SETUP, "recipe"))
 
 import torch  # noqa: E402
 
-import moshi_family.training.train_data_common as tdc  # noqa: E402
+import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc  # noqa: E402
 
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
 from _guardlib import source_mutant  # noqa: E402
@@ -208,7 +208,7 @@ def old_module(commit: str, td: str, name: str):
     return mod, path
 
 
-def shutdown_cases(mod, path: str, pkg: str = "moshi_family.training") -> dict:
+def shutdown_cases(mod, path: str, pkg: str = "speech_llm.full_duplex.moshi_family.training") -> dict:
     """{case: True when the producer was stopped and joined and the source closed} for ``mod.prefetch_batches``. An
     old version leaks its producers into this process: run it after the current one."""
     import gc
@@ -234,7 +234,7 @@ def shutdown_cases(mod, path: str, pkg: str = "moshi_family.training") -> dict:
                 sys.executable,
                 "-c",
                 EXIT_CHILD,
-                os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"),
+                os.path.join(SETUP, "recipe"),
                 path,
                 case.split("_")[1],
                 pkg,
@@ -306,7 +306,7 @@ def main() -> int:
         path = os.path.join(td, "tdc_old.py")
         with open(path, "w") as f:
             f.write(old_src)
-        spec = importlib.util.spec_from_file_location("moshi_family.tdc_old", path)
+        spec = importlib.util.spec_from_file_location("speech_llm.full_duplex.moshi_family.tdc_old", path)
         old = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = old
         spec.loader.exec_module(old)

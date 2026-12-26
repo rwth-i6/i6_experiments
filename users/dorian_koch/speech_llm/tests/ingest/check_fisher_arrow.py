@@ -41,14 +41,14 @@ import numpy as np
 SETUP = os.path.abspath(__file__).rsplit("/recipe/", 1)[0]
 sys.path.insert(0, os.path.join(SETUP, "recipe"))
 sys.path.insert(0, os.path.join(SETUP, "recipe", "sisyphus"))
-sys.path.insert(0, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(SETUP, "recipe"))
 
 os.environ.setdefault("SPEECH_LLM_FISHER_ROOT", "/tmp")  # only for import; tests override _FISHER_ROOT
 
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
 from _guardlib import FakePath, patched, source_mutant  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm import fisher_prep  # noqa: E402
-from moshi_family.ingest import fisher_arrow, fisher_twosided_main as fts  # noqa: E402
+from speech_llm.full_duplex.moshi_family.ingest import fisher_arrow, fisher_twosided_main as fts  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.datasets import cutset_jobs  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.doriank import training_corpora  # noqa: E402
 

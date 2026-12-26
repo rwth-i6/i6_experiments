@@ -28,7 +28,7 @@ SETUP = next((p for p in Path(__file__).absolute().parents if (p / "recipe").is_
 REC = SETUP / "recipe"
 sys.path.insert(0, str(REC))
 sys.path.insert(0, str(REC / "sisyphus"))
-sys.path.insert(0, str(REC / "speech_llm" / "full_duplex"))
+sys.path.insert(0, os.path.dirname(os.path.dirname(str(REC / "speech_llm" / "full_duplex"))))  # speech_llm's parent
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 SL = REC / "i6_experiments" / "users" / "dorian_koch" / "speech_llm"
@@ -223,7 +223,7 @@ def check_rl_finite_grad():
 
 def check_resume_world_size():
     import torch
-    from moshi_family.training import train_loop
+    from speech_llm.full_duplex.moshi_family.training import train_loop
 
     model = torch.nn.Linear(2, 2)
     opt = torch.optim.AdamW(model.parameters())

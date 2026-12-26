@@ -16,7 +16,7 @@ import subprocess
 
 from sisyphus import Job, Task, tk
 
-from .common import MarkerProgress, moshi_pythonpath, worker_env, write_progress
+from .common import MarkerProgress, full_duplex_dir, worker_env, write_progress
 from .hashing.label_free_hash import label_free_hash
 from .persona_prompts import PERSONA_MINIMAL
 
@@ -130,7 +130,13 @@ class PersonaSelfPlay(Job):
     def run(self):
         env = worker_env(offline=True)
         family = getattr(self, "family", "personaplex")
-        cmd = [self.venv_python_path.get(), "-m", "moshi_family.duplex.selfplay_bench", "--family", family]
+        cmd = [
+            self.venv_python_path.get(),
+            "-m",
+            "speech_llm.full_duplex.moshi_family.duplex.selfplay_bench",
+            "--family",
+            family,
+        ]
         cmd += ["--data", self.data.get_path(), "--out", self.out_dir.get_path(), "--n", str(self.n)]
         cmd += ["--seed", str(self.seed), "--level", self.level, "--duration_sec", str(self.duration_sec)]
         cmd += ["--hf_repo", self.hf_repo, "--label_a", self.label_a, "--label_b", self.label_b]
@@ -204,14 +210,13 @@ class SelfPlayTranscribe(MarkerProgress, Job):
 
         from datasets import load_from_disk
 
-        pypath = moshi_pythonpath()
         env = worker_env(offline=True)
         wav_dir = os.path.abspath("wav_scratch")
         subprocess.run(
             [
                 self.venv_python_path.get(),
                 "-m",
-                "moshi_family.personaplex.selfplay_decode",
+                "speech_llm.full_duplex.moshi_family.personaplex.selfplay_decode",
                 "--data",
                 self.selfplay_data.get_path(),
                 "--out_dir",
@@ -220,7 +225,7 @@ class SelfPlayTranscribe(MarkerProgress, Job):
             env=env,
             check=True,
         )
-        worker = os.path.join(pypath.split(os.pathsep)[0], "moshi_family", "ingest", "podcast_asr.py")
+        worker = os.path.join(full_duplex_dir(), "moshi_family", "ingest", "podcast_asr.py")
         cmd = [
             self.asr_venv_python.get(),
             worker,

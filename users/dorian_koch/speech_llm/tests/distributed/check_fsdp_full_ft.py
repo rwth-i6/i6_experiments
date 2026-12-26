@@ -42,8 +42,8 @@ import torch.distributed as dist
 from torch.distributed.device_mesh import init_device_mesh
 from torch.distributed.fsdp import fully_shard
 
-sys.path.insert(0, os.environ["FULL_DUPLEX"])
-from moshi_family.training.fsdp_full_ft import (
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.environ["FULL_DUPLEX"])))  # speech_llm's parent
+from speech_llm.full_duplex.moshi_family.training.fsdp_full_ft import (
     full_model_state_dict, full_optim_state_dict,
     load_full_model_state_dict, load_full_optim_state_dict,
     global_norm, global_sq_norm,
@@ -209,7 +209,7 @@ if rank == 0:
 # never reaches the comparison and fails as a HANG (the subprocess timeout in main()). Either way it
 # fails -- but if this check ever times out rather than printing counts, an is_main-gated collective
 # is the first thing to look for.
-import moshi_family.training.train_loop as TL
+import speech_llm.full_duplex.moshi_family.training.train_loop as TL
 
 _calls = {"n": 0}
 _real_all_reduce = dist.all_reduce
@@ -285,12 +285,12 @@ def check_shardable():
     nodes and spent six minutes loading 15 GB of weights, and it would come back the moment anyone
     reorders those bases for tidiness.
     """
-    sys.path.insert(0, str(FULL_DUPLEX))
+    sys.path.insert(0, str(FULL_DUPLEX.parents[1]))  # speech_llm's parent
     import torch.nn as nn
     from torch.distributed.fsdp import FSDPModule
 
-    from moshi_family.modules.streaming import StreamingContainer, StreamingModule
-    from moshi_family.modules.transformer import (
+    from speech_llm.full_duplex.moshi_family.modules.streaming import StreamingContainer, StreamingModule
+    from speech_llm.full_duplex.moshi_family.modules.transformer import (
         StreamingTransformer,
         StreamingTransformerLayer,
     )

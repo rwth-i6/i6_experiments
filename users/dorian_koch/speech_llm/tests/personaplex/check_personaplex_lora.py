@@ -23,14 +23,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import torch
 
-from moshi_family.build import LoraConfig, apply_lora_to, overlay_state_dict
-from moshi_family.personaplex.models import loaders
-from moshi_family.personaplex.models.lm import LMModel
-from moshi_family.training.train_loop import is_lora_param, save_trained_params
+from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to, overlay_state_dict
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMModel
+from speech_llm.full_duplex.moshi_family.training.train_loop import is_lora_param, save_trained_params
 
 torch.manual_seed(0)
 kw = dict(loaders._lm_kwargs)

@@ -45,7 +45,7 @@ PersonaPlex-only. Lychee (Qwen2 q/k/v) wraps biased Linears, on the plain forwar
 moshi_family venv, CPU, seconds (from the setup root or a worktree view)::
 
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'CUDA_VISIBLE_DEVICES=
-    PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
+    PYTHONPATH=recipe \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_lora_export_bias.py'
 """
 
@@ -102,8 +102,8 @@ def adapter(rank: int) -> dict[str, torch.Tensor]:
 def export_checks(td: str) -> None:
     from safetensors.torch import save_file
 
-    from moshi_family.models import loaders
-    from moshi_family.modules.lora import replace_all_linear_with_lora
+    from speech_llm.full_duplex.moshi_family.models import loaders
+    from speech_llm.full_duplex.moshi_family.modules.lora import replace_all_linear_with_lora
 
     rank, scaling = 2, 2.0
     path = os.path.join(td, "lora.safetensors")
@@ -127,7 +127,7 @@ def export_checks(td: str) -> None:
 
 
 def decode_checks() -> None:
-    from moshi_family.modules import lora as lora_mod
+    from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
 
     net = tiny(1)
     lora_mod.replace_all_linear_with_lora(net, 2, 2.0)
@@ -143,7 +143,7 @@ def decode_checks() -> None:
 
 
 def stacked_export_checks() -> None:
-    from moshi_family.modules import lora as lora_mod
+    from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
 
     net = tiny(2)
     lora_mod.replace_all_linear_with_lora(net, 2, 2.0)
@@ -167,7 +167,7 @@ def stacked_export_checks() -> None:
 
 def ones_layer() -> nn.Module:
     """One wrapped Linear 1 -> 1 with W = A = B = scaling = 1 (no bias), float32."""
-    from moshi_family.modules import lora as lora_mod
+    from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
 
     net = nn.Sequential(nn.Linear(1, 1, bias=False))
     lora_mod.replace_all_linear_with_lora(net, 1, 1.0)
@@ -178,7 +178,7 @@ def ones_layer() -> nn.Module:
 
 
 def disabled_in_decode_checks() -> None:
-    from moshi_family.modules import lora as lora_mod
+    from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
 
     net = ones_layer()
     lora_mod.enable_decode_merge(net, inplace=False)
@@ -195,7 +195,7 @@ def disabled_in_decode_checks() -> None:
 
 
 def load_hook_checks() -> None:
-    from moshi_family.modules import lora as lora_mod
+    from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
 
     base = tiny(5)
     net = tiny(6)
@@ -207,7 +207,7 @@ def load_hook_checks() -> None:
 
 
 def decode_buffer_checks() -> None:
-    from moshi_family.modules import lora as lora_mod
+    from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
 
     net = tiny(7)
     lora_mod.replace_all_linear_with_lora(net, 2, 2.0)
@@ -234,7 +234,7 @@ def decode_buffer_checks() -> None:
 def one_layer(w: float, ab: float) -> nn.Module:
     """One wrapped Linear 1 -> 1 with W = ``w``, A = B = ``ab``, scaling 1, decode merge on in its GPU-buffer mode
     (float32; the in-place mode: test_decode_merged_lora)."""
-    from moshi_family.modules import lora as lora_mod
+    from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
 
     net = nn.Sequential(nn.Linear(1, 1, bias=False))
     lora_mod.replace_all_linear_with_lora(net, 1, 1.0)
@@ -248,7 +248,7 @@ def one_layer(w: float, ab: float) -> nn.Module:
 
 def plain_and_merged(net: nn.Module, *scope: nn.Module) -> tuple[float, float]:
     """``net``'s output on 1 outside any scope and inside ``decode_merged(*scope)`` (default: ``net``)."""
-    from moshi_family.modules import lora as lora_mod
+    from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
 
     one = torch.ones(1, 1)
     with torch.no_grad():
@@ -271,7 +271,7 @@ def stale_cache_checks() -> None:
     net[0].lora_B.weight.data = torch.full((1, 1), 2.0)
     got = plain_and_merged(net)
     check(got == (1.0, 1.0), f"8 lora_B.weight.data = ... re-merges (plain, merged: {got})")
-    from moshi_family.modules import lora as lora_mod
+    from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
 
     net[0].lora_B.weight.data.fill_(3.0)  # no version or storage change: the documented explicit invalidate
     lora_mod.invalidate_decode_merge(net)
@@ -281,7 +281,7 @@ def stale_cache_checks() -> None:
 
 def row_gate_device_checks() -> None:
     """A row gate installed on CPU, then the model moved (to ``meta``: a second device on a CPU-only node)."""
-    from moshi_family.modules import lora as lora_mod
+    from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
 
     net = one_layer(1.0, 1.0)
     lora_mod.install_row_gate(net, 2)
@@ -297,7 +297,7 @@ def row_gate_device_checks() -> None:
 
 def per_model_scope_checks() -> None:
     """decode_merged(a) leaves model b's layers plain (b's cache stale on purpose); nested scopes restore."""
-    from moshi_family.modules import lora as lora_mod
+    from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
 
     a, b = one_layer(1.0, 1.0), one_layer(1.0, 1.0)
     plain_and_merged(b)
@@ -318,7 +318,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mutant", choices=MUTANTS)
     args = ap.parse_args()
-    from moshi_family.modules import lora as lora_mod
+    from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
 
     with contextlib.ExitStack() as stack:
         if args.mutant == "export_no_bias":

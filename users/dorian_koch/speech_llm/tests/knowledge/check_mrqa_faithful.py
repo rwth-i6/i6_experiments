@@ -504,7 +504,7 @@ def main():
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     os.environ.setdefault("CUDA_HOME", "/usr")
-    sys.path[:0] = [str(SETUP / "recipe"), str(SETUP / "recipe/sisyphus"), str(SETUP / "recipe/speech_llm/full_duplex")]
+    sys.path[:0] = [str(SETUP / "recipe"), str(SETUP / "recipe/sisyphus"), str(SETUP / "recipe")]
     text = PORT.read_text()
     up = load_port(text)
     ev = upstream_checkout(up.UPSTREAM_COMMIT, args.upstream) / "moshi/moshi/evaluate"

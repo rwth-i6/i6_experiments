@@ -30,7 +30,7 @@ from collections import defaultdict
 from sisyphus import Job, Task, tk
 
 from .common import MarkerProgress, run_worker_script
-from .lib.inference_harness import _moshi_family_pythonpath
+from .common import full_duplex_dir, speech_llm_src
 
 FILELIST_URL = "https://raw.githubusercontent.com/facebookresearch/seamless_interaction/main/assets/filelist.csv"
 #: What ``FILELIST_URL`` (``main``, hashed as the default) resolves to: the last commit touching the file (2025-08-16),
@@ -162,7 +162,7 @@ class SeamlessAudioDownloadJob(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def run(self):
-        lib_parent = _moshi_family_pythonpath()
+        lib_parent = full_duplex_dir()
         script = os.path.join(lib_parent, "moshi_family", "rl", "legacy", "data", "seamless_download_main.py")
         shard_json = os.path.join(self.shards_dir.get(), f"{self.shard_index}.json")
         args = [
@@ -181,7 +181,7 @@ class SeamlessAudioDownloadJob(Job):
             args,
             log_label=f"Seamless download shard {self.shard_index}",
             with_hf_home=True,
-            extra_env={"PYTHONPATH": lib_parent},
+            extra_env={"PYTHONPATH": speech_llm_src()},
         )
 
 
@@ -312,7 +312,7 @@ class SeamlessSegmentEncodeJob(MarkerProgress, Job):
         return self.out_dir.get_path()
 
     def run(self):
-        lib_parent = _moshi_family_pythonpath()
+        lib_parent = full_duplex_dir()
         script = os.path.join(lib_parent, "moshi_family", "rl", "legacy", "data", "seamless_encode_main.py")
         args = [
             "--audio_dir",
@@ -339,7 +339,7 @@ class SeamlessSegmentEncodeJob(MarkerProgress, Job):
             args,
             log_label="Seamless segment encode",
             with_hf_home=True,
-            extra_env={"PYTHONPATH": lib_parent},
+            extra_env={"PYTHONPATH": speech_llm_src()},
         )
 
 

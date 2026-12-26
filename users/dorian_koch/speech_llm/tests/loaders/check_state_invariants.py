@@ -30,7 +30,7 @@ import types
 
 SETUP = os.getcwd()
 LIB = os.path.join(SETUP, "recipe", "speech_llm", "full_duplex")
-sys.path.insert(0, LIB)
+sys.path.insert(0, os.path.dirname(os.path.dirname(LIB)))  # speech_llm's parent
 sys.path.insert(0, os.path.join(LIB, "analysis_tools"))
 
 import torch  # noqa: E402
@@ -47,7 +47,7 @@ def check(name, cond, detail=""):
 
 
 print("[1] resume world size")
-from moshi_family.training import train_loop  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training import train_loop  # noqa: E402
 
 world = train_loop._world_size()
 check("same world resumes", not raises(lambda: train_loop.check_resume_world({"world": world}, "x")))
@@ -60,7 +60,11 @@ check('the full-FT sidecar records "world"', '"world": world,' in src)
 check("the full-FT resume calls check_resume_world", "check_resume_world(state, trainer_state_path(cdir))" in src)
 
 print("[2] the loss mask is a contiguous suffix")
-from moshi_family.training.train_data_common import USER_TEXT_IGNORE, collate_codes, dialogue_frames  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_data_common import (  # noqa: E402
+    USER_TEXT_IGNORE,
+    collate_codes,
+    dialogue_frames,
+)
 
 
 def mask(bits):
@@ -90,7 +94,7 @@ u = item(5, torch.full((5,), USER_TEXT_IGNORE, dtype=torch.long))
 check("a mixed long-extra batch is refused", raises(lambda: collate_codes([u, item(5)]), AssertionError))
 
 print("[4] UserTextStream.save is atomic")
-from moshi_family.training import user_text_stream as uts  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training import user_text_stream as uts  # noqa: E402
 
 dim = 8
 s = uts.UserTextStream(torch.nn.Linear(dim, 11, bias=False), dim)
@@ -132,7 +136,7 @@ got = evalstats.drop_relogged(relog)
 check("a sample re-logged after the stream moved past its step replaces the earlier one", got == relog[1:], got)
 
 print("[6] ingest part numbering")
-from moshi_family.ingest.podcast_ingest_main import next_part_index  # noqa: E402
+from speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main import next_part_index  # noqa: E402
 
 with tempfile.TemporaryDirectory() as d:
     check("an empty dir starts at 0", next_part_index(d) == 0)
@@ -143,8 +147,8 @@ with tempfile.TemporaryDirectory() as d:
     check("CAN FAIL: the count would reuse part_00002", f"part_{len(finished):05d}" in os.listdir(d))
 
 print("[7] the prompt spacer")
-from moshi_family.personaplex import train_data as ptd  # noqa: E402
-from moshi_family.personaplex.finetune_launcher import train_loader_args  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex import train_data as ptd  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.finetune_launcher import train_loader_args  # noqa: E402
 
 for f in ("engine.py", "offline.py"):
     txt = pathlib.Path(os.path.join(LIB, "moshi_family", "personaplex", f)).read_text()
@@ -170,7 +174,7 @@ check(
 )
 
 print("[9] a loaded voice replaces stored codes")
-from moshi_family.personaplex.models.lm import LMGen  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen  # noqa: E402
 
 with tempfile.TemporaryDirectory() as d:
     pt = os.path.join(d, "v.pt")

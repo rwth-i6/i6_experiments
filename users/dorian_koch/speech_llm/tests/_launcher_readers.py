@@ -66,8 +66,8 @@ def ppx_loss_names(
     """The loss names the PersonaPlex launcher's ``loss_step`` closure reads from its factory (``_make_loss_step``), for
     a guard that execs its source: ``weights`` (``personaplex_ce_weights`` of these keys), ``FrameWeights`` and the
     loss, ``loss_fn`` (a mutant with ``duplex_ce_loss``'s signature) or the real one."""
-    from moshi_family.personaplex.train_data import personaplex_ce_weights
-    from moshi_family.training.train_data_common import FrameWeights, duplex_ce_loss
+    from speech_llm.full_duplex.moshi_family.personaplex.train_data import personaplex_ce_weights
+    from speech_llm.full_duplex.moshi_family.training.train_data_common import FrameWeights, duplex_ce_loss
 
     weights = personaplex_ce_weights(
         loss_norm=loss_norm,

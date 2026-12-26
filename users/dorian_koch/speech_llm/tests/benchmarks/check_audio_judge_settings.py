@@ -30,7 +30,7 @@ import sys
 import tempfile
 import types
 
-sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe/speech_llm/full_duplex", __file__.rsplit("/", 2)[0]]
+sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe", __file__.rsplit("/", 2)[0]]
 
 import openai  # noqa: E402
 from _guardlib import patched, source_mutant  # noqa: E402

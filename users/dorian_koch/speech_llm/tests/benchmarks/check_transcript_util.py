@@ -9,7 +9,7 @@
       (AST); ``seamless_corpus.utterances_from_transcript`` IS the shared function. CAN FAIL: a re-added copy, and a
       parser that stops skipping ``end <= start`` lines, are caught.
 
-    ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd <setup root> && PYTHONPATH=recipe/speech_llm/full_duplex python
+    ./hpc-venv.py --cluster i6-rz moshi_family --sh 'cd <setup root> && PYTHONPATH=recipe python
     recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_transcript_util.py'
 """
 
@@ -20,8 +20,8 @@ from pathlib import Path
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 FD = SETUP / "recipe" / "speech_llm" / "full_duplex"
-sys.path.insert(0, str(FD))
-import transcript_util  # noqa: E402
+sys.path.insert(0, str(FD.parents[1]))  # speech_llm's parent
+from speech_llm.full_duplex import transcript_util  # noqa: E402
 
 FAILURES: list[str] = []
 
@@ -120,7 +120,7 @@ check(
     "CAN FAIL: the detector flags a re-added copy",
 )
 try:
-    import moshi_family.rl.legacy.data.seamless_corpus as SC
+    import speech_llm.full_duplex.moshi_family.rl.legacy.data.seamless_corpus as SC
 
     check(
         SC.utterances_from_transcript is transcript_util.utterances_from_transcript,

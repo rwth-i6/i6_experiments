@@ -49,7 +49,10 @@ def cudnn_ops(fn: Callable[[], None]) -> int:
 
 def calls(fused: bool) -> tuple[Callable[[], None], Callable[[], None]]:
     """(train, decode) closures on a small real StreamingTransformer."""
-    from moshi_family.modules.transformer import StreamingMultiheadAttention, StreamingTransformer
+    from speech_llm.full_duplex.moshi_family.modules.transformer import (
+        StreamingMultiheadAttention,
+        StreamingTransformer,
+    )
 
     torch.manual_seed(0)
     tr = StreamingTransformer(d_model=256, num_heads=2, num_layers=2, dim_feedforward=512, causal=True, context=64,
@@ -95,7 +98,7 @@ def main() -> int:
     if not torch.cuda.is_available():
         print("FAIL needs a GPU")
         return 1
-    import moshi_family  # noqa: F401  (the import is what is checked)
+    from speech_llm.full_duplex import moshi_family  # noqa: F401  (the import is what is checked)
 
     check(not torch.backends.cuda.cudnn_sdp_enabled(), "1 importing moshi_family switches cuDNN SDPA off")
     counts = {}

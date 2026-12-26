@@ -14,18 +14,18 @@ Drives the real ``_Chat.prep_input`` (fake core, no model):
 moshi_family venv, CPU, seconds::
 
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && \\
-        PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
+        PYTHONPATH=recipe \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_live_input_noise.py'
 """
 
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np
 
-from moshi_family.live import server as ls
+from speech_llm.full_duplex.moshi_family.live import server as ls
 
 FAILS: list[str] = []
 FS = 1920

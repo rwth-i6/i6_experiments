@@ -728,9 +728,9 @@ class FisherTwoSidedCalls(Job):
 
 
 def _fisher_worker() -> str:
-    from i6_experiments.users.dorian_koch.speech_llm.common import moshi_family_lib_parent
+    from i6_experiments.users.dorian_koch.speech_llm.common import full_duplex_dir
 
-    return os.path.join(moshi_family_lib_parent(), "moshi_family", "ingest", "fisher_twosided_main.py")
+    return os.path.join(full_duplex_dir(), "moshi_family", "ingest", "fisher_twosided_main.py")
 
 
 class FisherTwoSidedCodes(Job):
@@ -804,7 +804,7 @@ class FisherTwoSidedCodes(Job):
                 "--trans_dirs", *[p.get_path() for p in self.transcript_dirs]]  # fmt: skip
 
     def words(self):
-        from i6_experiments.users.dorian_koch.speech_llm.common import moshi_family_lib_parent, run_worker_script
+        from i6_experiments.users.dorian_koch.speech_llm.common import full_duplex_dir, run_worker_script
 
         def no_pythonpath(env):  # the NeMo venv: moshi_family_venv's packages must not load
             env.pop("PYTHONPATH", None)
@@ -816,7 +816,7 @@ class FisherTwoSidedCodes(Job):
                 "words",
                 *self._common(),
                 "--parakeet_worker",
-                os.path.join(moshi_family_lib_parent(), "moshi_family", "rl", "asr", "parakeet_worker.py"),
+                os.path.join(full_duplex_dir(), "moshi_family", "rl", "asr", "parakeet_worker.py"),
                 "--model",
                 self.asr_model,
                 "--batch",

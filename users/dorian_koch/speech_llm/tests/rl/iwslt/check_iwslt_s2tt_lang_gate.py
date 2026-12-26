@@ -38,7 +38,7 @@ import types
 from pathlib import Path
 
 TESTS = Path(__file__).absolute().parent.parent.parent
-sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe/speech_llm/full_duplex", str(TESTS)]
+sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe", str(TESTS)]
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 from _guardlib import patched, source_mutant  # noqa: E402
@@ -66,7 +66,7 @@ def mutant_if(on: bool, owner: object, name: str, old: str, new: str) -> context
 
 def stub_judge(self: object, hyp: str, meta: dict) -> object:
     """``IwsltReward.judge`` stand-in (module docstring)."""
-    from moshi_family.rl.rewards.iwslt_reward import Verdict
+    from speech_llm.full_duplex.moshi_family.rl.rewards.iwslt_reward import Verdict
 
     h = hyp.strip()
     en = {v[0] for v in ITEMS.values()}
@@ -84,7 +84,7 @@ class ListAsr:
 def _score(lang: str, text: str, transcript: str, fuse: str) -> tuple[float, dict]:
     """One rollout of the ``lang`` item through ``IwsltReward(fuse=...)``: (reward, its ``info``)."""
     import numpy as np
-    from moshi_family.rl.rewards.iwslt_reward import IwsltReward, JudgeSettings
+    from speech_llm.full_duplex.moshi_family.rl.rewards.iwslt_reward import IwsltReward, JudgeSettings
 
     ref = ITEMS[lang][1]
     seg = types.SimpleNamespace(meta={"iwslt": {"tgt_lang": lang, "reference": ref, "row_id": f"{lang}/x"}})
@@ -95,7 +95,7 @@ def _score(lang: str, text: str, transcript: str, fuse: str) -> tuple[float, dic
 
 # ------------------------------------------------------------------------------------------------------- 1. gate
 def check_gate(mutant: str | None) -> None:
-    from moshi_family.rl.rewards.iwslt_reward import IwsltReward
+    from speech_llm.full_duplex.moshi_family.rl.rewards.iwslt_reward import IwsltReward
 
     no_gate = mutant_if(mutant == "no_gate", IwsltReward, "__call__", "(reward if gate else 0.0)", "(reward)")
     en_de, ref_de, sea_de = ITEMS["de"]
@@ -217,8 +217,8 @@ LANG_CASES = [
 
 
 def check_lang(mutant: str | None) -> None:
-    import iwslt.tasks as T
-    from moshi_family.rl.rewards import iwslt_reward as R
+    import speech_llm.full_duplex.iwslt.tasks as T
+    from speech_llm.full_duplex.moshi_family.rl.rewards import iwslt_reward as R
 
     tie = mutant_if(mutant == "tie_passes", T, "reply_in_lang", 'return target > sum(w in markers["en"]',
                     'return target >= sum(w in markers["en"]')  # fmt: skip

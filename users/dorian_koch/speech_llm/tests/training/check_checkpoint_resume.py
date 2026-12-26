@@ -20,11 +20,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import torch
 
-from moshi_family.training.train_loop import (
+from speech_llm.full_duplex.moshi_family.training.train_loop import (
     LEGACY_STATE_NAME,
     TRAINER_STATE_NAME,
     find_latest_checkpoint,

@@ -54,7 +54,7 @@ class KnowledgeForcedChoice(MarkerProgress, Job):
 
     def run(self):
         out = os.path.dirname(self.out_summary.get_path())
-        cmd = [self.venv_python_path.get(), "-u", "-m", "moshi_family.rl.forced_choice"]
+        cmd = [self.venv_python_path.get(), "-u", "-m", "speech_llm.full_duplex.moshi_family.rl.forced_choice"]
         cmd += ["--hf_repo", self.hf_repo, "--questions", self.questions.get_path(), "--audio", self.audio.get_path()]
         cmd += ["--out", out, "--n_distractors", str(self.n_distractors), "--cap_s", str(self.cap_s)]
         cmd += ["--seed", str(self.seed), "--batch_size", str(self.batch_size)]

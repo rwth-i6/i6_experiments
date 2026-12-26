@@ -153,14 +153,18 @@ import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 import textwrap  # noqa: E402
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-import moshi_family.personaplex.train_data as td  # noqa: E402
-import moshi_family.training.train_data_common as tdc  # noqa: E402
-from moshi_family.training.train_data_common import TEXT_EPAD_ID, TEXT_PADDING_ID, read_arrow_table  # noqa: E402
+import speech_llm.full_duplex.moshi_family.personaplex.train_data as td  # noqa: E402
+import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_data_common import (  # noqa: E402
+    TEXT_EPAD_ID,
+    TEXT_PADDING_ID,
+    read_arrow_table,
+)
 
 LIB = os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex")
 LAUNCHER = os.path.join(LIB, "moshi_family", "personaplex", "finetune_launcher.py")
@@ -559,7 +563,7 @@ store = td.load_censor(PILOT, N_ROWS)
 ck(len(store.index) > 50, "the pilot sidecar loads", f"{len(store.index)} entries, {psum}")
 from huggingface_hub import hf_hub_download  # noqa: E402
 
-from moshi_family.personaplex.models import loaders  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders  # noqa: E402
 
 mimi = loaders.get_mimi(hf_hub_download("nvidia/personaplex-7b-v1", loaders.MIMI_NAME), "cpu")
 sr = int(mimi.sample_rate)

@@ -47,14 +47,14 @@ from pathlib import Path
 
 SETUP = os.getcwd()
 FD = os.path.join(SETUP, "recipe", "speech_llm", "full_duplex")
-sys.path.insert(0, FD)
+sys.path.insert(0, os.path.dirname(os.path.dirname(FD)))  # speech_llm's parent
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-import moshi_family.corpora.knowledge_concat as kcat  # noqa: E402
-import moshi_family.training.train_data_common as tdc  # noqa: E402
-from moshi_family.personaplex import train_data as td  # noqa: E402
+import speech_llm.full_duplex.moshi_family.corpora.knowledge_concat as kcat  # noqa: E402
+import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex import train_data as td  # noqa: E402
 
 #: the fixture (codes + meta.npz); CHECK_UTA_FIXTURE=<dir> runs the same checks on another build of the same 20 rows,
 #: e.g. ``.../fixture_ctc`` (2026-10-13: user words by CTC forced alignment, ``ctc_user_words`` +
@@ -111,7 +111,7 @@ def user_frame_db(user_codes: torch.Tensor) -> np.ndarray:
         if not _MIMI:
             from huggingface_hub import hf_hub_download
 
-            from moshi_family.personaplex.models import loaders
+            from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
 
             _MIMI.append(loaders.get_mimi(hf_hub_download("nvidia/personaplex-7b-v1", loaders.MIMI_NAME), "cpu"))
         mimi = _MIMI[0]
@@ -329,9 +329,11 @@ def old_module_names(old_kc=None):
     """Bind the pre-move dotted names an ``OLD_REV`` module imports (``moshi_family.train_data_common`` -> today's;
     ``moshi_family.knowledge_concat`` -> ``old_kc``, on its new name too), restored afterwards: independent of the
     readability-step-6 alias (``moshi_family/_moved.py``), and nothing stays bound to the old revision."""
-    bind = {"moshi_family.train_data_common": tdc}
-    if old_kc is not None:
-        bind["moshi_family.knowledge_concat"] = bind["moshi_family.corpora.knowledge_concat"] = old_kc
+    bind = {}
+    for pre in ("", "speech_llm.full_duplex."):  # an old revision imports the old top-level names
+        bind[pre + "moshi_family.train_data_common"] = tdc
+        if old_kc is not None:
+            bind[pre + "moshi_family.knowledge_concat"] = bind[pre + "moshi_family.corpora.knowledge_concat"] = old_kc
     saved = {k: sys.modules.get(k) for k in bind}
     sys.modules.update(bind)
     try:
@@ -407,7 +409,7 @@ def part_knob_off_is_old():
                 "k1 CAN FAIL: the old loader on an old knowledge_concat one item short differs",
                 not same_batches(nb, mb),
             )
-    gone = [k for k in ("moshi_family.knowledge_concat",) if sys.modules.get(k) is old_kc]
+    gone = [k for k in ("speech_llm.full_duplex.moshi_family.knowledge_concat",) if sys.modules.get(k) is old_kc]
     check("k1 the old revision is unbound afterwards", not gone, f"{gone}")
 
 

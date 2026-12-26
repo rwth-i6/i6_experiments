@@ -31,14 +31,13 @@ import sys
 import types
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
 
 import torch
 
 from i6_experiments.users.dorian_koch.speech_llm.tests._guardlib import source_mutant
-from moshi_family.personaplex.engine import _leave_streaming
-from moshi_family.personaplex.models import lm as lm_mod
-from moshi_family.rl.tests.trainer import check_ppx_rollout_parity as par
+from speech_llm.full_duplex.moshi_family.personaplex.engine import _leave_streaming
+from speech_llm.full_duplex.moshi_family.personaplex.models import lm as lm_mod
+from speech_llm.full_duplex.moshi_family.rl.tests.trainer import check_ppx_rollout_parity as par
 
 MUTANTS = {
     "shift": ("target[:, k + 1, 0]", "target[:, k, 0]"),

@@ -28,17 +28,17 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, str(Path(__file__).absolute().parent.parent))
 
 import numpy as np
 import torch
 
 from _guardlib import source_mutant
-from moshi_family.training import train_data_common as tdc
-from moshi_family.personaplex import censor_words
-from moshi_family.personaplex.finetune_launcher import _HeadsCheckpoints
-from moshi_family.training.train_loop import TRAINER_STATE_NAME, prune_optimizer_state
+from speech_llm.full_duplex.moshi_family.training import train_data_common as tdc
+from speech_llm.full_duplex.moshi_family.personaplex import censor_words
+from speech_llm.full_duplex.moshi_family.personaplex.finetune_launcher import _HeadsCheckpoints
+from speech_llm.full_duplex.moshi_family.training.train_loop import TRAINER_STATE_NAME, prune_optimizer_state
 
 MUTANT = sys.argv[sys.argv.index("--mutant") + 1] if "--mutant" in sys.argv else ""  # "splice" | "check": must fail
 
@@ -162,7 +162,7 @@ class StubMimi:
 
 def run_censor(hits: list) -> dict:
     from datasets import Dataset
-    from moshi_family.personaplex.models import loaders
+    from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
 
     words = [{"text": "w", "start": a, "end": b} for hit in hits for a, b in hit]
     data = Dataset.from_dict({

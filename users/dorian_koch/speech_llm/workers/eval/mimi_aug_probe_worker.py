@@ -441,7 +441,7 @@ def main():
     args = _parse_args()
 
     from datasets import load_from_disk
-    from moshi_family.models.loaders import CheckpointInfo
+    from speech_llm.full_duplex.moshi_family.models.loaders import CheckpointInfo
 
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)

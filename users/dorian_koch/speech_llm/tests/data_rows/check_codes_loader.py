@@ -49,15 +49,15 @@ def find_setup_root(start):
 
 
 SETUP = find_setup_root(HERE)
-sys.path.insert(0, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(SETUP, "recipe"))
 
-from moshi_family.training.moshi_train_data import (  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.moshi_train_data import (  # noqa: E402
     MoshiDataConfig,
     MoshiTokenizer,
     UserAugmentCfg,
     build_mixed_data_loader,
 )
-from moshi_family.training.train_data_common import (  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_data_common import (  # noqa: E402
     MAX_CONSECUTIVE_ROW_FAILURES,
     normalize_alignments,
     TEXT_PADDING_ID,

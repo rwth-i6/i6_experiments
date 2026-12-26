@@ -26,10 +26,11 @@ from sisyphus import Job, Task
 
 from . import common as _common
 from .common import (
+    full_name,
     HF_CACHE_DIR,
     HF_HOME_DIR,
     last_jsonl_value,
-    moshi_family_lib_parent,
+    speech_llm_src,
     pick_free_port,
     recipe_root,
     worker_env,
@@ -378,7 +379,7 @@ def launch_training(job: "SpeechFinetune", adapter: FinetuneAdapter, hold: HoldP
         str(n_train_gpus),
         f"--rdzv_endpoint={env['MASTER_ADDR']}:{env['MASTER_PORT']}",
         "-m",
-        adapter.launcher_module,
+        full_name(adapter.launcher_module),
         job.out_config.get(),
     ]
 
@@ -389,9 +390,9 @@ def launch_training(job: "SpeechFinetune", adapter: FinetuneAdapter, hold: HoldP
     # moshi_finetune; importing here crashed personaplex). If the fork is a normal site-packages
     # install (e.g. the personaplex `moshi`), the launcher imports it directly anyway, so a failed
     # lookup is non-fatal: skip the prepend with a warning.
-    lib_parent = moshi_family_lib_parent()
+    lib_parent = speech_llm_src()
     top_level_file = None
-    # moshi_family lives under moshi_family_lib_parent() (added below): skip the throwaway job-venv subprocess probe
+    # moshi_family is ours, imported from lib_parent (added below): skip the throwaway job-venv subprocess probe
     if not (adapter.pythonpath_package == "moshi_family" and os.path.isdir(lib_parent)):
         try:
             package = importlib.import_module(adapter.pythonpath_package)  # fast path: worker venv has it
@@ -431,9 +432,8 @@ def launch_training(job: "SpeechFinetune", adapter: FinetuneAdapter, hold: HoldP
     # moshi_finetune), breaking the launcher's ``import <fork>``. Keep it unresolved.
     root = recipe_root()
     extra_paths.append(root)
-    # Lib launchers (``-m moshi_family.<...>``) live under recipe/speech_llm/full_duplex, which is
-    # NOT the recipe root; add it so the owned moshi_family package imports (harmless for fork
-    # launchers -- it is just one more importable dir on the path).
+    # Lib launchers (``-m speech_llm.full_duplex.<...>``): speech_llm's src/ (not the recipe root, whose ``moshi``
+    # would shadow a fork's).
     if os.path.isdir(lib_parent):
         extra_paths.append(lib_parent)
     if env.get("PYTHONPATH"):

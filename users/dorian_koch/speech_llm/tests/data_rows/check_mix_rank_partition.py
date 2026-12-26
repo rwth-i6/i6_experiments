@@ -38,7 +38,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 
 import numpy as np  # noqa: E402
 
-import moshi_family.training.moshi_train_data as mtd  # noqa: E402
+import speech_llm.full_duplex.moshi_family.training.moshi_train_data as mtd  # noqa: E402
 from _guardlib import source_mutant  # noqa: E402
 
 REAL_CORPUS = mtd._Corpus
@@ -138,10 +138,10 @@ def check_loader() -> None:
 
 
 def check_wiring() -> None:
-    import moshi_family.moshi_finetune_launcher as ml
+    import speech_llm.full_duplex.moshi_family.moshi_finetune_launcher as ml
 
     from i6_experiments.users.dorian_koch.speech_llm.lib import finetune_adapters as fa
-    from sis_recipe.doriank import policies as P
+    from speech_llm.full_duplex.sis_recipe.doriank import policies as P
 
     knobs = (ml._read_schedule_knobs({}, False)["mix_stream"],
              ml._read_schedule_knobs({"mix_stream": "per_corpus"}, False)["mix_stream"])  # fmt: skip

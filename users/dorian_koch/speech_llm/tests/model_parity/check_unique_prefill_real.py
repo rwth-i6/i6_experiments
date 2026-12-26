@@ -43,7 +43,7 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/: _guardlib
 _TESTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(_TESTS, "rl", "rollouts"))  # its helpers
@@ -51,11 +51,11 @@ sys.path.insert(0, os.path.join(_TESTS, "rl", "rollouts"))  # its helpers
 import torch  # noqa: E402
 
 from _guardlib import patched, source_mutant  # noqa: E402
-from moshi_family.modules import lora as lora_mod  # noqa: E402
-from moshi_family.modules import paged_kv  # noqa: E402
-from moshi_family.modules import transformer as tr  # noqa: E402
-from moshi_family.rl.rollouts import ppx_rollout as pr  # noqa: E402
-from moshi_family.rl.rollouts.ppx_policy import PpxRolloutGenerator  # noqa: E402
+from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod  # noqa: E402
+from speech_llm.full_duplex.moshi_family.modules import paged_kv  # noqa: E402
+from speech_llm.full_duplex.moshi_family.modules import transformer as tr  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_rollout as pr  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_policy import PpxRolloutGenerator  # noqa: E402
 
 SEED, N_CB, N_DEC = 1234, 8, 140
 MUTANTS = {
@@ -67,13 +67,13 @@ MUTANTS = {
 
 
 def build() -> PpxRolloutGenerator:
-    from moshi_family.rl.v2.build import Ctx
-    from moshi_family.rl.v2.launcher_v2 import _apply_prompt_prefill, set_process_switches
-    from moshi_family.rl.v2.model import apply_sampler, load_policy
-    from moshi_family.rl.v2.rollouts import MonologueRolloutRt
-    from rl_spec import policy as P
-    from rl_spec import presets
-    from rl_spec.components import MonologueRollout
+    from speech_llm.full_duplex.moshi_family.rl.v2.build import Ctx
+    from speech_llm.full_duplex.moshi_family.rl.v2.launcher_v2 import _apply_prompt_prefill, set_process_switches
+    from speech_llm.full_duplex.moshi_family.rl.v2.model import apply_sampler, load_policy
+    from speech_llm.full_duplex.moshi_family.rl.v2.rollouts import MonologueRolloutRt
+    from speech_llm.full_duplex.rl_spec import policy as P
+    from speech_llm.full_duplex.rl_spec import presets
+    from speech_llm.full_duplex.rl_spec.components import MonologueRollout
 
     spec = presets.personaplex(P.RL2_POLICY_LATEST)
     assert spec.perf.paged_kv_cache and spec.perf.rollout_prompt_prefill, f"{P.RL2_POLICY_LATEST}: no paged KV prefill"

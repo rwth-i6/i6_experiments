@@ -59,7 +59,7 @@ from sisyphus import Job, Task, tk
 
 from i6_experiments.users.dorian_koch.speech_llm.common import (
     job_progress_fraction,
-    moshi_family_lib_parent,
+    full_duplex_dir,
     moshi_pythonpath,
     run_worker_script,
 )
@@ -949,7 +949,7 @@ class PodcastEpisodeIngest(Job):
     def run(self):
         """One shard: ``ingest/podcast_episode_main.py`` per episode (download, separate, diarize, ASR), which
         hands each episode to ``ingest/podcast_mimi_encode.py`` in the Mimi venv. Resumes from the parts written."""
-        lib_parent = moshi_family_lib_parent()
+        lib_parent = full_duplex_dir()
         script = os.path.join(lib_parent, "moshi_family", "ingest", "podcast_episode_main.py")
         encoder = os.path.join(lib_parent, "moshi_family", "ingest", "podcast_mimi_encode.py")
         shard = os.path.join(self.index_dir.get(), f"shard_{self.shard_idx:05d}.jsonl")
@@ -1257,7 +1257,7 @@ class PodcastDialogueSlice(Job):
             return None
 
     def run(self):
-        lib_parent = moshi_family_lib_parent()
+        lib_parent = full_duplex_dir()
         script = os.path.join(lib_parent, "moshi_family", "ingest", "podcast_slice_main.py")
         run_worker_script(
             self.mimi_venv_python.get(),

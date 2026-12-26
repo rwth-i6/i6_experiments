@@ -16,13 +16,13 @@ import tempfile
 import warnings
 from pathlib import Path
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import torch
 from _guardlib import patched, source_mutant
 
-from moshi_family.training import finetune_core, train_loop
+from speech_llm.full_duplex.moshi_family.training import finetune_core, train_loop
 
 SAVED = [torch.tensor([1, 2], dtype=torch.uint8), torch.tensor([3, 4], dtype=torch.uint8)]
 calls: list = []

@@ -112,17 +112,17 @@ def ast_word_pattern(path, name="_WORD"):
 
 
 def check_parity(es_path):
-    sys.path.insert(0, str(FD))
-    from moshi_family.rl.rewards import knowledge_reward as kr
+    sys.path.insert(0, os.path.dirname(os.path.dirname(str(FD))))  # speech_llm's parent
+    from speech_llm.full_duplex.moshi_family.rl.rewards import knowledge_reward as kr
 
     # evalstats (a sandbox copy) must import ITS ``text_scoring``, not the cached real one
-    sys.modules.pop("text_scoring", None)
+    sys.modules.pop("speech_llm.full_duplex.text_scoring", None)
     es = load_evalstats(es_path)
     fails = []
     if kr._WORD.pattern != r"[A-Za-z0-9']+":
         fails.append(f"trainer pattern changed to {kr._WORD.pattern!r}: re-measure the ledger before following it")
     # the ONE word rule is ``text_scoring.count_words``: the trainer, evalstats and the prompt filter must all be it
-    import text_scoring as ts  # the stdlib module the trainer's rule lives in (full_duplex is on sys.path above)
+    import speech_llm.full_duplex.text_scoring as ts  # the stdlib module the trainer's rule lives in
 
     if ts.SPOKE_WORD.pattern != kr._WORD.pattern:
         fails.append(f"text_scoring.SPOKE_WORD {ts.SPOKE_WORD.pattern!r} != the trainer's {kr._WORD.pattern!r}")

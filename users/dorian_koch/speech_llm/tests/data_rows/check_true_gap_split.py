@@ -32,7 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import numpy as np
@@ -41,8 +41,8 @@ from sisyphus import tk
 
 from i6_experiments.users.dorian_koch.speech_llm import podcast_ingest as pi
 from i6_experiments.users.dorian_koch.speech_llm.hashing.legacy_pins import LEGACY_PINS, pinned_or_default
-from moshi_family.ingest import podcast_slice_main as psm
-from moshi_family.ingest.podcast_mimi_encode import part_features
+from speech_llm.full_duplex.moshi_family.ingest import podcast_slice_main as psm
+from speech_llm.full_duplex.moshi_family.ingest.podcast_mimi_encode import part_features
 
 (DUPLEXCHAT,) = sorted(glob.glob("work/i6_core/tools/git/CloneGitRepositoryJob.*/output/DuplexChat/src"))[:1]
 sys.path.insert(0, DUPLEXCHAT)
@@ -154,7 +154,7 @@ def run_slicer(tag, *extra):
          "--in_dir", ep_dir, "--out_dir", out, "--repo_src", os.path.abspath(DUPLEXCHAT),
          "--min_dialogues_per_episode", "0", *extra],
         check=True, cwd=out, stdout=subprocess.DEVNULL,
-        env={**os.environ, "PYTHONPATH": os.path.abspath("recipe/speech_llm/full_duplex")},
+        env={**os.environ, "PYTHONPATH": os.path.abspath("recipe")},
     )  # fmt: skip
     rows = [r for p in sorted(glob.glob(os.path.join(out, "parts", "part_*"))) for r in load_from_disk(p)]
     return rows, json.load(open(os.path.join(out, "summary.json")))

@@ -44,7 +44,7 @@ ES_SRC = (FD / "analysis_tools" / "evalstats.py").read_text()
 ST_SRC = (FD / "spj2_stats.py").read_text()
 SB_SRC = (SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/selfplay_bench.py").read_text()
 sys.path.insert(0, str(FD / "analysis_tools"))
-sys.path.insert(0, str(FD))
+sys.path.insert(0, str(FD.parents[1]))  # speech_llm's parent
 
 #: (file, old, new): the source of one mutant, ``old`` exactly once
 MUTANTS = {
@@ -223,7 +223,7 @@ def run_checks(root: Path) -> None:
         ok, f"4b spj2 --stats-version 2: means 3.00 / 4.00 (replicate-weighted), delta +1.00 (rc {rc}: {out[-200:]!r})"
     )
 
-    import spj2_stats as st
+    import speech_llm.full_duplex.spj2_stats as st
 
     noisy_a = {f"s{i}": [1.0 + (i * 7) % 5, 2.0 + (i * 3) % 4] for i in range(8)}
     noisy_b = {f"s{i}": [2.0 + (i * 5) % 3, 1.0 + i % 4] for i in range(8)}

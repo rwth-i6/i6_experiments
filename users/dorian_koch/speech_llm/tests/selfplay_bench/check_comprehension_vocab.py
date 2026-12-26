@@ -35,7 +35,7 @@ import tempfile
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
-sys.path.insert(0, "recipe/speech_llm/full_duplex")
+sys.path.insert(0, "recipe")
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 from sisyphus import tk

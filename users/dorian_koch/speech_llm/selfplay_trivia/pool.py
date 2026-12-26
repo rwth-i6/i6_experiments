@@ -132,11 +132,11 @@ def build_trivia_pool(
     variant (writer order), the training pool the first ``n`` of the rest -> stats."""
     import sys
 
-    from ..common import moshi_family_lib_parent
+    from ..common import speech_llm_src
 
-    sys.path.insert(0, moshi_family_lib_parent())  # the worker's cwd is the job dir: ``speech_llm`` is not importable
-    from moshi_family.rl.data.system_prompts import load_pool
-    from moshi_family.rl.rewards.knowledge_reward import cap_aliases
+    sys.path.insert(0, speech_llm_src())  # the worker's cwd is the job dir: ``speech_llm`` is not importable
+    from speech_llm.full_duplex.moshi_family.rl.data.system_prompts import load_pool
+    from speech_llm.full_duplex.moshi_family.rl.rewards.knowledge_reward import cap_aliases
 
     with open(prompts) as f:
         written = [json.loads(line) for line in f if line.strip()]

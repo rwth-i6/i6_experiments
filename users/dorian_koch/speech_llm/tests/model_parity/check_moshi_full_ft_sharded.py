@@ -57,14 +57,14 @@ import torch
 import torch.distributed as dist
 from torch.distributed.device_mesh import init_device_mesh
 
-sys.path.insert(0, os.environ["FULL_DUPLEX"])
-import moshi_family.training.fsdp_full_ft as F
-import moshi_family.moshi_finetune_launcher as ml
-from moshi_family.build import overlay_state_dict
-from moshi_family.training.finetune_core import ShardedFullCheckpoints
-from moshi_family.models import loaders
-from moshi_family.models.lm import LMModel
-from moshi_family.training.train_data_common import MOSHI_FORK_CE_WEIGHTS, duplex_ce_loss
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.environ["FULL_DUPLEX"])))  # speech_llm's parent
+import speech_llm.full_duplex.moshi_family.training.fsdp_full_ft as F
+import speech_llm.full_duplex.moshi_family.moshi_finetune_launcher as ml
+from speech_llm.full_duplex.moshi_family.build import overlay_state_dict
+from speech_llm.full_duplex.moshi_family.training.finetune_core import ShardedFullCheckpoints
+from speech_llm.full_duplex.moshi_family.models import loaders
+from speech_llm.full_duplex.moshi_family.models.lm import LMModel
+from speech_llm.full_duplex.moshi_family.training.train_data_common import MOSHI_FORK_CE_WEIGHTS, duplex_ce_loss
 
 rank = int(os.environ["RANK"])
 dist.init_process_group("gloo")
@@ -229,7 +229,7 @@ def check_policy():
 
 def check_save_load():
     print("[2-6] the launcher's full finetune with full_ft_sharded, two gloo ranks")
-    sys.path.insert(0, str(FULL_DUPLEX))
+    sys.path.insert(0, str(FULL_DUPLEX.parents[1]))  # speech_llm's parent
     with tempfile.TemporaryDirectory() as td:
         worker = Path(td) / "_check_moshi_full_ft_sharded_worker.py"
         worker.write_text(WORKER)

@@ -88,11 +88,11 @@ sys.modules["datasets"] = ds
 pkg = types.ModuleType("moshi_family")
 pkg.__path__ = [str(LIB)]
 sys.modules["moshi_family"] = pkg
-pim = types.ModuleType("moshi_family.ingest.podcast_ingest_main")
+pim = types.ModuleType("speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main")
 pim.codes_features = lambda: {k: _Value("string") for k in BASE}
 pim.encode_pair = lambda *a, **k: None
 pim.validate_codes = lambda *a, **k: None
-sys.modules["moshi_family.ingest.podcast_ingest_main"] = pim
+sys.modules["speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main"] = pim
 
 spec = importlib.util.spec_from_file_location("pme", LIB / "ingest" / "podcast_mimi_encode.py")
 pme = importlib.util.module_from_spec(spec)

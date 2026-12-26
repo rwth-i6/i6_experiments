@@ -42,7 +42,7 @@ import tempfile
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
-sys.path.insert(0, "recipe/speech_llm/full_duplex")
+sys.path.insert(0, "recipe")
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import numpy as np
@@ -149,7 +149,7 @@ check(c1._sis_id() != c2._sis_id(), "an edited coherence rubric moves the cohere
 
 # ------------------------------------------------------------------ 3
 print("[3] scenario-set job -> self-play worker", flush=True)
-from moshi_family.duplex.selfplay_bench import side_prompt  # noqa: E402
+from speech_llm.full_duplex.moshi_family.duplex.selfplay_bench import side_prompt  # noqa: E402
 
 tmp = tempfile.mkdtemp(prefix="spj2_guard_")
 vpath = os.path.join(tmp, "voices")

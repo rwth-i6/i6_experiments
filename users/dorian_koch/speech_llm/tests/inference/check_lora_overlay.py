@@ -30,7 +30,7 @@ Probe, driving the real ``text_mode_probe.main`` / ``probe`` over fake LMs on CP
 moshi_family venv, CPU, ~1 min (from the setup root or a worktree view)::
 
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'CUDA_VISIBLE_DEVICES= \\
-        PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
+        PYTHONPATH=recipe \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_lora_overlay.py [--mutant M]'
 """
 
@@ -88,7 +88,7 @@ def own_lora_copies(cls) -> list[str]:
 
 
 def _override_no_super(self, path, *, rank, scaling=2.0, **placement):
-    from moshi_family.duplex.lora_overlay import LoraOverlay
+    from speech_llm.full_duplex.moshi_family.duplex.lora_overlay import LoraOverlay
 
     return LoraOverlay.load_overlay(self, path, rank=rank, scaling=scaling, **placement)  # bypasses super()
 
@@ -133,11 +133,11 @@ class StubLM(torch.nn.Module):
 
 def families():
     """(name, factory() -> a fresh adapter, placement kwargs, old config.json text) per family."""
-    import moshi_family
-    from moshi_family.bayling.duplex import BayLingDuplex
-    from moshi_family.haru import duplex as hd
-    from moshi_family.haru.session import DuplexConfig
-    from moshi_family.lychee.duplex import LycheeDuplex
+    from speech_llm.full_duplex import moshi_family
+    from speech_llm.full_duplex.moshi_family.bayling.duplex import BayLingDuplex
+    from speech_llm.full_duplex.moshi_family.haru import duplex as hd
+    from speech_llm.full_duplex.moshi_family.haru.session import DuplexConfig
+    from speech_llm.full_duplex.moshi_family.lychee.duplex import LycheeDuplex
 
     sys.path.insert(0, os.path.join(os.path.dirname(moshi_family.__file__), "haru", "tests"))
     from check_haru_duplex import tiny_model
@@ -173,7 +173,7 @@ class Kill(Exception):
 def check_lora(fams) -> None:
     import safetensors.torch as st
 
-    from moshi_family.duplex.lora_overlay import LoraOverlay
+    from speech_llm.full_duplex.moshi_family.duplex.lora_overlay import LoraOverlay
 
     for name, cls, make, place, cfg_text in fams:
         if "@" not in name:
@@ -338,15 +338,19 @@ class FakeHF:
 
 def old_codes_loop(lm, sp, args, rows, out) -> None:
     """The old ``main()`` loop (PersonaPlex / Moshi), verbatim but for the device: the reference for P2."""
-    from moshi_family.training.text_mode_probe import SHOTS, first_sentence
+    from speech_llm.full_duplex.moshi_family.training.text_mode_probe import SHOTS, first_sentence
 
     initial, zero = lm._get_initial_token(), lm.zero_token_id
     fwd = lm.forward_text
     prefix = " ".join(f"Question: {q} Answer: {a}." for q, a in SHOTS)
     persona = args.prompt == "persona"
     if persona:
-        from moshi_family.personaplex.components import SystemPrompt, encode_system_prompt, question_context
-        from moshi_family.personaplex.engine import DEFAULT_SYSTEM_PROMPT
+        from speech_llm.full_duplex.moshi_family.personaplex.components import (
+            SystemPrompt,
+            encode_system_prompt,
+            question_context,
+        )
+        from speech_llm.full_duplex.moshi_family.personaplex.engine import DEFAULT_SYSTEM_PROMPT
     gen = torch.Generator(device="cpu").manual_seed(args.seed)
 
     def pick(logits):
@@ -388,7 +392,7 @@ def old_codes_loop(lm, sp, args, rows, out) -> None:
 
 def old_text_loop(lm, args, rows, out) -> None:
     """The old ``text_lm_main`` loop (Haru / HF causal): the reference for P2."""
-    from moshi_family.training.text_mode_probe import SHOTS, postprocess
+    from speech_llm.full_duplex.moshi_family.training.text_mode_probe import SHOTS, postprocess
 
     prefix = " ".join(f"Question: {q} Answer: {a}." for q, a in SHOTS)
     with open(out, "w") as f:
@@ -417,7 +421,7 @@ def fake_text_lm(tmp):
 
 
 def check_probe() -> None:
-    from moshi_family.training import text_mode_probe as tmp
+    from speech_llm.full_duplex.moshi_family.training import text_mode_probe as tmp
 
     tree = ast.parse(inspect.getsource(tmp))
     loops = [
@@ -477,8 +481,8 @@ def main() -> int:
     ap.add_argument("--mutant", choices=MUTANTS)
     mutant = ap.parse_args().mutant
     torch.set_grad_enabled(True)
-    from moshi_family.training import text_mode_probe as tmp
-    from moshi_family.duplex.lora_overlay import LoraOverlay
+    from speech_llm.full_duplex.moshi_family.training import text_mode_probe as tmp
+    from speech_llm.full_duplex.moshi_family.duplex.lora_overlay import LoraOverlay
 
     fams = families()
     # BayLing's / Lychee's old save: weights straight to the final name, config.json through a handle

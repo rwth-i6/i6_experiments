@@ -56,8 +56,8 @@ from datasets import Dataset, load_from_disk  # noqa: E402
 from speech_llm.full_duplex.rl_spec.components import SftAnchor  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.doriank.tracks.rl import track_rl_v2 as m  # noqa: E402
 
-from moshi_family.corpora.sft_dialogue_codes import select_rows  # noqa: E402
-from moshi_family.training.train_data_common import decode_codes_row  # noqa: E402
+from speech_llm.full_duplex.moshi_family.corpora.sft_dialogue_codes import select_rows  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_data_common import decode_codes_row  # noqa: E402
 
 MAX_SEC = 60.0
 fails = []
@@ -107,7 +107,7 @@ cmd = job.worker_cmd(out=out, device=DEVICE, per_cell=1)
 cmd[0] = sys.executable
 # 2 rows per Arrow part: the rows cross part boundaries, as the 61k-row production run's do (an OOM fix, 2026-12-07)
 cmd[3:3] = ["--flush_rows", "2"]
-env = dict(os.environ, PYTHONPATH=LIB)
+env = dict(os.environ, PYTHONPATH=os.path.realpath(os.path.join(SETUP, "recipe", "speech_llm", "..")))
 print(f"[2] worker: {' '.join(cmd[:4])} ... ({len(job.cells)} cells, 1 row each)", flush=True)
 subprocess.run(cmd, env=env, check=True, cwd=tmp)
 rows = load_from_disk(out).data.table
@@ -117,10 +117,10 @@ ck(rows.num_rows == len(job.cells) and summary["failed"] == 0, f"{rows.num_rows}
 
 from huggingface_hub import hf_hub_download  # noqa: E402
 
-from moshi_family.corpora.persona_voice_codes import encode_voice_prompt  # noqa: E402
-from moshi_family.personaplex.models import loaders  # noqa: E402
-from moshi_family.ingest.podcast_ingest_main import encode_pair  # noqa: E402
-from moshi_family.ingest.openyap_ingest_main import normalize_per_track  # noqa: E402
+from speech_llm.full_duplex.moshi_family.corpora.persona_voice_codes import encode_voice_prompt  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders  # noqa: E402
+from speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main import encode_pair  # noqa: E402
+from speech_llm.full_duplex.moshi_family.ingest.openyap_ingest_main import normalize_per_track  # noqa: E402
 
 MIMI_FILE = hf_hub_download("nvidia/personaplex-7b-v1", loaders.MIMI_NAME)
 mimi = loaders.get_mimi(MIMI_FILE, DEVICE)  # the worker's device: the same encode, so the codes match exactly
@@ -173,8 +173,8 @@ for r in range(rows.num_rows):
        f"(differing codes {[round(float((v != cu).mean()), 2) for v in var]})")  # fmt: skip
 
 # ---- 3. through the anchor reader ----------------------------------------------------------------------------------
-import moshi_family.personaplex.train_data as td  # noqa: E402
-from moshi_family.rl.sft_anchor import SftAnchorRt  # noqa: E402
+import speech_llm.full_duplex.moshi_family.personaplex.train_data as td  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.sft_anchor import SftAnchorRt  # noqa: E402
 
 
 def anchor_items(data_dir: str, n_batches: int):

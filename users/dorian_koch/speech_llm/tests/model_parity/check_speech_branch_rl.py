@@ -56,30 +56,34 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/: _tiny_ppx
 
 import torch
 
-from moshi_family.build import LoraConfig
-from moshi_family.modules import lora as lora_mod
-from moshi_family.modules.lora import LoRALinear, adapters_disabled, decode_merged
-from moshi_family.modules.transformer import StreamingMultiheadAttention
-from moshi_family.modules import speech_branch as sb
-from moshi_family.personaplex import engine, finetune_launcher
-from moshi_family.personaplex.models import LMGen
-from moshi_family.personaplex.engine import _reopen_streaming  # bound before a mutant replaces the module's
-from moshi_family.personaplex.models import lm as ppx_lm
-from moshi_family.personaplex.offline import warmup
-from moshi_family.rl import lora_utils
-from moshi_family.rl.lora_utils import combined_lora_state  # bound before a mutant replaces the module's
-from moshi_family.rl.rollouts import ppx_rollout
-from moshi_family.rl.rollouts.ppx_rollout import teacher_forced_logprobs
-from moshi_family.rl.v2 import launcher_v2
-from moshi_family.rl.v2.model import load_policy
-from moshi_family.training.train_loop import is_lora_param, save_trained_params
-from moshi_family.training.train_perf import apply_train_perf
-from rl_spec.components import FastTrainPerf, HistoricTrainPerf, PersonaPlexModel, T1Sampler
+from speech_llm.full_duplex.moshi_family.build import LoraConfig
+from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
+from speech_llm.full_duplex.moshi_family.modules.lora import LoRALinear, adapters_disabled, decode_merged
+from speech_llm.full_duplex.moshi_family.modules.transformer import StreamingMultiheadAttention
+from speech_llm.full_duplex.moshi_family.modules import speech_branch as sb
+from speech_llm.full_duplex.moshi_family.personaplex import engine, finetune_launcher
+from speech_llm.full_duplex.moshi_family.personaplex.models import LMGen
+from speech_llm.full_duplex.moshi_family.personaplex.engine import (  # bound before a mutant replaces the module's
+    _reopen_streaming,
+)
+from speech_llm.full_duplex.moshi_family.personaplex.models import lm as ppx_lm
+from speech_llm.full_duplex.moshi_family.personaplex.offline import warmup
+from speech_llm.full_duplex.moshi_family.rl import lora_utils
+from speech_llm.full_duplex.moshi_family.rl.lora_utils import (  # bound before a mutant replaces the module's
+    combined_lora_state,
+)
+from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_rollout
+from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_rollout import teacher_forced_logprobs
+from speech_llm.full_duplex.moshi_family.rl.v2 import launcher_v2
+from speech_llm.full_duplex.moshi_family.rl.v2.model import load_policy
+from speech_llm.full_duplex.moshi_family.training.train_loop import is_lora_param, save_trained_params
+from speech_llm.full_duplex.moshi_family.training.train_perf import apply_train_perf
+from speech_llm.full_duplex.rl_spec.components import FastTrainPerf, HistoricTrainPerf, PersonaPlexModel, T1Sampler
 
 from _tiny_ppx import install_tiny_loaders  # noqa: E402
 
@@ -224,7 +228,7 @@ def apply_mutant() -> None:
         orig_hidden = sb.hidden_states
         ppx_lm.hidden_states = lambda lm, x, **kw: (lambda h: (h, h))(orig_hidden(lm, x, **kw)[0])
     elif args.mutant == "context_trunk_only":  # the rollouts' KV context change misses the branch
-        from moshi_family.modules.transformer import set_attention_context
+        from speech_llm.full_duplex.moshi_family.modules.transformer import set_attention_context
 
         def trunk_only(lm_model: ppx_lm.LMModel, context: int | None) -> None:
             set_attention_context(lm_model.transformer, context)

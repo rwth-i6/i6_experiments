@@ -4,10 +4,10 @@ The guards live in seven places (``ROOTS``) and run in three kinds of interprete
 this file) says for each guard how it runs:
 
 * ``env``: ``login`` = the login node's ``python3``; ``setup`` = the setup's ``.venv`` (``CUDA_HOME=/usr``); ``module``
-  = the setup ``.venv`` with ``PYTHONPATH=recipe/speech_llm/full_duplex:recipe``, run as ``-m <its dotted path under
-  full_duplex>`` (a file without a ``__main__`` block under pytest instead); ``venv:<name>`` = the ``CreateVenv.<name>``
-  job venv (a packed one mounts itself), same ``PYTHONPATH``.
-* ``pythonpath``: (``setup``) put ``recipe/speech_llm/full_duplex:recipe`` on ``PYTHONPATH`` as the other envs do.
+  = the setup ``.venv`` with ``PYTHONPATH=recipe``, run as ``-m speech_llm.full_duplex.<its dotted path>`` (a file
+  without a ``__main__`` block under pytest instead); ``venv:<name>`` = the ``CreateVenv.<name>`` job venv (a packed one
+  mounts itself), same ``PYTHONPATH``.
+* ``pythonpath``: (``setup``) put ``recipe`` on ``PYTHONPATH`` as the other envs do.
 * ``sisyphus``: (any non-login env) also put ``recipe/sisyphus`` on ``PYTHONPATH``, for a guard that imports recipe
   modules (``from sisyphus import tk``) without inserting the path itself.
 * ``args``: extra argv (e.g. ``["--graph"]``); ``graph``: loads the recipe config (at most ``MAX_GRAPH_PARALLEL`` at
@@ -235,21 +235,19 @@ def command(path: str, spec: dict, root: str):
         env["PYTHONPATH"] = os.path.join(root, "recipe/sisyphus") + (
             ":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
         )
-    pythonpath = fd + ":" + os.path.join(root, "recipe") + (":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    pythonpath = os.path.join(root, "recipe") + (":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     if kind == "setup":
-        if spec.get("pythonpath"):  # a setup-venv guard that imports moshi_family / full_duplex modules
+        if spec.get("pythonpath"):  # a setup-venv guard that imports speech_llm.full_duplex modules
             env["PYTHONPATH"] = pythonpath
         return [setup_py, path, *args], env
-    env["PYTHONPATH"] = (
-        fd + ":" + os.path.join(root, "recipe") + (":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-    )
+    env["PYTHONPATH"] = pythonpath
     if kind == "module":
         with open(os.path.join(root, path)) as f:
             has_main = "__main__" in f.read()
         if not has_main:  # pytest-style: run as a module it would exit 0 without testing anything
             return [setup_py, "-m", "pytest", "-q", "-p", "no:cacheprovider", path, *args], env
-        # the dotted path under full_duplex (moshi_family.rl.tests.<name>, interaction_bench.tests.<name>, ...)
-        mod = os.path.splitext(os.path.relpath(os.path.join(root, path), fd))[0].replace(os.sep, ".")
+        rel = os.path.splitext(os.path.relpath(os.path.join(root, path), fd))[0]
+        mod = "speech_llm.full_duplex." + rel.replace(os.sep, ".")
         return [setup_py, "-m", mod, *args], env
     if kind.startswith("venv:"):
         py = os.path.join(root, VENV_GLOB.format(name=kind.split(":", 1)[1]))

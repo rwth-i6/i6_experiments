@@ -25,8 +25,8 @@ from pathlib import Path
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 FD = SETUP / "recipe" / "speech_llm" / "full_duplex"
 I6 = SETUP / "recipe" / "i6_experiments" / "users" / "dorian_koch" / "speech_llm"
-sys.path.insert(0, str(FD))
-import dialogue_text  # noqa: E402
+sys.path.insert(0, str(FD.parents[1]))  # speech_llm's parent
+from speech_llm.full_duplex import dialogue_text  # noqa: E402
 
 FAILURES: list[str] = []
 METRICS = ["adherence_a", "adherence_b", "coherence", "responsiveness"]

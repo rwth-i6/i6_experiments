@@ -32,7 +32,7 @@ import tempfile
 import types
 
 ROOT = os.getcwd()
-sys.path.insert(0, os.path.join(ROOT, "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(ROOT, "recipe"))
 sys.path.insert(0, os.path.join(ROOT, "recipe"))
 sys.path.insert(0, os.path.join(ROOT, "recipe", "sisyphus"))
 
@@ -40,9 +40,9 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from datasets import Dataset  # noqa: E402
 
-from moshi_family.personaplex import selfplay, voice_embeddings  # noqa: E402
-from moshi_family.personaplex.models import loaders  # noqa: E402
-from moshi_family.personaplex.models.lm import LMGen, LMModel  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex import selfplay, voice_embeddings  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen, LMModel  # noqa: E402
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import patched  # noqa: E402
 

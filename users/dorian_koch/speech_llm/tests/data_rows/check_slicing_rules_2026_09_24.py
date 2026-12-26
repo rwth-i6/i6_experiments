@@ -50,7 +50,7 @@ from pathlib import Path
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import numpy as np
@@ -62,8 +62,12 @@ from i6_experiments.users.dorian_koch.speech_llm.podcast_ingest import (
     PodcastCodesTrainData,
     select_windows,
 )
-from moshi_family.ingest.podcast_mimi_encode import part_features
-from moshi_family.ingest.podcast_slice_main import PRE_ROLL_MARGIN_SEC, drop_short_intruders, pre_roll_start
+from speech_llm.full_duplex.moshi_family.ingest.podcast_mimi_encode import part_features
+from speech_llm.full_duplex.moshi_family.ingest.podcast_slice_main import (
+    PRE_ROLL_MARGIN_SEC,
+    drop_short_intruders,
+    pre_roll_start,
+)
 
 (DUPLEXCHAT,) = sorted(glob.glob("work/i6_core/tools/git/CloneGitRepositoryJob.*/output/DuplexChat/src"))[:1]
 sys.path.insert(0, DUPLEXCHAT)
@@ -188,7 +192,7 @@ def run_slicer(tag, *extra):
         ],
         check=True,
         cwd=out,
-        env={**os.environ, "PYTHONPATH": os.path.abspath("recipe/speech_llm/full_duplex")},
+        env={**os.environ, "PYTHONPATH": os.path.abspath("recipe")},
         stdout=subprocess.DEVNULL,
     )
     rows = [r for p in sorted(glob.glob(os.path.join(out, "parts", "part_*"))) for r in load_from_disk(p)]

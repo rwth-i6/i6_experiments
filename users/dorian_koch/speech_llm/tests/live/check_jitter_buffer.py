@@ -18,13 +18,13 @@ traces (``simulate_arrivals`` + ``random_stalls``, pure Python, no torch):
 
 Run (any python3 with the recipe on PYTHONPATH; seconds)::
 
-    PYTHONPATH=recipe/speech_llm/full_duplex:recipe python3 \\
+    PYTHONPATH=recipe python3 \\
         recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_jitter_buffer.py
 """
 
 import statistics
 
-from moshi_family.live.jitter import JitterTarget, fill_slack, random_stalls
+from speech_llm.full_duplex.moshi_family.live.jitter import JitterTarget, fill_slack, random_stalls
 
 
 def simulate_arrivals(

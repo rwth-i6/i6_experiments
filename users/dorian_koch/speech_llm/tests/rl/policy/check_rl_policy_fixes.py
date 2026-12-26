@@ -37,7 +37,7 @@ import types
 from pathlib import Path
 
 TESTS = Path(__file__).absolute().parent.parent.parent
-sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe/speech_llm/full_duplex", str(TESTS)]
+sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe", str(TESTS)]
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 from _guardlib import patched, source_mutant  # noqa: E402
@@ -69,8 +69,8 @@ def _sqa_table(d: str) -> str:
 
 
 def check_probe_recordings(mutant: str | None) -> None:
-    from iwslt.sft import segment_key
-    from moshi_family.rl.data import iwslt_source as src
+    from speech_llm.full_duplex.iwslt.sft import segment_key
+    from speech_llm.full_duplex.moshi_family.rl.data import iwslt_source as src
 
     from speech_llm.full_duplex.rl_spec.components import IwsltItems
     from speech_llm.full_duplex.rl_spec.iwslt import iwslt_if_tasks
@@ -136,7 +136,7 @@ def check_probe_recordings(mutant: str | None) -> None:
 
 # ------------------------------------------------------------------------------------------------------ 2. spoken QE
 def check_spoken_qe(mutant: str | None) -> None:
-    from iwslt.tasks import qe_choice_speech, qe_choice_text
+    from speech_llm.full_duplex.iwslt.tasks import qe_choice_speech, qe_choice_text
 
     from speech_llm.full_duplex.iwslt.sft import QE_REPLIES, QE_SPOKEN_WORDINGS
     from speech_llm.full_duplex.iwslt.tasks import QE_INSTRUCTIONS, QE_SPOKEN_INSTRUCTIONS
@@ -189,7 +189,7 @@ class _Client:
 
 
 def _timing(policy: str, reward_module, mutant: str | None) -> tuple[dict, str, bool]:
-    from moshi_family.rl.v2 import rewards as v2r
+    from speech_llm.full_duplex.moshi_family.rl.v2 import rewards as v2r
 
     from speech_llm.full_duplex.rl_spec import presets as PR
 
@@ -215,7 +215,7 @@ def _timing(policy: str, reward_module, mutant: str | None) -> tuple[dict, str, 
 
 
 def check_timing_clip(mutant: str | None) -> None:
-    from moshi_family.rl.rewards.selfplay import reward as sp_reward
+    from speech_llm.full_duplex.moshi_family.rl.rewards.selfplay import reward as sp_reward
 
     from speech_llm.full_duplex.rl_spec.policy import RL2_POLICY_LATEST
 

@@ -25,10 +25,9 @@ from pathlib import Path
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 sys.path.insert(0, str(SETUP / "recipe"))
-sys.path.insert(0, str(SETUP / "recipe/speech_llm/full_duplex"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
-from moshi_family.training.train_data_common import (  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_data_common import (  # noqa: E402
     CeWeights,
     duplex_ce_loss,
 )

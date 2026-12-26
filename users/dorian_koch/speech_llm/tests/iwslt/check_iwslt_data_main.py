@@ -21,7 +21,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-sys.path[:0] = ["recipe/sisyphus", "recipe", "recipe/speech_llm/full_duplex"]
+sys.path[:0] = ["recipe/sisyphus", "recipe", "recipe"]
 
 
 def _deps(job, seen: dict) -> dict:

@@ -88,7 +88,7 @@ def _audex_render_shim(job: "AudexDuplexFinetune", _batch_size: int, _max_steps:
 
 
 if TYPE_CHECKING:  # go-to-definition target of launcher_module (run as a subprocess, never imported)
-    from moshi_family.audex.finetune_launcher import main as audex_launcher_main  # noqa: F401
+    from speech_llm.full_duplex.moshi_family.audex.finetune_launcher import main as audex_launcher_main  # noqa: F401
 
 
 AUDEX_STAGE0_ADAPTER = FinetuneAdapter(

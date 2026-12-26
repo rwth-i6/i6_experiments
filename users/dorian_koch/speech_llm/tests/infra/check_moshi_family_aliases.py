@@ -22,7 +22,7 @@ ENV = {**os.environ, "PYTHONPATH": os.pathsep.join([FD, os.path.join(os.getcwd()
 #: run in a fresh process: argv[1] = old | new | mutant; prints one line per broken alias, then "N checked"
 CHILD = r"""
 import importlib, inspect, sys
-import moshi_family._moved as mv
+import speech_llm.full_duplex.moshi_family._moved as mv
 
 mode = sys.argv[1]
 if mode == "mutant":  # the bug the guard exists for: the alias name left in __name__
@@ -71,7 +71,7 @@ def main() -> int:
     print(f"{'ok  ' if bad else 'FAIL'} CAN FAIL: alias name left in __name__ -> {len(bad)} of {summary} flagged")
     if not bad:
         failures.append("mutant not flagged")
-    cmd = [sys.executable, "-m", "moshi_family.knowledge_voices", "--help"]
+    cmd = [sys.executable, "-m", "speech_llm.full_duplex.moshi_family.knowledge_voices", "--help"]
     r = subprocess.run(cmd, env=ENV, capture_output=True, check=False, text=True, timeout=300)
     ok = r.returncode == 0 and "knowledge_voices" in r.stdout
     print(f"{'ok  ' if ok else 'FAIL'} -m moshi_family.knowledge_voices (old name) runs the moved module")

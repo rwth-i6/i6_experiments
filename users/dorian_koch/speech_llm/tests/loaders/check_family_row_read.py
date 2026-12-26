@@ -25,7 +25,7 @@ per-item seeds, and compares what each reader hands its architecture:
 moshi_family venv, CPU, ~1 min::
 
     ./hpc-venv.py --cluster i6-rz moshi_family --sh 'CUDA_VISIBLE_DEVICES= \\
-        PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
+        PYTHONPATH=recipe \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_family_row_read.py [--mutant M]'
 """
 
@@ -85,7 +85,7 @@ class RecordingTok:
 def toy_table(td):
     import pyarrow as pa
 
-    from moshi_family.training.train_data_common import read_arrow_table
+    from speech_llm.full_duplex.moshi_family.training.train_data_common import read_arrow_table
 
     data = anc.corpus(td, n_rows=N_ROWS, frames12=FRAMES12)
     t = read_arrow_table(data)
@@ -99,7 +99,7 @@ def toy_table(td):
 
 
 def apply_mutant(name):
-    from moshi_family.training import train_data_common as tdc
+    from speech_llm.full_duplex.moshi_family.training import train_data_common as tdc
 
     if name == "voice_early":
         orig_rpv = tdc.read_prompt_and_voice
@@ -138,7 +138,7 @@ def apply_mutant(name):
 
         tdc.read_stored_dialogue = fork
     elif name == "split_fork":
-        from moshi_family.haru import sft_data
+        from speech_llm.full_duplex.moshi_family.haru import sft_data
 
         def split_rows(table, every):
             ids = table.column("id").to_pylist()
@@ -151,11 +151,11 @@ def apply_mutant(name):
 def row_read_checks(td):
     import torch
 
-    from moshi_family.haru import duplex as hd
-    from moshi_family.haru import sft
-    from moshi_family.haru.session import DuplexConfig
-    from moshi_family.personaplex.train_data import persona_item_builder
-    from moshi_family.training.train_data_common import normalize_alignments
+    from speech_llm.full_duplex.moshi_family.haru import duplex as hd
+    from speech_llm.full_duplex.moshi_family.haru import sft
+    from speech_llm.full_duplex.moshi_family.haru.session import DuplexConfig
+    from speech_llm.full_duplex.moshi_family.personaplex.train_data import persona_item_builder
+    from speech_llm.full_duplex.moshi_family.training.train_data_common import normalize_alignments
 
     table, data = toy_table(td)
     kw = {
@@ -246,9 +246,9 @@ def row_read_checks(td):
 def corpus_checks(td):
     import pyarrow as pa
 
-    from moshi_family.corpora import sft_dialogue_corpus as sdc
-    from moshi_family.haru import sft_data
-    from moshi_family.corpora.sft_dialogue_codes import select_rows
+    from speech_llm.full_duplex.moshi_family.corpora import sft_dialogue_corpus as sdc
+    from speech_llm.full_duplex.moshi_family.haru import sft_data
+    from speech_llm.full_duplex.moshi_family.corpora.sft_dialogue_codes import select_rows
 
     shared = ("COLUMNS", "ROLES", "CJK_LANGS", "heldout", "split_rows", "assistant_words", "decode_tracks",
               "streams", "mixed_items")  # fmt: skip
@@ -273,7 +273,7 @@ def main() -> int:
     ap.add_argument("--mutant", choices=["voice_early", "voice_unswapped", "coin_always", "aug_side", "split_fork"])
     args = ap.parse_args()
     # PersonaPlex binds the shared names at import; a mutant forks only the family that looks them up per call
-    importlib.import_module("moshi_family.personaplex.train_data")  # binds before the mutant
+    importlib.import_module("speech_llm.full_duplex.moshi_family.personaplex.train_data")  # binds before the mutant
 
     if args.mutant:
         apply_mutant(args.mutant)

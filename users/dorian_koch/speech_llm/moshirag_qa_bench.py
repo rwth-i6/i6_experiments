@@ -50,7 +50,7 @@ from sisyphus import Job, Task, tk
 
 from speech_llm.full_duplex.text_scoring import count_words, wilson_bounds
 
-from .common import vllm_gpu_mem_gb
+from .common import full_name, vllm_gpu_mem_gb
 
 OAB_REPO = "baichuan-inc/OpenAudioBench"
 OAB_REVISION = "98f8fa0d5fa7e530ec8e6f097b55f10b003d111b"
@@ -135,13 +135,13 @@ class Driver(NamedTuple):
 #: ~15 s before its speech), 18 (BayLing) and 5 (Haru); on none for MiniCPM-o, whose text leads by ~1 s, but it shares
 #: the late starts.
 DRIVERS = {
-    "moshi_family.offline_inference": Driver("text", ceiling=True),
-    "moshi_family.personaplex.offline_inference": Driver("text", ceiling=False),
-    "moshi_family.moshirag.offline_inference": Driver("text", ceiling=False),
-    "moshi_family.haru.offline_inference": Driver("text_audio", ceiling=True),
-    "moshi_family.bayling.offline_inference": Driver("text_audio", ceiling=True),
-    "moshi_family.lychee.offline_inference": Driver("text_audio", ceiling=True),
-    "moshi_family.minicpm_o.offline_inference": Driver("text_audio", ceiling=True),
+    "speech_llm.full_duplex.moshi_family.offline_inference": Driver("text", ceiling=True),
+    "speech_llm.full_duplex.moshi_family.personaplex.offline_inference": Driver("text", ceiling=False),
+    "speech_llm.full_duplex.moshi_family.moshirag.offline_inference": Driver("text", ceiling=False),
+    "speech_llm.full_duplex.moshi_family.haru.offline_inference": Driver("text_audio", ceiling=True),
+    "speech_llm.full_duplex.moshi_family.bayling.offline_inference": Driver("text_audio", ceiling=True),
+    "speech_llm.full_duplex.moshi_family.lychee.offline_inference": Driver("text_audio", ceiling=True),
+    "speech_llm.full_duplex.moshi_family.minicpm_o.offline_inference": Driver("text_audio", ceiling=True),
 }
 #: Frame peak above this is speech (``moshi_family.duplex.reply.SPEECH_THRESHOLD``).
 SPEECH_PEAK = 0.02
@@ -796,8 +796,8 @@ def mrqa_backend(spec):
     Only the drivers of :data:`DRIVERS` qualify (MoshiRAG always writes the trace, the others with the flag).
     Anything else (pip server, cloud, fork drivers) is refused rather than run and found empty afterwards.
     """
-    module = spec.offline_module or ""
-    if module == "moshi_family.moshirag.offline_inference":
+    module = full_name(spec.offline_module or "")
+    if module == "speech_llm.full_duplex.moshi_family.moshirag.offline_inference":
         return spec
     assert module in DRIVERS, (
         f"MRQA needs a per-frame text trace; backend {spec.name!r} ({module or 'no offline module'}) has none"
@@ -912,7 +912,7 @@ def mrqa_replies(
         reference=data.out_reference,
         lead_in_s=0.0,
         max_tail_silence=max_tail_silence,
-        stop_rule=DRIVERS[spec.offline_module].stop_rule,
+        stop_rule=DRIVERS[full_name(spec.offline_module)].stop_rule,
     )
     tk.register_output(f"mrqa/{name}/responses", resp.out_responses)
     asr = None
@@ -995,7 +995,7 @@ def openaudiobench_py(
     from .result_notify import notify_result
 
     # a verbose model must not fail the run: the share cut by the window is in the summary (stop_rule_not_fired)
-    module = speech_backend.offline_module
+    module = full_name(speech_backend.offline_module)
     assert module in DRIVERS, f"OpenAudioBench needs a driver of DRIVERS (text trace + stop rule); {module!r} is none"
     driver = DRIVERS[module]
     if driver.ceiling and "--max_truncated_frac" not in speech_backend.offline_extra_args:

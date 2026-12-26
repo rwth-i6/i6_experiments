@@ -303,9 +303,9 @@ with tempfile.TemporaryDirectory() as job_dir:
 print("check_inference_progress: a retried per-GPU run starts without the dead attempt's markers")
 
 # 5. the RL voice pool worker's marker (candidates embedded of candidates + 1; the last unit is the whole job)
-sys.path.insert(0, "recipe/speech_llm/full_duplex")
+sys.path.insert(0, "recipe")
 import numpy as np  # noqa: E402
-from moshi_family.corpora import rl_voice_pool as rvp  # noqa: E402
+from speech_llm.full_duplex.moshi_family.corpora import rl_voice_pool as rvp  # noqa: E402
 
 with tempfile.TemporaryDirectory() as job_dir:
     work = os.path.join(job_dir, gs.JOB_WORK_DIR)
@@ -462,8 +462,8 @@ from i6_experiments.users.dorian_koch.speech_llm.tts import ParlerTTSInference  
 from i6_experiments.users.dorian_koch.speech_llm.voicebench import VoiceBenchPackedScore  # noqa: E402
 
 FULL_DUPLEX = Path("recipe/speech_llm/full_duplex")
-sys.path.insert(0, str(FULL_DUPLEX))  # the workers import ``progress_marker`` as their job venvs do
-import progress_marker  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.dirname(str(FULL_DUPLEX))))  # speech_llm's parent
+from speech_llm.full_duplex import progress_marker  # noqa: E402
 
 if MUT == "r2_unread":  # a reader of another file than the workers write
     for _cls in (KnowledgeForcedChoice, SystemPromptPool, AudexSpeechQA):
@@ -530,7 +530,7 @@ with tempfile.TemporaryDirectory() as job_dir:
     try:
         progress_marker.write_progress(10, 40)  # the default path: ./progress.json
         assert C.job_progress_fraction(_job(KnowledgeForcedChoice, job_dir), ("progress.json",)) == 0.25
-        censor = importlib.import_module("moshi_family.personaplex.censor_words")
+        censor = importlib.import_module("speech_llm.full_duplex.moshi_family.personaplex.censor_words")
         write = censor._progress_writer("shard_0", 8)
         assert _job(CensorFlaggedWords, job_dir).completed_fraction() == 0.0
         write(2)
@@ -542,10 +542,10 @@ with tempfile.TemporaryDirectory() as job_dir:
 print("check_inference_progress: progress_marker.write_progress lands in cwd; the censor shard writer fills shard_0/")
 
 # 8c2. two drivers run for real on the CPU with a fake model: the text probe and the interaction bench driver
-text_probe = importlib.import_module("moshi_family.training.text_mode_probe")
-ib_driver = importlib.import_module("interaction_bench.driver")
-ib_protocol = importlib.import_module("interaction_bench.protocol")
-mtr_driver = importlib.import_module("mtr.driver")
+text_probe = importlib.import_module("speech_llm.full_duplex.moshi_family.training.text_mode_probe")
+ib_driver = importlib.import_module("speech_llm.full_duplex.interaction_bench.driver")
+ib_protocol = importlib.import_module("speech_llm.full_duplex.interaction_bench.protocol")
+mtr_driver = importlib.import_module("speech_llm.full_duplex.mtr.driver")
 
 
 class _FakeLM:

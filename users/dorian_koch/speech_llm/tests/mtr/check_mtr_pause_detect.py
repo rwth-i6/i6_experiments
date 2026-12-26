@@ -21,10 +21,10 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-sys.path.insert(0, "recipe/speech_llm/full_duplex")
+sys.path.insert(0, "recipe")
 
-from mtr import eval_runner
-from mtr.conventions import TimelineConfig, _detect_pause
+from speech_llm.full_duplex.mtr import eval_runner
+from speech_llm.full_duplex.mtr.conventions import TimelineConfig, _detect_pause
 
 FAILS = []
 

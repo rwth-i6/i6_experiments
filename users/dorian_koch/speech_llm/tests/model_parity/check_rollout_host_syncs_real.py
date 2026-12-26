@@ -36,7 +36,7 @@ from pathlib import Path
 from collections.abc import Callable, Iterator
 from typing import NamedTuple
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/: _guardlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "rl", "rollouts"))
 
@@ -45,16 +45,16 @@ import torch  # noqa: E402
 
 from _guardlib import patched, source_mutant  # noqa: E402
 from check_rollout_prompt_prefill_real import prompted, questions  # noqa: E402
-from moshi_family.modules import paged_kv  # noqa: E402
-from moshi_family.personaplex import duplex as dx  # noqa: E402
-from moshi_family.personaplex import selfplay as sp  # noqa: E402
-from moshi_family.rl.rollout import Segment  # noqa: E402
-from moshi_family.rl.rollouts import aligned_exchange as ax  # noqa: E402
-from moshi_family.rl.rollouts import ppx_policy as pp  # noqa: E402
-from moshi_family.rl.rollouts import ppx_rollout as pr  # noqa: E402
-from moshi_family.rl.rollouts import ppx_selfplay as ps  # noqa: E402
-from moshi_family.rl.rollouts.ppx_policy import PpxRolloutGenerator  # noqa: E402
-from moshi_family.rl.rollouts.ppx_selfplay import PpxSelfPlayGenerator  # noqa: E402
+from speech_llm.full_duplex.moshi_family.modules import paged_kv  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex import duplex as dx  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex import selfplay as sp  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rollout import Segment  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rollouts import aligned_exchange as ax  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_policy as pp  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_rollout as pr  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_selfplay as ps  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_policy import PpxRolloutGenerator  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_selfplay import PpxSelfPlayGenerator  # noqa: E402
 
 assert torch.cuda.is_available(), "check_rollout_host_syncs_real needs a GPU"
 SEED, N_CB = 1234, 8
@@ -143,13 +143,13 @@ def mutant_ctx(name: str | None) -> contextlib.ExitStack:
 # --- the generators and their calls -----------------------------------------------------------------------------------
 def build() -> tuple[PpxRolloutGenerator, PpxSelfPlayGenerator]:
     """The latest policy's knowledge and self-play generators on one loaded PersonaPlex, as the launcher builds them."""
-    from moshi_family.rl.v2.build import Ctx
-    from moshi_family.rl.v2.launcher_v2 import set_process_switches
-    from moshi_family.rl.v2.model import apply_sampler, load_policy
-    from moshi_family.rl.v2.rollouts import MonologueRolloutRt, SelfPlayRolloutRt
-    from rl_spec import policy as P
-    from rl_spec import presets
-    from rl_spec.components import MonologueRollout, SelfPlayRollout
+    from speech_llm.full_duplex.moshi_family.rl.v2.build import Ctx
+    from speech_llm.full_duplex.moshi_family.rl.v2.launcher_v2 import set_process_switches
+    from speech_llm.full_duplex.moshi_family.rl.v2.model import apply_sampler, load_policy
+    from speech_llm.full_duplex.moshi_family.rl.v2.rollouts import MonologueRolloutRt, SelfPlayRolloutRt
+    from speech_llm.full_duplex.rl_spec import policy as P
+    from speech_llm.full_duplex.rl_spec import presets
+    from speech_llm.full_duplex.rl_spec.components import MonologueRollout, SelfPlayRollout
 
     spec = presets.personaplex(P.RL2_POLICY_LATEST)
     set_process_switches(spec, lean=False)

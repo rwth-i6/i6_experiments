@@ -12,11 +12,11 @@ import os
 import sys
 
 SETUP = os.path.abspath(__file__).rsplit("/recipe/", 1)[0]  # the setup or worktree view running this file
-sys.path[:0] = [f"{SETUP}/recipe", f"{SETUP}/recipe/sisyphus", f"{SETUP}/recipe/speech_llm/full_duplex"]
+sys.path[:0] = [f"{SETUP}/recipe", f"{SETUP}/recipe/sisyphus", f"{SETUP}/recipe"]
 os.chdir(SETUP)
 
 from i6_experiments.users.dorian_koch.speech_llm import selfplay_bench as SB  # noqa: E402
-from moshi_family.rl.rewards.selfplay.judge_message import UPTAKE_MARKER  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rewards.selfplay.judge_message import UPTAKE_MARKER  # noqa: E402
 
 fails = []
 

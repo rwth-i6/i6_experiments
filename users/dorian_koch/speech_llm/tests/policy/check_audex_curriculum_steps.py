@@ -36,13 +36,13 @@ from pathlib import Path
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
-sys.path.insert(0, str(SETUP / "recipe" / "speech_llm" / "full_duplex"))
+sys.path.insert(0, str(SETUP / "recipe"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 
-import moshi_family.audex.finetune_launcher as afl  # noqa: E402
-import moshi_family.audex.train_data as atd  # noqa: E402
+import speech_llm.full_duplex.moshi_family.audex.finetune_launcher as afl  # noqa: E402
+import speech_llm.full_duplex.moshi_family.audex.train_data as atd  # noqa: E402
 
 FAILS: list[str] = []
 MAX_STEPS, GRAD_ACCUM = 40, 8

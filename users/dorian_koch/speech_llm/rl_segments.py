@@ -1,11 +1,10 @@
 """Sisyphus job: extract per-axis RL training segments from a lhotse ``CutSet`` (Fisher/Seamless).
 
-Mirrors the other lib-worker jobs: it shells out to ``moshi_family.rl.data.extract_main`` in the
-``moshi_family_venv`` (which has lhotse + silero-vad + torch), with the lib parent on ``PYTHONPATH`` via
-the shared ``_moshi_family_pythonpath`` resolver. Output is a self-contained ``segments/`` dir
-(materialised user-channel audio + ``index.jsonl``) consumed by ``moshi_family.rl.data.segments
-.CorpusSegmentSource`` -- so it survives a ``tk.import_work_directory`` from a workdir that had raw-Fisher
-read access (the train-time process never touches the permission-restricted corpus). See
+Mirrors the other lib-worker jobs: it shells out to ``moshi_family.rl.data.extract_main`` in the ``moshi_family_venv``
+(which has lhotse + silero-vad + torch), with ``common.speech_llm_src`` on ``PYTHONPATH``. Output is a self-contained
+``segments/`` dir (materialised user-channel audio + ``index.jsonl``) consumed by ``moshi_family.rl.data.segments
+.CorpusSegmentSource`` -- so it survives a ``tk.import_work_directory`` from a workdir that had raw-Fisher read access
+(the train-time process never touches the permission-restricted corpus). See
 ``moshi_family/rl/data/fisher_segments.py``.
 """
 
@@ -17,7 +16,7 @@ import os
 from sisyphus import Job, Task, tk
 
 from .common import run_worker_script
-from .lib.inference_harness import _moshi_family_pythonpath
+from .common import full_duplex_dir, speech_llm_src
 
 
 class RLFisherSegments(Job):
@@ -52,7 +51,7 @@ class RLFisherSegments(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def run(self):
-        lib_parent = _moshi_family_pythonpath()
+        lib_parent = full_duplex_dir()
         script = os.path.join(lib_parent, "moshi_family", "rl", "legacy", "data", "extract_main.py")
         args = [
             "--manifest",
@@ -74,5 +73,5 @@ class RLFisherSegments(Job):
             args,
             log_label="RL Fisher segment extraction",
             with_hf_home=True,
-            extra_env={"PYTHONPATH": lib_parent},
+            extra_env={"PYTHONPATH": speech_llm_src()},
         )

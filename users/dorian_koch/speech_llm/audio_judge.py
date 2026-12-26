@@ -251,7 +251,7 @@ class AudioJudgeAgreement(Job):
             if (d / "energy.jsonl").exists():
                 continue
             d.mkdir(parents=True, exist_ok=True)
-            cmd = [self.venv_python_path.get(), "-m", "moshi_family.personaplex.selfplay_decode"]
+            cmd = [self.venv_python_path.get(), "-m", "speech_llm.full_duplex.moshi_family.personaplex.selfplay_decode"]
             cmd += ["--data", v["conversations"].get_path(), "--out_dir", str(d)]
             subprocess.run(cmd, env=worker_env(offline=True), check=True)
             print(f"[audio-judge] decoded self-play {label}", flush=True)

@@ -32,19 +32,19 @@ import os
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np
 import torch
 from datasets import Dataset, load_from_disk
 
-import moshi_family.personaplex.train_data as ptd
-from moshi_family.personaplex.train_data import (
+import speech_llm.full_duplex.moshi_family.personaplex.train_data as ptd
+from speech_llm.full_duplex.moshi_family.personaplex.train_data import (
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
     build_data_loader,
 )
-from moshi_family.training.train_data_common import (
+from speech_llm.full_duplex.moshi_family.training.train_data_common import (
     TEXT_EPAD_ID,
     TEXT_PADDING_ID,
     TEXT_ROW,

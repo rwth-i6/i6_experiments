@@ -66,7 +66,8 @@ check(not (calls & BUILDERS), f"main() and its adapter call no builder directly 
 
 print("[2] analysis scripts use them too")
 MUTANT = (
-    "from moshi_family.personaplex.train_data import PersonaPlexDataConfig, PersonaPlexTokenizer, build_data_loader\n"
+    "from speech_llm.full_duplex.moshi_family.personaplex.train_data import "
+    "PersonaPlexDataConfig, PersonaPlexTokenizer, build_data_loader\n"
 )
 check(direct_builder_use(MUTANT) == {"build_data_loader"}, "CAN FAIL: the old dryrun import")
 scripts = sorted(glob.glob(str(SETUP / "analysis" / "*.py")))

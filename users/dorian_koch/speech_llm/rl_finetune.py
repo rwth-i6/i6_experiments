@@ -365,7 +365,7 @@ def _rl_render_shim(job: "RLFinetune", _batch_size: int, _max_steps: int) -> str
 
 
 if TYPE_CHECKING:  # go-to-definition target of launcher_module (run as a subprocess, never imported)
-    from moshi_family.rl.launcher import main as rl_launcher_main  # noqa: F401
+    from speech_llm.full_duplex.moshi_family.rl.launcher import main as rl_launcher_main  # noqa: F401
 
 # The launcher_module + pythonpath_package are all ``launch_training`` reads off the adapter; the config is
 # rendered by the job itself (no arrow sizing).
@@ -1407,10 +1407,10 @@ class KnowledgeDrawSubsets(Job):
         import numpy as np
         from datasets import load_from_disk
 
-        from .common import moshi_family_lib_parent
+        from .common import speech_llm_src
 
-        sys.path.insert(0, moshi_family_lib_parent())
-        from moshi_family.rl.data.knowledge_segments import KnowledgeQuestionSource
+        sys.path.insert(0, speech_llm_src())
+        from speech_llm.full_duplex.moshi_family.rl.data.knowledge_segments import KnowledgeQuestionSource
 
         src = KnowledgeQuestionSource(self.manifest.get())
         assert src.categories is None, "single-pool manifests only"

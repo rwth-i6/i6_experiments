@@ -45,15 +45,15 @@ from types import SimpleNamespace
 SETUP = os.getcwd()
 sys.path.insert(0, os.path.join(SETUP, "recipe"))
 sys.path.insert(0, os.path.join(SETUP, "recipe", "sisyphus"))
-sys.path.insert(0, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(SETUP, "recipe"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 import yaml  # noqa: E402
 
-import moshi_family.training.train_data_common as tdc  # noqa: E402
-import moshi_family.training.train_loop as TL  # noqa: E402
+import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc  # noqa: E402
+import speech_llm.full_duplex.moshi_family.training.train_loop as TL  # noqa: E402
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import FakePath, raises  # noqa: E402
 
@@ -142,7 +142,7 @@ def section_1():
               "1g ddp_no_sync without grad_sync_module raises")  # fmt: skip
 
         # run_finetune hands the adapter's module to the loop
-        from moshi_family.training.finetune_core import TrainAdapter, Trainables, run_finetune
+        from speech_llm.full_duplex.moshi_family.training.finetune_core import TrainAdapter, Trainables, run_finetune
 
         rec = FsdpLike()
 
@@ -186,7 +186,7 @@ def section_1():
                      TL._TrackingDict({}))  # fmt: skip
         check(rec.calls == [False, False, True], f"1h run_finetune passes adapter.grad_sync_module(): {rec.calls}")
 
-    from moshi_family.haru.finetune_launcher import HaruSftAdapter, read_knobs
+    from speech_llm.full_duplex.moshi_family.haru.finetune_launcher import HaruSftAdapter, read_knobs
 
     base = {"train_data": "/c", "voice_dir": "/v", "out_dir": "/o", "max_steps": 3, "grad_accum": 2, "lr": 1e-5,
             "warmup_steps": 1, "lora_rank": 4, "audio_weight": 1.0, "save_every": 1, "lead_in_frames": 4, "max_s": 60.0,
@@ -281,8 +281,8 @@ def section_3():
           and not raises(lambda: tdc.text_kl_to_reference(out(big, one), out(big, one), one, check_nonfinite=True)),
           "3j finite logits near the fp32 limit do not raise (max / min, no overflowing row sum)")  # fmt: skip
 
-    from moshi_family import moshi_finetune_launcher as MFL
-    from moshi_family.personaplex import finetune_launcher as PFL
+    from speech_llm.full_duplex.moshi_family import moshi_finetune_launcher as MFL
+    from speech_llm.full_duplex.moshi_family.personaplex import finetune_launcher as PFL
 
     got = {}
     for on in (None, True):
@@ -429,10 +429,10 @@ def section_5():
           f"5g jobs pickled before the knobs run with the defaults ({len(cmds)} commands)")  # fmt: skip
 
     # the scripts: configure only with the flag (heldout_loss, heldout_turnpos) / the settings key (known score)
-    from moshi_family import stable_softmax
-    from moshi_family.personaplex.eval import heldout_loss as HL
-    from moshi_family.personaplex.eval import heldout_turnpos as HT
-    from moshi_family.personaplex.eval import knowledge_known_score as KS
+    from speech_llm.full_duplex.moshi_family import stable_softmax
+    from speech_llm.full_duplex.moshi_family.personaplex.eval import heldout_loss as HL
+    from speech_llm.full_duplex.moshi_family.personaplex.eval import heldout_turnpos as HT
+    from speech_llm.full_duplex.moshi_family.personaplex.eval import knowledge_known_score as KS
 
     class Stop(Exception):
         pass
@@ -492,7 +492,7 @@ def section_5():
 
 # ---- 6. B6 ---------------------------------------------------------------------------------------------------------
 def section_6():
-    from moshi_family import moshi_finetune_launcher as MFL
+    from speech_llm.full_duplex.moshi_family import moshi_finetune_launcher as MFL
 
     class Boom(torch.nn.Module):
         def forward(self, *a, **k):

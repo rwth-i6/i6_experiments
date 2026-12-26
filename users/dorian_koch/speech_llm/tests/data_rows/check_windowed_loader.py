@@ -13,8 +13,8 @@ import sys
 
 import numpy as np
 
-sys.path.insert(0, "recipe/speech_llm/full_duplex")
-from moshi_family.training.train_data_common import slice_random_window
+sys.path.insert(0, "recipe")
+from speech_llm.full_duplex.moshi_family.training.train_data_common import slice_random_window
 
 SR = 8000
 FULL = 120.0

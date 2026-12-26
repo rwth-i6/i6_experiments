@@ -39,18 +39,18 @@ import os
 import sys
 import weakref
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/: _guardlib
 for _sub in ("rl/rollouts", "model_parity"):  # the real model's builders (--real)
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), _sub))
 
 import torch  # noqa: E402
 
-from moshi_family.modules import lora as L  # noqa: E402
-from moshi_family.modules import paged_kv  # noqa: E402
-from moshi_family.rl.tests.testlib import patched, source_mutant  # noqa: E402
-from moshi_family.rl.tests.trainer import check_ppx_rollout_parity as par  # noqa: E402
-from moshi_family.training import engaged  # noqa: E402
+from speech_llm.full_duplex.moshi_family.modules import lora as L  # noqa: E402
+from speech_llm.full_duplex.moshi_family.modules import paged_kv  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.tests.testlib import patched, source_mutant  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.tests.trainer import check_ppx_rollout_parity as par  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training import engaged  # noqa: E402
 
 assert torch.cuda.is_available(), "check_perf_engaged needs a GPU"
 FAIL: list[str] = []
@@ -99,14 +99,14 @@ class CudaStubMimi(par.StubMimi):
 
 
 def policy_1216():
-    from rl_spec import policy as P
+    from speech_llm.full_duplex.rl_spec import policy as P
 
     return P.train_perf(P.RL2_POLICY_2026_12_16)
 
 
 def tiny_model():
     """The tiny PersonaPlex on CUDA with a non-zero LoRA everywhere and 12-16's perf, as ``load_policy`` applies it."""
-    from moshi_family.rl.v2.model import _fast_train_perf
+    from speech_llm.full_duplex.moshi_family.rl.v2.model import _fast_train_perf
 
     torch.manual_seed(0)
     model = par.make_model()
@@ -134,7 +134,7 @@ class _Ctx:
 
 
 def run_tiny(mutant: str | None) -> None:
-    from moshi_family.rl.rollouts.ppx_selfplay import PpxSelfPlayGenerator
+    from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_selfplay import PpxSelfPlayGenerator
 
     model = tiny_model()
     kgen = par.knowledge_gen(model)  # 4 rows
@@ -207,7 +207,7 @@ def run_real() -> None:
     from check_rollout_host_syncs_real import build, calls, conversations
     from check_rollout_prompt_prefill_real import questions
 
-    from rl_spec import policy as P
+    from speech_llm.full_duplex.rl_spec import policy as P
 
     assert P.RL2_POLICY_LATEST >= P.RL2_POLICY_2026_12_16, P.RL2_POLICY_LATEST
     kgen, sgen = build()

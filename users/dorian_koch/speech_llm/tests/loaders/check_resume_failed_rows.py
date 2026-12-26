@@ -32,15 +32,15 @@ from dataclasses import dataclass
 SETUP = os.getcwd()
 sys.path.insert(0, os.path.join(SETUP, "recipe"))
 sys.path.insert(0, os.path.join(SETUP, "recipe", "sisyphus"))
-sys.path.insert(0, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(SETUP, "recipe"))
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
 from _guardlib import FakePath  # noqa: E402
 
 import numpy as np  # noqa: E402
 import yaml  # noqa: E402
 
-import moshi_family.training.train_data_common as tdc  # noqa: E402
-from moshi_family.haru.finetune_launcher import micro_batches  # noqa: E402
+import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc  # noqa: E402
+from speech_llm.full_duplex.moshi_family.haru.finetune_launcher import micro_batches  # noqa: E402
 
 FAILS: list = []
 
@@ -152,7 +152,7 @@ def main() -> int:
     cfg = yaml.safe_load(HARU_LIB_ADAPTER.render_config(Job(), 8, 10))
     check(cfg.get("resume_failed_rows") is True and cfg.get("item_rng") == "per_item_rank",
           "3c the Haru renderer renders POLICY_LATEST's stream keys")  # fmt: skip
-    from rl_spec.components import HaruIsftAnchor
+    from speech_llm.full_duplex.rl_spec.components import HaruIsftAnchor
 
     a = HaruIsftAnchor(cells=("/c",), weights=(1.0,), voice_dir="/v", weight=0.1)
     check(

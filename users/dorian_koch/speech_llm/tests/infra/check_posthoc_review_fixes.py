@@ -48,7 +48,7 @@ from pathlib import Path
 
 TESTS = Path(__file__).absolute().parent.parent
 SPEECH_LLM = TESTS.parent
-sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe/speech_llm/full_duplex", str(TESTS)]
+sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe", str(TESTS)]
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 from _guardlib import patched, source_mutant  # noqa: E402
@@ -106,7 +106,7 @@ class _Client:
 
 
 def check_timing_window(mutant: str | None) -> None:
-    from moshi_family.rl.rewards.selfplay import reward as sp_reward
+    from speech_llm.full_duplex.moshi_family.rl.rewards.selfplay import reward as sp_reward
 
     metrics = ["adherence_a", "adherence_b", "understanding_a", "understanding_b", "coherence", "responsiveness"]
     text = "Duration: {duration} s.\nTRANSCRIPT:\n{transcript}\n\nTIMING:\n{timing}\n\nRate."
@@ -276,7 +276,7 @@ def check_offline_tail(mutant: str | None) -> None:
 def check_t5_dims(mutant: str | None) -> None:
     import torch
 
-    from moshi_family.moshirag.conditioners import text
+    from speech_llm.full_duplex.moshi_family.moshirag.conditioners import text
 
     class _Stub:  # stands in for the HF tokenizer and encoder: no download
         @classmethod
@@ -305,7 +305,7 @@ def check_t5_dims(mutant: str | None) -> None:
 def check_tensor_attributes(mutant: str | None) -> None:
     import torch
 
-    from moshi_family.conditioners import base
+    from speech_llm.full_duplex.moshi_family.conditioners import base
 
     t = base.TensorCondition.from_tensor(torch.zeros(1, 2, 3))
     old = property(lambda self: self.text.keys())
@@ -318,8 +318,8 @@ def check_tensor_attributes(mutant: str | None) -> None:
 def check_pad_empty(mutant: str | None) -> None:
     import torch
 
-    from moshi_family.conditioners import base
-    from moshi_family.conditioners.tensors import TensorConditioner
+    from speech_llm.full_duplex.moshi_family.conditioners import base
+    from speech_llm.full_duplex.moshi_family.conditioners.tensors import TensorConditioner
 
     c = TensorConditioner(dim=3, output_dim=4, device="cpu")
     empty = base.TensorCondition(torch.zeros(2, 0, 3), torch.zeros(2, 0, dtype=torch.bool))

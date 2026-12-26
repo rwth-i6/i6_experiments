@@ -977,7 +977,7 @@ class CensorFlaggedWords(MarkerProgress, Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "moshi_family.personaplex.censor_words",
+            "speech_llm.full_duplex.moshi_family.personaplex.censor_words",
             "--data",
             self.data.get_path(),
             "--spans",

@@ -9,7 +9,7 @@ Wired into Sisyphus mirroring ``fdb.py``. The coupling between our model code an
 **file-based submission contract** (stereo audio L=user / R=model + a per-round ``round_start.json``)
 defined in ``mtr.conventions`` -- any backend plugs in unchanged and the benchmark's own ``Eval/*``
 scripts are reused as-is. Both the driver and the eval runner run as subprocess scripts under
-``mtr.*`` with PYTHONPATH = ``speech_llm/full_duplex`` (the moshi_family seam). The stored submission is that
+``speech_llm.full_duplex.mtr.*`` (the moshi_family seam). The stored submission is that
 file tree packed into one arrow dataset (``file_tree_store``, since 2026-12-06); the runners get it unpacked.
 
 Jobs:
@@ -41,12 +41,10 @@ DEFAULT_MOSHI_REPO = "kyutai/moshiko-pytorch-bf16"
 
 
 def _pythonpath_env() -> dict:
-    """``common.worker_env`` with PYTHONPATH = speech_llm/full_duplex (so ``import mtr`` + ``moshi_family``
-    resolve), reusing the moshi_family seam."""
+    """``common.worker_env`` with PYTHONPATH = speech_llm's src/ (``speech_llm.full_duplex.mtr`` + ``moshi_family``)."""
     from .common import worker_env
-    from .lib.inference_harness import _moshi_family_pythonpath
 
-    return worker_env(offline=False, pythonpath=_moshi_family_pythonpath())
+    return worker_env(offline=False, pythonpath="lib")
 
 
 def _empty_dir(path: str) -> None:
@@ -208,7 +206,7 @@ class MTRDuplexInference(Job):
         cmd = [
             self.inference_venv.get(),  # Variable: read the python path string (not the variable file path)
             "-m",
-            "mtr.driver",
+            "speech_llm.full_duplex.mtr.driver",
             "--mtr_data",
             self.mtr_data.get_path(),
             "--dimension",
@@ -349,7 +347,7 @@ class MTRDuplexEval(MarkerProgress, Job):
                 cmd = [
                     self.eval_venv.get(),
                     "-m",
-                    "mtr.dq_asr_runner",
+                    "speech_llm.full_duplex.mtr.dq_asr_runner",
                     "--submission_dir",
                     sub,
                     "--mtr_data",
@@ -363,7 +361,7 @@ class MTRDuplexEval(MarkerProgress, Job):
                 cmd = [
                     self.eval_venv.get(),
                     "-m",
-                    "mtr.asr_runner",
+                    "speech_llm.full_duplex.mtr.asr_runner",
                     "--submission_dir",
                     sub,
                     "--out_file",
@@ -375,7 +373,7 @@ class MTRDuplexEval(MarkerProgress, Job):
             cmd = [
                 self.eval_venv.get(),  # Variable: read the python path string (not the variable file path)
                 "-m",
-                "mtr.eval_runner",
+                "speech_llm.full_duplex.mtr.eval_runner",
                 "--submission_dir",
                 sub,
                 "--mtr_data",

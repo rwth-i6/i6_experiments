@@ -68,7 +68,7 @@ def ck(ok, label, extra=""):
 
 
 def job_part():
-    sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe/speech_llm/full_duplex"]
+    sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe"]
     os.environ.setdefault("CUDA_HOME", "/usr")
     from datasets import Dataset
     from sisyphus import tk
@@ -266,9 +266,9 @@ def job_part():
 def loader_part():
     import torch
 
-    sys.path.insert(0, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"))
-    import moshi_family.personaplex.train_data as td
-    from moshi_family.training.train_data_common import read_arrow_table
+    sys.path.insert(0, os.path.join(SETUP, "recipe"))
+    import speech_llm.full_duplex.moshi_family.personaplex.train_data as td
+    from speech_llm.full_duplex.moshi_family.training.train_data_common import read_arrow_table
 
     keep, dropped = np.load(os.path.join(OUT, "keep.npy")), np.load(os.path.join(OUT, "dropped.npy"))
     n = read_arrow_table(JRE).num_rows

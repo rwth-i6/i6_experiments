@@ -34,18 +34,18 @@ import sys
 
 os.environ.setdefault("NO_TORCH_COMPILE", "1")
 os.environ.setdefault("NO_CUDA_GRAPH", "1")
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/: _guardlib
 
 import torch  # noqa: E402
 
-from moshi_family.models import prompt_cache as pc  # noqa: E402
-from moshi_family.modules import rope as rp  # noqa: E402
-from moshi_family.modules import transformer as tr  # noqa: E402
-from moshi_family.personaplex.models import loaders  # noqa: E402
-from moshi_family.personaplex.models import lm as ppx_lm  # noqa: E402
-import moshi_family.personaplex.selfplay as sp  # noqa: E402
-from moshi_family.personaplex import engine  # noqa: E402
+from speech_llm.full_duplex.moshi_family.models import prompt_cache as pc  # noqa: E402
+from speech_llm.full_duplex.moshi_family.modules import rope as rp  # noqa: E402
+from speech_llm.full_duplex.moshi_family.modules import transformer as tr  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.models import lm as ppx_lm  # noqa: E402
+import speech_llm.full_duplex.moshi_family.personaplex.selfplay as sp  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex import engine  # noqa: E402
 from _guardlib import source_mutant  # noqa: E402
 
 torch.set_default_dtype(torch.float64)

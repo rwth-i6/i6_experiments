@@ -35,7 +35,7 @@ import contextlib
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # tests/rl/rollouts: the tiny-model fixture
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # tests/: _guardlib
 
@@ -44,9 +44,9 @@ import torch  # noqa: E402
 
 import check_ppx_selfplay_rl as fx  # noqa: E402  (the tiny PersonaPlex fixture; sets float64)
 from _guardlib import source_mutant  # noqa: E402
-from moshi_family.rl.rollouts import aligned_exchange as ax  # noqa: E402
-from moshi_family.rl.rollouts import ppx_selfplay as ps  # noqa: E402
-from moshi_family.rl.rollouts.conversation_prefix import PrefixDraw, RecordedDraw  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rollouts import aligned_exchange as ax  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_selfplay as ps  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rollouts.conversation_prefix import PrefixDraw, RecordedDraw  # noqa: E402
 
 N_CB = 8
 G, C = 2, 6
@@ -233,9 +233,9 @@ def check_logprob() -> None:
 
 
 def check_policy() -> None:
-    from rl_spec import lower, presets, rules
-    from rl_spec import policy as P
-    from rl_spec.components import SelfPlayRollout
+    from speech_llm.full_duplex.rl_spec import lower, presets, rules
+    from speech_llm.full_duplex.rl_spec import policy as P
+    from speech_llm.full_duplex.rl_spec.components import SelfPlayRollout
 
     on = {p: P.partner_aligned(p) for p in (P.RL2_POLICY_2026_12_05, P.RL2_POLICY_2026_12_07)}
     task = presets.selfplay_task(P.RL2_POLICY_2026_12_07, scenarios="x", graded_on="text")

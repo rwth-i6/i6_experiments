@@ -18,12 +18,11 @@ from types import SimpleNamespace
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 sys.path.insert(0, str(SETUP / "recipe"))
-sys.path.insert(0, str(SETUP / "recipe" / "speech_llm" / "full_duplex"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 
-from moshi_family.training import knowledge_probe  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training import knowledge_probe  # noqa: E402
 
 
 class _Streamable(torch.nn.Module):

@@ -19,7 +19,7 @@ import os
 from sisyphus import Job, Task, tk
 
 from .common import job_progress_fraction, run_worker_script
-from .lib.inference_harness import _moshi_family_pythonpath
+from .common import full_duplex_dir, speech_llm_src
 
 
 class SpeakerSeparationBenchmarkJob(Job):
@@ -55,7 +55,7 @@ class SpeakerSeparationBenchmarkJob(Job):
         return job_progress_fraction(self)
 
     def run(self):
-        lib_parent = _moshi_family_pythonpath()
+        lib_parent = full_duplex_dir()
         script = os.path.join(lib_parent, "separation", "benchmark_main.py")
         args = [
             "--audio_dir",
@@ -77,5 +77,5 @@ class SpeakerSeparationBenchmarkJob(Job):
             args,
             log_label=f"Separation benchmark ({self.separator})",
             with_hf_home=True,  # forwards HF_HOME + the HF_TOKEN inherited from the manager's env
-            extra_env={"PYTHONPATH": lib_parent},
+            extra_env={"PYTHONPATH": speech_llm_src()},
         )

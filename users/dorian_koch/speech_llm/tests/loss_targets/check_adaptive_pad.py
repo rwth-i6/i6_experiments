@@ -3,11 +3,16 @@ import sys
 import os
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
-sys.path.insert(0, "recipe/speech_llm/full_duplex")
+sys.path.insert(0, "recipe")
 os.environ.setdefault("CUDA_HOME", "/usr")
 import torch
 import torch.nn.functional as F
-from moshi_family.training.train_data_common import CeWeights, duplex_ce_loss, TEXT_PADDING_ID, TEXT_ROW
+from speech_llm.full_duplex.moshi_family.training.train_data_common import (
+    CeWeights,
+    duplex_ce_loss,
+    TEXT_PADDING_ID,
+    TEXT_ROW,
+)
 
 fails = []
 def ck(c, label, e=""):

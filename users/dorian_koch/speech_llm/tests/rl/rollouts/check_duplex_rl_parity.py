@@ -33,7 +33,7 @@ import sys
 import tempfile
 import types
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import numpy as np
@@ -41,17 +41,17 @@ import torch
 
 import check_moshi_rl_logprob as mg
 import check_ppx_selfplay_rl as sg
-from moshi_family import moshi_duplex as md
-from moshi_family.duplex.rollouts import DuplexRolloutGenerator
-from moshi_family.duplex.selfplay import selfplay_native
-from moshi_family.personaplex import duplex as pd
-from moshi_family.personaplex.duplex import PersonaPlexDuplex
-from moshi_family.rl.rollouts import ppx_rollout as pr
-from moshi_family.rl.rollouts.moshi_policy import MoshiRolloutGenerator
-from moshi_family.rl.rollouts.ppx_rollout import TARGET_ROW
-from moshi_family.rl.rollout import AXES, AXIS_KNOWLEDGE, Segment
-from moshi_family.rl.tests.trainer import check_ppx_rollout_parity as kg
-from moshi_family.training.train_data_common import TEXT_PADDING_ID
+from speech_llm.full_duplex.moshi_family import moshi_duplex as md
+from speech_llm.full_duplex.moshi_family.duplex.rollouts import DuplexRolloutGenerator
+from speech_llm.full_duplex.moshi_family.duplex.selfplay import selfplay_native
+from speech_llm.full_duplex.moshi_family.personaplex import duplex as pd
+from speech_llm.full_duplex.moshi_family.personaplex.duplex import PersonaPlexDuplex
+from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_rollout as pr
+from speech_llm.full_duplex.moshi_family.rl.rollouts.moshi_policy import MoshiRolloutGenerator
+from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_rollout import TARGET_ROW
+from speech_llm.full_duplex.moshi_family.rl.rollout import AXES, AXIS_KNOWLEDGE, Segment
+from speech_llm.full_duplex.moshi_family.rl.tests.trainer import check_ppx_rollout_parity as kg
+from speech_llm.full_duplex.moshi_family.training.train_data_common import TEXT_PADDING_ID
 sys.path.insert(0, __file__.rsplit("/", 3)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import patched
 
@@ -256,8 +256,8 @@ def reward(segment, rollouts):
 
 
 def train(other_reference=False):
-    from moshi_family.rl.grpo import GRPOConfig
-    from moshi_family.rl.trainer import RLTrainer, RLTrainerConfig
+    from speech_llm.full_duplex.moshi_family.rl.grpo import GRPOConfig
+    from speech_llm.full_duplex.moshi_family.rl.trainer import RLTrainer, RLTrainerConfig
 
     model = kg.make_model()
     core = model.lm_gen.lm_model

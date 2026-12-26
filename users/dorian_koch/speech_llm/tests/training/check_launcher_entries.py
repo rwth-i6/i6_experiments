@@ -21,12 +21,13 @@ SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_d
 LIB = SETUP / "recipe" / "speech_llm" / "full_duplex"
 RECIPES = SETUP / "recipe" / "i6_experiments" / "users" / "dorian_koch" / "speech_llm"
 SCAN_ROOTS = [LIB / "rl_spec", LIB / "moshi_family", RECIPES]
+sys.path.append(str(SETUP / "recipe"))
+from speech_llm.full_duplex.legacy_names import full_name  # noqa: E402
 
 
 def module_file(module: str) -> Path:
-    """The source file of a dotted launcher module (the two import roots the recipes use)."""
-    root = LIB if module.startswith("moshi_family.") else SETUP / "recipe"
-    return root / (module.replace(".", "/") + ".py")
+    """The source file of a dotted launcher module (its full name: the recipe root imports it)."""
+    return SETUP / "recipe" / (module.replace(".", "/") + ".py")
 
 
 def check_text(text: str) -> list[str]:
@@ -41,7 +42,7 @@ def check_text(text: str) -> list[str]:
                 if isinstance(stmt, ast.ImportFrom) and stmt.level == 0 and stmt.module:
                     imported.setdefault(stmt.module, []).extend(a.name for a in stmt.names)
     sites = [
-        (node.value.value, node.value.lineno)
+        (full_name(node.value.value), node.value.lineno)  # a hashed string may keep the old top-level name
         for node in ast.walk(tree)
         if isinstance(node, ast.keyword) and node.arg == "launcher_module" and isinstance(node.value, ast.Constant)
     ]
@@ -90,7 +91,7 @@ def main() -> None:
     assert text.count(pp) == 3, "expected 3 PersonaPlex adapters"
     third = text.rindex(pp)  # the last PersonaPlex adapter
     haru = 'launcher_module="moshi_family.haru.finetune_launcher",  # entry: main'
-    imp = "from moshi_family.haru.finetune_launcher import main as haru_main"
+    imp = "from speech_llm.full_duplex.moshi_family.haru.finetune_launcher import main as haru_main"
     # name -> (mutated text, substring the error that catches it must contain)
     mutants = {
         "string points at another launcher": (
@@ -106,7 +107,12 @@ def main() -> None:
         ),
         "comment names another function": (text.replace(haru, haru.replace("main", "run"), 1), "must end with"),
         "stale import": (
-            text.replace(imp, "from moshi_family.audex.finetune_launcher import main as audex_main\n    " + imp, 1),
+            text.replace(
+                imp,
+                "from speech_llm.full_duplex.moshi_family.audex.finetune_launcher import "
+                "main as audex_main\n    " + imp,
+                1,
+            ),
             "matches no launcher_module string",
         ),
         "later adapter's comment removed": (

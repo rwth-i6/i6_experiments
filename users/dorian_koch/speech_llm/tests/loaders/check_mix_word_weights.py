@@ -37,14 +37,14 @@ import sys
 import tempfile
 
 SETUP = os.getcwd()
-sys.path.insert(0, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(SETUP, "recipe"))
 sys.path.insert(0, os.path.join(SETUP, "recipe"))
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-from moshi_family.personaplex import train_data as td  # noqa: E402
-from moshi_family.training.train_data_common import normalize_alignments, read_arrow_table  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex import train_data as td  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_data_common import normalize_alignments, read_arrow_table  # noqa: E402
 
 P4, P3, V6 = "output/persona_v4/p1_data", "output/persona_v3/p1_data", "output/persona_knowledge/v6_codes"
 B, SHARE, AUX, NB = 8, 0.3, 0.35, 12

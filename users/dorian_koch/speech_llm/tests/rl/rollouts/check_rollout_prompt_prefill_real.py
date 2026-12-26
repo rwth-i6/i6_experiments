@@ -31,21 +31,21 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))  # tests/: _guardlib
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 from _guardlib import patched  # noqa: E402
-from moshi_family.models import prompt_cache as prompt_kv  # noqa: E402
-from moshi_family.modules import transformer as tr  # noqa: E402
-from moshi_family.modules.paged_kv import PagedKVCache  # noqa: E402
-from moshi_family.personaplex.models.lm import LMGen  # noqa: E402
-from moshi_family.rl.data import aux_tasks  # noqa: E402
-from moshi_family.rl.rollout import AXIS_KNOWLEDGE, Segment  # noqa: E402
-from moshi_family.rl.rollouts import ppx_rollout as pr  # noqa: E402
-from moshi_family.rl.rollouts.ppx_policy import PpxRolloutGenerator  # noqa: E402
+from speech_llm.full_duplex.moshi_family.models import prompt_cache as prompt_kv  # noqa: E402
+from speech_llm.full_duplex.moshi_family.modules import transformer as tr  # noqa: E402
+from speech_llm.full_duplex.moshi_family.modules.paged_kv import PagedKVCache  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.data import aux_tasks  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rollout import AXIS_KNOWLEDGE, Segment  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_rollout as pr  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_policy import PpxRolloutGenerator  # noqa: E402
 
 assert torch.cuda.is_available(), "check_rollout_prompt_prefill_real needs a GPU"
 SR, SEED = 24000, 1234
@@ -65,13 +65,13 @@ def mutant_ctx(name: str | None) -> contextlib.ExitStack:
 
 
 def build() -> PpxRolloutGenerator:
-    from moshi_family.rl.v2.build import Ctx
-    from moshi_family.rl.v2.launcher_v2 import set_process_switches
-    from moshi_family.rl.v2.model import apply_sampler, load_policy
-    from moshi_family.rl.v2.rollouts import MonologueRolloutRt
-    from rl_spec import policy as P
-    from rl_spec import presets
-    from rl_spec.components import MonologueRollout
+    from speech_llm.full_duplex.moshi_family.rl.v2.build import Ctx
+    from speech_llm.full_duplex.moshi_family.rl.v2.launcher_v2 import set_process_switches
+    from speech_llm.full_duplex.moshi_family.rl.v2.model import apply_sampler, load_policy
+    from speech_llm.full_duplex.moshi_family.rl.v2.rollouts import MonologueRolloutRt
+    from speech_llm.full_duplex.rl_spec import policy as P
+    from speech_llm.full_duplex.rl_spec import presets
+    from speech_llm.full_duplex.rl_spec.components import MonologueRollout
 
     spec = presets.personaplex(P.RL2_POLICY_LATEST)
     assert spec.perf.rollout_prompt_prefill, f"{P.RL2_POLICY_LATEST}: the prefill is not in the latest policy"
@@ -108,7 +108,7 @@ def questions() -> list[Segment]:
 
 def prompted(segs: list[Segment]) -> list[Segment]:
     """The 4 questions under 4 prompts of different lengths (the aux tasks' own transforms)."""
-    from moshi_family.personaplex.engine import DEFAULT_SYSTEM_PROMPT
+    from speech_llm.full_duplex.moshi_family.personaplex.engine import DEFAULT_SYSTEM_PROMPT
 
     tasks = (aux_tasks.TASK_KNOWLEDGE, aux_tasks.TASK_ECHO, aux_tasks.TASK_SYSQ, aux_tasks.TASK_SYSQ)
     return [aux_tasks.transform(s, t, persona_prompt=DEFAULT_SYSTEM_PROMPT) for s, t in zip(segs, tasks)]
@@ -219,7 +219,7 @@ def check_a(gen: PpxRolloutGenerator, segs: list[Segment]) -> None:
 
 
 def check_b(gen: PpxRolloutGenerator, segs: list[Segment]) -> None:
-    from moshi_family.personaplex.engine import DEFAULT_SYSTEM_PROMPT
+    from speech_llm.full_duplex.moshi_family.personaplex.engine import DEFAULT_SYSTEM_PROMPT
 
     gen.prompt_prefill = True
     lens = aux_tasks.prompt_selftest(gen, segs[0], persona_prompt=DEFAULT_SYSTEM_PROMPT)

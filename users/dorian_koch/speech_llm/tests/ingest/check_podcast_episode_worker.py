@@ -26,9 +26,9 @@ from pathlib import Path
 import numpy as np
 
 SETUP = next((p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir()), Path.cwd())
-sys.path.insert(0, str(SETUP / "recipe" / "speech_llm" / "full_duplex"))
+sys.path.insert(0, str(SETUP / "recipe"))
 
-from moshi_family.ingest import podcast_episode_main as pem  # noqa: E402
+from speech_llm.full_duplex.moshi_family.ingest import podcast_episode_main as pem  # noqa: E402
 
 fails = []
 

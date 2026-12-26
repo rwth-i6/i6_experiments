@@ -27,20 +27,20 @@ import time
 from collections.abc import Callable
 from typing import NamedTuple
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/: _guardlib
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 from _guardlib import source_mutant  # noqa: E402
-from moshi_family.live.server import DEFAULT_TEXT_PROMPT  # noqa: E402
-from moshi_family.models.prompt_cache import PromptCache  # noqa: E402
-from moshi_family.modules import transformer as tr  # noqa: E402
-from moshi_family.personaplex import engine  # noqa: E402
-from moshi_family.personaplex.duplex import PersonaPlexDuplex  # noqa: E402
-from moshi_family.personaplex.live import DEFAULT_REPO, default_voice  # noqa: E402
-from moshi_family.personaplex.models import lm as ppx_lm  # noqa: E402
+from speech_llm.full_duplex.moshi_family.live.server import DEFAULT_TEXT_PROMPT  # noqa: E402
+from speech_llm.full_duplex.moshi_family.models.prompt_cache import PromptCache  # noqa: E402
+from speech_llm.full_duplex.moshi_family.modules import transformer as tr  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex import engine  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.duplex import PersonaPlexDuplex  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.live import DEFAULT_REPO, default_voice  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.models import lm as ppx_lm  # noqa: E402
 
 assert torch.cuda.is_available(), "check_prompt_cache_real needs a GPU"
 CTX, PIN_MAX, SHORT = 2048, 512, 300

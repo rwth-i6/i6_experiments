@@ -43,19 +43,19 @@ from pathlib import Path
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 FULL_DUPLEX = SETUP / "recipe" / "speech_llm" / "full_duplex"
-sys.path.insert(0, str(FULL_DUPLEX))
+sys.path.insert(0, os.path.dirname(os.path.dirname(str(FULL_DUPLEX))))  # speech_llm's parent
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 
-from moshi_family.training import train_data_common as tdc  # noqa: E402
-from moshi_family.models import loaders as moshi_loaders  # noqa: E402
-from moshi_family.models.lm import LMModel as MoshiLM  # noqa: E402
-from moshi_family.personaplex.eval import heldout_loss as HL  # noqa: E402
-from moshi_family.personaplex.finetune_launcher import _ForwardTrain  # noqa: E402
-from moshi_family.personaplex.models import loaders as ppx_loaders  # noqa: E402
-from moshi_family.personaplex.models.lm import LMModel as PpxLM  # noqa: E402
-from moshi_family.training.train_loop import TrainConfig, run_training  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training import train_data_common as tdc  # noqa: E402
+from speech_llm.full_duplex.moshi_family.models import loaders as moshi_loaders  # noqa: E402
+from speech_llm.full_duplex.moshi_family.models.lm import LMModel as MoshiLM  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.eval import heldout_loss as HL  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.finetune_launcher import _ForwardTrain  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders as ppx_loaders  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMModel as PpxLM  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_loop import TrainConfig, run_training  # noqa: E402
 
 MOSHI_FAMILY = FULL_DUPLEX / "moshi_family"
 TINY = {

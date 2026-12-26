@@ -39,14 +39,14 @@ from pathlib import Path
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
-sys.path.insert(0, str(SETUP / "recipe" / "speech_llm" / "full_duplex"))
+sys.path.insert(0, str(SETUP / "recipe"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import safetensors.torch as st  # noqa: E402
 import torch  # noqa: E402
 
-from moshi_family import build, offline_cli  # noqa: E402
-from moshi_family.duplex.lora_overlay import LoraOverlay  # noqa: E402
+from speech_llm.full_duplex.moshi_family import build, offline_cli  # noqa: E402
+from speech_llm.full_duplex.moshi_family.duplex.lora_overlay import LoraOverlay  # noqa: E402
 
 
 def _adapter(d: Path, saved: float | None, *, rank: int = 2) -> str:

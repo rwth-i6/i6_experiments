@@ -22,7 +22,7 @@ segment with a recording stub for ``lm_gen`` (the frames it feeds the LM are the
   [7] seamless_encode_main.main(): negative, sub-frame, inf, nan --silence_tail_s raise RuntimeError; a run where
       every interaction fails raises instead of writing an empty index.jsonl (the mutant without the check writes one).
 
-    CUDA_HOME=/usr PYTHONPATH=recipe/speech_llm/full_duplex:recipe .venv/bin/python <this file>   (setup root, CPU)
+    CUDA_HOME=/usr PYTHONPATH=recipe .venv/bin/python <this file>   (setup root, CPU)
 """
 
 import contextlib
@@ -33,7 +33,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 # the real package, not recipe/sisyphus as a namespace
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))
@@ -43,11 +43,11 @@ import torch
 from datasets import load_from_disk
 
 from moshi.models import loaders as ml
-from moshi_family.rl.legacy.data import seamless_encode_main
-from moshi_family.rl.rollouts.generator import RolloutGenerator
-from moshi_family.rl.rollout import Segment
-from moshi_family.rl.legacy.data.seamless_encode_main import encode_span_with_tail
-from moshi_family.rl.data.segments import CodesSegmentSource
+from speech_llm.full_duplex.moshi_family.rl.legacy.data import seamless_encode_main
+from speech_llm.full_duplex.moshi_family.rl.rollouts.generator import RolloutGenerator
+from speech_llm.full_duplex.moshi_family.rl.rollout import Segment
+from speech_llm.full_duplex.moshi_family.rl.legacy.data.seamless_encode_main import encode_span_with_tail
+from speech_llm.full_duplex.moshi_family.rl.data.segments import CodesSegmentSource
 
 FS = 1920
 TAIL_S = 12.0
@@ -339,9 +339,9 @@ assert len({a_legacy, *stored_aliases.values()}) == 5, stored_aliases
 a_new = [stored_aliases[12.0]]
 # a job unpickled from before the arg has no silence_tail_s: run() must still build its command
 cmds = []
-real_run_worker, real_pp = sj.run_worker_script, sj._moshi_family_pythonpath
+real_run_worker, real_fd = sj.run_worker_script, sj.full_duplex_dir
 sj.run_worker_script = lambda py, script, args, **k: cmds.append(list(args))
-sj._moshi_family_pythonpath = lambda: "/x/lib"
+sj.full_duplex_dir = lambda: "/x/lib"
 try:
     for tail_s, expect in ((0.0, False), (12.0, True)):
         job = sj.SeamlessSegmentEncodeJob(
@@ -353,7 +353,7 @@ try:
     job.run()
     assert "--silence_tail_s" not in cmds[-1], cmds[-1]
 finally:
-    sj.run_worker_script, sj._moshi_family_pythonpath = real_run_worker, real_pp
+    sj.run_worker_script, sj.full_duplex_dir = real_run_worker, real_fd
 try:
     sj.SeamlessSegmentEncodeJob(venv_python_path="/x", audio_dir=None, silence_tail_s=-1.0)
     raise AssertionError("negative silence_tail_s accepted by the job")

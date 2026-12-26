@@ -25,7 +25,7 @@ the real ``LiveServer.handle_chat`` (fake cores, aiohttp test client, CPU) and t
 moshi_family venv, CPU, seconds::
 
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'CUDA_VISIBLE_DEVICES= \\
-        PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
+        PYTHONPATH=recipe \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_live_cores.py'
 """
 
@@ -41,8 +41,8 @@ import tempfile
 
 import numpy as np
 
-from moshi_family.live import cores
-from moshi_family.live import server as ls
+from speech_llm.full_duplex.moshi_family.live import cores
+from speech_llm.full_duplex.moshi_family.live import server as ls
 
 FAILS: list[str] = []
 DIST = os.environ["SPEECH_LLM_HF_HOME"] + "/hub/models--nvidia--personaplex-7b-v1/snapshots/*/dist"
@@ -68,7 +68,7 @@ class FakeSession:
         self.a.events.append(("close", self.info["opened"]))
 
     def _frames(self, n):
-        from moshi_family.duplex import Frames
+        from speech_llm.full_duplex.moshi_family.duplex import Frames
 
         fs = self.a.spec.frame_samples
         ids = np.arange(self.k, self.k + n, dtype=np.int64)[None]

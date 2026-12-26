@@ -52,7 +52,7 @@ import tempfile
 import textwrap
 import types
 
-sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe/speech_llm/full_duplex"]
+sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe"]
 
 import numpy as np  # noqa: E402
 
@@ -112,7 +112,7 @@ def check_persona(mutant):
 
 # ---------------------------------------------------------------------------------------------------- b. moshirag
 def check_moshirag(mutant):
-    from moshi_family.moshirag.models import loaders
+    from speech_llm.full_duplex.moshi_family.moshirag.models import loaders
 
     if mutant == "moshirag_shared":
         mutate(
@@ -166,7 +166,7 @@ class Tok:
 def concat_table(td, n_rows=3):
     from datasets import Dataset
 
-    from moshi_family.training.train_data_common import read_arrow_table
+    from speech_llm.full_duplex.moshi_family.training.train_data_common import read_arrow_table
 
     rng = np.random.default_rng(0)
     rows = {
@@ -206,7 +206,7 @@ def concat_table(td, n_rows=3):
 
 
 def check_concat(mutant):
-    from moshi_family.corpora import knowledge_concat as kc
+    from speech_llm.full_duplex.moshi_family.corpora import knowledge_concat as kc
 
     if mutant == "concat_by_row":
         mutate(kc, "assemble", "ra, ru, words = rows[i]",
@@ -261,8 +261,8 @@ def check_concat(mutant):
 def check_lora(mutant):
     import torch
 
-    from moshi_family.bayling.duplex import BayLingDuplex
-    from moshi_family.duplex.lora_overlay import LoraOverlay
+    from speech_llm.full_duplex.moshi_family.bayling.duplex import BayLingDuplex
+    from speech_llm.full_duplex.moshi_family.duplex.lora_overlay import LoraOverlay
 
     if mutant == "lora_remove_first":
         mutate(

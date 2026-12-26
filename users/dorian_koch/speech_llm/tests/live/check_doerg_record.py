@@ -48,7 +48,7 @@ release waits for the server to have seen the end), so 6 and 7 do not depend on 
 moshi_family venv (torch, sphn, aiohttp, soundfile), CPU, a few seconds::
 
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && \\
-        PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
+        PYTHONPATH=recipe \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_doerg_record.py'
 """
 
@@ -66,7 +66,7 @@ from collections.abc import Iterator
 
 import numpy as np
 
-from moshi_family.live import server as ls
+from speech_llm.full_duplex.moshi_family.live import server as ls
 
 FAILS: list[str] = []
 SR = 24000

@@ -51,7 +51,7 @@ import types
 from pathlib import Path
 
 TESTS = Path(__file__).absolute().parent.parent.parent
-sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe/speech_llm/full_duplex", str(TESTS)]
+sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe", str(TESTS)]
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 from _guardlib import patched, raises, source_mutant  # noqa: E402
@@ -94,7 +94,7 @@ def stub_judge(self, hyp: str, meta: dict) -> dict:
     """``IwsltReward.judge`` stand-in (module docstring)."""
     h = hyp.strip()
     s = 4 if h == meta["reference"] else 3 if h in SEAMLESS_DE else 2 if h in ENGLISH else 0
-    from moshi_family.rl.rewards.iwslt_reward import Verdict
+    from speech_llm.full_duplex.moshi_family.rl.rewards.iwslt_reward import Verdict
 
     return Verdict(s if h else 0)
 
@@ -105,7 +105,7 @@ def zero_judge(calls: list):
 
     def judge(self, hyp: str, meta: dict) -> dict:
         calls.append(hyp)
-        from moshi_family.rl.rewards.iwslt_reward import Verdict
+        from speech_llm.full_duplex.moshi_family.rl.rewards.iwslt_reward import Verdict
 
         return Verdict(0)
 
@@ -166,8 +166,8 @@ def _dataset(d: str) -> str:
 def _source(spec, cache: str, logs: list):
     """An anchored source on ``spec`` whose anchors are computed by the stub workers (the judge: patched by the
     caller) and cached in ``cache``."""
-    from moshi_family.rl.data.iwslt_anchors import OnlineAnchors
-    from moshi_family.rl.data.iwslt_source import IwsltItemSource
+    from speech_llm.full_duplex.moshi_family.rl.data.iwslt_anchors import OnlineAnchors
+    from speech_llm.full_duplex.moshi_family.rl.data.iwslt_source import IwsltItemSource
 
     src = IwsltItemSource(spec, sr=SR, log=logs.append)
     anchors = OnlineAnchors(asr=CodeAsr(), tts=CodeTts(), judge=_judge(), cache_path=cache,
@@ -179,7 +179,7 @@ def _source(spec, cache: str, logs: list):
 def _item(i: int):
     """Row ``i`` as an anchors item (its source audio at level 0.01 (i + 1), as ``CodeAsr`` hears it)."""
     import numpy as np
-    from moshi_family.rl.data import iwslt_anchors as A
+    from speech_llm.full_duplex.moshi_family.rl.data import iwslt_anchors as A
 
     en, ref = ROWS[i][0], ROWS[i][1]
     return A.AnchorItem(f"de|clip{i}", "de", ref, en, lambda: np.full(16000, 0.01 * (i + 1), np.float32), 16000)
@@ -187,7 +187,7 @@ def _item(i: int):
 
 def _judge():
     """The judge settings every reward here uses (``IwsltReward.judge`` itself is patched with a stub)."""
-    from moshi_family.rl.rewards.iwslt_reward import JudgeSettings
+    from speech_llm.full_duplex.moshi_family.rl.rewards.iwslt_reward import JudgeSettings
 
     return JudgeSettings("m", "u")
 
@@ -198,7 +198,7 @@ def clip_of(seg) -> int:
 
 def _reward(texts, asr_texts, fuse: str = "anchored_min"):
     import numpy as np
-    from moshi_family.rl.rewards.iwslt_reward import IwsltReward
+    from speech_llm.full_duplex.moshi_family.rl.rewards.iwslt_reward import IwsltReward
 
     r = IwsltReward("s2tt", asr=ListAsr(asr_texts), judge=_judge(), fuse=fuse)
     ro = [types.SimpleNamespace(model_pcm=np.zeros(10, np.float32), sample_rate=SR, info={"monologue": t})
@@ -208,10 +208,10 @@ def _reward(texts, asr_texts, fuse: str = "anchored_min"):
 
 # --------------------------------------------------------------------------- 1-5. reward, redraw, resume from cache
 def check_reward_source(mutant: str | None) -> None:
-    import iwslt.tasks as T
-    from moshi_family.rl.data import iwslt_anchors as A
-    from moshi_family.rl.data import iwslt_source as S
-    from moshi_family.rl.rewards.iwslt_reward import IwsltReward
+    import speech_llm.full_duplex.iwslt.tasks as T
+    from speech_llm.full_duplex.moshi_family.rl.data import iwslt_anchors as A
+    from speech_llm.full_duplex.moshi_family.rl.data import iwslt_source as S
+    from speech_llm.full_duplex.moshi_family.rl.rewards.iwslt_reward import IwsltReward
     from speech_llm.full_duplex.rl_spec.components import IwsltItems
 
     logs: list[str] = []
@@ -348,8 +348,8 @@ def check_policy(mutant: str | None) -> None:
 def check_cache_repair(mutant: str | None) -> None:
     import json
 
-    from moshi_family.rl.data import iwslt_anchors as A
-    from moshi_family.rl.rewards.iwslt_reward import IwsltReward
+    from speech_llm.full_duplex.moshi_family.rl.data import iwslt_anchors as A
+    from speech_llm.full_duplex.moshi_family.rl.rewards.iwslt_reward import IwsltReward
 
     old = 'if text and not text.endswith("\\n"):'
     with tempfile.TemporaryDirectory() as d, patched(IwsltReward, "judge", stub_judge), \
@@ -379,8 +379,8 @@ def check_cache_repair(mutant: str | None) -> None:
 
 # ------------------------------------------------------------------------- 8. a failed batch is computed again
 def check_failed_batch(mutant: str | None) -> None:
-    from moshi_family.rl.data import iwslt_anchors as A
-    from moshi_family.rl.rewards.iwslt_reward import IwsltReward
+    from speech_llm.full_duplex.moshi_family.rl.data import iwslt_anchors as A
+    from speech_llm.full_duplex.moshi_family.rl.rewards.iwslt_reward import IwsltReward
 
     class FlakyTts(CodeTts):
         """Fails its first call (a worker restart), then speaks."""

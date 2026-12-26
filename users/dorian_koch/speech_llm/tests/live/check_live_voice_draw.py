@@ -19,7 +19,7 @@ aiohttp test client):
 moshi_family venv, CPU, seconds::
 
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'CUDA_VISIBLE_DEVICES= \\
-        PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
+        PYTHONPATH=recipe \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_live_voice_draw.py'
 """
 
@@ -33,9 +33,9 @@ import tempfile
 
 import numpy as np
 
-from moshi_family.live import server as ls
-from moshi_family.live import voice_index as vx
-from moshi_family.personaplex.duplex import PersonaPlexDuplex
+from speech_llm.full_duplex.moshi_family.live import server as ls
+from speech_llm.full_duplex.moshi_family.live import voice_index as vx
+from speech_llm.full_duplex.moshi_family.personaplex.duplex import PersonaPlexDuplex
 
 FAILS: list[str] = []
 DIST = os.environ["SPEECH_LLM_HF_HOME"] + "/hub/models--nvidia--personaplex-7b-v1/snapshots/*/dist"

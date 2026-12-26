@@ -25,12 +25,12 @@ import os
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import torch
 from safetensors.torch import load_file, save_file
 
-import moshi_family.training.io_prefetch as iop
+import speech_llm.full_duplex.moshi_family.training.io_prefetch as iop
 
 CHUNK = 1 << 20
 

@@ -27,14 +27,14 @@ import tempfile
 from pathlib import Path
 
 SETUP = os.getcwd()
-sys.path[:0] = [f"{SETUP}/recipe/speech_llm/full_duplex", f"{SETUP}/recipe", f"{SETUP}/recipe/sisyphus"]
+sys.path[:0] = [f"{SETUP}/recipe", f"{SETUP}/recipe", f"{SETUP}/recipe/sisyphus"]
 os.environ.setdefault("CUDA_HOME", "/usr")
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
 from _guardlib import FakePath, patched, source_mutant  # noqa: E402
 
-import transcript_util  # noqa: E402
-from moshi_family.rl.legacy.data import seamless_encode_main  # noqa: E402
-from separation import benchmark_main  # noqa: E402
+from speech_llm.full_duplex import transcript_util  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.legacy.data import seamless_encode_main  # noqa: E402
+from speech_llm.full_duplex.separation import benchmark_main  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm import seamless_jobs as SJ  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.hashing import legacy_pins as LP  # noqa: E402

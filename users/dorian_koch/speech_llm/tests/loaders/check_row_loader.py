@@ -25,11 +25,11 @@ import os
 import sys
 from types import SimpleNamespace
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import torch
 
-from moshi_family.training.train_data_common import (
+from speech_llm.full_duplex.moshi_family.training.train_data_common import (
     batched_row_loader,
     prefetch_batches,
     shard_rng,
@@ -167,7 +167,7 @@ import logging  # noqa: E402
 
 import pyarrow as pa  # noqa: E402
 
-import moshi_family.training.train_data_common as tdc  # noqa: E402
+import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc  # noqa: E402
 
 id_table = pa.table({"id": [f"ep{i}@a#w0" for i in range(NUM_ROWS)]})
 

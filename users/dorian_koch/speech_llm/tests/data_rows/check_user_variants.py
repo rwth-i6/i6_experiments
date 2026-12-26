@@ -29,7 +29,7 @@ import subprocess
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np
@@ -38,16 +38,16 @@ import torch
 from datasets import Dataset, Sequence, load_from_disk
 
 from moshi.models import loaders as ml
-from moshi_family.ingest.podcast_ingest_main import encode_pair
-from moshi_family.ingest.podcast_mimi_encode import part_features, user_stream_variants
-from moshi_family.personaplex.train_data import (
+from speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main import encode_pair
+from speech_llm.full_duplex.moshi_family.ingest.podcast_mimi_encode import part_features, user_stream_variants
+from speech_llm.full_duplex.moshi_family.personaplex.train_data import (
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
     build_data_loader,
     system_prompt_prefix,
 )
-from moshi_family.ingest.podcast_slice_main import slice_codes
-from moshi_family.training.train_data_common import (
+from speech_llm.full_duplex.moshi_family.ingest.podcast_slice_main import slice_codes
+from speech_llm.full_duplex.moshi_family.training.train_data_common import (
     NoisePool,
     UserAugmentCfg,
     build_noise_track,
@@ -245,7 +245,7 @@ subprocess.run(
     ],
     check=True,
     cwd=tmp,
-    env={**os.environ, "PYTHONPATH": os.path.abspath("recipe/speech_llm/full_duplex")},
+    env={**os.environ, "PYTHONPATH": os.path.abspath("recipe")},
 )
 (dlg,) = load_from_disk(os.path.join(dlg_dir, "parts", "part_00000"))
 d0, d1 = int(np.floor(2.3 * 12.5)), int(np.ceil(17.0 * 12.5))

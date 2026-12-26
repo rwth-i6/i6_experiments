@@ -38,7 +38,11 @@ def mod(suffix):
 
 
 tp, runs, ab2h, tc = mod(".track_persona"), mod(".doriank.runs"), mod(".track_persona_ab2h"), mod(".train_config")
-rl_policy, rl_presets, rl_lower = mod("rl_spec.policy"), mod("rl_spec.presets"), mod("rl_spec.lower")
+rl_policy, rl_presets, rl_lower = (
+    mod("speech_llm.full_duplex.rl_spec.policy"),
+    mod("speech_llm.full_duplex.rl_spec.presets"),
+    mod("speech_llm.full_duplex.rl_spec.lower"),
+)
 from i6_experiments.users.dorian_koch.speech_llm.finetune import LAUNCHER_FIX_PRESETS  # noqa: E402
 
 FAILURES = []

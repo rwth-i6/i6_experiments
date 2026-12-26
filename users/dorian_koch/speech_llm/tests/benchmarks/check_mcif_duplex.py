@@ -1,6 +1,6 @@
 """Guard: the MCIF duplex glue (``speech_llm/mcif_duplex.py``) and the drivers' ``--clip_prompts``.
 
-Setup ``.venv`` as a module guard (``PYTHONPATH=recipe/speech_llm/full_duplex:recipe``), CPU, ~1 min (the driver checks
+Setup ``.venv`` as a module guard (``PYTHONPATH=recipe``), CPU, ~1 min (the driver checks
 start three driver processes that exit before any model loads).
 
 [1] ``build_items``: an MCIF row belongs to a language iff its prompt there is non-empty (an ASR row carries only
@@ -115,7 +115,7 @@ def _stream(pieces) -> str:
 def c2():
     import glob
 
-    from moshi_family.text_trace import decode_monologue, text_pieces
+    from speech_llm.full_duplex.moshi_family.text_trace import decode_monologue, text_pieces
 
     zh = [f"<0x{b:02X}>" for b in "中文".encode()]
     got = _stream(["<pad>", "▁Hello", ",", "<pad>", "▁world", "▁", *zh, "<pad>", "▁ok"])
@@ -175,7 +175,7 @@ def c4():
 
 
 def c5():
-    from moshi_family.offline_cli import load_clip_prompts
+    from speech_llm.full_duplex.moshi_family.offline_cli import load_clip_prompts
 
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "p.json")
@@ -192,9 +192,9 @@ def c5():
 
 
 def c6():
-    import moshi_family.duplex.reply as reply
-    import moshi_family.personaplex.duplex as ppd
-    import moshi_family.personaplex.engine as eng
+    import speech_llm.full_duplex.moshi_family.duplex.reply as reply
+    import speech_llm.full_duplex.moshi_family.personaplex.duplex as ppd
+    import speech_llm.full_duplex.moshi_family.personaplex.engine as eng
 
     seen = {}
     orig = reply.run_pairs, ppd.PersonaPlexDuplex
@@ -215,7 +215,7 @@ def c7():
     import soundfile as sf
 
     # C locale, no UTF-8 mode: the prompt file (Chinese) must still be read as UTF-8
-    env = {**os.environ, "PYTHONPATH": str(RECIPE / "speech_llm" / "full_duplex"), "CUDA_VISIBLE_DEVICES": "",
+    env = {**os.environ, "PYTHONPATH": str((RECIPE / "speech_llm").resolve().parent), "CUDA_VISIBLE_DEVICES": "",
            "LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "0"}  # fmt: skip
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(f"{d}/in")
@@ -224,9 +224,9 @@ def c7():
         Path(f"{d}/p.json").write_text(json.dumps({"0": "翻译成中文。"}, ensure_ascii=False), encoding="utf-8")
         Path(f"{d}/card.json").write_text(json.dumps({"0": "Transcribe.", "1": "card: chat"}))
         base = ["--in_dir", f"{d}/in", "--out_dir", f"{d}/out", "--clip_prompts", f"{d}/p.json"]
-        for mod, want in (("moshi_family.offline_inference", "argparse"),
-                          ("moshi_family.personaplex.offline_inference", "refused"),
-                          ("moshi_family.haru.offline_inference", "refused")):  # fmt: skip
+        for mod, want in (("speech_llm.full_duplex.moshi_family.offline_inference", "argparse"),
+                          ("speech_llm.full_duplex.moshi_family.personaplex.offline_inference", "refused"),
+                          ("speech_llm.full_duplex.moshi_family.haru.offline_inference", "refused")):  # fmt: skip
             r = subprocess.run([sys.executable, "-m", mod, *base], env=env, cwd=d, capture_output=True, text=True,
                                timeout=600, check=False)  # fmt: skip
             err = r.stderr[-2000:]
@@ -241,7 +241,7 @@ def c7():
         haru = [
             sys.executable,
             "-m",
-            "moshi_family.haru.offline_inference",
+            "speech_llm.full_duplex.moshi_family.haru.offline_inference",
             *base[:4],
             "--clip_prompts",
             f"{d}/card.json",
@@ -331,7 +331,7 @@ def c10():
     """McifDuplexTranscribe finds the Parakeet worker from inside its work dir (moshi_family_suite transcribe died on
     "speech_llm was not importable when tts was imported", 2026-12-02)."""
     with tempfile.TemporaryDirectory() as d:
-        # -E: an inherited PYTHONPATH (the documented recipe/speech_llm/full_duplex:recipe) is made absolute at
+        # -E: an inherited PYTHONPATH (the documented recipe) is made absolute at
         # startup and would find speech_llm from any cwd, hiding the failure this probe exists to catch
         r = subprocess.run([sys.executable, "-E", "-c", _TASK_CWD_PROBE, d], cwd=RECIPE.parent, capture_output=True,
                            text=True, timeout=120, check=False)

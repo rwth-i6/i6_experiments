@@ -22,15 +22,15 @@ import copy
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np
 import torch
 
-from moshi_family.personaplex.engine import step_system_prompts_per_row
-from moshi_family.personaplex.models import loaders
-from moshi_family.personaplex.models.lm import LMGen, LMModel
-from moshi_family.personaplex.selfplay import set_voice_codes
+from speech_llm.full_duplex.moshi_family.personaplex.engine import step_system_prompts_per_row
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen, LMModel
+from speech_llm.full_duplex.moshi_family.personaplex.selfplay import set_voice_codes
 
 torch.manual_seed(0)
 torch.set_default_dtype(torch.float64)

@@ -678,7 +678,7 @@ class VoicePromptCodes(Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "moshi_family.corpora.persona_voice_codes",
+            "speech_llm.full_duplex.moshi_family.corpora.persona_voice_codes",
             "--out",
             self.out_dir.get_path(),
             "--voice_sec",

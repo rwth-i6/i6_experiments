@@ -31,6 +31,7 @@ from typing import ClassVar
 
 from sisyphus import Job, Task, tk
 
+
 # At module level, not in ``transcribe_replies``: tts looks ``speech_llm`` up when it is imported, which works from the
 # setup root (the worker unpickling the job) but not from the job's work dir, where the task runs (2026-12-02).
 from .tts import parakeet_worker_path
@@ -93,16 +94,16 @@ def _load_by_path(name: str, path: str):
 
 def _text_trace():
     """``moshi_family/text_trace.py`` loaded by path (:func:`_load_by_path`)."""
-    from .common import moshi_family_lib_parent
+    from .common import full_duplex_dir
 
-    return _load_by_path("_mcif_text_trace", os.path.join(moshi_family_lib_parent(), "moshi_family", "text_trace.py"))
+    return _load_by_path("_mcif_text_trace", os.path.join(full_duplex_dir(), "moshi_family", "text_trace.py"))
 
 
 def _iwslt_tasks():
     """``iwslt/tasks.py`` (``full_duplex/``) loaded by path (:func:`_load_by_path`)."""
-    from .common import moshi_family_lib_parent
+    from .common import full_duplex_dir
 
-    return _load_by_path("_mcif_iwslt_tasks", os.path.join(moshi_family_lib_parent(), "iwslt/tasks.py"))
+    return _load_by_path("_mcif_iwslt_tasks", os.path.join(full_duplex_dir(), "iwslt/tasks.py"))
 
 
 def canonical_hyp(item: dict, hyp: str, source: str) -> str:
@@ -505,7 +506,12 @@ def mcif_duplex_py(
     assert backend.offline_module and backend.server_hf_repo is None, f"{tag}: MCIF runs the offline drivers only"
     # base Moshi's driver runs every lane to its batch's longest clip unless trimmed: a reply window must not depend
     # on the batch neighbours (review 2026-11-30)
-    assert backend.offline_module != "moshi_family.offline_inference" or "--trim_to_input" in driver_args, tag
+    from .common import full_name
+
+    assert (
+        full_name(backend.offline_module) != "speech_llm.full_duplex.moshi_family.offline_inference"
+        or "--trim_to_input" in driver_args
+    ), tag
     data = _mcif_data()
     clips = McifDuplexClips(dataset=data.out_dirs["mixedprompt"], prompted=prompted)
     tk.register_output(f"mcif/clips_{'prompted' if prompted else 'audio'}/items.json", clips.out_items)

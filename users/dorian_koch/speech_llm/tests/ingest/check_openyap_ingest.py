@@ -51,7 +51,7 @@ import tempfile
 
 ROOT = os.getcwd()
 LIB = os.path.join(ROOT, "recipe", "speech_llm", "full_duplex")
-sys.path.insert(0, LIB)
+sys.path.insert(0, os.path.dirname(os.path.dirname(LIB)))  # speech_llm's parent
 
 import numpy as np  # noqa: E402
 import pyloudnorm  # noqa: E402
@@ -267,7 +267,7 @@ def main():
     )
 
     # ---- [3] loudness ------------------------------------------------------------------------------------------
-    from moshi_family.ingest.podcast_mimi_encode import MIMI_SR, apply_loudness_norm
+    from speech_llm.full_duplex.moshi_family.ingest.podcast_mimi_encode import MIMI_SR, apply_loudness_norm
 
     meter = pyloudnorm.Meter(MIMI_SR)
     x = track([(0.5, 25.0)], 30.0, sr=MIMI_SR, lufs=-45.0)
@@ -340,7 +340,7 @@ def main():
     atomic_json(tmp)
     from datasets import load_from_disk
 
-    from moshi_family.ingest.podcast_mimi_encode import part_features
+    from speech_llm.full_duplex.moshi_family.ingest.podcast_mimi_encode import part_features
 
     parts = sorted(glob.glob(os.path.join(out_dir, "parts", "part_*")))
     ds = load_from_disk(parts[0])

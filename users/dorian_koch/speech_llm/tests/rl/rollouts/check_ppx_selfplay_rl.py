@@ -61,24 +61,24 @@ import sys
 import tempfile
 import types
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np
 import torch
 
-from moshi_family.personaplex import selfplay as sp
-from moshi_family.personaplex.components import encode_system_prompt
-from moshi_family.personaplex.models import loaders
-from moshi_family.personaplex.models.lm import LMGen, LMModel
-from moshi_family.rl.rollouts import ppx_rollout as pr
-from moshi_family.rl.rollouts import ppx_selfplay as ps
-from moshi_family.rl.rollouts import selfplay_rollouts as spr
-from moshi_family.rl.rollouts.ppx_policy import TARGET_ROW
-from moshi_family.rl.rollout import AXIS_SELFPLAY, Segment
-from moshi_family.rl.rewards.selfplay.judge_message import render_message
-from moshi_family.rl.rewards.selfplay.reward import SelfPlayJudgeReward, parse_reply
-from moshi_family.rl.rewards.selfplay.transcript import two_sided_transcript
-from moshi_family.training.train_data_common import TEXT_PADDING_ID
+from speech_llm.full_duplex.moshi_family.personaplex import selfplay as sp
+from speech_llm.full_duplex.moshi_family.personaplex.components import encode_system_prompt
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen, LMModel
+from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_rollout as pr
+from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_selfplay as ps
+from speech_llm.full_duplex.moshi_family.rl.rollouts import selfplay_rollouts as spr
+from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_policy import TARGET_ROW
+from speech_llm.full_duplex.moshi_family.rl.rollout import AXIS_SELFPLAY, Segment
+from speech_llm.full_duplex.moshi_family.rl.rewards.selfplay.judge_message import render_message
+from speech_llm.full_duplex.moshi_family.rl.rewards.selfplay.reward import SelfPlayJudgeReward, parse_reply
+from speech_llm.full_duplex.moshi_family.rl.rewards.selfplay.transcript import two_sided_transcript
+from speech_llm.full_duplex.moshi_family.training.train_data_common import TEXT_PADDING_ID
 sys.path.insert(0, __file__.rsplit("/", 3)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import source_mutant
 
@@ -286,7 +286,7 @@ def check_logprob():
         gen = selfplay_gen(
             [make_model(sampling=True)], num_samples=2, convs_per_call=6, conversation_s=CONV_S
         )
-        import moshi_family.rl.rollouts.ppx_selfplay as mod
+        import speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_selfplay as mod
 
         orig = mod.PpxSelfPlayGenerator._batch
         assert "_batch" not in mod.PpxSelfPlayGenerator.__dict__, (
@@ -342,8 +342,8 @@ def check_logprob():
 
 # ---- 3. routing through the real trainer ---------------------------------------------------------------------------
 def check_routing():
-    from moshi_family.rl.grpo import GRPOConfig
-    from moshi_family.rl.trainer import RLTrainer, RLTrainerConfig
+    from speech_llm.full_duplex.moshi_family.rl.grpo import GRPOConfig
+    from speech_llm.full_duplex.moshi_family.rl.trainer import RLTrainer, RLTrainerConfig
 
     torch.manual_seed(12)
     pa, pb = make_model(sampling=True), make_model(sampling=True, perturb=0.01)
@@ -390,7 +390,7 @@ def _dialogue_bindings(src, fname="<src>"):
     out = {}
     for node in ast.walk(ast.parse(src)):
         if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[-1] == "dialogue_text":
-            mod = ast.ImportFrom(module="dialogue_text", names=node.names, level=0)
+            mod = ast.ImportFrom(module="speech_llm.full_duplex.dialogue_text", names=node.names, level=0)
             exec(compile(ast.Module([ast.fix_missing_locations(mod)], []), fname, "exec"), out)
     return {k: v for k, v in out.items() if k != "__builtins__"}
 
@@ -488,17 +488,17 @@ def check_dialogue_imports():
           _try_branches_cover(judge_src, need_j))  # fmt: skip
     check("selfplay_bench binds the reply parser (as parse_reply) from dialogue_text on every import path",
           _try_branches_cover(bench_src, need_b))  # fmt: skip
-    check("the reward's transcript module binds EMPTY_TRANSCRIPT + two_sided_transcript in the try body AND in the "
-          "ImportError handler", _try_branches_cover(transcript_src, need_j))  # fmt: skip
-    check("the reward binds parse_reply in the try body AND in the ImportError handler",
+    check("the reward's transcript module binds EMPTY_TRANSCRIPT + two_sided_transcript on every import path",
+          _try_branches_cover(transcript_src, need_j))  # fmt: skip
+    check("the reward binds parse_reply on every import path",
           _try_branches_cover(reward_src, need_b))  # fmt: skip
     handler_import = "from speech_llm.full_duplex.dialogue_text import"
     handler = [ln for ln in transcript_src.splitlines(keepends=True) if handler_import in ln]
-    assert len(handler) == 1, "mutation anchor moved in selfplay/transcript.py (the handler's import)"
-    dropped = transcript_src.replace(handler[0], "    pass\n", 1)
+    assert len(handler) == 1, "mutation anchor moved in selfplay/transcript.py (its dialogue_text import)"
+    dropped = transcript_src.replace(handler[0], "pass\n", 1)
     check("CAN FAIL: the handler import replaced by pass is caught (a branch binding NOTHING)",
           not _try_branches_cover(dropped, need_j))  # fmt: skip
-    one = transcript_src.replace(handler[0], f"    {handler_import} EMPTY_TRANSCRIPT\n", 1)
+    one = transcript_src.replace(handler[0], f"{handler_import} EMPTY_TRANSCRIPT\n", 1)
     check("CAN FAIL: a handler binding only some of the names is caught", not _try_branches_cover(one, need_j))
     check(
         "CAN FAIL: selfplay_judge importing only EMPTY_TRANSCRIPT is caught",
@@ -533,9 +533,10 @@ def check_dialogue_imports():
         "CAN FAIL: selfplay_bench without the parse_reply import is caught",
         "parse_reply" not in _dialogue_bindings(dropped),
     )
-    dropped = reward_src.replace("    from dialogue_text import parse_judge_reply as parse_reply\n", "    pass\n")
+    anchor = "from speech_llm.full_duplex.dialogue_text import parse_judge_reply as parse_reply\n"
+    dropped = reward_src.replace(anchor, "pass\n")
     assert dropped != reward_src, "mutation anchor moved in selfplay/reward.py"
-    check("CAN FAIL: the reward missing parse_reply in one branch is caught",
+    check("CAN FAIL: the reward missing parse_reply is caught",
           not _try_branches_cover(dropped, need_b))  # fmt: skip
 
 
@@ -893,7 +894,7 @@ class RoundMimi(StubMimi):
 
 def check_overlap():
     """``overlap`` == the plain round trip with each side's output one frame late (module docstring, section 8)."""
-    from moshi_family.rl.rollouts.partner_channel import PartnerChannel
+    from speech_llm.full_duplex.moshi_family.rl.rollouts.partner_channel import PartnerChannel
 
     segs = scenario_pairs()
     web = {"gain": {"prob": 1.0, "db": [-3.0, 3.0]}, "opus": {"prob": 0.6}, "ns": {"prob": 0.5},
@@ -916,7 +917,7 @@ def check_overlap():
         fed = []
         p = gen.players[0]
         orig = p.lm_gen.step
-        from moshi_family.utils import compile as CP
+        from speech_llm.full_duplex.moshi_family.utils import compile as CP
 
         scope = []  # the graph capture mode's scope at every step (thread_local while the channel's worker runs)
         p.lm_gen.step = lambda heard, _o=orig: (

@@ -32,13 +32,13 @@ import sys
 import tempfile
 import types
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np
 import torch
 
-from moshi_family.personaplex.models.lm import LMGen
-from moshi_family.personaplex.train_data import (
+from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen
+from speech_llm.full_duplex.moshi_family.personaplex.train_data import (
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
     build_data_loader,
@@ -120,7 +120,7 @@ print(
 # ---- 2. the codes loader --------------------------------------------------------------------
 from datasets import Dataset  # noqa: E402
 
-from moshi_family.training.moshi_train_data import MoshiDataConfig, MoshiTokenizer  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.moshi_train_data import MoshiDataConfig, MoshiTokenizer  # noqa: E402
 
 K, F, FR = 8, 250, 12.5
 ca = rng.integers(0, 2048, size=(K, F)).astype(np.int16)
@@ -270,8 +270,8 @@ print(f"[4] swap_channels: {n_sw}/200 reads used the other side (prompt, voice, 
 import glob  # noqa: E402
 import re  # noqa: E402
 
-from moshi_family.personaplex import components  # noqa: E402
-from moshi_family.personaplex.offline import wrap_with_system_tags  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex import components  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.offline import wrap_with_system_tags  # noqa: E402
 
 for ch, rep in components.PROMPT_ASCII_MAP.items():
     assert components.normalize_prompt_text(f"a{ch}b") == f"a{rep}b", repr(ch)

@@ -183,7 +183,7 @@ class KnowledgeDialogueCodes(Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "moshi_family.corpora.knowledge_codes",
+            "speech_llm.full_duplex.moshi_family.corpora.knowledge_codes",
             "--out",
             self.out_dir.get_path(),
             *voice_args,
@@ -282,7 +282,7 @@ class SftDialogueCodes(Job):
         if self.noise_pool is not None:
             aug["noise_pool"] = self.noise_pool.get_path()
         return [
-            self.venv_python_path.get(), "-m", "moshi_family.corpora.sft_dialogue_codes",
+            self.venv_python_path.get(), "-m", "speech_llm.full_duplex.moshi_family.corpora.sft_dialogue_codes",
             "--out", out,
             "--voice_dir", self.voice_dir.get_path(),
             "--voice_sec", str(self.voice_sec),
@@ -374,7 +374,7 @@ class OwnReplyCodes(Job):
         gpus = visible_gpus() or [""]
         work = os.path.abspath("gen_work")
         asr = self.asr_python.get() if hasattr(self.asr_python, "get") else str(self.asr_python)
-        base = [self._python(), "-m", "moshi_family.corpora.own_reply_codes", "generate",
+        base = [self._python(), "-m", "speech_llm.full_duplex.moshi_family.corpora.own_reply_codes", "generate",
                 "--data", self.data.get_path(), "--work", work, "--overlay", self.overlay.get_path(),
                 "--lora_rank", str(self.lora_rank), "--lora_scaling", str(self.lora_scaling),
                 "--text_sampler", self.text_sampler, "--silence_frames", str(self.silence_frames),
@@ -391,7 +391,7 @@ class OwnReplyCodes(Job):
         run_cmds_per_gpu(workers, log_label="own replies (generate)")
 
     def assemble(self):
-        cmd = [self._python(), "-m", "moshi_family.corpora.own_reply_codes", "assemble",
+        cmd = [self._python(), "-m", "speech_llm.full_duplex.moshi_family.corpora.own_reply_codes", "assemble",
                "--data", self.data.get_path(), "--work", os.path.abspath("gen_work"),
                "--out", self.out_dir.get_path(), "--summary", self.out_summary.get_path(),
                "--monologue", self.out_monologue.get_path()]  # fmt: skip
@@ -431,7 +431,7 @@ class KnowledgeConcatMeta(Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "moshi_family.corpora.knowledge_concat",
+            "speech_llm.full_duplex.moshi_family.corpora.knowledge_concat",
             "--codes",
             self.codes.get_path(),
             "--out",
@@ -488,7 +488,7 @@ class KnowledgeUserWordsCTC(Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "moshi_family.corpora.ctc_user_words",
+            "speech_llm.full_duplex.moshi_family.corpora.ctc_user_words",
             "--out_root",
             self.out_root.get_path(),
             "--device",
@@ -526,7 +526,12 @@ class KnowledgeQuestionWordsCTC(MarkerProgress, Job):
         yield Task("run", rqmt=self.rqmt)
 
     def run(self):
-        cmd = [self.venv_python_path.get(), "-m", "moshi_family.corpora.ctc_user_words", "questions"]
+        cmd = [
+            self.venv_python_path.get(),
+            "-m",
+            "speech_llm.full_duplex.moshi_family.corpora.ctc_user_words",
+            "questions",
+        ]
         cmd += ["--clips", self.audio.get_path(), "--questions", self.questions.get_path()]
         cmd += ["--out", self.out_words.get_path(), "--device", "cuda"]
         print(" ".join(cmd), flush=True)
@@ -584,7 +589,7 @@ class KnowledgeAttachUserWords(Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "moshi_family.corpora.knowledge_user_words",
+            "speech_llm.full_duplex.moshi_family.corpora.knowledge_user_words",
             "--codes",
             self.codes.get_path(),
             "--out",
@@ -685,7 +690,12 @@ class KnowledgeKnownScore(Job):
 
         env = worker_env(offline=True)
         out = self.out_dir.get_path()
-        cmd = [self.venv_python_path.get(), "-u", "-m", "moshi_family.personaplex.eval.knowledge_known_score"]
+        cmd = [
+            self.venv_python_path.get(),
+            "-u",
+            "-m",
+            "speech_llm.full_duplex.moshi_family.personaplex.eval.knowledge_known_score",
+        ]
         cmd += ["--codes", self.codes.get_path(), "--dialogues", self.dialogues.get_path(), "--out", out]
         cmd += ["--settings", json.dumps(self.settings, sort_keys=True), "--quantile", str(self.quantile)]
         cmd += ["--max_rows", str(self.max_rows), "--batch", str(self.batch), "--control_n", str(self.control_n)]
@@ -754,7 +764,7 @@ class KnowledgeVoicePool(Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "moshi_family.corpora.knowledge_voices",
+            "speech_llm.full_duplex.moshi_family.corpora.knowledge_voices",
             "--out",
             self.out_dir.get_path(),
             "--summary",

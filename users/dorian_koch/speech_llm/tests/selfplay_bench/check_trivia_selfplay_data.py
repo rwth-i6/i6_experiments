@@ -40,7 +40,7 @@ from pathlib import Path
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 os.chdir(SETUP)
 os.environ.setdefault("CUDA_HOME", "/usr")
-sys.path[:0] = [str(SETUP / "recipe"), str(SETUP / "recipe" / "sisyphus"), str(SETUP / "recipe/speech_llm/full_duplex")]
+sys.path[:0] = [str(SETUP / "recipe"), str(SETUP / "recipe" / "sisyphus"), str(SETUP / "recipe")]
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))  # the tests/ root: _guardlib
 from _guardlib import FakePath, patched, raises, source_mutant  # noqa: E402

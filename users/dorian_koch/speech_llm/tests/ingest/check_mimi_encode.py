@@ -26,7 +26,7 @@ from pathlib import Path
 import sys
 import time
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np
@@ -34,7 +34,7 @@ import torch
 from datasets import load_from_disk
 
 from moshi.models import loaders as ml
-from moshi_family.ingest.podcast_ingest_main import MIMI_FRAME, encode_pair
+from speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main import MIMI_FRAME, encode_pair
 
 K = ml.CheckpointInfo.from_hf_repo("kyutai/moshiko-pytorch-bf16").get_mimi(device="cpu")
 K.set_num_codebooks(8)
@@ -108,7 +108,7 @@ def _old_silence_tail_codes(self, state):
 def _tail_vs_pcm_path(tail_fn, g=4, capture_s=12.0):
     from types import SimpleNamespace
 
-    from moshi_family.rl.rollouts.generator import RolloutGenerator
+    from speech_llm.full_duplex.moshi_family.rl.rollouts.generator import RolloutGenerator
 
     mimi = ml.CheckpointInfo.from_hf_repo("kyutai/moshiko-pytorch-bf16").get_mimi(device="cpu")
     mimi.set_num_codebooks(8)

@@ -16,10 +16,10 @@ def select_rows(questions: str, exclude: str) -> tuple[list[dict], dict]:
 
     from datasets import load_from_disk
 
-    from ..common import moshi_family_lib_parent
+    from ..common import speech_llm_src
 
-    sys.path.insert(0, moshi_family_lib_parent())  # the worker's cwd is the job dir: ``speech_llm`` is not importable
-    from moshi_family.rl.data.knowledge_segments import norm_question
+    sys.path.insert(0, speech_llm_src())  # the worker's cwd is the job dir: ``speech_llm`` is not importable
+    from speech_llm.full_duplex.moshi_family.rl.data.knowledge_segments import norm_question
 
     excl = {norm_question(q) for q in load_from_disk(exclude)["question"]}
     ds = load_from_disk(questions)

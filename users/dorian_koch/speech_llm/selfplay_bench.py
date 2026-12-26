@@ -539,7 +539,7 @@ class EvalVoiceCodes(Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "moshi_family.corpora.eval_voice_codes",
+            "speech_llm.full_duplex.moshi_family.corpora.eval_voice_codes",
             "--out",
             self.out_dir.get_path(),
             "--n",
@@ -633,7 +633,8 @@ class RlVoicePool(Job):
         with open(path, "w") as f:
             json.dump(spec, f, indent=1)
         env = worker_env(offline=True, pythonpath="moshi")
-        cmd = [self.venv_python_path.get(), "-u", "-m", "moshi_family.corpora.rl_voice_pool", path]
+        mod = "speech_llm.full_duplex.moshi_family.corpora.rl_voice_pool"
+        cmd = [self.venv_python_path.get(), "-u", "-m", mod, path]
         print("[rl-voice-pool] start: " + " ".join(cmd), flush=True)
         subprocess.run(cmd, env=env, check=True)
 

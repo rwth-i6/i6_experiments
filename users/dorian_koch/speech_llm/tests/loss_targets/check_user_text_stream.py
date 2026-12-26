@@ -34,14 +34,19 @@ import os
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import torch
 
-from moshi_family.personaplex.models import loaders
-from moshi_family.personaplex.models.lm import AUDIO_TOKENS_PER_STREAM, LMGen, LMModel
-from moshi_family.training.train_data_common import TEXT_PADDING_ID, USER_TEXT_IGNORE
-from moshi_family.training.user_text_stream import USER_STREAM_NONE, UserTextStream, shift_one, user_stream_tokens
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+from speech_llm.full_duplex.moshi_family.personaplex.models.lm import AUDIO_TOKENS_PER_STREAM, LMGen, LMModel
+from speech_llm.full_duplex.moshi_family.training.train_data_common import TEXT_PADDING_ID, USER_TEXT_IGNORE
+from speech_llm.full_duplex.moshi_family.training.user_text_stream import (
+    USER_STREAM_NONE,
+    UserTextStream,
+    shift_one,
+    user_stream_tokens,
+)
 
 torch.set_default_dtype(torch.float64)
 FAILS = []
@@ -273,7 +278,7 @@ def part_reset():
         torch.equal(again, fresh),
     )
     # CAN FAIL: a reset that keeps the stream's last token
-    from moshi_family.personaplex.models import lm as lmmod
+    from speech_llm.full_duplex.moshi_family.personaplex.models import lm as lmmod
 
     orig = lmmod._LMGenState.reset
 
@@ -311,9 +316,9 @@ def part_oracle_tokens():
     import random
 
     from huggingface_hub import hf_hub_download
-    from moshi_family.personaplex.train_data import PersonaPlexDataConfig, PersonaPlexTokenizer
-    from moshi_family.training.train_data_common import user_text_targets
-    from moshi_family.training.user_text_stream import oracle_tokens
+    from speech_llm.full_duplex.moshi_family.personaplex.train_data import PersonaPlexDataConfig, PersonaPlexTokenizer
+    from speech_llm.full_duplex.moshi_family.training.train_data_common import user_text_targets
+    from speech_llm.full_duplex.moshi_family.training.user_text_stream import oracle_tokens
 
     repo = "nvidia/personaplex-7b-v1"
     hf_hub_download(repo, loaders.TEXT_TOKENIZER_NAME)  # offline: from the cache
@@ -340,7 +345,7 @@ def part_oracle_tokens():
 
 
 def part_refusal():
-    from moshi_family.rl.rollouts.ppx_rollout import Recorder
+    from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_rollout import Recorder
 
     lm = tiny_lm()
     gen = LMGen(lm, device="cpu", use_sampling=True, user_stream=stream_for(lm))

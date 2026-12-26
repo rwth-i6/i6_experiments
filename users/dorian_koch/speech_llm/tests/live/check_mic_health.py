@@ -24,7 +24,7 @@ keeps the page's ``/api/client_mic`` report as ``client_mic``. Checks:
 moshi_family venv (torch, sphn, aiohttp), CPU, ~10 s; needs ``node`` (login node: /usr/bin/node)::
 
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && \\
-        PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
+        PYTHONPATH=recipe \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_mic_health.py'
 """
 
@@ -40,7 +40,7 @@ import tempfile
 
 import numpy as np
 
-from moshi_family.live import server as ls
+from speech_llm.full_duplex.moshi_family.live import server as ls
 
 FAILS: list[str] = []
 

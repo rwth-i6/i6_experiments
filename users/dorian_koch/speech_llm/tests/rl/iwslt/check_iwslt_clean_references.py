@@ -37,7 +37,7 @@ import tempfile
 from pathlib import Path
 
 TESTS = Path(__file__).absolute().parent.parent.parent
-sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe/speech_llm/full_duplex", str(TESTS)]
+sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe", str(TESTS)]
 os.environ.setdefault("CUDA_HOME", "/usr")
 os.environ["WORLD_SIZE"] = "1"
 
@@ -112,7 +112,7 @@ class StubAnchors:
         self.refs: list[str] = []
 
     def get(self, items):
-        from iwslt.tasks import ChannelAnchor, ItemAnchors
+        from speech_llm.full_duplex.iwslt.tasks import ChannelAnchor, ItemAnchors
 
         self.refs += [i.reference for i in items]
         return [ItemAnchors(ChannelAnchor(0.1, 0.9), ChannelAnchor(0.1, 0.9))] * len(items)
@@ -122,7 +122,7 @@ class StubAnchors:
 
 
 def sources(path: str, policy: str) -> dict:
-    from moshi_family.rl.data.iwslt_source import IwsltItemSource
+    from speech_llm.full_duplex.moshi_family.rl.data.iwslt_source import IwsltItemSource
 
     from speech_llm.full_duplex.rl_spec.iwslt import iwslt_if_tasks
 
@@ -137,7 +137,7 @@ def lang_of(row_id: str) -> str:
 
 def expected(policy: str, raw: dict):
     """``row id -> its reference`` at ``policy``: raw stripped, cleaned, or cleaned + rejoined (Europarl-ST)."""
-    from iwslt.sft import clean_text, source_text
+    from speech_llm.full_duplex.iwslt.sft import clean_text, source_text
 
     if policy == OLD:
         return lambda rid: raw[rid].strip()
@@ -147,10 +147,10 @@ def expected(policy: str, raw: dict):
 
 
 def check_references(mutant: str | None) -> None:
-    from iwslt import tasks as iwslt_tasks
-    from iwslt.sft import clean_text
+    from speech_llm.full_duplex.iwslt import tasks as iwslt_tasks
+    from speech_llm.full_duplex.iwslt.sft import clean_text
 
-    from moshi_family.rl.data import iwslt_source as src
+    from speech_llm.full_duplex.moshi_family.rl.data import iwslt_source as src
     from speech_llm.full_duplex.rl_spec import iwslt as spec_iwslt
     from speech_llm.full_duplex.rl_spec.policy import RL2_POLICY_LATEST
 

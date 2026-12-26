@@ -41,7 +41,7 @@ SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_d
 FD = SETUP / "recipe" / "speech_llm" / "full_duplex"
 I6 = SETUP / "recipe" / "i6_experiments" / "users" / "dorian_koch" / "speech_llm"
 sys.path[:0] = [str(FD), str(SETUP / "recipe")]
-import text_scoring as TS  # noqa: E402
+import speech_llm.full_duplex.text_scoring as TS  # noqa: E402
 
 FAILURES: list[str] = []
 
@@ -175,10 +175,10 @@ check(
 )
 check(all(TS.wer(a, b) == OLD_wer(a, b) for a, b in LISTS), "text_scoring.wer")
 
-from moshi_family.rl.data import aux_tasks  # noqa: E402
-from moshi_family.rl import forced_choice  # noqa: E402
-from moshi_family.rl.rewards import knowledge_reward  # noqa: E402
-from moshi_family.rl.rollouts import ppx_policy  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.data import aux_tasks  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl import forced_choice  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rewards import knowledge_reward  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_policy  # noqa: E402
 
 check(
     all(aux_tasks.words(t) == OLD_words(t) for t in TEXTS)
@@ -190,7 +190,7 @@ check(
     all(ppx_policy.PpxRolloutGenerator.garbled(t) == OLD_is_garbled(t) for t in TEXTS),
     "PpxRolloutGenerator.garbled (the engine's flag)",
 )
-from moshi_family.haru.rl import HaruRolloutGenerator, HaruSelfPlayGenerator  # noqa: E402
+from speech_llm.full_duplex.moshi_family.haru.rl import HaruRolloutGenerator, HaruSelfPlayGenerator  # noqa: E402
 
 HARU_TEXTS = TEXTS + [t.replace("<0x9F>", "\ufffd") for t in TEXTS if t]
 check(

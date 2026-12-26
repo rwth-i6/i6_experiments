@@ -42,12 +42,16 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 
-from moshi_family import stable_softmax  # noqa: E402
-from moshi_family.build import LoraConfig, apply_lora_to  # noqa: E402
-from moshi_family.personaplex import finetune_launcher as FL  # noqa: E402
-from moshi_family.personaplex.models import lm as ppx_lm  # noqa: E402
-from moshi_family.personaplex.models import loaders  # noqa: E402
-from moshi_family.personaplex.train_data import PersonaPlexDataConfig, PersonaPlexTokenizer, build_data_loader  # noqa: E402
+from speech_llm.full_duplex.moshi_family import stable_softmax  # noqa: E402
+from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex import finetune_launcher as FL  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.models import lm as ppx_lm  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.train_data import (  # noqa: E402
+    PersonaPlexDataConfig,
+    PersonaPlexTokenizer,
+    build_data_loader,
+)  # noqa: E402
 
 
 def build_fixture(path, n_rows=12, n_frames=750, n_cb=8, frame_rate=12.5):
@@ -210,11 +214,11 @@ sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _l
 from _guardlib import patched, raises, source_mutant  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm.lib import finetune_adapters as FA  # noqa: E402
-from moshi_family.training import salad_teacher as ST  # noqa: E402
-from moshi_family.training import train_data_common as TDC  # noqa: E402
-from moshi_family.modules import lora as LORA  # noqa: E402
-from moshi_family.rl.rewards.text_teacher import N_SPECIAL, qctx_prompt, renorm_content  # noqa: E402
-from moshi_family.training.train_data_common import normalize_alignments  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training import salad_teacher as ST  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training import train_data_common as TDC  # noqa: E402
+from speech_llm.full_duplex.moshi_family.modules import lora as LORA  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.rewards.text_teacher import N_SPECIAL, qctx_prompt, renorm_content  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_data_common import normalize_alignments  # noqa: E402
 
 #: the launcher's weights for the guard's run (loss_norm weight, EPAD at 1.0, user semantic 1.0)
 CEW = dataclasses.replace(TDC.PAPER_CE_WEIGHTS, weighted_mean=True, text_epad_id=TDC.TEXT_EPAD_ID, text_epad_weight=1.0,
@@ -290,7 +294,7 @@ ck(all(raises(lambda k=k: FA._ppx_distill_yaml({"distill_alpha": 0.5, k: 1.0}, "
 # ---- [3] causality (loader records vs the raw rows)
 # -------------------------------------------------------------------
 print("[3] causality of the teacher's turns", flush=True)
-from moshi_family.training.train_data_common import read_arrow_table  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_data_common import read_arrow_table  # noqa: E402
 
 table = read_arrow_table(DATA)
 fr = tok.frame_rate

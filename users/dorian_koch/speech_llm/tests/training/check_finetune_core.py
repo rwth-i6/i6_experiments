@@ -37,13 +37,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
-sys.path.insert(0, str(SETUP / "recipe" / "speech_llm" / "full_duplex"))
+sys.path.insert(0, str(SETUP / "recipe"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 
-import moshi_family.training.finetune_core as fc  # noqa: E402
-import moshi_family.training.train_loop as tl  # noqa: E402
+import speech_llm.full_duplex.moshi_family.training.finetune_core as fc  # noqa: E402
+import speech_llm.full_duplex.moshi_family.training.train_loop as tl  # noqa: E402
 
 FAILS: list = []
 
@@ -411,8 +411,8 @@ def lora_save_scenario(save, out: Path, model, head) -> tuple[bool, bool]:
 
 def check_launcher_lora_saves():
     print("[6] the launchers' LoRA saves (base Moshi, PersonaPlex + user-text head)")
-    import moshi_family.moshi_finetune_launcher as ml
-    import moshi_family.personaplex.finetune_launcher as pl
+    import speech_llm.full_duplex.moshi_family.moshi_finetune_launcher as ml
+    import speech_llm.full_duplex.moshi_family.personaplex.finetune_launcher as pl
 
     def fresh():
         torch.manual_seed(0)

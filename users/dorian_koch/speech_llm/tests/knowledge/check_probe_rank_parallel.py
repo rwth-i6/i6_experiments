@@ -27,13 +27,12 @@ from pathlib import Path
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 sys.path.insert(0, str(SETUP / "recipe"))
-sys.path.insert(0, str(SETUP / "recipe" / "speech_llm" / "full_duplex"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-from moshi_family.training.knowledge_probe import (  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.knowledge_probe import (  # noqa: E402
     ProbeResult,
     _write_probe_audio,
     coherence_stats,
@@ -41,7 +40,7 @@ from moshi_family.training.knowledge_probe import (  # noqa: E402
     select_probe_entries,
     summarize,
 )
-from moshi_family.training.train_loop import TrainConfig, run_training  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_loop import TrainConfig, run_training  # noqa: E402
 
 LAUNCHER = SETUP / "recipe/speech_llm/full_duplex/moshi_family/moshi_finetune_launcher.py"
 

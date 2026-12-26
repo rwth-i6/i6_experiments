@@ -27,16 +27,16 @@ import os
 import sys
 import types
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np
 import torch
 
-from moshi_family.personaplex.models import loaders
-from moshi_family.personaplex.models.lm import LMGen, LMModel
-from moshi_family.rl.rollouts.ppx_policy import TARGET_ROW, PpxRolloutGenerator
-from moshi_family.rl.rollout import AXIS_KNOWLEDGE, Segment
-from moshi_family.training.train_data_common import TEXT_PADDING_ID
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen, LMModel
+from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_policy import TARGET_ROW, PpxRolloutGenerator
+from speech_llm.full_duplex.moshi_family.rl.rollout import AXIS_KNOWLEDGE, Segment
+from speech_llm.full_duplex.moshi_family.training.train_data_common import TEXT_PADDING_ID
 
 torch.set_default_dtype(torch.float64)
 SR, FR = 24000, 12.5
@@ -165,7 +165,7 @@ def run(mutant: str | None = None):
 
 
 def main():
-    import moshi_family.rl.rollouts.ppx_policy as pp
+    import speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_policy as pp
 
     # expose the per-row sampling log-probs on the batch for this guard (the real stats keep only the summary)
     orig = pp.PpxRolloutGenerator._batch

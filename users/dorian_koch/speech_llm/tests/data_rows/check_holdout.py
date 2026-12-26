@@ -27,7 +27,7 @@ sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
 # moshi_train_data does `from moshi_family...` (absolute, as it runs under the job venv where the
 # package IS top-level), so the package dir's parent must be importable as well.
-sys.path.insert(0, str(SETUP / "recipe" / "speech_llm" / "full_duplex"))
+sys.path.insert(0, str(SETUP / "recipe"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import numpy as np  # noqa: E402
@@ -44,7 +44,7 @@ class _FakeTable:
 
 def _corpus(n, **kw):
     """Build a _Corpus without touching disk: only the row-index arithmetic is under test."""
-    import moshi_family.training.moshi_train_data as mtd
+    import speech_llm.full_duplex.moshi_family.training.moshi_train_data as mtd
 
     orig = mtd.read_arrow_table
     mtd.read_arrow_table = lambda path: _FakeTable(n)
@@ -207,9 +207,9 @@ def _eval_source_and_gate(src: str):
     """``_build_eval_source`` and ``MoshiAdapter.eval_fn`` of a (possibly mutated) launcher source, on the REAL
     ``read_knobs`` of a ``holdout_every`` + ``eval_fixed_batches`` config, the loaders replaced by a stub stream ->
     (fixed batches built, the callback reaches run_training)."""
-    import moshi_family.training.moshi_train_data as mtd
+    import speech_llm.full_duplex.moshi_family.training.moshi_train_data as mtd
 
-    g: dict = {"__name__": "moshi_family.moshi_finetune_launcher"}
+    g: dict = {"__name__": "speech_llm.full_duplex.moshi_family.moshi_finetune_launcher"}
     exec(compile(src, "<launcher>", "exec"), g)
     knobs = g["read_knobs"]({"train_data": "/fake/corpus", "holdout_every": 4, "eval_fixed_batches": True,
                              "eval_batches": 3})  # fmt: skip

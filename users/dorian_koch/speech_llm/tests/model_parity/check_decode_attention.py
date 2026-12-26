@@ -31,16 +31,16 @@ import os
 import sys
 import textwrap
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tests/: _guardlib
 
 import torch  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
 
 from _guardlib import patched, source_mutant  # noqa: E402
-from moshi_family.modules import decode_attention as da  # noqa: E402
-from moshi_family.modules import transformer as tr  # noqa: E402
-from moshi_family.utils.compile import CUDAGraphed  # noqa: E402
+from speech_llm.full_duplex.moshi_family.modules import decode_attention as da  # noqa: E402
+from speech_llm.full_duplex.moshi_family.modules import transformer as tr  # noqa: E402
+from speech_llm.full_duplex.moshi_family.utils.compile import CUDAGraphed  # noqa: E402
 
 assert torch.cuda.is_available(), "check_decode_attention needs a GPU (Triton kernel)"
 DEV = "cuda"

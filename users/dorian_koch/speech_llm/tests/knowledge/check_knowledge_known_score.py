@@ -43,15 +43,20 @@ import tempfile
 
 SETUP = os.getcwd()
 LIB = os.path.join(SETUP, "recipe", "speech_llm", "full_duplex")
-sys.path.insert(0, LIB)
+sys.path.insert(0, os.path.dirname(os.path.dirname(LIB)))  # speech_llm's parent
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-import moshi_family.personaplex.eval.heldout_loss as HL  # noqa: E402
-import moshi_family.personaplex.eval.knowledge_known_score as KKS  # noqa: E402
-from moshi_family.personaplex.train_data import persona_item_builder  # noqa: E402
-from moshi_family.training.train_data_common import TEXT_EPAD_ID, TEXT_PADDING_ID, TEXT_ROW, read_arrow_table  # noqa: E402
+import speech_llm.full_duplex.moshi_family.personaplex.eval.heldout_loss as HL  # noqa: E402
+import speech_llm.full_duplex.moshi_family.personaplex.eval.knowledge_known_score as KKS  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.train_data import persona_item_builder  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_data_common import (  # noqa: E402
+    TEXT_EPAD_ID,
+    TEXT_PADDING_ID,
+    TEXT_ROW,
+    read_arrow_table,
+)  # noqa: E402
 
 CODES = os.path.realpath("output/persona_knowledge/v6_codes")
 DIALOGUES = os.path.realpath("output/triviaqa_mix_v6_dialogue_dataset")
@@ -319,7 +324,7 @@ NAN_FIRST_ROW[0] = False
 
 # ---------------------------------------------------------------------------------------------------------------
 print("[4] the mix loader draws every concatenated knowledge piece from knowledge_rows (the arm's knob)")
-from moshi_family.personaplex.train_data import build_knowledge_mix_loader  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.train_data import build_knowledge_mix_loader  # noqa: E402
 
 CONCAT = {
     "barge_lead_sec": [0.2, 0.8],

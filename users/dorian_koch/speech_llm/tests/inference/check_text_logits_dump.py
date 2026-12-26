@@ -32,16 +32,16 @@ import tempfile
 import types
 from pathlib import Path
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np
 import sphn
 import torch
 
-from moshi_family.personaplex import engine
-from moshi_family.personaplex.models import loaders
-from moshi_family.personaplex.models.lm import LMGen, LMModel
-from moshi_family.personaplex.eval.text_logits import TextLogitRecorder, decode_monologue
+from speech_llm.full_duplex.moshi_family.personaplex import engine
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen, LMModel
+from speech_llm.full_duplex.moshi_family.personaplex.eval.text_logits import TextLogitRecorder, decode_monologue
 
 torch.set_default_dtype(torch.float64)
 SR, FR = 24000, 12.5

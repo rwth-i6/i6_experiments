@@ -9,8 +9,8 @@ def tiny_lm():
     """A real ``LMModel`` (4 layers, dim 64, 16 depformer codebooks), CPU fp32, seed 0."""
     import torch
 
-    from moshi_family.personaplex.models import loaders
-    from moshi_family.personaplex.models import lm as ppx_lm
+    from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+    from speech_llm.full_duplex.moshi_family.personaplex.models import lm as ppx_lm
 
     kw = dict(loaders._lm_kwargs)
     kw.update(dim=64, num_heads=4, num_layers=4, hidden_scale=2.0, text_card=100, context=64, depformer_dim=32,
@@ -22,8 +22,8 @@ def tiny_lm():
 def install_tiny_loaders(*, patch_hf_download: bool = True) -> None:
     """Process-wide: ``loaders.get_moshi_lm`` returns ``tiny_lm()``, the checkpoint prefetch is a no-op and (default)
     ``hf_hub_download`` returns a dummy path. The real Mimi and tokenizer loads stay untouched."""
-    import moshi_family.training.io_prefetch as io_prefetch
-    from moshi_family.personaplex.models import loaders
+    import speech_llm.full_duplex.moshi_family.training.io_prefetch as io_prefetch
+    from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
 
     if patch_hf_download:
         import huggingface_hub

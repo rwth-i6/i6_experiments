@@ -56,12 +56,11 @@ from pathlib import Path
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 sys.path.insert(0, str(SETUP / "recipe"))
-sys.path.insert(0, str(SETUP / "recipe" / "speech_llm" / "full_duplex"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 
-from moshi_family.training.train_data_common import batched_row_loader  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_data_common import batched_row_loader  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))  # the tests/ root: _guardlib
 from _guardlib import source_mutant  # noqa: E402
@@ -199,7 +198,7 @@ def _seek_checks(label, make, k=K, tail=TAIL):
 
 
 def check_personaplex_loader_seeks():
-    import moshi_family.personaplex.train_data as ptd
+    import speech_llm.full_duplex.moshi_family.personaplex.train_data as ptd
 
     class Tok:
         n_q = 16
@@ -220,7 +219,7 @@ def check_personaplex_loader_seeks():
 
 
 def check_moshirag_loader_seeks():
-    import moshi_family.training.moshirag_train_data as mrd
+    import speech_llm.full_duplex.moshi_family.training.moshirag_train_data as mrd
 
     class Tok:
         def build_codes(self, assistant, user, sample_rate, alignments, reference, *, encode_reference, rng):
@@ -245,8 +244,8 @@ def _fake_moshi_build_data_loader(path, tok, *, batch_size, seed=0, infinite=Tru
 
 
 def check_audex_loaders_seek():
-    import moshi_family.audex.train_data as atd
-    import moshi_family.training.moshi_train_data as mtd
+    import speech_llm.full_duplex.moshi_family.audex.train_data as atd
+    import speech_llm.full_duplex.moshi_family.training.moshi_train_data as mtd
 
     with _patched(mtd, build_data_loader=_fake_moshi_build_data_loader):
         _seek_checks(
@@ -463,7 +462,7 @@ def reads_resume_default(src) -> bool:
 def check_resume_default():
     """The core's helper: absent = on, an explicit false = off, an unseekable loader = off when absent and refused when
     asked for. CAN FAIL: the pre-2026-12-01 default (off) is caught."""
-    import moshi_family.training.finetune_core as fc
+    import speech_llm.full_duplex.moshi_family.training.finetune_core as fc
 
     def table(read):
         out = [read(None), read(False), read(True), read(None, seekable=False)]
@@ -549,7 +548,7 @@ def check_failed_rows_resume():
     epoch, the seek crossing epoch boundaries), every resume point of the first 4 epochs, 1 and 2 ranks: the resumed
     stream's rows == the uninterrupted stream's from the resume point. CAN FAIL: the same with the ledger ignored
     (the code before 2026-12-07)."""
-    import moshi_family.training.train_data_common as tdc
+    import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc
 
     tdc.logger.disabled = True  # the skipped rows' warnings
     tail, n_skips = 4, 26
@@ -626,7 +625,7 @@ def check_no_failures_seek_unchanged():
 
     import numpy as np
 
-    import moshi_family.training.train_data_common as tdc
+    import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc
 
     bad = []
     with tempfile.TemporaryDirectory() as td:
@@ -681,7 +680,7 @@ def check_bucketed_resume():
     1 and 2 ranks, with and without failed rows, both per-item modes: the resumed stream == the uninterrupted one,
     every tensor, draws included. CAN FAIL: three mutants of the seek. ``"stream"`` is refused; without the refusal a
     draw-dependent length makes the rebuilt pool split otherwise (rows repeat)."""
-    import moshi_family.training.train_data_common as tdc
+    import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc
 
     tdc.logger.disabled = True
     tail = 5
@@ -744,7 +743,7 @@ def check_bucketed_resume():
 def check_personaplex_bucketed_loader_seeks():
     """PersonaPlex ``build_data_loader(bucket_pool=...)`` (the launcher's ``length_bucket_pool``) seeks; before
     2026-12-23 it raised on ``skip_batches`` and the launcher turned the seek off."""
-    import moshi_family.personaplex.train_data as ptd
+    import speech_llm.full_duplex.moshi_family.personaplex.train_data as ptd
 
     class Tok:
         n_q = 16
@@ -780,10 +779,10 @@ def check_failed_rows_through_the_loaders():
     ``build_mixed_data_loader`` (two, also with per-item draws: rows AND draws)."""
     import types
 
-    import moshi_family.personaplex.train_data as ptd
-    import moshi_family.training.moshi_train_data as mtd
-    import moshi_family.training.moshirag_train_data as mrd
-    import moshi_family.training.train_data_common as tdc
+    import speech_llm.full_duplex.moshi_family.personaplex.train_data as ptd
+    import speech_llm.full_duplex.moshi_family.training.moshi_train_data as mtd
+    import speech_llm.full_duplex.moshi_family.training.moshirag_train_data as mrd
+    import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc
 
     tdc.logger.disabled = mtd.logger.disabled = True
 
@@ -919,7 +918,7 @@ def check_moshi_mix_collate_error_raises():
     first batch."""
     import types
 
-    import moshi_family.training.moshi_train_data as mtd
+    import speech_llm.full_duplex.moshi_family.training.moshi_train_data as mtd
 
     built = []
 

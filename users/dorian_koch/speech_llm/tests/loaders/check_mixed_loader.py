@@ -10,9 +10,8 @@ import sys
 import numpy as np
 
 sys.path.insert(0, "recipe")
-sys.path.insert(0, "recipe/speech_llm/full_duplex")
 
-from moshi_family.training.moshi_train_data import _Corpus
+from speech_llm.full_duplex.moshi_family.training.moshi_train_data import _Corpus
 
 QA = "output/moshi_annotate_triviaqa"
 FISHER = "output/fisher/train_windows"
@@ -76,7 +75,7 @@ print(f"[ok] index stream endless and in range ({len(idxs)} draws over n={c.n})"
 # instead of the one the caller actually creates. Test the wiring, not the primitive.
 import os  # noqa: E402
 
-from moshi_family.training.train_data_common import shard_rng  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_data_common import shard_rng  # noqa: E402
 
 shards = []
 for rank in range(4):

@@ -39,14 +39,14 @@ import os
 import sys
 import types
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np
 import torch
 
-from moshi_family.personaplex.models.lm import SILENCE_TOKENS, SINE_TOKENS, LMGen
-from moshi_family.personaplex.selfplay import converse, prime_from_codes
-from moshi_family.personaplex.train_data import system_prompt_prefix
+from speech_llm.full_duplex.moshi_family.personaplex.models.lm import SILENCE_TOKENS, SINE_TOKENS, LMGen
+from speech_llm.full_duplex.moshi_family.personaplex.selfplay import converse, prime_from_codes
+from speech_llm.full_duplex.moshi_family.personaplex.train_data import system_prompt_prefix
 
 N_Q, SIL = 16, 6
 rng = np.random.default_rng(0)
@@ -91,8 +91,8 @@ def rec_lmgen():
 # ---- 1 ----
 import copy  # noqa: E402
 
-from moshi_family.personaplex.models import loaders  # noqa: E402
-from moshi_family.personaplex.models.lm import LMModel  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMModel  # noqa: E402
 
 want = system_prompt_prefix(text_ids, voice, n_q=N_Q, silence_frames=SIL).numpy()
 r = rec_lmgen()
@@ -207,7 +207,7 @@ def fake_model(side):
     return types.SimpleNamespace(lm_gen=g, mimi=mimi, other_mimi=mimi, sample_rate=24000, text_tokenizer=None)
 
 
-import moshi_family.personaplex.selfplay as sp  # noqa: E402
+import speech_llm.full_duplex.moshi_family.personaplex.selfplay as sp  # noqa: E402
 
 sp.prime_from_codes = lambda *a, **k: None  # priming is covered by [1]
 A, B = fake_model(0), fake_model(1)
@@ -346,7 +346,7 @@ print(f"[4] context {steps} (= frames stepped) == context {kw['context']}; conte
 # silence until its partner is past its own, then the partner's previous-step frame.
 import inspect  # noqa: E402
 
-import moshi_family.duplex.selfplay as seam_sp  # noqa: E402
+import speech_llm.full_duplex.moshi_family.duplex.selfplay as seam_sp  # noqa: E402
 
 
 def run_uneven():
@@ -388,7 +388,7 @@ print(
     f"then its partner's previous frame; passing prompt frames on is caught"
 )
 # ---- 6 ----
-import moshi_family.personaplex.duplex as ppx_duplex  # noqa: E402
+import speech_llm.full_duplex.moshi_family.personaplex.duplex as ppx_duplex  # noqa: E402
 
 DELAYS = list(base_lm.delays)
 

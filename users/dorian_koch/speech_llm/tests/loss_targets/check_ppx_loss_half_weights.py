@@ -39,8 +39,8 @@ import torch  # noqa: E402
 from sisyphus import tk  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm.lib import finetune_adapters  # noqa: E402
-from moshi_family.personaplex import finetune_launcher  # noqa: E402
-from moshi_family.training.finetune_core import load_config  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex import finetune_launcher  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.finetune_core import load_config  # noqa: E402
 
 from _guardlib import source_mutant  # noqa: E402
 from _tiny_ppx import tiny_lm  # noqa: E402

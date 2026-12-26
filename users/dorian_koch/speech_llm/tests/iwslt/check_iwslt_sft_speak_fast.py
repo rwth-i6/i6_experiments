@@ -29,7 +29,7 @@ import tempfile
 from pathlib import Path
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
-sys.path.insert(0, str(SETUP / "recipe/speech_llm/full_duplex"))  # as the job runs the worker
+sys.path.insert(0, str(SETUP / "recipe"))  # as the job runs the worker
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))  # the tests/ root: _guardlib
 if "HF_HOME" not in os.environ:  # settings.py's shared HF home unless the caller set one
     os.environ["HF_HOME"] = os.environ["SPEECH_LLM_HF_HOME"]
@@ -38,8 +38,8 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")
 import numpy as np  # noqa: E402
 from _guardlib import patched, source_mutant  # noqa: E402
 
-import seamless_text  # noqa: E402
-from iwslt import sft_speak as W  # noqa: E402
+from speech_llm.full_duplex import seamless_text  # noqa: E402
+from speech_llm.full_duplex.iwslt import sft_speak as W  # noqa: E402
 
 JOBS = SETUP / "work/speech_llm/full_duplex/iwslt/sft_jobs"
 ITEMS = JOBS / "IwsltSftItems.9XYzXPtZ6yp0/output"  # the pilot's items (11 cells)
@@ -166,7 +166,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mutant", choices=sorted(MUTANTS))
     args = ap.parse_args()
-    import moshi_family.rl.asr.seamless_asr as sa
+    import speech_llm.full_duplex.moshi_family.rl.asr.seamless_asr as sa
 
     items = []
     for k in range(11):

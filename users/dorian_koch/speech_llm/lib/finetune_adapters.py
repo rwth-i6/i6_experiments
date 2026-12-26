@@ -19,10 +19,10 @@ if TYPE_CHECKING:
     from i6_experiments.users.dorian_koch.speech_llm.legacy_fork.moshi_finetune_launcher import (  # noqa: F401
         main as legacy_moshi_main,
     )
-    from moshi_family.haru.finetune_launcher import main as haru_main  # noqa: F401
-    from moshi_family.moshi_finetune_launcher import main as moshi_main  # noqa: F401
-    from moshi_family.moshirag_finetune_launcher import main as moshirag_main  # noqa: F401
-    from moshi_family.personaplex.finetune_launcher import main as personaplex_main  # noqa: F401
+    from speech_llm.full_duplex.moshi_family.haru.finetune_launcher import main as haru_main  # noqa: F401
+    from speech_llm.full_duplex.moshi_family.moshi_finetune_launcher import main as moshi_main  # noqa: F401
+    from speech_llm.full_duplex.moshi_family.moshirag_finetune_launcher import main as moshirag_main  # noqa: F401
+    from speech_llm.full_duplex.moshi_family.personaplex.finetune_launcher import main as personaplex_main  # noqa: F401
 
 
 # --------------------------------------------------------------------------- #

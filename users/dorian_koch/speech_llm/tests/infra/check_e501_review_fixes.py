@@ -36,7 +36,7 @@ import sys
 import tempfile
 import types
 
-sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe/speech_llm/full_duplex", __file__.rsplit("/", 2)[0]]
+sys.path[:0] = ["recipe", "recipe/sisyphus", "recipe", __file__.rsplit("/", 2)[0]]
 
 import numpy as np  # noqa: E402
 import openai  # noqa: E402
@@ -236,7 +236,7 @@ def check_attention(mutant: str | None) -> None:
 
 # ---------------------------------------------------------------------------------------------------- 7. known ties
 def check_known_ties(mutant: str | None) -> None:
-    from moshi_family.personaplex.eval import knowledge_known_score as kks
+    from speech_llm.full_duplex.moshi_family.personaplex.eval import knowledge_known_score as kks
 
     rows = {}
     for k in range(8):  # stratum 1: eight questions, all the same score

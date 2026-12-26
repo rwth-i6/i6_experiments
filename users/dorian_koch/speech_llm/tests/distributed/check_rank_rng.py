@@ -30,15 +30,15 @@ from types import SimpleNamespace
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
-sys.path.insert(0, str(SETUP / "recipe" / "speech_llm" / "full_duplex"))
+sys.path.insert(0, str(SETUP / "recipe"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import tempfile  # noqa: E402
 
 import torch  # noqa: E402
 
-from moshi_family.training import finetune_core, train_loop  # noqa: E402
-from moshi_family.training.train_data_common import corrupt_audio_tokens  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training import finetune_core, train_loop  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_data_common import corrupt_audio_tokens  # noqa: E402
 
 SEED, STEPS = 7, 3
 
@@ -131,7 +131,7 @@ def main():
           "its own saved stream (sharded layout) keeps it")  # fmt: skip
 
     from i6_experiments.users.dorian_koch.speech_llm import finetune
-    from moshi_family.moshi_finetune_launcher import _read_schedule_knobs
+    from speech_llm.full_duplex.moshi_family.moshi_finetune_launcher import _read_schedule_knobs
     from speech_llm.full_duplex.sis_recipe.doriank import policies as P
 
     assert _read_schedule_knobs({}, False)["rank_rng"] is False

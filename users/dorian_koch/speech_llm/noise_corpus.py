@@ -14,7 +14,7 @@ import os
 
 from sisyphus import Job, Task, tk
 
-from i6_experiments.users.dorian_koch.speech_llm.common import moshi_family_lib_parent, run_worker_script
+from i6_experiments.users.dorian_koch.speech_llm.common import full_duplex_dir, run_worker_script
 
 DNS5_BASE_URL = "https://dnschallengepublic.blob.core.windows.net/dns5archive/V5_training_dataset"
 DNS5_NOISE_FILES = (
@@ -74,7 +74,7 @@ class DnsNoisePool(Job):
     def run(self):
         run_worker_script(
             self.mimi_venv_python.get(),
-            os.path.join(moshi_family_lib_parent(), "moshi_family", "ingest", "dns_noise_main.py"),
+            os.path.join(full_duplex_dir(), "moshi_family", "ingest", "dns_noise_main.py"),
             [
                 "--out_dir",
                 self.out_dir.get(),

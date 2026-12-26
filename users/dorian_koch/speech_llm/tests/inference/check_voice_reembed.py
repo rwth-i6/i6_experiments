@@ -15,7 +15,7 @@ Graph mode (``--graph``, setup .venv, ~2 min): [5] every ``SpeechInference`` dow
 FULL-finetune ``SpeechFinetune`` runs at ``code_version`` >= 2 (``track_persona.PPX_FULL_FT_CODE_VERSION``), i.e.
 after the fix.
 
-    ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'PYTHONPATH=$PWD/recipe/speech_llm/full_duplex \\
+    ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'PYTHONPATH=$PWD/recipe \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_voice_reembed.py'
     CUDA_HOME=/usr .venv/bin/python
     recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_voice_reembed.py --graph
@@ -41,9 +41,9 @@ def unit():
     from safetensors import safe_open
     from safetensors.torch import save_file
 
-    from moshi_family.build import BASE_TABLES_ATTR, overlay_state_dict
-    from moshi_family.personaplex import voice_reembed as vr
-    from moshi_family.personaplex.models.lm import LMGen, LMModel, ScaledEmbedding
+    from speech_llm.full_duplex.moshi_family.build import BASE_TABLES_ATTR, overlay_state_dict
+    from speech_llm.full_duplex.moshi_family.personaplex import voice_reembed as vr
+    from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen, LMModel, ScaledEmbedding
 
     snap = sorted(glob.glob(f"{HF}/*/"))[-1]
     with safe_open(os.path.join(snap, "model.safetensors"), "pt") as f:

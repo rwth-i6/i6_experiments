@@ -26,9 +26,9 @@ from pathlib import Path
 import torch
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
-sys.path.insert(0, str(SETUP / "recipe" / "speech_llm" / "full_duplex"))
+sys.path.insert(0, str(SETUP / "recipe"))
 
-from moshi_family.training.train_loop import TrainConfig, run_training  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_loop import TrainConfig, run_training  # noqa: E402
 
 # 400 steps of ~lr each add up to several bf16 ulps of a |w| ~ 1e-2 weight (ulp 6e-5), while each
 # single step is far below half an ulp -- the regime p0 trained in.
@@ -93,8 +93,8 @@ assert moved_fix > 0.5 and err_fix < 0.3, "fp32 masters did not recover the fp32
 assert all(d == torch.float32 for d in moments.values()), moments
 
 # ---- [3] the RL trainer: its own optimizer loop, so its own check ---------------------------------
-from moshi_family.rl.grpo import GRPOConfig  # noqa: E402
-from moshi_family.rl.trainer import RLTrainer, RLTrainerConfig  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.grpo import GRPOConfig  # noqa: E402
+from speech_llm.full_duplex.moshi_family.rl.trainer import RLTrainer, RLTrainerConfig  # noqa: E402
 
 RL_LR = 2e-7  # the RL launcher's (paper) lr
 #: 5x the steps of [1]/[2] at a 5x smaller lr, so the total update is again several bf16 ulps and the
@@ -165,7 +165,7 @@ assert rl_moved_fix > 0.5 and rl_err_fix < 0.3, "RLTrainerConfig.fp32_master_wei
 assert all(d == torch.float32 for d in rl_moments.values()), rl_moments
 
 # ---- [4] resume is exact: the masters and fp32 moments ride in the trainer state ----------------------
-from moshi_family.training.train_loop import restore_trainer_state, save_trainer_state  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_loop import restore_trainer_state, save_trainer_state  # noqa: E402
 
 N, M = 200, 200
 

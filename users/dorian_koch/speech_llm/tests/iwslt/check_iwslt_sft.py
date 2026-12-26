@@ -72,7 +72,7 @@ import sys
 import tempfile
 
 ROOT = os.path.abspath(__file__).rsplit("/recipe/", 1)[0]
-sys.path[:0] = [f"{ROOT}/recipe/sisyphus", f"{ROOT}/recipe", f"{ROOT}/recipe/speech_llm/full_duplex"]
+sys.path[:0] = [f"{ROOT}/recipe/sisyphus", f"{ROOT}/recipe", f"{ROOT}/recipe"]
 
 import numpy as np  # noqa: E402
 
@@ -260,7 +260,7 @@ def _cols(dirs):
 def check_rl_probe(dirs):
     from types import SimpleNamespace
 
-    from moshi_family.rl.data.iwslt_source import IwsltItemSource
+    from speech_llm.full_duplex.moshi_family.rl.data.iwslt_source import IwsltItemSource
     from speech_llm.full_duplex.iwslt import sft as S
     from speech_llm.full_duplex.iwslt import sft_jobs as J
     from speech_llm.full_duplex.rl_spec.iwslt import iwslt_if_tasks
@@ -347,7 +347,7 @@ def check_items(dirs):
     got = J.probe_segments(cols, rp)
     for i in sibs:
         assert S.segment_key(i) in got, f"items: {i} shares a probed recording but is not excluded"
-    from moshi_family.corpora.sft_dialogue_corpus import heldout
+    from speech_llm.full_duplex.moshi_family.corpora.sft_dialogue_corpus import heldout
 
     drops, joined = {}, 0
     for sh, its, st in zip(shards, items, stats["shards"]):
@@ -406,9 +406,9 @@ def check_items(dirs):
 
 
 def check_assemble():
-    import seamless_text as ST
+    import speech_llm.full_duplex.seamless_text as ST
 
-    from moshi_family.corpora.sft_dialogue_corpus import assistant_words, decode_tracks
+    from speech_llm.full_duplex.moshi_family.corpora.sft_dialogue_corpus import assistant_words, decode_tracks
     from speech_llm.full_duplex.iwslt import sft as S
     from speech_llm.full_duplex.iwslt import sft_speak as W
     from speech_llm.full_duplex.iwslt import tasks as it
@@ -572,7 +572,7 @@ def check_speech():
 
 
 def check_voices():
-    import moshi_family.rl.asr.seamless_asr as sa
+    import speech_llm.full_duplex.moshi_family.rl.asr.seamless_asr as sa
 
     from speech_llm.full_duplex.iwslt import sft_speak as W
 
@@ -619,7 +619,7 @@ def check_voices():
 
 
 def check_empty():
-    import moshi_family.rl.asr.seamless_asr as sa
+    import speech_llm.full_duplex.moshi_family.rl.asr.seamless_asr as sa
     from datasets import load_from_disk
 
     from speech_llm.full_duplex.iwslt import sft_speak as W
@@ -698,7 +698,7 @@ def _spoken_row(rid: str, user_text: str, reply_text: str, heard: str) -> dict:
 def check_filter():
     """``IwsltSftFilter.run`` on two shards, its Seamless ASR (``run_user_asr``, in process) faked: the user track up
     to the segment's length says ``said`` (anything else is heard as noise)."""
-    import moshi_family.rl.asr.seamless_asr as sa
+    import speech_llm.full_duplex.moshi_family.rl.asr.seamless_asr as sa
     from datasets import Dataset, load_from_disk
     from sisyphus import tk
 
@@ -810,7 +810,7 @@ def main():
     from speech_llm.full_duplex.iwslt import sft_speak as W
     from speech_llm.full_duplex.iwslt import tasks as it
     from i6_experiments.users.dorian_koch.speech_llm import sft_pipeline as sp
-    import seamless_text as ST
+    import speech_llm.full_duplex.seamless_text as ST
 
     with tempfile.TemporaryDirectory() as tmp:
         dirs = tiny_tables(tmp)

@@ -37,11 +37,11 @@ Each check drives the real code (fake model core, aiohttp test client, Opus via 
       ``dropped_s`` fell). At a cap equal to the ceiling, with the target there, the real ``_next_paced_chunk``
       drops whole frames of the oldest audio and counts them. --mutant dropcap_unchecked fails 11a and 11b.
 
-moshi_family venv, CPU, ~10 s (``PYTHONPATH=recipe/speech_llm/full_duplex:recipe``; check 5 reads NVIDIA's ``dist.tgz``
+moshi_family venv, CPU, ~10 s (``PYTHONPATH=recipe``; check 5 reads NVIDIA's ``dist.tgz``
 from the HF cache)::
 
     ./hpc-venv.py --cluster i6-rz moshi_family_venv_v1 --sh 'cd <setup> && \\
-        PYTHONPATH=recipe/speech_llm/full_duplex:recipe \\
+        PYTHONPATH=recipe \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_live_server_faults.py'
 """
 
@@ -61,8 +61,8 @@ from pathlib import Path
 
 import numpy as np
 
-from moshi_family.live import cores
-from moshi_family.live import server as ls
+from speech_llm.full_duplex.moshi_family.live import cores
+from speech_llm.full_duplex.moshi_family.live import server as ls
 
 FAILS: list[str] = []
 SR = 24000
@@ -181,7 +181,7 @@ class FakeWS:
 
 
 def check_clip_voice() -> None:
-    from moshi_family.live.voice_index import VoiceIndex
+    from speech_llm.full_duplex.moshi_family.live.voice_index import VoiceIndex
 
     core = types.SimpleNamespace(frame_size=1920, voice_index=VoiceIndex(None), jre_voices={})
     server = ls.LiveServer(core, idle_min=5, max_hours=1, label="x")
@@ -206,7 +206,7 @@ class InfoSession:
         return None
 
     def step(self, user_pcm):
-        from moshi_family.duplex import Frames
+        from speech_llm.full_duplex.moshi_family.duplex import Frames
 
         self.n += 1
         self.info["audio_underflow_frames"] = self.n
@@ -434,7 +434,7 @@ def check_queued_disconnect() -> None:
 
 
 def check_pt_voice() -> None:
-    from moshi_family.live.voice_index import VoiceIndex
+    from speech_llm.full_duplex.moshi_family.live.voice_index import VoiceIndex
 
     core = types.SimpleNamespace(frame_size=1920, voice_index=VoiceIndex(None), nat_voices=["NATF0.pt", "NATM1.pt"])
     server = ls.LiveServer(core, idle_min=5, max_hours=1, label="x")

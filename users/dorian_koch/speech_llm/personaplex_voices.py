@@ -41,7 +41,12 @@ class PersonaPlexVoiceEmbeddings(Job):
 
     def run(self):
         env = worker_env(offline=True)
-        cmd = [self.venv_python_path.get(), "-u", "-m", "moshi_family.personaplex.voice_embeddings"]
+        cmd = [
+            self.venv_python_path.get(),
+            "-u",
+            "-m",
+            "speech_llm.full_duplex.moshi_family.personaplex.voice_embeddings",
+        ]
         cmd += ["--out_dir", self.out_dir.get_path(), "--hf_repo", self.hf_repo]
         for name, path in self.wavs.items():
             cmd += ["--wav", f"{name}={tk.uncached_path(path)}"]

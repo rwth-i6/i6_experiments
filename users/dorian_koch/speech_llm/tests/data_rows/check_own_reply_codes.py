@@ -19,7 +19,7 @@ lane: its last frame is missing), ``user_late`` (the user channel one frame late
 
 moshi_family venv, CPU, ~20 s::
 
-    ./hpc-venv.py --cluster i6-rz moshi_family --sh 'CUDA_VISIBLE_DEVICES= PYTHONPATH=recipe/speech_llm/full_duplex \\
+    ./hpc-venv.py --cluster i6-rz moshi_family --sh 'CUDA_VISIBLE_DEVICES= PYTHONPATH=recipe \\
         python recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_own_reply_codes.py [--mutant M]'
 """
 
@@ -69,8 +69,8 @@ class FakeSession:
     def start(self, voice, role):
         import torch
 
-        from moshi_family.personaplex.duplex import stack_prefixes
-        from moshi_family.personaplex.train_data import system_prompt_prefix
+        from speech_llm.full_duplex.moshi_family.personaplex.duplex import stack_prefixes
+        from speech_llm.full_duplex.moshi_family.personaplex.train_data import system_prompt_prefix
 
         pre = [system_prompt_prefix(list(r), np.asarray(v), n_q=2 * N_CB, silence_frames=6, initial_ids=(32000, 2048))
                for v, r in zip(voice, role)]  # fmt: skip
@@ -158,7 +158,7 @@ def check_plan_records(orc, tmp):
 def check_assemble(orc, rows, tmp):
     import datasets
 
-    from moshi_family.corpora.knowledge_codes import codes_features
+    from speech_llm.full_duplex.moshi_family.corpora.knowledge_codes import codes_features
 
     feats = codes_features(voice_id=True, user_augment=True, user_words=True)
     src = os.path.join(tmp, "src")
@@ -209,7 +209,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--mutant", choices=MUTANTS)
     a = p.parse_args()
-    import moshi_family.corpora.own_reply_codes as orc
+    import speech_llm.full_duplex.moshi_family.corpora.own_reply_codes as orc
 
     ctx = {
         None: contextlib.nullcontext(),

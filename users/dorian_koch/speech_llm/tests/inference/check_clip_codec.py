@@ -27,7 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))  # merge_clip_datasets(link=True) -> jobs.hf
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import datasets
 import numpy as np
@@ -119,14 +119,14 @@ def _check_readers(tmp, name, path, want):
     m = os.path.join(tmp, f"m_{name}")
     materialise_clips(path, m)
     ref = os.path.join(tmp, "ref_wav")
-    from moshi_family.offline_cli import _materialise_arrow_clips
+    from speech_llm.full_duplex.moshi_family.offline_cli import _materialise_arrow_clips
 
     o = _materialise_arrow_clips(Path(path), Path(tmp, f"o_{name}"))
     ro = Path(tmp, "ref_offline")
     for i in want:
         assert filecmp.cmp(f"{ref}/{i}.wav", f"{m}/{i}.wav", shallow=False), f"{name}: materialise_clips clip {i}"
         assert filecmp.cmp(ro / f"{i}.wav", o / f"{i}.wav", shallow=False), f"{name}: offline_cli clip {i}"
-    from moshi_family.rl.data.knowledge_segments import LEAD_IN_S, KnowledgeQuestionSource
+    from speech_llm.full_duplex.moshi_family.rl.data.knowledge_segments import LEAD_IN_S, KnowledgeQuestionSource
 
     lead = np.zeros(round(LEAD_IN_S * SR), dtype=np.float32)
 
@@ -194,7 +194,7 @@ def main():
         _old_store(old, clips)
         # references: what the readers produce from the old float layout
         materialise_clips(old, os.path.join(tmp, "ref_wav"))
-        from moshi_family.offline_cli import _materialise_arrow_clips
+        from speech_llm.full_duplex.moshi_family.offline_cli import _materialise_arrow_clips
 
         _materialise_arrow_clips(Path(old), Path(tmp, "ref_offline"))
         flac_only, hybrid = os.path.join(tmp, "flac_only"), os.path.join(tmp, "hybrid")

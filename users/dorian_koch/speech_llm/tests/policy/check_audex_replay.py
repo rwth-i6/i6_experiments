@@ -29,15 +29,14 @@ from types import SimpleNamespace
 
 SETUP = os.getcwd()
 sys.path.insert(0, os.path.join(SETUP, "recipe"))
-sys.path.insert(0, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
 
-from moshi_family.audex import finetune_launcher as AFL  # noqa: E402
-from moshi_family.audex import train_data as ATD  # noqa: E402
-from moshi_family.training.moshi_train_data import TEXT_ROW  # noqa: E402
+from speech_llm.full_duplex.moshi_family.audex import finetune_launcher as AFL  # noqa: E402
+from speech_llm.full_duplex.moshi_family.audex import train_data as ATD  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.moshi_train_data import TEXT_ROW  # noqa: E402
 
 FAILS: list[str] = []
 
@@ -63,7 +62,7 @@ def batch(seed=0, B=2, T=12, V=4096):
 
 def bf16_reference(out, codes, loss_mask):
     """The historical ``text_only_loss`` body (before the ``fp32`` argument), verbatim."""
-    from moshi_family import stable_softmax
+    from speech_llm.full_duplex.moshi_family import stable_softmax
 
     fm = loss_mask.to(codes.device)
     text_logits = torch.nan_to_num(out.text_logits[:, 0])

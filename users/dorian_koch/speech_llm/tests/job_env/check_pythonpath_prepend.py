@@ -142,14 +142,14 @@ def callers(tmp: str) -> dict:
             lambda: common.worker_env(offline=False, hf_cache=False),
         ),
         "worker_env(pythonpath='lib')": (
-            common.moshi_family_lib_parent(),
+            common.speech_llm_src(),
             lambda: common.worker_env(offline=False, pythonpath="lib", hf_cache=False),
         ),
         "worker_env(pythonpath='/x/y')": (
             "/x/y",
             lambda: common.worker_env(offline=False, pythonpath="/x/y", hf_cache=False),
         ),
-        "mtr_duplexbench._pythonpath_env": (common.moshi_family_lib_parent(), mtr._pythonpath_env),
+        "mtr_duplexbench._pythonpath_env": (common.speech_llm_src(), mtr._pythonpath_env),
         "VoicePromptCodes.run": (
             common.moshi_pythonpath(),
             lambda: _env_of_run(pp, _fake_job(pp.VoicePromptCodes, episode_shard_dirs=[], **voice_kw)),

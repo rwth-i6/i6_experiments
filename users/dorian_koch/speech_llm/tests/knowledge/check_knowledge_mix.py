@@ -57,13 +57,13 @@ import tempfile
 
 SETUP = os.getcwd()
 LIB = os.path.join(SETUP, "recipe", "speech_llm", "full_duplex")
-sys.path.insert(0, LIB)
+sys.path.insert(0, os.path.dirname(os.path.dirname(LIB)))  # speech_llm's parent
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 from datasets import load_from_disk  # noqa: E402
 
-from moshi_family.personaplex.train_data import (  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.train_data import (  # noqa: E402
     KNOWLEDGE_STREAM_TAG,
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
@@ -72,7 +72,7 @@ from moshi_family.personaplex.train_data import (  # noqa: E402
     model_initial_ids,
     system_prompt_prefix,
 )
-from moshi_family.training.train_data_common import (  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training.train_data_common import (  # noqa: E402
     TEXT_EPAD_ID,
     TEXT_PADDING_ID,
     TEXT_ROW,
@@ -146,7 +146,7 @@ env = dict(os.environ, PYTHONPATH=os.pathsep.join([LIB, os.path.join(SETUP, "rec
 cmd = [
     sys.executable,
     "-m",
-    "moshi_family.corpora.knowledge_codes",
+    "speech_llm.full_duplex.moshi_family.corpora.knowledge_codes",
     "--out",
     out,
     "--voice_wav",
@@ -178,9 +178,9 @@ ck(all(len({a["speaker"] for a in al}) <= 1 for al in K["alignments"]), "one spe
 
 import soundfile as sf  # noqa: E402
 
-from moshi_family.personaplex.models import loaders  # noqa: E402
-from moshi_family.ingest.podcast_ingest_main import encode_pair  # noqa: E402
-from moshi_family.ingest.podcast_mimi_encode import apply_loudness_norm  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders  # noqa: E402
+from speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main import encode_pair  # noqa: E402
+from speech_llm.full_duplex.moshi_family.ingest.podcast_mimi_encode import apply_loudness_norm  # noqa: E402
 from huggingface_hub import hf_hub_download  # noqa: E402
 
 mimi = loaders.get_mimi(hf_hub_download("nvidia/personaplex-7b-v1", loaders.MIMI_NAME), "cpu")
@@ -349,8 +349,8 @@ print("[6] concat: 2-4 knowledge dialogues back to back (ab_epad1_know30_concat)
 import ast  # noqa: E402
 import collections  # noqa: E402
 
-import moshi_family.corpora.knowledge_concat as kc  # noqa: E402
-from moshi_family.personaplex.models.lm import SINE_TOKENS  # noqa: E402
+import speech_llm.full_duplex.moshi_family.corpora.knowledge_concat as kc  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.models.lm import SINE_TOKENS  # noqa: E402
 
 V6C = os.path.realpath("output/persona_knowledge/v6_codes")
 V6_NAMES = sorted(json.loads(Path("output/persona_knowledge/v6_codes_summary.json").read_text())["by_source"])
@@ -364,7 +364,8 @@ print(f"  scheme (from the recipe): {SCHEME}")
 cfg = kc.ConcatCfg.from_dict(SCHEME)
 FR, WIN = 12.5, 750
 meta_path = os.path.join(tmp, "concat_meta.npz")
-cmd = [sys.executable, "-m", "moshi_family.corpora.knowledge_concat", "--codes", V6C, "--out", meta_path,
+cmd = [sys.executable, "-m", "speech_llm.full_duplex.moshi_family.corpora.knowledge_concat",
+       "--codes", V6C, "--out", meta_path,
        "--summary", os.path.join(tmp, "concat_meta_summary.json")] + [
     f"{n}={os.path.realpath(f'output/triviaqa_mix_v6/{n}/chatterbox_inference')}" for n in V6_NAMES]  # fmt: skip
 r = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)

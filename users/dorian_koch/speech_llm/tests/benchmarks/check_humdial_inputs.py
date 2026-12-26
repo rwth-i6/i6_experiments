@@ -37,7 +37,8 @@ class _Voices(Job):
 
 def main() -> int:
     voices = _Voices().out
-    spec = BackendSpec(name="t", server=None, offline_module="moshi_family.x", offline_extra_args=("--voice", "A.pt"),
+    spec = BackendSpec(name="t", server=None, offline_module="speech_llm.full_duplex.moshi_family.x",
+                       offline_extra_args=("--voice", "A.pt"),
                        extra_inputs=(voices,))  # fmt: skip
     out = humdial_benchmark_py("guard_humdial_inputs", backend=spec, venv_python=tk.Path("/usr/bin/python3"))
     inf = out["en"].replies.creator

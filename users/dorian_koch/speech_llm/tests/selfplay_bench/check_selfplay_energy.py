@@ -31,7 +31,7 @@ import types
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import numpy as np
@@ -40,8 +40,8 @@ from datasets import Dataset, load_from_disk
 from sisyphus import tk
 
 import huggingface_hub
-import moshi_family.personaplex.selfplay_decode as spd
-from moshi_family.personaplex.models import loaders
+import speech_llm.full_duplex.moshi_family.personaplex.selfplay_decode as spd
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
 
 import i6_experiments.users.dorian_koch.speech_llm.persona_selfplay as ps
 
@@ -96,7 +96,7 @@ Dataset.from_list(
 
 
 def fake_run(cmd, **_kw):
-    assert "moshi_family.personaplex.selfplay_decode" in cmd, cmd
+    assert "speech_llm.full_duplex.moshi_family.personaplex.selfplay_decode" in cmd, cmd
     spd.main(cmd[cmd.index("--data") :])
     return subprocess.CompletedProcess(cmd, 0)
 

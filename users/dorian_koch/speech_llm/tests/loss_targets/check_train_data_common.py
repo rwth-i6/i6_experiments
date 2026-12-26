@@ -18,12 +18,12 @@ Run from the setup root, no GPU needed:
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np
 import torch
 
-from moshi_family.training.train_data_common import (
+from speech_llm.full_duplex.moshi_family.training.train_data_common import (
     AUDIO_OFFSET,
     TEXT_PADDING_ID,
     TEXT_ROW,
@@ -235,7 +235,7 @@ print("[ok] both loss weights demonstrably reach the computation")
 import importlib  # noqa: E402
 
 expected_exports = {
-    "moshi_family.training.moshi_train_data": [
+    "speech_llm.full_duplex.moshi_family.training.moshi_train_data": [
         "AUDIO_OFFSET",
         "TEXT_PADDING_ID",
         "TEXT_ROW",
@@ -244,12 +244,12 @@ expected_exports = {
         "build_data_loader",
         "build_mixed_data_loader",
     ],
-    "moshi_family.personaplex.train_data": [
+    "speech_llm.full_duplex.moshi_family.personaplex.train_data": [
         "PersonaPlexDataConfig",
         "PersonaPlexTokenizer",
         "build_data_loader",
     ],
-    "moshi_family.training.moshirag_train_data": [
+    "speech_llm.full_duplex.moshi_family.training.moshirag_train_data": [
         "MoshiRagDataConfig",
         "MoshiRagTokenizer",
         "build_data_loader",
@@ -263,9 +263,9 @@ for module_name, names in expected_exports.items():
     print(f"[ok] {module_name} exports all {len(names)} names its launcher imports")
 
 # the constants must be the same objects everywhere, not re-declared per module
-import moshi_family.training.moshi_train_data as m  # noqa: E402
-import moshi_family.training.moshirag_train_data as g  # noqa: E402
-import moshi_family.personaplex.train_data as p  # noqa: E402
+import speech_llm.full_duplex.moshi_family.training.moshi_train_data as m  # noqa: E402
+import speech_llm.full_duplex.moshi_family.training.moshirag_train_data as g  # noqa: E402
+import speech_llm.full_duplex.moshi_family.personaplex.train_data as p  # noqa: E402
 
 assert m.TEXT_PADDING_ID == p.TEXT_PADDING_ID == g.TEXT_PADDING_ID == TEXT_PADDING_ID == 3
 assert m.TEXT_ROW == p.TEXT_ROW == g.TEXT_ROW == TEXT_ROW == 0

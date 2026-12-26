@@ -43,14 +43,19 @@ HUMDIAL_DATA_FILE = "Humdial-Track2-Test.zip"
 HUMDIAL_DATA_SHA256 = "50de11aeb1520301719d8784751ad1843b9764dc052de0b692566f87f9e3d995"
 
 
-def _humdial_lib():
-    """``speech_llm/full_duplex`` on sys.path (absolute, so the worker's cwd does not matter) -> ``humdial`` pkg."""
-    from .common import moshi_family_lib_parent
+def _humdial_lib(*extra: str):
+    """``speech_llm`` on sys.path (absolute, so the worker's cwd does not matter) -> the ``humdial`` package, with
+    ``layout`` and the ``extra`` submodules loaded."""
+    import importlib
 
-    lib = moshi_family_lib_parent()
+    from .common import speech_llm_src
+
+    lib = speech_llm_src()
     if lib not in sys.path:
         sys.path.insert(0, lib)
-    import humdial.layout
+    for name in ("layout", *extra):
+        importlib.import_module(f"speech_llm.full_duplex.humdial.{name}")
+    from speech_llm.full_duplex import humdial
 
     return humdial
 
@@ -289,7 +294,8 @@ class HumDialTranscribe(Job):
         data = extract_lang(self.data_zip.get_path(), self.lang, scratch / "data", self.categories)
         replies = materialise_tree(self.replies.get_path(), scratch / "replies")
         work = scratch / "work"
-        cmd = [self.eval_python.get(), "-m", "humdial.transcribe", "--code", self.code_dir.get_path(),
+        cmd = [self.eval_python.get(), "-m", "speech_llm.full_duplex.humdial.transcribe",
+               "--code", self.code_dir.get_path(),
                "--data", str(data), "--replies", str(replies), "--lang", self.lang, "--work", str(work),
                "--out_counts", self.out_counts.get_path(), "--out_summary", self.out_summary.get_path(),
                "--limit", str(self.limit)]  # fmt: skip
@@ -355,7 +361,8 @@ class HumDialJudge(Job):
     def _judge(self, tree: str, url: str) -> None:
         from .common import worker_env
 
-        cmd = [self.eval_python.get(), "-m", "humdial.judge", "--code", self.code_dir.get_path(), "--tree", tree,
+        cmd = [self.eval_python.get(), "-m", "speech_llm.full_duplex.humdial.judge",
+               "--code", self.code_dir.get_path(), "--tree", tree,
                "--base_url", url, "--model", self.judge_model, "--out", self.out_judge.get_path()]  # fmt: skip
         if self.api_key_env:
             cmd += ["--api_key_env", self.api_key_env]
@@ -399,8 +406,7 @@ class HumDialScore(Job):
         yield Task("run", mini_task=True)
 
     def run(self):
-        _humdial_lib()
-        import humdial.aggregate as aggregate
+        aggregate = _humdial_lib("aggregate").aggregate
 
         langs = {
             lang: {

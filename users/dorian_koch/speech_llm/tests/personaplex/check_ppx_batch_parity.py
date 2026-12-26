@@ -30,16 +30,16 @@ import sys
 import tempfile
 import types
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np
 import sphn
 import torch
 
-from moshi_family.duplex import reply as reply_mod
-from moshi_family.personaplex import engine
-from moshi_family.personaplex.models import loaders
-from moshi_family.personaplex.models.lm import LMGen, LMModel
+from speech_llm.full_duplex.moshi_family.duplex import reply as reply_mod
+from speech_llm.full_duplex.moshi_family.personaplex import engine
+from speech_llm.full_duplex.moshi_family.personaplex.models import loaders
+from speech_llm.full_duplex.moshi_family.personaplex.models.lm import LMGen, LMModel
 
 torch.manual_seed(0)
 torch.set_default_dtype(torch.float64)
@@ -172,9 +172,9 @@ def run(d, clips, B, tag, mutant=None, order=None):
 def nvidia_loop(d, clip, tag, prompt="be nice"):
     """NVIDIA's released offline loop (``personaplex/offline.py::run_inference`` steps 6-11, kept verbatim in the
     vendored file) on the tiny model: the reference the seam's B=1 session must reproduce."""
-    from moshi_family.personaplex.components import encode_system_prompt
-    from moshi_family.personaplex.models.lm import _iterate_audio, encode_from_sphn, load_audio
-    from moshi_family.personaplex.offline import decode_tokens_to_pcm
+    from speech_llm.full_duplex.moshi_family.personaplex.components import encode_system_prompt
+    from speech_llm.full_duplex.moshi_family.personaplex.models.lm import _iterate_audio, encode_from_sphn, load_audio
+    from speech_llm.full_duplex.moshi_family.personaplex.offline import decode_tokens_to_pcm
 
     m = make_model(d)
     g, mimi, other = m.lm_gen, m.mimi, m.other_mimi

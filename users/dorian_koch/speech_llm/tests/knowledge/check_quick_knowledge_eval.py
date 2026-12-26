@@ -114,9 +114,9 @@ else:
 # --- 4. one scorer: the in-training-loop probe grades with the same functions -------------------
 # moshi_family.training.knowledge_probe runs in the job venv (no sisyphus / i6_experiments); both it and this
 # module import text_scoring, so the in-loop probe and the quick eval cannot report different rules.
-sys.path.insert(0, "recipe/speech_llm/full_duplex")
-import text_scoring  # noqa: E402
-from moshi_family.training import knowledge_probe as kp  # noqa: E402
+sys.path.insert(0, "recipe")
+from speech_llm.full_duplex import text_scoring  # noqa: E402
+from speech_llm.full_duplex.moshi_family.training import knowledge_probe as kp  # noqa: E402
 
 # two import names (job venv: text_scoring; manager: speech_llm.full_duplex.text_scoring) = one file
 _src = {os.path.realpath(f.__code__.co_filename) for f in (kp.alias_match, text_scoring.alias_match, alias_match,

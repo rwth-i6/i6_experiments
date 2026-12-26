@@ -33,14 +33,14 @@ import sys
 from pathlib import Path
 
 SETUP = os.getcwd()
-sys.path.insert(0, os.path.join(SETUP, "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(SETUP, "recipe"))
 sys.path.insert(0, os.path.join(SETUP, "recipe"))
 
 import torch  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
 
-import moshi_family.stable_softmax as ss  # noqa: E402
-import moshi_family.training.train_data_common as tdc  # noqa: E402
+import speech_llm.full_duplex.moshi_family.stable_softmax as ss  # noqa: E402
+import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc  # noqa: E402
 
 FAILURES = []
 
@@ -216,7 +216,9 @@ MF = Path(SETUP) / "recipe" / "speech_llm" / "full_duplex" / "moshi_family"
 RAW = re.compile(r"\bF\.(cross_entropy|log_softmax)\(|torch\.log_softmax\(")
 
 
-CORE_IMPORT = re.compile(r"from moshi_family\.training\.finetune_core import [^\n]*\bload_config\b")
+CORE_IMPORT = re.compile(
+    r"from speech_llm\.full_duplex\.moshi_family\.training\.finetune_core import [^\n]*\bload_config\b"
+)
 
 
 def loads_via_core(launcher_src: str) -> bool:

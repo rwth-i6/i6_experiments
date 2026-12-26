@@ -48,7 +48,7 @@ from _launcher_readers import reader_functions
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
-sys.path.insert(0, "recipe/speech_llm/full_duplex")
+sys.path.insert(0, "recipe")
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch
@@ -58,7 +58,7 @@ from sisyphus import tk
 
 import i6_experiments.users.dorian_koch.speech_llm.persona_prompts as pp
 from i6_experiments.users.dorian_koch.speech_llm import finetune as ft
-from moshi_family.training.train_loop import TrainConfig, run_training
+from speech_llm.full_duplex.moshi_family.training.train_loop import TrainConfig, run_training
 
 SETUP = Path(os.getcwd())
 FAILURES = []

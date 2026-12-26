@@ -825,17 +825,27 @@ class TorchcodecWorker:
         return self.base_wrapper(job, task_name, call)
 
 
-def moshi_family_lib_parent() -> str:
-    """Absolute dir to put on PYTHONPATH so ``import moshi_family...`` resolves in a job venv.
-
-    Walks up from this file to the recipe root rather than resolving symlinks: ``recipe/...`` paths
-    are symlinks into the source repos, and resolving them lands outside the tree the worker expects.
-    This is the same unresolved walk ``finetune.py`` uses; getting it wrong is a
-    ``ModuleNotFoundError`` five seconds into a job that has already been allocated a GPU. Lives here
-    rather than in a job module so that any job's ``run()`` can call it: importing ``podcast_ingest``
-    at run time pulls in ``i6_core``, which job environments do not have.
-    """
+def full_duplex_dir() -> str:
+    """``recipe/speech_llm/full_duplex`` (absolute): where the worker scripts a job runs by path live."""
     return os.path.join(recipe_root(), "speech_llm", "full_duplex")
+
+
+def speech_llm_src() -> str:
+    """The dir holding only the ``speech_llm`` package (its repo's ``src/``): a worker puts it on ``PYTHONPATH`` or
+    ``sys.path`` to import ``speech_llm.full_duplex``. Not the recipe root, whose ``moshi`` would shadow a venv's."""
+    return os.path.dirname(os.path.realpath(os.path.join(recipe_root(), "speech_llm")))
+
+
+def full_name(module: str) -> str:
+    """``legacy_names.full_name``: a hashed spec may carry an old top-level module name (``moshi_family.x``).
+    Imported by absolute path at call time, so it also works in a worker after its chdir into the job dir."""
+    import sys
+
+    if speech_llm_src() not in sys.path:
+        sys.path.append(speech_llm_src())  # what the job's own subprocesses get on PYTHONPATH
+    from speech_llm.full_duplex.legacy_names import full_name as _full_name
+
+    return _full_name(module)
 
 
 def recipe_root() -> str:
@@ -864,23 +874,16 @@ def prepend_pythonpath(prefix: str, existing: str | None) -> str:
 
 
 def moshi_pythonpath() -> str:
-    """PYTHONPATH for a worker that imports both ``moshi_family`` and ``moshi``.
-
-    🔴 TWO entries are required and only one is obvious. ``speech_llm/full_duplex`` provides ``moshi_family``; the
-    **recipe root** provides ``moshi`` itself (kyutai's package). A worker given only the first dies on
-    ``from moshi.models import loaders`` -- a ModuleNotFoundError about five seconds in, *after* the GPU has been
-    allocated (the first podcast smoke test; ``mimi_aug_probe`` had hit it before)."""
-    root = recipe_root()
-    lib_parent = os.path.join(root, "speech_llm", "full_duplex")
-    return os.pathsep.join([*([lib_parent] if os.path.isdir(lib_parent) else []), root])
+    """PYTHONPATH for a worker that imports both ``speech_llm`` and kyutai's ``moshi`` (the recipe root's)."""
+    return os.pathsep.join([speech_llm_src(), recipe_root()])
 
 
 def worker_env(*, offline: bool, pythonpath: str | None = "moshi", hf_cache: bool = True) -> dict:
     """The environment of a job's worker subprocess: ``os.environ`` + ``PYTHONUNBUFFERED`` + a PYTHONPATH prefix + the
     HF cache + (``offline``) HF offline mode. Run()-side only, never hashed.
 
-    ``pythonpath``: "moshi" = :func:`moshi_pythonpath` (``moshi_family`` + the recipe root), "lib" =
-    :func:`moshi_family_lib_parent` only (the offline drivers: the recipe root would put ``recipe/moshi`` ahead of a
+    ``pythonpath``: "moshi" = :func:`moshi_pythonpath` (``speech_llm`` + the recipe root), "lib" =
+    :func:`speech_llm_src` only (the offline drivers: the recipe root would put ``recipe/moshi`` ahead of a
     venv's own ``moshi``), any other string = that prefix, None = leave PYTHONPATH alone. ``hf_cache``: ``HF_HOME`` +
     ``HF_HUB_CACHE`` (both, see ``HF_HOME_DIR``). ``offline``: ``HF_HUB_OFFLINE`` + ``TRANSFORMERS_OFFLINE`` = 1
     (unless already set): no hub calls, no download / Xet re-verification of a 16 GB checkpoint, no dependence on
@@ -888,7 +891,7 @@ def worker_env(*, offline: bool, pythonpath: str | None = "moshi", hf_cache: boo
     the job instead of downloading."""
     env = dict(os.environ)
     env["PYTHONUNBUFFERED"] = "1"
-    prefix = {"moshi": moshi_pythonpath, "lib": moshi_family_lib_parent}.get(pythonpath, lambda: pythonpath)()
+    prefix = {"moshi": moshi_pythonpath, "lib": speech_llm_src}.get(pythonpath, lambda: pythonpath)()
     if prefix:
         env["PYTHONPATH"] = prepend_pythonpath(prefix, env.get("PYTHONPATH"))
     if hf_cache:

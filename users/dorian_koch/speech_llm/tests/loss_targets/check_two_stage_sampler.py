@@ -15,12 +15,12 @@ import sys
 from pathlib import Path
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
-sys.path.insert(0, str(SETUP / "recipe/speech_llm/full_duplex"))
+sys.path.insert(0, str(SETUP / "recipe"))
 
 import torch  # noqa: E402
 
-from moshi_family.personaplex.text_sampling import TEXT_EPAD_ID, TEXT_PAD_ID, two_stage_sample  # noqa: E402
-from moshi_family.utils.sampling import sample_token  # noqa: E402
+from speech_llm.full_duplex.moshi_family.personaplex.text_sampling import TEXT_EPAD_ID, TEXT_PAD_ID, two_stage_sample  # noqa: E402
+from speech_llm.full_duplex.moshi_family.utils.sampling import sample_token  # noqa: E402
 
 FAIL = []
 

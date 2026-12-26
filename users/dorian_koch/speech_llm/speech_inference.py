@@ -27,8 +27,9 @@ from pathlib import Path
 
 from sisyphus import Job, Task, tk
 
+
 from .lib.clip_store import is_clip_dataset, materialise_clips, open_clips, write_clips
-from .common import nested_shard, projects_dir, run_cmds_per_gpu, visible_gpus, worker_env
+from .common import full_name, nested_shard, projects_dir, run_cmds_per_gpu, visible_gpus, worker_env
 from .lib.file_tree_store import is_tree_dataset, pack_tree
 from .lib.scratch import node_local_scratch
 
@@ -457,7 +458,7 @@ class SpeechInference(BackendInferenceMixin, Job):
     }
 
     #: The only driver that implements ``--text_logits_out``.
-    TEXT_LOGITS_MODULE = "moshi_family.personaplex.offline_inference"
+    TEXT_LOGITS_MODULE = "speech_llm.full_duplex.moshi_family.personaplex.offline_inference"
 
     @classmethod
     def hash(cls, parsed_args):
@@ -584,7 +585,7 @@ class SpeechInference(BackendInferenceMixin, Job):
         # the cloud realtime clients take no strict_close (they would fail every clip on the unknown kwarg)
         assert not (strict_close and cloud_api), "strict_close is for the served backends, not cloud_api ones"
         if dump_text_logits or max_clips is not None:
-            assert mode == "knowledge" and offline_module == self.TEXT_LOGITS_MODULE, (
+            assert mode == "knowledge" and full_name(offline_module or "") == self.TEXT_LOGITS_MODULE, (
                 f"max_clips / dump_text_logits are implemented only by {self.TEXT_LOGITS_MODULE} in knowledge mode"
             )
         if dump_text_logits:

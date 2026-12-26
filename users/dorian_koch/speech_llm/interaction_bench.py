@@ -26,7 +26,7 @@ import time
 
 from sisyphus import Job, Task, tk
 
-from .common import MarkerProgress
+from .common import MarkerProgress, full_duplex_dir
 
 IB_CODE_REPO = "https://github.com/avera-labs/InteractionBench"
 #: the harness revision our graders import (2026-09-24, the paper's release); hash-excluded at this value
@@ -56,12 +56,6 @@ def ib_grader_venv() -> tk.Path:
     venv = CreateVenv(packages=[IB_GRADER_PACKAGES], hash_overwrite="interaction_bench_grader_v1")
     tk.register_output("venv/interaction_bench_grader", venv.out_env_path)
     return venv.out_python_path
-
-
-def _full_duplex_dir() -> str:
-    from .lib.inference_harness import _moshi_family_pythonpath
-
-    return _moshi_family_pythonpath()
 
 
 class InteractionBenchCode(Job):
@@ -236,7 +230,7 @@ class InteractionBenchInference(MarkerProgress, Job):
         cmd = [
             python,
             "-m",
-            "interaction_bench.driver",
+            "speech_llm.full_duplex.interaction_bench.driver",
             "--data_root",
             self.data_dir.get_path(),
             "--out_dir",
@@ -304,8 +298,9 @@ class InteractionBenchGrade(Job):
         from .common import vllm_server
         from .mtr_duplexbench import _pythonpath_env
 
-        fd = _full_duplex_dir()
-        cmd = [self.grader_python.get(), "-m", "interaction_bench.grade", "--upstream", self.code_dir.get_path(),
+        fd = full_duplex_dir()
+        cmd = [self.grader_python.get(), "-m", "speech_llm.full_duplex.interaction_bench.grade",
+               "--upstream", self.code_dir.get_path(),
                "--tree", self.out_tree.get_path(), "--out_summary", self.out_summary.get_path(),
                "--nemo_python", self.nemo_python.get(),
                "--parakeet_worker", os.path.join(fd, "moshi_family", "rl", "asr", "parakeet_worker.py")]  # fmt: skip
@@ -331,12 +326,12 @@ def _source_file(path: str) -> tk.Path:
 
 def _shared(with_runs: bool = False):
     """(code job, grader python, data job: stimuli, or stimuli + released runs, NeMo python)."""
-    from .common import moshi_family_lib_parent
+    from .common import full_duplex_dir
     from .fdb import fdb_asr_venv
 
     code = InteractionBenchCode()
     grader = ib_grader_venv()
-    lists = os.path.join(moshi_family_lib_parent(), "interaction_bench")
+    lists = os.path.join(full_duplex_dir(), "interaction_bench")
     data = InteractionBenchData(
         file_list=_source_file(os.path.join(lists, "release_stimuli.json")), grader_python=grader
     )

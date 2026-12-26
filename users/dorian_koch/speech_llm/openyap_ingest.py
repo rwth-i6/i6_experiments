@@ -25,7 +25,7 @@ from sisyphus import Job, Task, tk
 
 from i6_experiments.users.dorian_koch.speech_llm.common import (
     job_progress_fraction,
-    moshi_family_lib_parent,
+    full_duplex_dir,
     run_worker_script,
 )
 from i6_experiments.users.dorian_koch.speech_llm.podcast_ingest import _moshi_pythonpath
@@ -36,7 +36,7 @@ def openyap_common():
     """``moshi_family/ingest/openyap_common.py`` loaded by path (the package ``__init__`` needs the moshi stack)."""
     import importlib.util
 
-    path = os.path.join(moshi_family_lib_parent(), "moshi_family", "ingest", "openyap_common.py")
+    path = os.path.join(full_duplex_dir(), "moshi_family", "ingest", "openyap_common.py")
     spec = importlib.util.spec_from_file_location("openyap_common", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -72,7 +72,7 @@ class OpenYapIndex(Job):
         yield Task("run", rqmt=self.rqmt)
 
     def run(self):
-        lib = moshi_family_lib_parent()
+        lib = full_duplex_dir()
         run_worker_script(
             self.venv_python.get(),
             os.path.join(lib, "moshi_family", "ingest", "openyap_index_main.py"),
@@ -273,7 +273,7 @@ class OpenYapEpisodeIngest(Job):
     def run(self):
         if self.env_ffmpeg_path is None:
             raise ValueError("env_ffmpeg_path is required: decode + resample go through OUR ffmpeg")
-        lib = moshi_family_lib_parent()
+        lib = full_duplex_dir()
         args = [
             "--archive",
             self.archive.get_path(),

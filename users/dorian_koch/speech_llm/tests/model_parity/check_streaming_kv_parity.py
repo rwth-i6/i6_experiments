@@ -35,11 +35,11 @@ import os
 import sys
 import textwrap
 
-sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex"))
+sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import torch
 
-from moshi_family.modules.transformer import (
+from speech_llm.full_duplex.moshi_family.modules.transformer import (
     RingKVCache,
     StreamingTransformer,
 )
