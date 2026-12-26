@@ -17,6 +17,8 @@ import subprocess
 from pathlib import Path
 
 from sisyphus import Job, Task, tk
+from i6_experiments.users.dorian_koch.misc.fused_jobs import exclude_from_fusion
+from ..lib.fused_evals import fusable_eval as _fusable_eval
 
 from ..common import vllm_gpu_mem_gb, vllm_server, worker_env
 from ..lib.file_tree_store import pack_tree, tree_root
@@ -245,6 +247,7 @@ class FDBUpstreamJudge(Job):
             shutil.rmtree(scratch, ignore_errors=True)
 
 
+@_fusable_eval(lambda a: f"fdb_up_{a['tag']}")
 def fdb_upstream_py(tag: str, in_audios: dict[str, tk.Path]) -> dict[str, tk.Path]:
     """Upstream's scoring of one model's saved FDB outputs ``{fdb task: SpeechInference.out_dir}``, under
     ``fdb/<tag>/<task>/upstream/{transcripts,eval,judge_<model>/eval}``.
@@ -255,19 +258,20 @@ def fdb_upstream_py(tag: str, in_audios: dict[str, tk.Path]) -> dict[str, tk.Pat
 
     from speech_llm.full_duplex.sis_recipe.doriank.venvs import humdial_eval_venv
 
-    code = CloneGitRepositoryJob(
-        url=FDB_REPO,
-        commit=FDB_COMMIT,
-        checkout_folder_name="Full-Duplex-Bench",
-        files_to_checkout=["v1_v1.5/evaluation", "v1_v1.5/get_transcript"],
-    ).out_repository
-    tk.register_output("benchmark/fdb_upstream/code", code)
-    eval_python = humdial_eval_venv()
-    # one model's v1.0 and v1.5 can share a tag (<tag>_b16): the version names the jobs
-    version = {"v1.5" if t in FDB_V15_TASKS else "v1.0" for t in in_audios}
-    assert len(version) == 1, f"{tag}: v1.0 and v1.5 tasks in one call: {sorted(in_audios)}"
-    version = version.pop()
-    datasets = {t: fdb_dataset(t) for t in in_audios}
+    with exclude_from_fusion():
+        code = CloneGitRepositoryJob(
+            url=FDB_REPO,
+            commit=FDB_COMMIT,
+            checkout_folder_name="Full-Duplex-Bench",
+            files_to_checkout=["v1_v1.5/evaluation", "v1_v1.5/get_transcript"],
+        ).out_repository
+        tk.register_output("benchmark/fdb_upstream/code", code)
+        eval_python = humdial_eval_venv()
+        # one model's v1.0 and v1.5 can share a tag (<tag>_b16): the version names the jobs
+        version = {"v1.5" if t in FDB_V15_TASKS else "v1.0" for t in in_audios}
+        assert len(version) == 1, f"{tag}: v1.0 and v1.5 tasks in one call: {sorted(in_audios)}"
+        version = version.pop()
+        datasets = {t: fdb_dataset(t) for t in in_audios}
     tr = FDBUpstreamTranscribe(code=code, in_audios=in_audios, datasets=datasets, eval_python=eval_python)
     tr.add_alias(f"fdb/{tag}/{version}_upstream_transcribe")
     results = {}
@@ -283,8 +287,10 @@ def fdb_upstream_py(tag: str, in_audios: dict[str, tk.Path]) -> dict[str, tk.Pat
     for judge in (LOCAL_JUDGE, "openai") if OPENAI_JUDGES else (LOCAL_JUDGE,):
         if not judged:
             break
-        job = FDBUpstreamJudge(code=code, tasks=judged, datasets={t: datasets[t] for t in judged},
-                               eval_python=eval_python, judge=judge)  # fmt: skip
+        # OpenAI judge is a login-node mini_task needing network + OPENAI_API_KEY; never absorb into GPU FusedJobs.
+        with exclude_from_fusion(judge == "openai"):
+            job = FDBUpstreamJudge(code=code, tasks=judged, datasets={t: datasets[t] for t in judged},
+                                   eval_python=eval_python, judge=judge)  # fmt: skip
         job.add_alias(f"fdb/{tag}/{version}_upstream_judge_{judge.split('/')[-1]}")
         for task, out in job.out_evals.items():
             name = f"judge_{job.judge_name(task).split('/')[-1]}"

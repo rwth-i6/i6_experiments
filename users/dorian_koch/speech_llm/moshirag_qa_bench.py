@@ -48,6 +48,8 @@ import re
 import time
 
 from sisyphus import Job, Task, tk
+from i6_experiments.users.dorian_koch.misc.fused_jobs import exclude_from_fusion
+from .lib.fused_evals import fusable_eval as _fusable_eval
 
 from speech_llm.full_duplex.text_scoring import count_words, wilson_bounds
 
@@ -865,12 +867,18 @@ def mrqa_replies(
     """
     from speech_llm.full_duplex.sis_recipe.doriank.venvs import moshi_venv, whisper_venv
 
-    from .knowledge_benchmark import KNOWLEDGE_INFERENCE_SEED, WhisperTranscription, sharded_knowledge_inference
+    from .knowledge_benchmark import (
+        KNOWLEDGE_INFERENCE_SEED,
+        WhisperTranscription,
+        reply_key,
+        sharded_knowledge_inference,
+    )
 
     if inference_seed is None:
         inference_seed = KNOWLEDGE_INFERENCE_SEED
     spec = mrqa_backend(speech_backend)
-    data = mrqa_data(n_per_subset, subsets)
+    with exclude_from_fusion():
+        data = mrqa_data(n_per_subset, subsets)
     rag = spec.retrieval_llm is not None
     # BackendSpec.single_shard (cloud / RAG / oracle);
     # mrqa_backend already refuses cloud and oracle backends, so this is
@@ -883,7 +891,8 @@ def mrqa_replies(
         name += f"_iseed{inference_seed}"  # a decoding replicate; the default seed keeps the historical names
     if num_shards is None:
         num_shards = 1 if single or n_per_subset is not None else 2
-    inference_venv = spec.inference_venv() if spec.inference_venv else moshi_venv()
+    with exclude_from_fusion():
+        inference_venv = spec.inference_venv() if spec.inference_venv else moshi_venv()
     inference_kw = dict(
         num_shards=num_shards,
         venv_python_path=inference_venv,
@@ -905,8 +914,9 @@ def mrqa_replies(
     )
     moshi_out = sharded_knowledge_inference(**inference_kw, code_version=code_version)
     if code_version != 1:  # an engine marker: the same call without it (an October MRQA job) must be another job
-        old = sharded_knowledge_inference(**inference_kw).creator
-        assert old._sis_id() != moshi_out.creator._sis_id(), f"{name}: inference reuses {old._sis_id()}"
+        with exclude_from_fusion():
+            old = sharded_knowledge_inference(**inference_kw)
+        assert reply_key(old) != reply_key(moshi_out), f"{name}: inference reuses {reply_key(old)}"
     tk.register_output(f"mrqa/{name}/moshi_output", moshi_out)
     resp = MRQAResponses(
         inference_dir=moshi_out,
@@ -968,6 +978,9 @@ def mrqa_benchmark_py(
     return out
 
 
+@_fusable_eval(
+    lambda a: f"oab_{a['tag']}" + ("" if a["n_per_subset"] is None else f"_n{a['n_per_subset']}")
+)
 def openaudiobench_py(
     tag: str,
     speech_backend,
@@ -990,7 +1003,7 @@ def openaudiobench_py(
     :param num_shards: inference shards of the factual sets' first round (None = 2; a RAG backend 1)
     :return: ``{judge: OABScore}``
     """
-    from speech_llm.full_duplex.evaluations.openaudiobench.score import OABReplies, OABScore, eval_rounds
+    from speech_llm.full_duplex.evaluations.openaudiobench.score import API_JUDGES, OABReplies, OABScore, eval_rounds
 
     from .knowledge_benchmark import KNOWLEDGE_INFERENCE_SEED
     from .result_notify import notify_result
@@ -1032,7 +1045,9 @@ def openaudiobench_py(
     name = tag if n_per_subset is None else f"{tag}_n{n_per_subset}"
     out = {}
     for judge in judges:
-        score = OABScore(data_dirs=data_dirs, replies={s: tuple(r) for s, r in replies.items()}, judge=judge)
+        # API judges are login-node mini_tasks needing network + OPENAI_API_KEY; never absorb into GPU FusedJobs.
+        with exclude_from_fusion(judge in API_JUDGES):
+            score = OABScore(data_dirs=data_dirs, replies={s: tuple(r) for s, r in replies.items()}, judge=judge)
         short = JUDGE_SHORT[judge]
         tk.register_output(f"oab/{short}/{name}/summary", score.out_summary)
         tk.register_output(f"oab/{short}/{name}/eval_results", score.out_eval)

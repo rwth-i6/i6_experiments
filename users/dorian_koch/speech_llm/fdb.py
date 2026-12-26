@@ -2,6 +2,8 @@ import logging
 import json
 from pathlib import Path
 from sisyphus import Job, Task, tk
+from i6_experiments.users.dorian_koch.misc.fused_jobs import exclude_from_fusion
+from .lib.fused_evals import fusable_eval as _fusable_eval
 import os
 import sys
 import subprocess
@@ -597,6 +599,7 @@ class FdbV15Run(NamedTuple):
     results: dict
 
 
+@_fusable_eval(lambda a: f"fdb_v15_{a['tag']}")
 def fdb_v15_benchmark_py(tag: str, *, scenarios: tuple[str, ...] = FDB_V15_SCENARIOS, **fdb_kw) -> FdbV15Run:
     """Full-Duplex-Bench v1.5 (overlap handling) for one model, under ``fdb/<tag>/v1.5/<scenario>/``.
 
@@ -613,8 +616,10 @@ def fdb_v15_benchmark_py(tag: str, *, scenarios: tuple[str, ...] = FDB_V15_SCENA
     inference = fdb_inferences([f"v1.5/{s}" for s in scenarios], tag=tag, **fdb_kw)
     results = fdb_upstream_py(tag, {t: j.out_dir for t, j in inference.items()})
     for task, infer in inference.items():
+        with exclude_from_fusion():
+            eval_py = fdb_eval_venv()
         timing = FullDuplexBenchEval_Evaluation(
-            fdb_task=task, in_audios=infer.out_dir, eval_venv_python=fdb_eval_venv(), metric="timing"
+            fdb_task=task, in_audios=infer.out_dir, eval_venv_python=eval_py, metric="timing"
         )
         tk.register_output(f"fdb/{tag}/{task}/audio", infer.out_dir)
         tk.register_output(f"fdb/{tag}/{task}/ours/event_timing", timing.out_eval)

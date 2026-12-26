@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields as dc_fields, is_dataclass, replace
 from functools import wraps
 import gc
 import importlib
@@ -59,6 +59,8 @@ __all__ = [
     "aggregate_rqmt",
     "collect_paths",
     "disable_fusing",
+    "exclude_from_fusion",
+    "fuse_existing_jobs",
     "fuse_jobs",
     "job_all_paths",
     "path_key",
@@ -111,6 +113,7 @@ class FuseOptions:
     runtime_hooks: tuple[Callable, ...] = ()
     exclude: tuple[type, ...] = ()
     include_finished: bool = False
+    skip_root_mini_tasks: bool = True
     continue_on_error: bool = True
     adopt_standalone: bool = True
     min_jobs: int = 2
@@ -169,31 +172,56 @@ def path_key(p: Any) -> tuple[str, str] | None:
     return None
 
 
+def _is_user_dataclass(obj: Any) -> bool:
+    """Return True for user-defined dataclass instances (excluding internal fusion spec types)."""
+    return is_dataclass(obj) and not isinstance(obj, (type, InternalRef, TaskSpec, SubJobSpec, FuseOptions))
+
+
+def _map_seq(seq: Any, leaf_fn: Callable[[Any], Any], ctor: Callable) -> Any:
+    vals = [_map_tree(v, leaf_fn) for v in seq]
+    return seq if all(nv is ov for nv, ov in zip(vals, seq)) else ctor(vals)
+
+
 def _map_tree(obj: Any, leaf_fn: Callable[[Any], Any]) -> Any:
-    """Recursively transform container trees (dict/list/tuple/namedtuple/set/frozenset) via ``leaf_fn``."""
+    """Recursively transform container/dataclass trees via ``leaf_fn``, preserving identity when unchanged."""
     if isinstance(obj, dict):
-        return {_map_tree(k, leaf_fn): _map_tree(v, leaf_fn) for k, v in obj.items()}
+        items = [(_map_tree(k, leaf_fn), _map_tree(v, leaf_fn)) for k, v in obj.items()]
+        return obj if all(nk is ok and nv is ov for (nk, nv), (ok, ov) in zip(items, obj.items())) else dict(items)
     if isinstance(obj, list):
-        return [_map_tree(v, leaf_fn) for v in obj]
+        return _map_seq(obj, leaf_fn, list)
     if isinstance(obj, tuple):
-        vals = (_map_tree(v, leaf_fn) for v in obj)
-        return type(obj)(*vals) if hasattr(obj, "_fields") else tuple(vals)
+        ctor = (lambda vs: type(obj)(*vs)) if hasattr(obj, "_fields") else tuple
+        return _map_seq(obj, leaf_fn, ctor)
     if isinstance(obj, set):
-        return {_map_tree(v, leaf_fn) for v in obj}
+        return _map_seq(obj, leaf_fn, set)
     if isinstance(obj, frozenset):
-        return frozenset(_map_tree(v, leaf_fn) for v in obj)
+        return _map_seq(obj, leaf_fn, frozenset)
+    if _is_user_dataclass(obj):
+        updates: dict[str, Any] = {}
+        for f in dc_fields(obj):
+            cur = getattr(obj, f.name)
+            nxt = _map_tree(cur, leaf_fn)
+            if nxt is not cur:
+                assert f.init, f"FusedJobs cannot remap init=False dataclass field {type(obj).__name__}.{f.name}"
+                updates[f.name] = nxt
+        return replace(obj, **updates) if updates else obj
     return leaf_fn(obj)
 
 
 def collect_paths(obj: Any, out: list[SisPath]) -> None:
-    """Append every ``SisPath`` reachable in container tree ``obj`` to ``out``."""
-
-    def _visit(val: Any) -> Any:
-        if isinstance(val, SisPath):
-            out.append(val)
-        return val
-
-    _map_tree(obj, _visit)
+    """Append every ``SisPath`` reachable in container/dataclass tree ``obj`` without constructing copies."""
+    if isinstance(obj, SisPath):
+        out.append(obj)
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            collect_paths(k, out)
+            collect_paths(v, out)
+    elif isinstance(obj, (list, tuple, set, frozenset)):
+        for v in obj:
+            collect_paths(v, out)
+    elif _is_user_dataclass(obj):
+        for f in dc_fields(obj):
+            collect_paths(getattr(obj, f.name), out)
 
 
 def job_all_paths(job: Job) -> list[SisPath]:
@@ -453,7 +481,6 @@ class FusedJobs(Job):
         self.phase_order_fn = phase_order_fn
         self.adopt_standalone = adopt_standalone
 
-        self._slot_cls: dict[str, str] = {s.slot: s.cls_name for s in self.specs}
         self._slot_outputs: dict[tuple[str, str], SisPath] = {}
         for spec in self.specs:
             for rel_path, is_dir in spec.outputs:
@@ -462,11 +489,64 @@ class FusedJobs(Job):
                 )
         self.out_timings = self.output_path("fused_timings.json")
 
+    @classmethod
+    def _spec_and_rel_for(cls, path: SisPath) -> tuple[SubJobSpec, str] | None:
+        creator = getattr(path, "creator", None)
+        if not isinstance(creator, cls):
+            return None
+        parts = str(getattr(path, "path", "")).split("/", 2)
+        if len(parts) == 3 and parts[0] == "sub":
+            for spec in creator.specs:
+                if spec.slot == parts[1]:
+                    return spec, parts[2]
+        return None
+
     def source_class_for(self, path: SisPath) -> str | None:
         """Return the original inner Job class name for ``path`` (used by ``result_notify``)."""
-        parts = path.path.split("/")
-        if len(parts) >= 2 and parts[0] == "sub":
-            return self._slot_cls.get(parts[1])
+        found = self._spec_and_rel_for(path)
+        return found[0].cls_name if found is not None else None
+
+    @classmethod
+    def source_id_for(cls, path: SisPath) -> tuple[str, str] | None:
+        """Return ``(orig_sis_id, rel_path)`` if ``path`` belongs to a :class:`FusedJobs`, else ``None``."""
+        found = cls._spec_and_rel_for(path)
+        return (found[0].orig_sis_id, found[1]) if found is not None else None
+
+    @classmethod
+    def find_fused_consumer(cls, cls_name: str, in_paths: list[SisPath], out_rel: str) -> SisPath | None:
+        """Find an already-fused ``cls_name`` slot consuming ``in_paths`` (supports mixed standalone + fused inputs).
+
+        Handles both all-fused inputs and partial-finish inputs (e.g. shard 0 finished standalone while shard 1
+        and ``MergeMoshiOutputsViaSymlinks`` were absorbed into one ``FusedJobs``).
+        """
+        fused_creators = {
+            getattr(p, "creator", None) for p in in_paths if isinstance(getattr(p, "creator", None), cls)
+        }
+        if len(fused_creators) != 1:
+            return None
+        fused = next(iter(fused_creators))
+        fused_slots: set[str] = set()
+        ext_keys: set[tuple[str, str]] = set()
+        for p in in_paths:
+            if getattr(p, "creator", None) is fused:
+                found = cls._spec_and_rel_for(p)
+                if found is None:
+                    return None
+                fused_slots.add(found[0].slot)
+            else:
+                pk = path_key(p)
+                if pk is None:
+                    return None
+                ext_keys.add(pk)
+        want_deps = tuple(sorted(fused_slots))
+        for spec in fused.specs:
+            if spec.cls_name != cls_name or spec.deps != want_deps:
+                continue
+            spec_ext_paths: list[SisPath] = []
+            collect_paths(spec.state, spec_ext_paths)
+            spec_ext_keys = {k for sp in spec_ext_paths if (k := path_key(sp)) is not None}
+            if ext_keys == spec_ext_keys:
+                return fused.output_for(spec.slot, out_rel)
         return None
 
     def output_for(self, slot: str, rel_path: str) -> SisPath:
@@ -825,6 +905,65 @@ def _topo_sort_jobs(
     return ordered, deps
 
 
+def _is_mini_only_job(job: Job) -> bool:
+    """Return True iff every task declared by ``job`` is a login-node ``mini_task``."""
+    tasks = list(job.tasks())
+    return bool(tasks) and all(getattr(t, "mini_task", False) for t in tasks)
+
+
+def _peel_root_mini_tasks(
+    ordered: list[Job],
+    deps_by_id: dict[str, set[str]],
+) -> tuple[list[Job], dict[str, set[str]]]:
+    """Iteratively peel root ``mini_task``-only jobs when at least one non-mini job is present.
+
+    Root ``mini_task``s (e.g. ``ResolveOverlayCheckpoint``, ~1 s on login node) are often shared across
+    sibling ``fuse_jobs`` scopes; absorbing one into the first ``FusedJobs`` mutates its output ``Path``
+    and serializes every later ``FusedJobs`` behind the first. Leaving root ``mini_task``s outside keeps
+    them fast and shared while non-root ``mini_task``s (with internal GPU deps) stay fused inside.
+    """
+    if all(_is_mini_only_job(j) for j in ordered):
+        return ordered, deps_by_id
+    remaining = {j._sis_id(): j for j in ordered}
+    deps = {jid: set(d) for jid, d in deps_by_id.items()}
+    while True:
+        roots = [jid for jid, j in remaining.items() if not deps[jid] and _is_mini_only_job(j)]
+        if not roots:
+            break
+        for jid in roots:
+            del remaining[jid]
+            del deps[jid]
+        for d in deps.values():
+            d.difference_update(roots)
+    return [j for j in ordered if j._sis_id() in remaining], deps
+
+
+def _select_fusable_jobs(
+    candidates: list[Job],
+    opts: FuseOptions,
+    *,
+    skip_ids: set[str] | None = None,
+) -> list[Job]:
+    """Filter candidate jobs for fusion (dedup, exclude, finished check, worker-wrapper validation)."""
+    seen: set[str] = set()
+    selected: list[Job] = []
+    for j in candidates:
+        jid = j._sis_id()
+        if (
+            (skip_ids is not None and jid in skip_ids)
+            or jid in seen
+            or isinstance(j, (FusedJobs, *opts.exclude))
+            or (not opts.include_finished and j._sis_finished())
+        ):
+            continue
+        wrapper = getattr(j, "_sis_worker_wrapper", gs.worker_wrapper)
+        if wrapper is not None and wrapper is not gs.worker_wrapper:
+            raise ValueError(f"FusedJobs does not support custom _sis_worker_wrapper on {jid}")
+        seen.add(jid)
+        selected.append(j)
+    return selected
+
+
 def _resolve_alias_chain(p: SisPath, alias_paths: dict[tuple[str, str], SisPath]) -> SisPath:
     cur = p
     visited: set[tuple[str, str]] = set()
@@ -837,6 +976,7 @@ def _resolve_alias_chain(p: SisPath, alias_paths: dict[tuple[str, str], SisPath]
 
 
 _FUSE_DEPTH: int = 0
+_ACTIVE_EXCLUDED_JIDS: list[set[str]] = []
 
 
 @contextmanager
@@ -848,6 +988,26 @@ def disable_fusing():
         yield
     finally:
         _FUSE_DEPTH -= 1
+
+
+@contextmanager
+def exclude_from_fusion(enabled: bool = True):
+    """Exclude any ``Job`` created inside this block from the enclosing :func:`fuse_jobs` capture.
+
+    When ``enabled=False``, acts as a transparent no-op. Use for assertion-only probe jobs, shared
+    upstream data/TTS jobs, or login-node API judges so an enclosing GPU fusion scope never absorbs them.
+    """
+    if not enabled:
+        yield
+        return
+    before = set(_sis_job.created_jobs.keys())
+    try:
+        yield
+    finally:
+        if _ACTIVE_EXCLUDED_JIDS:
+            created = set(_sis_job.created_jobs.keys()) - before
+            for bucket in _ACTIVE_EXCLUDED_JIDS:
+                bucket.update(created)
 
 
 def _job_state_digest(job: Job) -> bytes:
@@ -867,6 +1027,7 @@ class _FuseContext:
         self.proxies: dict[str, FusedJobProxy] = {}
         self._before_ids: set[str] = set()
         self._before_targets: set = set()
+        self._excluded_ids: set[str] = set()
         self._nested: bool = False
 
     def __enter__(self) -> _FuseContext:
@@ -876,11 +1037,15 @@ class _FuseContext:
         if not self._nested:
             self._before_ids = set(_sis_job.created_jobs.keys())
             self._before_targets = set(tk.sis_graph.targets)
+            self._excluded_ids = set()
+            _ACTIVE_EXCLUDED_JIDS.append(self._excluded_ids)
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         global _FUSE_DEPTH
         _FUSE_DEPTH -= 1
+        if not self._nested and _ACTIVE_EXCLUDED_JIDS and _ACTIVE_EXCLUDED_JIDS[-1] is self._excluded_ids:
+            _ACTIVE_EXCLUDED_JIDS.pop()
         if exc_type is not None or self._nested:
             return False
         self._finalize()
@@ -906,22 +1071,11 @@ class _FuseContext:
         return _map_tree(value, lambda v: self._remap_leaf(v, wrap_jobs=True))
 
     def _collect_captured_jobs(self) -> list[Job]:
-        seen: set[str] = set()
-        jobs: list[Job] = []
-        for jid, j in list(_sis_job.created_jobs.items()):
-            if (
-                jid in self._before_ids
-                or jid in seen
-                or isinstance(j, (FusedJobs, *self.opts.exclude))
-                or (not self.opts.include_finished and j._sis_finished())
-            ):
-                continue
-            wrapper = getattr(j, "_sis_worker_wrapper", gs.worker_wrapper)
-            if wrapper is not None and wrapper is not gs.worker_wrapper:
-                raise ValueError(f"FusedJobs does not support custom _sis_worker_wrapper on {jid}")
-            seen.add(jid)
-            jobs.append(j)
-        return jobs
+        return _select_fusable_jobs(
+            list(_sis_job.created_jobs.values()),
+            self.opts,
+            skip_ids=self._before_ids | self._excluded_ids,
+        )
 
     def _build_specs_and_externals(
         self,
@@ -1018,8 +1172,11 @@ class _FuseContext:
         fused: FusedJobs,
         job_outputs: dict[str, list[tuple[str, bool]]],
         alias_paths: dict[tuple[str, str], SisPath],
+        *,
+        target_scope: set,
+        external_jobs: list[Job],
     ) -> None:
-        """Remap absorbed job outputs, registered graph targets, and in-place ``SisPath``s to ``fused``."""
+        """Remap absorbed job outputs, registered graph targets, and external consumers to ``fused``."""
         for j in ordered:
             jid = j._sis_id()
             for rel_path, _ in job_outputs[jid]:
@@ -1035,27 +1192,22 @@ class _FuseContext:
             self.proxies[jid] = FusedJobProxy(j, fused, self.id_to_slot[jid], lambda v: _map_tree(v, remap_paths))
             _rebind_job_attrs(j, remap_paths)
 
-        paths_to_redirect: list[SisPath] = [p for j in new_jobs for p in j._sis_outputs.values()]
-        paths_to_redirect.extend(
-            p
-            for target in tk.sis_graph.targets - self._before_targets
-            for p in getattr(target, "required_full_list", ())
-            if isinstance(p, SisPath)
-        )
-        excluded_jobs = [
-            j
-            for jid, j in list(_sis_job.created_jobs.items())
-            if jid not in self._before_ids and isinstance(j, self.opts.exclude)
+        absorbed_ids = {j._sis_id() for j in ordered} | {k[0] for k in alias_paths}
+        paths_to_redirect: list[SisPath] = [
+            p for j in new_jobs if j._sis_id() in absorbed_ids for p in j._sis_outputs.values()
         ]
-        # Collect excluded jobs' paths BEFORE clearing _sis_inputs (preserves paths added only via add_input),
+        paths_to_redirect.extend(
+            p for target in target_scope for p in getattr(target, "required_full_list", ()) if isinstance(p, SisPath)
+        )
+        # Collect external/excluded jobs' paths BEFORE clearing _sis_inputs (preserves paths added only via add_input),
         # then re-insert _sis_inputs after in-place Path mutation so set hashes stay valid.
-        saved_ex_inputs = [(j, list(j._sis_inputs)) for j in excluded_jobs]
-        paths_to_redirect.extend(p for j in excluded_jobs for p in job_all_paths(j))
-        for j, _ in saved_ex_inputs:
+        saved_ext_inputs = [(j, list(j._sis_inputs)) for j in external_jobs]
+        paths_to_redirect.extend(p for j in external_jobs for p in job_all_paths(j))
+        for j, _ in saved_ext_inputs:
             j._sis_inputs.clear()
         for p in paths_to_redirect:
             self._redirect_path(p, fused)
-        for j, items in saved_ex_inputs:
+        for j, items in saved_ext_inputs:
             j._sis_inputs.update(items)
 
     def _redirect_path(self, p: SisPath, fused: FusedJobs) -> None:
@@ -1070,10 +1222,15 @@ class _FuseContext:
             p.creator, p.path = fused, f"sub/{self.id_to_slot[pk[0]]}/{pk[1]}"
             p.users.clear()
 
-    def _finalize(self) -> None:
-        new_jobs = self._collect_captured_jobs()
+    def _finalize_jobs(
+        self,
+        new_jobs: list[Job],
+        *,
+        target_scope: set,
+        external_jobs: list[Job],
+    ) -> FusedJobs | None:
         if len(new_jobs) < self.opts.min_jobs:
-            return
+            return None
 
         orig_digests = {j._sis_id(): _job_state_digest(j) for j in new_jobs}
         jobs = list(new_jobs)
@@ -1086,6 +1243,11 @@ class _FuseContext:
                     _rebind_job_attrs(j, lambda v, am=alias_update: am.get(path_key(v), v))
 
         ordered, deps_by_id = _topo_sort_jobs(jobs, lambda p: _resolve_alias_chain(p, alias_paths))
+        if self.opts.skip_root_mini_tasks:
+            ordered, deps_by_id = _peel_root_mini_tasks(ordered, deps_by_id)
+        if len(ordered) < self.opts.min_jobs:
+            return None
+
         specs, external_inputs, id_to_slot, job_outputs = self._build_specs_and_externals(
             ordered, deps_by_id, alias_paths, orig_digests
         )
@@ -1109,7 +1271,60 @@ class _FuseContext:
         if self.opts.alias:
             fused.add_alias(self.opts.alias)
         self.fused_job = fused
-        self._redirect_absorbed_outputs(new_jobs, ordered, fused, job_outputs, alias_paths)
+        self._redirect_absorbed_outputs(
+            new_jobs,
+            ordered,
+            fused,
+            job_outputs,
+            alias_paths,
+            target_scope=target_scope,
+            external_jobs=external_jobs,
+        )
+        return fused
+
+    def _finalize(self) -> None:
+        new_jobs = self._collect_captured_jobs()
+        excluded_jobs = [
+            j
+            for jid, j in list(_sis_job.created_jobs.items())
+            if jid not in self._before_ids and (jid in self._excluded_ids or isinstance(j, self.opts.exclude))
+        ]
+        self._finalize_jobs(
+            new_jobs,
+            target_scope=tk.sis_graph.targets - self._before_targets,
+            external_jobs=excluded_jobs,
+        )
+
+
+def fuse_existing_jobs(
+    jobs: list[Job],
+    opts: FuseOptions | None = None,
+    *,
+    consumers: list[Job] | None = None,
+    **kwargs,
+) -> FusedJobs | None:
+    """Fuse an explicit list of already-declared unfinished ``Job``s into one :class:`FusedJobs`.
+
+    Used for post-declaration batching (e.g. grouping standalone leaf judge jobs by vLLM model).
+    Shares candidate filtering with :class:`_FuseContext` and redirects targets and ``consumers``.
+    """
+    base = opts if opts is not None else FuseOptions()
+    resolved = replace(base, **kwargs) if kwargs else base
+    selected = _select_fusable_jobs(list(jobs), resolved)
+    if len(selected) < resolved.min_jobs:
+        return None
+    selected_ids = {j._sis_id() for j in selected}
+    if consumers is None:
+        consumers = [
+            j
+            for jid, j in list(_sis_job.created_jobs.items())
+            if jid not in selected_ids
+            and any(
+                getattr(p, "creator", None) is not None and p.creator._sis_id() in selected_ids for p in j._sis_inputs
+            )
+        ]
+    ctx = _FuseContext(resolved)
+    return ctx._finalize_jobs(selected, target_scope=set(tk.sis_graph.targets), external_jobs=consumers)
 
 
 def fuse_jobs(fn: Callable | None = None, opts: FuseOptions | None = None, **kwargs):

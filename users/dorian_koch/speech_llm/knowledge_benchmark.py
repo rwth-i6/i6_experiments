@@ -15,6 +15,8 @@ Usage (from synthetic_train_data.py):
 
 from typing import ClassVar
 from sisyphus import Job, Task, tk
+from i6_experiments.users.dorian_koch.misc.fused_jobs import FusedJobs, exclude_from_fusion
+from .lib.fused_evals import fusable_eval as _fusable_eval
 from datasets import load_from_disk
 import json
 import os
@@ -477,9 +479,11 @@ def resolve_audex_weights(run_dir, step=None):
 class MergeMoshiOutputsViaSymlinks(Job):
     """Merge sharded SpeechInference (knowledge-mode) outputs into a single dir via symlinks."""
 
+    OUT_NAME = "moshi_output"
+
     def __init__(self, *, in_dirs: list[tk.Path]):
         self.in_dirs = in_dirs
-        self.out_merged = self.output_path("moshi_output", directory=True)
+        self.out_merged = self.output_path(self.OUT_NAME, directory=True)
 
     def tasks(self):
         yield Task("merge", mini_task=True)
@@ -535,7 +539,13 @@ def sharded_knowledge_inference(*, num_shards: int, rqmt_override: dict | None =
         return _make(**kwargs).out_dir
     assert num_shards > 1
     shards = [_make(shard=i, num_shards=num_shards, **kwargs) for i in range(num_shards)]
-    return MergeMoshiOutputsViaSymlinks(in_dirs=[s.out_dir for s in shards]).out_merged
+    shard_dirs = [s.out_dir for s in shards]
+    fused_merged = FusedJobs.find_fused_consumer(
+        MergeMoshiOutputsViaSymlinks.__name__, shard_dirs, MergeMoshiOutputsViaSymlinks.OUT_NAME
+    )
+    if fused_merged is not None:
+        return fused_merged
+    return MergeMoshiOutputsViaSymlinks(in_dirs=shard_dirs).out_merged
 
 
 #: ``"<bench prefix>/<tag>"`` -> the tag's ``WhisperTranscription`` job, filled as ``knowledge_benchmark_py`` declares
@@ -935,6 +945,9 @@ DEFAULT_ASR_CALLS: list = []
 
 def reply_key(reply: tk.Path) -> str:
     """The identity of a benchmark's replies: the job that wrote them and the output's name (label-free)."""
+    orig = FusedJobs.source_id_for(reply)
+    if orig is not None:
+        return f"{orig[0]}/{orig[1]}"
     return f"{reply.creator._sis_id()}/{reply.path}"
 
 
@@ -1203,6 +1216,7 @@ def _grade(prefix: str, in_json: tk.Path, llm_name: str) -> LLMGrading:
     return grading
 
 
+@_fusable_eval(lambda a: f"kb_{a['tag']}")
 def knowledge_benchmark_py(
     dataset_name: str = "triviaqa",
     split: str = "validation",
@@ -1310,40 +1324,35 @@ def knowledge_benchmark_py(
     if resolve_asr:
         asr = None
     tts_alias = "benchmark/tts_output"
-    if data is not None:  # a prepared question set (docstring: data / data_label / data_n)
-        assert data_label and data_n and max_examples is None, (data_label, data_n, max_examples)
-        tts_alias = f"benchmark/{data_label}/tts_output"
-        _bench = bench_out_prefix("llm_judge", data_n, asr=asr)
-    else:
-        data = _question_set(dataset_name, split, llm_name, max_examples)
-        # Registered under the grader and sample size, so `ls output/benchmark` shows the partition.
-        _bench = bench_out_prefix("llm_judge", max_examples, asr=asr)
+    with exclude_from_fusion():
+        if data is not None:  # a prepared question set (docstring: data / data_label / data_n)
+            assert data_label and data_n and max_examples is None, (data_label, data_n, max_examples)
+            tts_alias = f"benchmark/{data_label}/tts_output"
+            _bench = bench_out_prefix("llm_judge", data_n, asr=asr)
+        else:
+            data = _question_set(dataset_name, split, llm_name, max_examples)
+            # Registered under the grader and sample size, so `ls output/benchmark` shows the partition.
+            _bench = bench_out_prefix("llm_judge", max_examples, asr=asr)
 
-    # 3. Speaker voice (reuse existing speaker pool)
-    speakers = make_speakers()
+        # 3. Speaker voice (reuse existing speaker pool)
+        speakers = make_speakers()
 
-    # 4. TTS synthesis
-    # ``env_ffmpeg_path`` is supplied unconditionally, not left to the ~40 call sites. torchcodec
-    # dlopens libavutil at import, so this job cannot run anywhere without an FFmpeg build, and a
-    # per-call-site opt-in is precisely what failed on 2026-09-17: every benchmark passed
-    # ffmpeg_path=None, the env_hook's `if` skipped, and the job died on c25g after taking a GPU.
-    # InstallFFmpeg() is argument-free, so JobSingleton returns the SAME job the corpus pipeline
-    # already builds -- no extra work in the graph -- and hash() drops this channel, so supplying
-    # it here moves none of the settled benchmark hashes.
-    tts_kw = {
-        "venv_python_path": chatterbox_venv(),
-        "in_hf": data,
-        "speaker_dir": speakers.out_dir,
-        "ffmpeg_path": ffmpeg_path,
-        "env_ffmpeg_path": InstallFFmpeg().out_path,
-    }
-    # legacy pin: storage="wav" keeps the loose wavs of the question sets synthesised that way; a new set is packed
-    tts = (
-        pinned_or_default(ChatterboxSingleSpeakerInference, "storage", "wav", **tts_kw)
-        if storage == "wav"
-        else ChatterboxSingleSpeakerInference(storage=storage, **tts_kw)
-    )
-    tk.register_output(tts_alias, tts.out_dir)
+        # 4. TTS synthesis (shared across all models; kept outside any enclosing FusedJobs so
+        # unfinished preprocessing + TTS on a new question set stay shared and acyclic).
+        tts_kw = {
+            "venv_python_path": chatterbox_venv(),
+            "in_hf": data,
+            "speaker_dir": speakers.out_dir,
+            "ffmpeg_path": ffmpeg_path,
+            "env_ffmpeg_path": InstallFFmpeg().out_path,
+        }
+        # legacy pin: storage="wav" keeps the loose wavs of the question sets synthesised that way; else packed
+        tts = (
+            pinned_or_default(ChatterboxSingleSpeakerInference, "storage", "wav", **tts_kw)
+            if storage == "wav"
+            else ChatterboxSingleSpeakerInference(storage=storage, **tts_kw)
+        )
+        tk.register_output(tts_alias, tts.out_dir)
 
     # --- base Audex-2B native SPEECH-in reference (speech-in question audio -> Audex audio-QA -> text) ---
     # Answers the SAME tts_output question wavs through Audex's own NV-Whisper->audio-model->text path,

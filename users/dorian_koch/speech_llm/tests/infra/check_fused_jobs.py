@@ -21,6 +21,7 @@ Verifies:
 from __future__ import annotations
 
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path as FsPath
@@ -38,6 +39,7 @@ from i6_experiments.users.dorian_koch.misc.fused_jobs import (
     FusedJobs,
     FusedJobsError,
     SubJobSpec,
+    exclude_from_fusion,
     fuse_jobs,
 )
 from i6_experiments.users.dorian_koch.speech_llm import common, result_notify
@@ -45,7 +47,9 @@ from i6_experiments.users.dorian_koch.speech_llm.knowledge_benchmark import (
     MergeMoshiOutputsViaSymlinks,
     WhisperTranscription,
 )
+from i6_experiments.users.dorian_koch.speech_llm.lib import fused_evals
 from i6_experiments.users.dorian_koch.speech_llm.lib.fused_evals import (
+    batch_ready_leaf_evals,
     fuse_checkpoint_evals,
     fused_scope,
     speech_llm_phase_order,
@@ -547,12 +551,390 @@ def test_end_to_end_vllm_pool_no_oom_tmpdir_and_failure(base_dir: str) -> None:
         else:
             os.environ["TMPDIR"] = orig_tmp
 
-    vb_gpu = type("VoiceBenchScore", (), {"local_judge_model": "google/gemma-4-31B-it", "judge_model": "gpt-4o-mini"})()
-    vb_cpu = type("VoiceBenchScore", (), {"local_judge_model": None, "judge_model": "gpt-4o-mini"})()
+    vb_gpu = type(
+        "VoiceBenchScore",
+        (),
+        {
+            "local_judge_model": "google/gemma-4-31B-it",
+            "judge_model": "gpt-4o-mini",
+            "tasks": lambda self: [Task("run", rqmt={"gpu": 1})],
+        },
+    )()
+    vb_cpu = type(
+        "VoiceBenchScore",
+        (),
+        {"local_judge_model": None, "judge_model": "gpt-4o-mini", "tasks": lambda self: [Task("run", rqmt={"cpu": 2})]},
+    )()
     assert speech_llm_resource_key(vb_gpu) == ("vllm", "google/gemma-4-31B-it")
     assert speech_llm_resource_key(vb_cpu) == ("cpu",)
     print("[ok] 9-10: vllm_server_pool outer TMPDIR, teardown on GPU switch & post-server failure, phase order, VB key")
 
+
+class _DummyRootMini(Job):
+    """Simulates a 1-second login-node mini_task (like ResolveOverlayCheckpoint) shared across sibling scopes."""
+
+    def __init__(self, tag: str):
+        self.tag = tag
+        self.out_ckpt = self.output_path("ckpt.bin")
+
+    def tasks(self):
+        yield Task("run", mini_task=True)
+
+    def run(self):
+        _EXEC_ORDER.append(f"mini:{self.tag}")
+        with open(self.out_ckpt.get_path(), "w", encoding="utf-8") as f:
+            f.write(f"ckpt:{self.tag}")
+
+
+class _DummyInnerMini(Job):
+    """Simulates a non-root mini_task (like MergeMoshiOutputs) that depends on an internal GPU job."""
+
+    def __init__(self, tag: str, dep: tk.Path):
+        self.tag = tag
+        self.dep = dep
+        self.out_merged = self.output_path("merged.txt")
+
+    def tasks(self):
+        yield Task("run", mini_task=True)
+
+    def run(self):
+        _EXEC_ORDER.append(f"inner_mini:{self.tag}")
+        with open(self.dep.get_path(), encoding="utf-8") as f:
+            data = f.read()
+        with open(self.out_merged.get_path(), "w", encoding="utf-8") as f:
+            f.write(f"merged({data})")
+
+
+@dataclass
+class _DcHolder:
+    """Dataclass container holding a ``SisPath`` plus ``init=False`` scalar and container fields."""
+
+    path: tk.Path
+    tag: str = "dc"
+    derived: str = field(init=False)
+    meta_list: list[str] = field(init=False)
+    meta_dict: dict[str, int] = field(init=False)
+
+    def __post_init__(self):
+        self.derived = f"post:{self.tag}"
+        self.meta_list = [self.tag]
+        self.meta_dict = {self.tag: 1}
+
+
+class _DcConsumer(Job):
+    """Consumes a ``SisPath`` wrapped inside a dataclass attribute."""
+
+    def __init__(self, holder: _DcHolder):
+        self.holder = holder
+        self.out_res = self.output_path("res.txt")
+
+    def tasks(self):
+        yield Task("run", rqmt={"gpu": 1, "cpu": 1, "mem": 4, "time": 0.5})
+
+    def run(self):
+        with open(self.holder.path.get_path(), encoding="utf-8") as f:
+            val = f.read()
+        with open(self.out_res.get_path(), "w", encoding="utf-8") as f:
+            f.write(f"{self.holder.derived}:{val}")
+
+
+def test_skip_root_mini_tasks_and_exclude_from_fusion() -> None:
+    """Shared root mini_task stays outside sibling FusedJobs; exclude_from_fusion drops assertion-only jobs."""
+    _reset_state()
+    with fuse_jobs(label="scope_a", skip_root_mini_tasks=True) as ctx_a:
+        root = _DummyRootMini("shared_ckpt")
+        g1 = _DummyConsume("gpu_a", [root.out_ckpt])
+        m1 = _DummyInnerMini("merge_a", g1.out_summary)
+        with exclude_from_fusion():
+            dead_probe = _DummyProduce("assertion_only_probe")
+        tk.register_output("mini_test/a", m1.out_merged)
+
+    with fuse_jobs(label="scope_b", skip_root_mini_tasks=True) as ctx_b:
+        root_again = _DummyRootMini("shared_ckpt")
+        g2 = _DummyConsume("gpu_b", [root_again.out_ckpt])
+        m2 = _DummyInnerMini("merge_b", g2.out_summary)
+        tk.register_output("mini_test/b", m2.out_merged)
+
+    assert root_again is root
+    assert ctx_a.fused_job is not None and ctx_b.fused_job is not None
+    assert [s.cls_name for s in ctx_a.fused_job.specs] == ["_DummyConsume", "_DummyInnerMini"]
+    assert [s.cls_name for s in ctx_b.fused_job.specs] == ["_DummyConsume", "_DummyInnerMini"]
+    assert all(s.orig_sis_id != dead_probe._sis_id() for s in ctx_a.fused_job.specs)
+    assert root.out_ckpt.creator is root
+    assert not any(isinstance(getattr(inp, "creator", None), FusedJobs) for inp in ctx_b.fused_job._sis_inputs)
+    assert m1.out_merged.creator is ctx_a.fused_job
+    assert m2.out_merged.creator is ctx_b.fused_job
+    with fuse_jobs(label="scope_single", skip_root_mini_tasks=True, min_jobs=2) as ctx_s:
+        r_single = _DummyRootMini("single_ckpt")
+        g_single = _DummyConsume("gpu_single", [r_single.out_ckpt])
+        tk.register_output("mini_test/s", g_single.out_summary)
+    assert ctx_s.fused_job is None
+    print("[ok] 11: skip_root_mini_tasks & exclude_from_fusion")
+
+
+def test_batch_ready_leaf_evals_real_keys_and_dataclass(base_dir: str) -> None:
+    """Leaf batching shares 1 live vLLM server, stays hash-stable when upstreams finish/leaves append, real keys."""
+    from i6_experiments.users.dorian_koch.speech_llm.fdb_upstream.jobs import FDBUpstreamJudge
+    from i6_experiments.users.dorian_koch.speech_llm.knowledge_benchmark import LLMGrading as RealLLMGrading
+    from i6_experiments.users.dorian_koch.speech_llm.moshirag_qa_bench import MRQAScore
+    from speech_llm.full_duplex.evaluations.openaudiobench.score import OABScore
+
+    # 1. Real Speech-LLM judge classes (not type() fakes) produce exact GPU vs CPU resource keys
+    real_llm = RealLLMGrading(in_json=tk.Path("/fake/tr.jsonl"), llm_name="google/gemma-4-31B-it")
+    assert speech_llm_resource_key(real_llm) == ("vllm", "google/gemma-4-31B-it")
+    real_fdb_api = FDBUpstreamJudge(
+        code=tk.Path("/fake/code"),
+        tasks={"interruption": (tk.Path("/fake/a"), tk.Path("/fake/t"))},
+        datasets={"interruption": tk.Path("/fake/d")},
+        eval_python=tk.Path("/fake/py"),
+        judge="openai",
+    )
+    real_fdb_gpu = FDBUpstreamJudge(
+        code=tk.Path("/fake/code"),
+        tasks={"interruption": (tk.Path("/fake/a"), tk.Path("/fake/t"))},
+        datasets={"interruption": tk.Path("/fake/d")},
+        eval_python=tk.Path("/fake/py"),
+        judge="openai/gpt-oss-120b",
+    )
+    assert speech_llm_resource_key(real_fdb_api) == ("cpu",)
+    assert speech_llm_resource_key(real_fdb_gpu) == ("vllm", "openai/gpt-oss-120b")
+    real_mrqa = MRQAScore(
+        responses=tk.Path("/fake/r.jsonl"), asr=None, judge_llm="google/gemma-3-27b-it", sources=("monologue",)
+    )
+    assert speech_llm_resource_key(real_mrqa) == ("vllm", "google/gemma-3-27b-it")
+    real_oab_gpu = OABScore(data_dirs={}, replies={}, judge="google/gemma-3-27b-it")
+    real_oab_api = OABScore(data_dirs={}, replies={}, judge="gpt-4o-2024-08-06")
+    assert speech_llm_resource_key(real_oab_gpu) == ("vllm", "google/gemma-3-27b-it")
+    assert speech_llm_resource_key(real_oab_api) == ("cpu",)
+
+    # 2. Hash stability (immune to upstream completion + appending new leaf after full chunk) + pooled vLLM reuse
+    def _build_leaf_graph(*, finish_upstream: bool, extra_leaf: bool) -> list[FusedJobs]:
+        _reset_state()
+        _sis_job.created_jobs.clear()
+        tk.sis_graph.targets.clear()
+        up = _DummyProduce("up_src")
+        if finish_upstream:
+            _setup_job_dirs(up)
+            FsPath(up.out_file.get_path()).write_text("up_src:ok", encoding="utf-8")
+            FsPath(up._sis_path(gs.JOB_FINISHED_MARKER, abspath=True)).write_text("", encoding="utf-8")
+        g1 = _DummyVllmJob("leaf_1", "modelA", deps=[up.out_file])
+        g2 = _DummyVllmJob("leaf_2", "modelA", deps=[up.out_file])
+        g_other = _DummyVllmJob("leaf_other", "modelB")
+        tk.register_output("leaf/g1", g1.out_file)
+        tk.register_output("leaf/g2", g2.out_file)
+        tk.register_output("leaf/other", g_other.out_file)
+        if extra_leaf:
+            g3 = _DummyVllmJob("leaf_3", "modelA", deps=[up.out_file])
+            tk.register_output("leaf/g3", g3.out_file)
+        with (
+            mock.patch.object(fused_evals, "_batchable_leaf_types", return_value=(_DummyVllmJob,)),
+            mock.patch.object(
+                fused_evals,
+                "speech_llm_resource_key",
+                side_effect=lambda j: ("vllm", j.llm_name) if isinstance(j, _DummyVllmJob) else None,
+            ),
+        ):
+            return batch_ready_leaf_evals(max_vllm_batch=2, min_jobs=2, reuse_vllm=True)
+
+    b_unfin = _build_leaf_graph(finish_upstream=False, extra_leaf=False)
+    b_fin = _build_leaf_graph(finish_upstream=True, extra_leaf=False)
+    b_appended = _build_leaf_graph(finish_upstream=True, extra_leaf=True)
+    assert len(b_unfin) == 1 and len(b_fin) == 1 and len(b_appended) == 1
+    assert b_unfin[0]._sis_id() == b_fin[0]._sis_id() == b_appended[0]._sis_id(), (
+        "Leaf batch hash MUST stay identical when an upstream finishes or a trailing leaf is appended"
+    )
+
+    events: list[str] = []
+
+    @contextmanager
+    def _fake_managed(cmd, *, port, env=None, **kw):
+        model = cmd[cmd.index("--model") + 1]
+        events.append(f"start:{model}")
+        try:
+            yield port
+        finally:
+            events.append(f"close:{model}")
+
+    with (
+        mock.patch.object(common, "managed_subprocess_server", side_effect=_fake_managed),
+        mock.patch.object(common, "vllm_python", return_value="/fake/vllm/python"),
+        mock.patch.object(common, "visible_gpus", return_value=[0]),
+        mock.patch.object(common._VllmServerPool, "_is_alive", return_value=True),
+    ):
+        fused = b_fin[0]
+        _setup_job_dirs(fused)
+        fused.run()
+    assert events == ["start:modelA", "close:modelA"], f"expected 1 shared vLLM server, got {events}"
+
+    # 3. Dataclass containers (e.g. OABReplies) use dataclasses.replace and convert internal SisPaths to InternalRef
+    _reset_state()
+    with fuse_jobs(label="dc_test") as ctx_dc:
+        dp = _DummyProduce("dc_src")
+        dc = _DcConsumer(_DcHolder(path=dp.out_file, tag="ok"))
+        tk.register_output("dc_test/out", dc.out_res)
+    assert ctx_dc.fused_job is not None
+    assert len(ctx_dc.fused_job.external_inputs) == 0, "dataclass internal dep must not leak to external_inputs"
+    _setup_job_dirs(ctx_dc.fused_job)
+    ctx_dc.fused_job.run()
+    with open(dc.out_res.get_path(), encoding="utf-8") as f:
+        assert f.read() == "post:ok:dc_src:ok"
+    print("[ok] 12: leaf batching (hash stability + pooled vLLM reuse), real judge keys & dataclass replace")
+
+
+
+def test_acyclic_exclude_and_dataclass_collect_paths() -> None:
+    """Shared upstream jobs inside ``exclude_from_fusion`` stay acyclic; ``collect_paths`` handles init=False fields."""
+    from i6_experiments.users.dorian_koch.misc.fused_jobs import collect_paths
+
+    _reset_state()
+    _sis_job.created_jobs.clear()
+    tk.sis_graph.targets.clear()
+    with fuse_jobs(label="shared_tts_test") as ctx_a:
+        with exclude_from_fusion():
+            prep = _DummyProduce("prep_q")
+            tts = _DummyConsume("tts_q", [prep.out_file])
+        infer = _DummyConsume("infer_m", [tts.out_summary])
+        grade = _DummyConsume("grade_m", [infer.out_summary])
+        tk.register_output("acyclic/grade", grade.out_summary)
+    assert ctx_a.fused_job is not None
+    assert [s.cls_name for s in ctx_a.fused_job.specs] == ["_DummyConsume", "_DummyConsume"]
+    assert prep.out_file.creator is prep and tts.out_summary.creator is tts
+    assert tts.out_summary in ctx_a.fused_job.external_inputs
+    assert not any(isinstance(getattr(p, "creator", None), FusedJobs) for p in tts._sis_inputs)
+
+    found: list = []
+    collect_paths(_DcHolder(path=tk.Path("/fake/p"), tag="x"), found)
+    assert len(found) == 1
+    # Shared root CreateVenv stays outside fuse_checkpoint_evals so sibling evals never chain on a fused venv
+    from i6_experiments.users.dorian_koch.jobs.venv import CreateVenv
+
+    _sis_job.created_jobs.clear()
+    tk.sis_graph.targets.clear()
+    with fuse_checkpoint_evals(label="venv_excl_a") as ctx_v1:
+        venv_job = CreateVenv(packages=["pytest"], hash_overwrite="test_shared_venv")
+        g_v1 = _DummyConsume("use_v1", [venv_job.out_python_path])
+        g_v2 = _DummyConsume("use_v2", [g_v1.out_summary])
+        tk.register_output("venv_excl/a", g_v2.out_summary)
+    assert ctx_v1.fused_job is not None
+    assert venv_job.out_python_path.creator is venv_job
+    assert all(s.cls_name != "CreateVenv" for s in ctx_v1.fused_job.specs)
+    # Downstream exclude_from_fusion() job (e.g. login-node OpenAI API judge) stays outside GPU FusedJobs
+    # and has its _sis_inputs safely re-hashed to point at the FusedJobs outputs
+    _sis_job.created_jobs.clear()
+    tk.sis_graph.targets.clear()
+    with fuse_jobs(label="api_judge_downstream") as ctx_api:
+        g_a = _DummyProduce("gpu_a")
+        g_b = _DummyConsume("gpu_b", [g_a.out_file])
+        with exclude_from_fusion():
+            api_j = _DummyInnerMini("openai_api_judge", g_b.out_summary)
+        tk.register_output("api_down/out", api_j.out_merged)
+    assert ctx_api.fused_job is not None
+    assert api_j.out_merged.creator is api_j
+    assert all(s.orig_sis_id != api_j._sis_id() for s in ctx_api.fused_job.specs)
+    assert api_j.dep.creator is ctx_api.fused_job
+    assert any(getattr(inp, "creator", None) is ctx_api.fused_job for inp in api_j._sis_inputs)
+    print("[ok] 13: acyclic & downstream exclude_from_fusion, CreateVenv exclusion & zero-copy collect_paths")
+
+
+def test_fused_sharded_merge_reuse_and_reply_key() -> None:
+    """Fused sharded inference reuses its merge (all-fused and partial-finish) and preserves ``reply_key``."""
+    from i6_experiments.users.dorian_koch.speech_llm.knowledge_benchmark import (
+        reply_key,
+        sharded_knowledge_inference,
+    )
+
+    _reset_state()
+    _sis_job.created_jobs.clear()
+    tk.sis_graph.targets.clear()
+    in_tts = tk.Path("/fake/tts_dir")
+    venv = tk.Path("/fake/venv_py")
+    plain_merge = sharded_knowledge_inference(num_shards=2, venv_python_path=venv, in_dir=in_tts)
+    expected_rk = reply_key(plain_merge)
+
+    # All-fused shards
+    _sis_job.created_jobs.clear()
+    tk.sis_graph.targets.clear()
+    with fuse_jobs(label="kb_tag_a") as ctx_kb1:
+        m1 = sharded_knowledge_inference(num_shards=2, venv_python_path=venv, in_dir=in_tts)
+        w1 = WhisperTranscription(venv_python_path=venv, in_dir=m1, reference_data=tk.Path("/fake/ref"))
+        tk.register_output("sharded/a", w1.out_json)
+    assert ctx_kb1.fused_job is not None
+    assert reply_key(m1) == expected_rk
+    with fuse_jobs(label="kb_tag_b"):
+        m2 = sharded_knowledge_inference(num_shards=2, venv_python_path=venv, in_dir=in_tts)
+    assert m2.creator is ctx_kb1.fused_job and m2.path == m1.path
+    assert reply_key(m2) == expected_rk
+
+    # Partial finish: shard 0 finished standalone, shard 1 + merge absorbed into FusedJobs
+    _sis_job.created_jobs.clear()
+    tk.sis_graph.targets.clear()
+    s0 = SpeechInference(mode="knowledge", shard=0, num_shards=2, venv_python_path=venv, in_dir=in_tts)
+    _setup_job_dirs(s0)
+    FsPath(s0._sis_path(gs.JOB_FINISHED_MARKER, abspath=True)).write_text("", encoding="utf-8")
+    with fuse_jobs(label="kb_partial_a") as ctx_part:
+        mp1 = sharded_knowledge_inference(num_shards=2, venv_python_path=venv, in_dir=in_tts)
+        wp1 = WhisperTranscription(venv_python_path=venv, in_dir=mp1, reference_data=tk.Path("/fake/ref"))
+        tk.register_output("sharded/part_a", wp1.out_json)
+    assert ctx_part.fused_job is not None
+    assert reply_key(mp1) == expected_rk
+    with fuse_jobs(label="kb_partial_b"):
+        mp2 = sharded_knowledge_inference(num_shards=2, venv_python_path=venv, in_dir=in_tts)
+    assert mp2.creator is ctx_part.fused_job and mp2.path == mp1.path
+    assert reply_key(mp2) == expected_rk
+    # Exact-set guard: both subset (missing standalone shard 0) and superset must NOT match the 2-shard merge
+    s1 = SpeechInference(mode="knowledge", shard=1, num_shards=2, venv_python_path=venv, in_dir=in_tts)
+    assert s1.out_dir.creator is ctx_part.fused_job
+    assert FusedJobs.find_fused_consumer("MergeMoshiOutputsViaSymlinks", [s1.out_dir], "moshi_output") is None
+    assert (
+        FusedJobs.find_fused_consumer(
+            "MergeMoshiOutputsViaSymlinks", [s0.out_dir, s1.out_dir, tk.Path("/fake/extra")], "moshi_output"
+        )
+        is None
+    )
+    matched = FusedJobs.find_fused_consumer("MergeMoshiOutputsViaSymlinks", [s0.out_dir, s1.out_dir], "moshi_output")
+    assert matched is not None and matched.path == mp1.path
+    print("[ok] 14: fused sharded merge reuse (full + partial finish), exact-set match & reply_key")
+
+
+def test_real_class_leaf_batch_with_finished_sink() -> None:
+    """Unmocked real judge classes batch by vLLM model and stay hash-stable after ``ResultNotify`` finishes."""
+    from i6_experiments.users.dorian_koch.speech_llm.knowledge_benchmark import LLMGrading as RealLLMGrading
+    from i6_experiments.users.dorian_koch.speech_llm.moshirag_qa_bench import MRQAScore
+    from i6_experiments.users.dorian_koch.speech_llm.result_notify import ResultNotify
+    from speech_llm.full_duplex.evaluations.openaudiobench.score import OABScore
+
+    def _build_real_leaf_batch(*, finish_sink: bool) -> list[FusedJobs]:
+        _reset_state()
+        _sis_job.created_jobs.clear()
+        tk.sis_graph.targets.clear()
+        l1 = RealLLMGrading(in_json=tk.Path("/fake/tr1.jsonl"), llm_name="google/gemma-4-31B-it")
+        l2 = RealLLMGrading(in_json=tk.Path("/fake/tr2.jsonl"), llm_name="google/gemma-4-31B-it")
+        m_gpu = MRQAScore(
+            responses=tk.Path("/fake/r1.jsonl"), asr=None, judge_llm="google/gemma-3-27b-it", sources=("monologue",)
+        )
+        o_gpu = OABScore(data_dirs={}, replies={}, judge="google/gemma-3-27b-it")
+        o_api = OABScore(data_dirs={}, replies={}, judge="gpt-4o-2024-08-06")
+        sink = ResultNotify(tag="kb_l1", results={"summary": l1.out_summary})
+        if finish_sink:
+            _setup_job_dirs(sink)
+            FsPath(sink._sis_path(gs.JOB_FINISHED_MARKER, abspath=True)).write_text("", encoding="utf-8")
+        for out_name, path in [
+            ("real/l1", l1.out_summary),
+            ("real/l2", l2.out_summary),
+            ("real/sink", next(iter(sink._sis_outputs.values()))),
+            ("real/m_gpu", m_gpu.out_summary),
+            ("real/o_gpu", o_gpu.out_summary),
+            ("real/o_api", o_api.out_summary),
+        ]:
+            tk.register_output(out_name, path)
+        return batch_ready_leaf_evals(max_vllm_batch=12, min_jobs=2, reuse_vllm=True)
+
+    rb1 = _build_real_leaf_batch(finish_sink=False)
+    rb2 = _build_real_leaf_batch(finish_sink=True)
+    assert len(rb1) == 2 and len(rb2) == 2, f"expected 2 real model batches, got {len(rb1)}, {len(rb2)}"
+    assert [b._sis_id() for b in rb1] == [b._sis_id() for b in rb2], "finished ResultNotify must not shift batch hash"
+    assert sorted(len(b.specs) for b in rb1) == [2, 2]
+    print("[ok] 15: unmocked real-class leaf batching & finished ResultNotify stability")
 
 def main() -> None:
     old_base = gs.BASE_DIR
@@ -569,6 +951,11 @@ def main() -> None:
             test_passthrough_hashing_notify_and_adoption()
             test_collapse_sharded_inference()
             test_end_to_end_vllm_pool_no_oom_tmpdir_and_failure(tmp)
+            test_skip_root_mini_tasks_and_exclude_from_fusion()
+            test_batch_ready_leaf_evals_real_keys_and_dataclass(tmp)
+            test_acyclic_exclude_and_dataclass_collect_paths()
+            test_fused_sharded_merge_reuse_and_reply_key()
+            test_real_class_leaf_batch_with_finished_sink()
         finally:
             gs.BASE_DIR = old_base
             gs.WORK_DIR = old_work
