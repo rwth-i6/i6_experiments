@@ -847,6 +847,12 @@ def _legacy_names():
     return importlib.import_module("speech_llm.full_duplex.legacy_names")
 
 
+def source_path_hash(path: str) -> str:
+    """A source-tree file's path below the recipe root, as it was before any module move: the same hash in every
+    setup (a plain ``tk.Path`` hashes the absolute path, which names the user's home) and across moves."""
+    return _legacy_names().old_path(os.path.relpath(path, recipe_root()))
+
+
 def full_name(module: str) -> str:
     """The full name of a module name that a hashed spec may carry in its old top-level form (``moshi_family.x``)."""
     return _legacy_names().full_name(module)

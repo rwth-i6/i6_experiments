@@ -543,9 +543,9 @@ print("check_inference_progress: progress_marker.write_progress lands in cwd; th
 
 # 8c2. two drivers run for real on the CPU with a fake model: the text probe and the interaction bench driver
 text_probe = importlib.import_module("speech_llm.full_duplex.moshi_family.training.text_mode_probe")
-ib_driver = importlib.import_module("speech_llm.full_duplex.interaction_bench.driver")
-ib_protocol = importlib.import_module("speech_llm.full_duplex.interaction_bench.protocol")
-mtr_driver = importlib.import_module("speech_llm.full_duplex.mtr.driver")
+ib_driver = importlib.import_module("speech_llm.full_duplex.evaluations.interaction_bench.driver")
+ib_protocol = importlib.import_module("speech_llm.full_duplex.evaluations.interaction_bench.protocol")
+mtr_driver = importlib.import_module("speech_llm.full_duplex.evaluations.mtr.driver")
 
 
 class _FakeLM:
@@ -610,9 +610,9 @@ for rel, min_calls in (
     ("moshi_family/training/text_mode_probe.py", 2),
     ("moshi_family/corpora/ctc_user_words.py", 2),
     ("moshi_family/personaplex/censor_words.py", 1),
-    ("interaction_bench/driver.py", 2),
-    ("mtr/asr_runner.py", 2),
-    ("mtr/dq_asr_runner.py", 2),
+    ("evaluations/interaction_bench/driver.py", 2),
+    ("evaluations/mtr/asr_runner.py", 2),
+    ("evaluations/mtr/dq_asr_runner.py", 2),
 ):
     text = (FULL_DUPLEX / rel).read_text()
     if MUT == "r2_silent":

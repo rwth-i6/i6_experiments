@@ -23,7 +23,8 @@ column against another. Each reports ``acc_upstream`` (upstream's denominator: j
 (all rows; empty and unjudgeable count as wrong), with ``n_empty`` and ``n_judge_fail``.
 
 OpenAudioBench as its own harness grades it (all five sets, its rounds, prompts and aggregation) is
-:func:`openaudiobench_py`: the replies come from here, the grading is ``speech_llm.full_duplex.openaudiobench``.
+:func:`openaudiobench_py`: the replies come from here, the grading is
+``speech_llm.full_duplex.evaluations.openaudiobench``.
 
 Stop rule per backend (:data:`DRIVERS`): the ``<pad>`` rule above reads the text stream only, which is right where
 text and audio share a frame clock and a word is spoken as it is written (Moshi family). A model that writes its text
@@ -989,7 +990,7 @@ def openaudiobench_py(
     :param num_shards: inference shards of the factual sets' first round (None = 2; a RAG backend 1)
     :return: ``{judge: OABScore}``
     """
-    from speech_llm.full_duplex.openaudiobench.score import OABReplies, OABScore, eval_rounds
+    from speech_llm.full_duplex.evaluations.openaudiobench.score import OABReplies, OABScore, eval_rounds
 
     from .knowledge_benchmark import KNOWLEDGE_INFERENCE_SEED
     from .result_notify import notify_result

@@ -52,7 +52,7 @@ KNOWLEDGE_SITES = {
     "speech_llm/full_duplex/moshi_family/haru/rl.py::HaruRolloutGenerator.__init__",
     "speech_llm/full_duplex/moshi_family/rl/rollouts/ppx_policy.py::PpxRolloutGenerator.__init__",
     "speech_llm/full_duplex/moshi_family/rl/rollouts/moshi_policy.py::MoshiRolloutGenerator.__init__",
-    "speech_llm/full_duplex/flmaudio/offline_inference.py::--lead_in_s",
+    "speech_llm/full_duplex/external_models/flmaudio/offline_inference.py::--lead_in_s",
     "speech_llm/full_duplex/sis_recipe/doriank/tracks/persona/track_persona_depth.py::BASE_LEAD_IN_S",
     "i6_experiments/users/dorian_koch/speech_llm/speech_inference.py::DEFAULT_LEAD_IN_S",
     "i6_experiments/users/dorian_koch/speech_llm/speech_inference.py::SpeechInference.__init__",
@@ -64,8 +64,8 @@ LITERAL_OK = {
     "speech_llm/full_duplex/moshi_family/offline_cli.py::DEFAULT_LEAD_IN_S": "the canonical definition",
     "i6_experiments/users/dorian_koch/speech_llm/speech_inference.py::DEFAULT_LEAD_IN_S": "the recipe-side copy: "
     "the manager does not import moshi_family (its __init__ pulls in torch models)",
-    "speech_llm/full_duplex/flmaudio/offline_inference.py::--lead_in_s": "runs in flm_audio_venv; importing "
-    "moshi_family there would load our model package into FLM's venv",
+    "speech_llm/full_duplex/external_models/flmaudio/offline_inference.py::--lead_in_s": "runs in flm_audio_venv; "
+    "importing moshi_family there would load our model package into FLM's venv",
     "i6_experiments/users/dorian_koch/moshi_offline_inference.py::--lead_in_s": "fork-era driver, frozen",
     "i6_experiments/users/dorian_koch/personaplex_offline_inference.py::--lead_in_s": "fork-era driver, frozen",
     # RL: imported by running arms; pointed at the constant on branch audit8-rl (merge after the arms finish)

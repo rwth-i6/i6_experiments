@@ -23,8 +23,8 @@ import soundfile as sf
 
 sys.path.insert(0, "recipe")
 
-from speech_llm.full_duplex.mtr import eval_runner
-from speech_llm.full_duplex.mtr.conventions import TimelineConfig, _detect_pause
+from speech_llm.full_duplex.evaluations.mtr import eval_runner
+from speech_llm.full_duplex.evaluations.mtr.conventions import TimelineConfig, _detect_pause
 
 FAILS = []
 

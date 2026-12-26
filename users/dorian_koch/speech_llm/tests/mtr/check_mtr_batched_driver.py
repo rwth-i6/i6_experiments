@@ -28,7 +28,7 @@ import soundfile as sf
 
 sys.path.insert(0, "recipe")
 
-from speech_llm.full_duplex.mtr import driver
+from speech_llm.full_duplex.evaluations.mtr import driver
 
 SR = 24000
 RNG = np.random.default_rng(0)

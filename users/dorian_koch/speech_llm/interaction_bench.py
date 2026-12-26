@@ -230,7 +230,7 @@ class InteractionBenchInference(MarkerProgress, Job):
         cmd = [
             python,
             "-m",
-            "speech_llm.full_duplex.interaction_bench.driver",
+            "speech_llm.full_duplex.evaluations.interaction_bench.driver",
             "--data_root",
             self.data_dir.get_path(),
             "--out_dir",
@@ -299,7 +299,7 @@ class InteractionBenchGrade(Job):
         from .mtr_duplexbench import _pythonpath_env
 
         fd = full_duplex_dir()
-        cmd = [self.grader_python.get(), "-m", "speech_llm.full_duplex.interaction_bench.grade",
+        cmd = [self.grader_python.get(), "-m", "speech_llm.full_duplex.evaluations.interaction_bench.grade",
                "--upstream", self.code_dir.get_path(),
                "--tree", self.out_tree.get_path(), "--out_summary", self.out_summary.get_path(),
                "--nemo_python", self.nemo_python.get(),
@@ -317,11 +317,10 @@ class InteractionBenchGrade(Job):
 
 
 def _source_file(path: str) -> tk.Path:
-    """A file shipped in the source tree, hashed by its path below the recipe root, so the hash is the same in every
-    setup (a plain ``tk.Path`` hashes the absolute path, which names the user's home)."""
-    from .common import recipe_root
+    """A file shipped in the source tree, hashed by :func:`common.source_path_hash`."""
+    from .common import source_path_hash
 
-    return tk.Path(path, hash_overwrite=os.path.relpath(path, recipe_root()))
+    return tk.Path(path, hash_overwrite=source_path_hash(path))
 
 
 def _shared(with_runs: bool = False):
@@ -331,7 +330,7 @@ def _shared(with_runs: bool = False):
 
     code = InteractionBenchCode()
     grader = ib_grader_venv()
-    lists = os.path.join(full_duplex_dir(), "interaction_bench")
+    lists = os.path.join(full_duplex_dir(), "evaluations", "interaction_bench")
     data = InteractionBenchData(
         file_list=_source_file(os.path.join(lists, "release_stimuli.json")), grader_python=grader
     )

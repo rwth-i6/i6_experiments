@@ -35,7 +35,7 @@ def check(cond, msg):
 KEY = "metadata:transcript"
 
 
-def OLD(obj):  # verbatim: seamless_corpus.py / separation/benchmark_main.py before the refactor
+def OLD(obj):  # verbatim: seamless_corpus.py / evaluations/separation/benchmark_main.py before the refactor
     out = []
     for utt in obj.get(KEY, []) or []:
         try:
@@ -109,7 +109,7 @@ def mutant(obj):  # no longer skips end <= start
 check(not new_ok(mutant, objs), "CAN FAIL: a parser that keeps end <= start differs")
 
 print("[2] one definition")
-for rel in ("moshi_family/rl/legacy/data/seamless_corpus.py", "separation/benchmark_main.py"):
+for rel in ("moshi_family/rl/legacy/data/seamless_corpus.py", "evaluations/separation/benchmark_main.py"):
     src = (FD / rel).read_text()
     check("utterances_from_transcript" not in function_defs(FD / rel), f"{rel}: does not define it")
     check(imports_util(src), f"{rel}: imports transcript_util")

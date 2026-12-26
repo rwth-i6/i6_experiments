@@ -44,7 +44,7 @@ ROOTS = {
         "moshi_family/haru/codec_triton",
         "moshi_family/bayling/runtime",
         "moshi_family/lychee/upstream",
-        "flmaudio",
+        "external_models/flmaudio",
         # other users' directories
         "sis_recipe/schmitt",
         "sis_recipe/datasets",

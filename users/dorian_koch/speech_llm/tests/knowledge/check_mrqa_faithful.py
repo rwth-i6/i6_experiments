@@ -6,11 +6,11 @@ number away from the paper's protocol, and nothing downstream could tell. So thi
 from the pinned upstream source and asserts it appears verbatim, then drives the behaviour that matters for the
 denominator (first-line truncation, None on empty answers, -1 on unparseable verdicts, the pad-run stop rule).
 
-The same for ``speech_llm/full_duplex/openaudiobench/upstream.py`` (OpenAudioBench's own grading code, from the
-dataset repo's ``tasks/``): regenerated and compared, its prompts and response checks compared with upstream's classes
-executed as they are, and the real ``OABScore.run`` (rounds, re-asks, left-out replies, aggregation) on a fixture whose
-numbers are worked out by hand. Then the real ``MRQAResponses.run`` cuts replies whose speech outlasts their text or
-starts late, on three frame clocks.
+The same for ``speech_llm/full_duplex/evaluations/openaudiobench/upstream.py`` (OpenAudioBench's own grading code, from
+the dataset repo's ``tasks/``): regenerated and compared, its prompts and response checks compared with upstream's
+classes executed as they are, and the real ``OABScore.run`` (rounds, re-asks, left-out replies, aggregation) on a
+fixture whose numbers are worked out by hand. Then the real ``MRQAResponses.run`` cuts replies whose speech outlasts
+their text or starts late, on three frame clocks.
 
 Shown able to fail: ``--self-test`` flips one character of a ported prompt of each port in memory, dedents
 AlpacaEval's prompt, runs ``OABScore`` with one pass instead of upstream's 5 and with a response check skipped, and
@@ -39,7 +39,7 @@ from pathlib import Path
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 SPEECH_LLM = SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm"
 PORT = SPEECH_LLM / "lib/mrqa_upstream.py"
-OAB_DIR = SETUP / "recipe/speech_llm/full_duplex/openaudiobench"
+OAB_DIR = SETUP / "recipe/speech_llm/full_duplex/evaluations/openaudiobench"
 OAB_SETS = ("llama_questions", "web_questions", "trivia_qa", "alpaca_eval", "reasoning_qa")
 
 
@@ -256,7 +256,9 @@ def check_oab_port(port_text: str, src: Path) -> list[str]:
     gen = types.ModuleType("gen_upstream")
     exec((OAB_DIR / "gen_upstream.py").read_text(), gen.__dict__)
     errs = (
-        [] if port_text == gen.generate(src) else ["openaudiobench/upstream.py != gen_upstream.py on the pinned files"]
+        []
+        if port_text == gen.generate(src)
+        else ["evaluations/openaudiobench/upstream.py != gen_upstream.py on the pinned files"]
     )
     port = types.ModuleType("oab_port_under_test")
     exec(compile(port_text, str(OAB_DIR / "upstream.py"), "exec"), port.__dict__)
@@ -283,7 +285,7 @@ def oab_fixture(d: Path) -> tuple[dict, dict]:
     bad / empty / good (``judge_fake`` answers by these words). -> (data_dirs, replies) of ``OABScore``."""
     from datasets import Dataset
 
-    from speech_llm.full_duplex.openaudiobench.score import OABReplies, eval_rounds
+    from speech_llm.full_duplex.evaluations.openaudiobench.score import OABReplies, eval_rounds
 
     def path(p):
         return types.SimpleNamespace(get=lambda p=str(p): p)
@@ -377,7 +379,7 @@ def check_oab_score(mutant: str = "") -> list[str]:
     and aggregation give :data:`OAB_EXPECTED`; an API judge refuses to start without ``OPENAI_API_KEY``."""
     from unittest import mock
 
-    from speech_llm.full_duplex.openaudiobench import score, upstream
+    from speech_llm.full_duplex.evaluations.openaudiobench import score, upstream
 
     errs = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -539,7 +541,8 @@ def main():
         sys.exit(1)
     print(
         f"ok: mrqa_upstream.py matches {up.UPSTREAM_REPO}@{up.UPSTREAM_COMMIT[:10]} (13 segments, 5 prompts) + "
-        f"behaviour; openaudiobench/upstream.py matches {oab_up.UPSTREAM_REPO}@{oab_up.UPSTREAM_COMMIT[:10]}, "
+        "behaviour; evaluations/openaudiobench/upstream.py matches "
+        f"{oab_up.UPSTREAM_REPO}@{oab_up.UPSTREAM_COMMIT[:10]}, "
         "OABScore; stop rules"
     )
 

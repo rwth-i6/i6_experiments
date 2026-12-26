@@ -47,7 +47,7 @@ import soundfile as sf  # noqa: E402
 from speech_llm.full_duplex import transcript_util  # noqa: E402
 from speech_llm.full_duplex.moshi_family.rl.legacy.data import seamless_download_main as dl  # noqa: E402
 from speech_llm.full_duplex.moshi_family.rl.legacy.data import seamless_encode_main  # noqa: E402
-from speech_llm.full_duplex.separation import benchmark_main  # noqa: E402
+from speech_llm.full_duplex.evaluations.separation import benchmark_main  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm import seamless_jobs as SJ  # noqa: E402
 from sisyphus import tk  # noqa: E402

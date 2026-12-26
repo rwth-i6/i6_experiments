@@ -54,8 +54,8 @@ def _humdial_lib(*extra: str):
     if lib not in sys.path:
         sys.path.insert(0, lib)
     for name in ("layout", *extra):
-        importlib.import_module(f"speech_llm.full_duplex.humdial.{name}")
-    from speech_llm.full_duplex import humdial
+        importlib.import_module(f"speech_llm.full_duplex.evaluations.humdial.{name}")
+    from speech_llm.full_duplex.evaluations import humdial
 
     return humdial
 
@@ -294,7 +294,7 @@ class HumDialTranscribe(Job):
         data = extract_lang(self.data_zip.get_path(), self.lang, scratch / "data", self.categories)
         replies = materialise_tree(self.replies.get_path(), scratch / "replies")
         work = scratch / "work"
-        cmd = [self.eval_python.get(), "-m", "speech_llm.full_duplex.humdial.transcribe",
+        cmd = [self.eval_python.get(), "-m", "speech_llm.full_duplex.evaluations.humdial.transcribe",
                "--code", self.code_dir.get_path(),
                "--data", str(data), "--replies", str(replies), "--lang", self.lang, "--work", str(work),
                "--out_counts", self.out_counts.get_path(), "--out_summary", self.out_summary.get_path(),
@@ -361,7 +361,7 @@ class HumDialJudge(Job):
     def _judge(self, tree: str, url: str) -> None:
         from .common import worker_env
 
-        cmd = [self.eval_python.get(), "-m", "speech_llm.full_duplex.humdial.judge",
+        cmd = [self.eval_python.get(), "-m", "speech_llm.full_duplex.evaluations.humdial.judge",
                "--code", self.code_dir.get_path(), "--tree", tree,
                "--base_url", url, "--model", self.judge_model, "--out", self.out_judge.get_path()]  # fmt: skip
         if self.api_key_env:

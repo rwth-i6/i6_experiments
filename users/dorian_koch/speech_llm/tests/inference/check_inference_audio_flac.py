@@ -365,8 +365,8 @@ def check_fdb(root: Path, fails: list) -> None:
 
 
 def check_mtr(root: Path, fails: list) -> None:
-    from speech_llm.full_duplex.mtr import asr_runner, eval_runner
-    from speech_llm.full_duplex.mtr import conventions as C
+    from speech_llm.full_duplex.evaluations.mtr import asr_runner, eval_runner
+    from speech_llm.full_duplex.evaluations.mtr import conventions as C
 
     # 3a. the writer: .flac files holding the old WAV's PCM; a retried pre-change run's .wav left beside them (mixed)
     rng = np.random.default_rng(2)
@@ -433,7 +433,7 @@ MTR_CODE = f"{_MTR_WORK}/MTRCodeDownload.YewWNMmZZq82/output/mtr_code"
 STUB_MTR_DRIVER = r"""
 import os, sys
 import numpy as np
-from speech_llm.full_duplex.mtr import conventions as C, driver
+from speech_llm.full_duplex.evaluations.mtr import conventions as C, driver
 if os.environ.get("MTR_STUB_SUFFIX"):
     C.STEREO_SUFFIX = os.environ["MTR_STUB_SUFFIX"]
 class Fake:
@@ -441,8 +441,8 @@ class Fake:
     def reply(self, pcm):
         return (0.5 * np.roll(pcm, 12000)).astype(np.float32)
 driver.load_model = lambda *a, **k: Fake()
-assert sys.argv[1:3] == ["-m", "speech_llm.full_duplex.mtr.driver"], sys.argv
-sys.argv = ["speech_llm.full_duplex.mtr.driver"] + sys.argv[3:]
+assert sys.argv[1:3] == ["-m", "speech_llm.full_duplex.evaluations.mtr.driver"], sys.argv
+sys.argv = ["speech_llm.full_duplex.evaluations.mtr.driver"] + sys.argv[3:]
 driver.main()
 """
 
@@ -502,7 +502,7 @@ def check_mtr_jobs(root: Path, fails: list) -> None:
                 continue
             subs[layout] = root / f"mtr_{dim}_{layout}"
             env = {**MTR._pythonpath_env(), "MTR_STUB_SUFFIX": suffix}
-            driver = "speech_llm.full_duplex.mtr.driver"
+            driver = "speech_llm.full_duplex.evaluations.mtr.driver"
             subprocess.run([py, "-m", driver, *args, "--out_dir", subs[layout]], env=env, check=True)
         # 4b. the real writer, over an earlier attempt's loose file
         new = root / f"mtr_inf_{dim}" / "output" / "submission"
@@ -591,8 +591,8 @@ def run_all() -> list:
 
 
 def mutants():
-    from speech_llm.full_duplex.mtr import asr_runner
-    from speech_llm.full_duplex.mtr import conventions as C
+    from speech_llm.full_duplex.evaluations.mtr import asr_runner
+    from speech_llm.full_duplex.evaluations.mtr import conventions as C
 
     from i6_experiments.users.dorian_koch.speech_llm.workers.eval import voicebench_responses as VR
 

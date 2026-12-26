@@ -508,6 +508,10 @@
     "env": "setup",
     "timeout": 60
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_moved_job_pins.py": {
+    "env": "setup",
+    "timeout": 60
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_no_duplicate_functions.py": {
     "env": "setup",
     "timeout": 120
@@ -1831,20 +1835,20 @@
       "cleanup_refires"
     ]
   },
-  "recipe/speech_llm/full_duplex/humdial/tests/test_humdial.py": {
+  "recipe/speech_llm/full_duplex/evaluations/humdial/tests/test_humdial.py": {
     "env": "module"
   },
-  "recipe/speech_llm/full_duplex/interaction_bench/tests/test_asr_timeout.py": {
+  "recipe/speech_llm/full_duplex/evaluations/interaction_bench/tests/test_asr_timeout.py": {
     "env": "module",
     "timeout": 120
   },
-  "recipe/speech_llm/full_duplex/interaction_bench/tests/test_judge_shape.py": {
+  "recipe/speech_llm/full_duplex/evaluations/interaction_bench/tests/test_judge_shape.py": {
     "env": "module"
   },
-  "recipe/speech_llm/full_duplex/interaction_bench/tests/test_local_judge.py": {
+  "recipe/speech_llm/full_duplex/evaluations/interaction_bench/tests/test_local_judge.py": {
     "env": "module"
   },
-  "recipe/speech_llm/full_duplex/interaction_bench/tests/test_protocol.py": {
+  "recipe/speech_llm/full_duplex/evaluations/interaction_bench/tests/test_protocol.py": {
     "env": "module"
   },
   "recipe/speech_llm/full_duplex/moshi_family/bayling/tests/check_bayling_duplex.py": {

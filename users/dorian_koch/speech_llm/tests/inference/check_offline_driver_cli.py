@@ -79,7 +79,10 @@ DRIVERS = {
     # so a flag added to offline_cli's shared parser silently skips this one. It did: --seed was
     # emitted for every `offline_module=` backend and this driver did not declare it, which is an
     # argparse exit(2) after the GPU is allocated. Found 2026-09-15 by reading, before it fired.
-    "flmaudio": ("speech_llm.full_duplex.flmaudio.offline_inference", {"capture_s": 24.0, "batch_size": 1}),
+    "flmaudio": (
+        "speech_llm.full_duplex.external_models.flmaudio.offline_inference",
+        {"capture_s": 24.0, "batch_size": 1},
+    ),
     # MiniCPM-o runs in its own venv (transformers 4.51) but its parser is built before any upstream import, so the
     # setup venv can build it: the real parser is checked. One conversation at a time (batch 1).
     "minicpm_o": (
@@ -107,7 +110,9 @@ assert "lora" not in BACKENDS.read_text().split("def flm_audio_backend_spec")[1]
 #: so its parser is read from SOURCE instead. That is a weaker check than building the real parser
 #: -- it cannot see a flag added dynamically -- but it is far stronger than skipping the driver,
 #: which is what let the --seed gap exist in the first place. Keyed by module -> source path.
-SOURCE_ONLY = {"speech_llm.full_duplex.flmaudio.offline_inference": "flmaudio/offline_inference.py"}
+SOURCE_ONLY = {
+    "speech_llm.full_duplex.external_models.flmaudio.offline_inference": "external_models/flmaudio/offline_inference.py"
+}
 
 
 def _parser_from_source(rel_path: str):

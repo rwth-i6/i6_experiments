@@ -34,7 +34,7 @@ from _guardlib import FakePath, patched, source_mutant  # noqa: E402
 
 from speech_llm.full_duplex import transcript_util  # noqa: E402
 from speech_llm.full_duplex.moshi_family.rl.legacy.data import seamless_encode_main  # noqa: E402
-from speech_llm.full_duplex.separation import benchmark_main  # noqa: E402
+from speech_llm.full_duplex.evaluations.separation import benchmark_main  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm import seamless_jobs as SJ  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.hashing import legacy_pins as LP  # noqa: E402

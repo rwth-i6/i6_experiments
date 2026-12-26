@@ -548,7 +548,7 @@ def minicpm_o_backend_spec() -> BackendSpec:
 
 def flm_audio_backend_spec(hf_repo: str = "CofeAI/FLM-Audio") -> BackendSpec:
     """FLM-Audio (arXiv 2509.02521): a native full-duplex ~7B speech chatbot with its own FLM
-    backbone over the Mimi codec, vendored at ``speech_llm.full_duplex.flmaudio`` for *inference
+    backbone over the Mimi codec, vendored at ``speech_llm.full_duplex.external_models.flmaudio`` for *inference
     only*.
 
     Runs ``python -m flmaudio.offline_inference`` through the ``offline_module`` seam -- a B=1

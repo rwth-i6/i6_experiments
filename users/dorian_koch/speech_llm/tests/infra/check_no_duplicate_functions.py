@@ -50,7 +50,7 @@ OUT_OF_SCOPE = {
     "/haru/session.py": "upstream Haru snapshot",
     "/bayling/runtime/": "upstream BayLing runtime",
     "/lychee/upstream/": "upstream Lychee runtime",
-    "/full_duplex/flmaudio/": "upstream FLM-Audio snapshot",
+    "/full_duplex/external_models/flmaudio/": "upstream FLM-Audio snapshot",
     "/full_duplex/model/": "another user's directory",
     "/sis_recipe/schmitt/": "another user's directory",
     "/sis_recipe/datasets/": "another user's directory",
