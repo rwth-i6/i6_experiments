@@ -39,7 +39,6 @@ ROOTS = {
         "internal_models/personaplex/models",
         "internal_models/personaplex/modules",
         "internal_models/personaplex/quantization",
-        "internal_models/personaplex/utils",
         "internal_models/haru/models",
         "internal_models/haru/codec_triton",
         "external_models/bayling/runtime",

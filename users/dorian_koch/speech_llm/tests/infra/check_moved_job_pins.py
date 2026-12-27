@@ -85,6 +85,15 @@ def main():
     mutant.__file__ = legacy.__file__
     exec(compile(src, "legacy_mutant", "exec"), mutant.__dict__)
     check(bool(old_paths_ok(mutant)), "CAN FAIL: without the .py case a moved single-file module is missed")
+    # a name-only alias into a moved package (RENAMED) must not move that file's old path (path-hashed sources)
+    ac, ac_old = (f"speech_llm/full_duplex/{d}/moshirag/utils/autocast.py" for d in ("external_models", "moshi_family"))
+    check(legacy.old_path(ac) == ac_old, f"old_path of moshirag's utils/autocast.py stays {ac_old}")
+    alias = '"moshi_family.utils.autocast": "external_models.moshirag.utils.autocast",'
+    as_moved = Path(legacy.__file__).read_text().replace("MOVED = {\n", "MOVED = {\n    " + alias + "\n", 1)
+    mutant2 = type(sys)("legacy_mutant2")
+    mutant2.__file__ = legacy.__file__
+    exec(compile(as_moved, "legacy_mutant2", "exec"), mutant2.__dict__)
+    check(mutant2.old_path(ac) != ac_old, "CAN FAIL: the same alias in MOVED moves that old path")
     for new, old, name, want in PINS:
         cls = getattr(importlib.import_module(new), name)
         check(cls.__module__ == old and sis_hash(cls) == want, f"{name}: pinned to {old}, sis hash {want} as on main")
