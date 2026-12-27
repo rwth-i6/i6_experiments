@@ -1,0 +1,212 @@
+import gzip
+from pathlib import Path as SysPath
+from typing import Any, Dict, Iterator, Optional, Set, Tuple
+
+import numpy as np
+from sisyphus import tk
+
+from i6_core.util import instanciate_delayed
+from returnn_common.datasets_old_2022_10.interface import DatasetConfig
+
+from i6_experiments.users.sheremeta.alignment.mfa.container import get_mfa_python_exe
+from i6_experiments.users.sheremeta.alignment.mfa.core import (
+    MergeWordAlignmentStoresJob,
+    MfaWordStoreToTranscriptWordTimeHdfJob,
+    _add_returnn_to_path,
+    _MfaAlignBase,
+    _normalize_orth,
+    _unique_stem,
+)
+from i6_experiments.users.sheremeta.alignment.shards import split_dataset
+from i6_experiments.users.sheremeta.datasets.fixed_alignment import AUDIO_KEY, TRANSCRIPT_KEY
+from i6_experiments.users.zeyer.recog_batched import MergeSearchOutputShardsJob
+
+
+def _read_utterances(
+    dataset_options: Dict[str, Any], audio_key: str, transcript_key: str
+) -> Iterator[Tuple[str, np.ndarray, str]]:
+    """
+    :param dataset_options: RETURNN options of a dataset
+    :param audio_key: the data key of the waveform
+    :param transcript_key: the data key of the transcript as one string
+    :return: the seq tag, the waveform and the transcript of every utterance
+    """
+    from returnn.config import Config, set_global_config
+    from returnn.datasets import init_dataset
+    from returnn.log import log
+
+    config = Config({"log_verbosity": 4})
+    set_global_config(config)
+    log.init_by_config(config)
+    dataset = init_dataset(instanciate_delayed(dataset_options))
+    dataset.init_seq_order(epoch=1)
+
+    keys = list(dataset.get_data_keys())
+    if transcript_key not in keys:
+        raise ValueError(f"no transcript {transcript_key!r} among the data keys {keys} of the dataset")
+
+    index = 0
+    while dataset.is_less_than_num_seqs(index):
+        dataset.load_seqs(index, index + 1)
+        seq_tag = dataset.get_tag(index)
+        audio, transcript = dataset.get_data(index, audio_key), dataset.get_data(index, transcript_key)
+        if audio.size != len(audio) or transcript.ndim > 0:
+            raise ValueError(
+                f"{seq_tag}: MFA takes a waveform and one string, {audio_key!r} has the shape {audio.shape} and "
+                f"{transcript_key!r} the shape {transcript.shape}"
+            )
+        yield seq_tag, audio.reshape(-1), str(transcript)
+        index += 1
+
+
+class RunMfaAlignReturnnDatasetJob(_MfaAlignBase):
+    """
+    Aligns the utterances of a RETURNN dataset with MFA, emitting word alignments as JSONL and the transcripts beside
+    them.
+    """
+
+    def __init__(
+        self,
+        *,
+        dataset: Dict[str, Any],
+        mfa_python_exe: tk.Path,
+        mfa_model_root: Optional[tk.Path] = None,
+        dictionary: str = "english_us_arpa",
+        acoustic_model: str = "english_us_arpa",
+        audio_key: str = AUDIO_KEY,
+        transcript_key: str = TRANSCRIPT_KEY,
+        sample_rate: int = 16000,
+        aligner_options: Optional[Dict[str, Any]] = None,
+        mfa_config_overrides: Optional[Dict[str, Any]] = None,
+    ):
+        """
+        :param dataset: RETURNN options of the dataset
+        :param mfa_python_exe: python of an image or an environment with MFA (see :func:`get_mfa_python_exe`)
+        :param mfa_model_root: folder with the models for that python, as ``MfaDownloadModelJob`` writes it, by default
+            the models in the image
+        :param dictionary: name of the pronunciation dictionary
+        :param acoustic_model: name of the acoustic model
+        :param audio_key: the data key of the waveform
+        :param transcript_key: the data key of the transcript as one string
+        :param sample_rate: sample rate of the waveform
+        :param aligner_options: arguments of MFA's ``PretrainedAligner``, for example its beams
+        :param mfa_config_overrides: settings of MFA in place of their defaults
+        """
+        super().__init__(
+            dictionary=dictionary,
+            acoustic_model=acoustic_model,
+            mfa_config_overrides=mfa_config_overrides,
+            skip_missing=True,
+            debug=False,
+            mfa_python_exe=mfa_python_exe,
+            mfa_model_root=mfa_model_root,
+            aligner_options=aligner_options,
+        )
+        self.dataset = dataset
+        self.audio_key = audio_key
+        self.transcript_key = transcript_key
+        self.sample_rate = sample_rate
+
+        self.out_transcripts = self.output_path("transcripts.py.gz")
+
+    def _materialize(self, corpus_dir: SysPath) -> Dict[str, str]:
+        """
+        Writes the audio and the transcript of every utterance as MFA reads them, and all transcripts as a TextDict.
+
+        :param corpus_dir: the folder for MFA
+        :return: the seq tag of every utterance by the name of its files
+        """
+        import soundfile
+
+        _add_returnn_to_path()
+        corpus_dir.mkdir()
+        seq_tags: Dict[str, str] = {}
+        used: Set[str] = set()
+        with gzip.open(self.out_transcripts.get_path(), "wt", encoding="utf-8") as f:
+            f.write("{\n")
+            for seq_tag, audio, transcript in _read_utterances(self.dataset, self.audio_key, self.transcript_key):
+                f.write(f"{seq_tag!r}: {transcript!r},\n")
+                text = _normalize_orth(transcript)
+                # mfa can't align empty transcripts
+                if not text:
+                    continue
+
+                stem = _unique_stem(seq_tag, used)
+                soundfile.write(corpus_dir / f"{stem}.wav", audio, self.sample_rate, subtype="PCM_16")
+                (corpus_dir / f"{stem}.lab").write_text(text + "\n", encoding="utf-8")
+                seq_tags[stem] = seq_tag
+            f.write("}\n")
+
+        return seq_tags
+
+
+def mfa_align_dataset(
+    dataset: DatasetConfig,
+    *,
+    num_shards: int = 1,
+    mfa_python_exe: Optional[tk.Path] = None,
+    mfa_model_root: Optional[tk.Path] = None,
+    dictionary: str = "english_us_arpa",
+    acoustic_model: str = "english_us_arpa",
+    transcript_key: str = TRANSCRIPT_KEY,
+    sample_rate: int = 16000,
+    aligner_options: Optional[Dict[str, Any]] = None,
+    mfa_config_overrides: Optional[Dict[str, Any]] = None,
+    alias: Optional[str] = None,
+) -> tk.Path:
+    """
+    Aligns the main dataset with MFA and writes the times of the transcript words. An utterance MFA does not align or
+    whose words do not match its transcript is left out, the summary beside the HDF counts both.
+
+    :param dataset: a dataset with the waveform and the transcript, a training dataset as its ``copy_train_as_static()``
+    :param num_shards: number of align jobs, each with the audio of its share in the folder of temporary files
+    :param mfa_python_exe: python of an image or an environment with MFA, by default its image is built (see
+        :func:`get_mfa_python_exe`)
+    :param mfa_model_root: folder with the models for that python, as ``MfaDownloadModelJob`` writes it, by default the
+        models in the image
+    :param dictionary: name of the pronunciation dictionary
+    :param acoustic_model: name of the acoustic model
+    :param transcript_key: the data key of the transcript as one string
+    :param sample_rate: sample rate of the waveform
+    :param aligner_options: arguments of MFA's ``PretrainedAligner``, by default a retry beam of 400
+    :param mfa_config_overrides: settings of MFA in place of their defaults
+    :param alias: name of the outputs, by default they are not registered
+    :return: the word-time HDF (see
+        :func:`i6_experiments.users.sheremeta.alignment.mfa.core.transcript_word_times_hdf`), the input of
+        :class:`i6_experiments.users.sheremeta.datasets.postprocessors.mfa.MfaAlignmentPostprocessorV1`
+    """
+    audio_key = dataset.get_default_input()
+    assert audio_key, "the default input of the dataset is the waveform"
+
+    if mfa_python_exe is None:
+        mfa_python_exe = get_mfa_python_exe()
+
+    shards = []
+    for index, shard in enumerate(split_dataset(dataset, num_shards)):
+        job = RunMfaAlignReturnnDatasetJob(
+            dataset=shard.get_main_dataset(),
+            mfa_python_exe=mfa_python_exe,
+            mfa_model_root=mfa_model_root,
+            dictionary=dictionary,
+            acoustic_model=acoustic_model,
+            audio_key=audio_key,
+            transcript_key=transcript_key,
+            sample_rate=sample_rate,
+            aligner_options={"retry_beam": 400} if aligner_options is None else aligner_options,
+            mfa_config_overrides=mfa_config_overrides,
+        )
+        if alias:
+            job.add_alias(f"{alias}/align/shard_{index:04d}_of_{num_shards:04d}")
+        shards.append(job)
+
+    word_times = MfaWordStoreToTranscriptWordTimeHdfJob(
+        MergeWordAlignmentStoresJob([shard.out_alignments for shard in shards]).out_store,
+        MergeSearchOutputShardsJob([shard.out_transcripts for shard in shards]).out_search_results,
+        sample_rate=sample_rate,
+        skip_mismatches=True,
+    )
+    if alias:
+        tk.register_output(f"{alias}/word_times.hdf", word_times.out_hdf)
+        tk.register_output(f"{alias}/summary.txt", word_times.out_summary)
+
+    return word_times.out_hdf
