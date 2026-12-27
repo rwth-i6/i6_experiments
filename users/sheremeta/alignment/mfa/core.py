@@ -4,22 +4,28 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections import Counter
 from pathlib import Path as SysPath
-from typing import Any, Dict, Iterable, Iterator, List, Sequence, Set, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
 from sisyphus import Job, Task, tk
 
+import i6_experiments
 from i6_experiments.users.sheremeta.text.text_dict import read_text_dict
+from i6_experiments.users.zeyer.tools_paths import get_returnn_root
 
 ws_reg = re.compile(r"\s+")
+_STEM_UNSAFE = re.compile(r"[^A-Za-z0-9._-]")
 
-# MFA splits a word missing from its dictionary at these marks, a word without them becomes the unknown word
-_SPLIT_MARKS = ("'", "’", "-")
+# the parts of a word between punctuation, the only places MFA splits it at
+_WORD_PARTS = re.compile(r"[^\W_]+")
 _UNK = "<unk>"
 
 _HELPER_SCRIPT = SysPath(__file__).parent / "mfa_pipeline_helper.py"
+# the folder with the models in the image of mfa.def
+_IMAGE_MFA_ROOT = SysPath("/opt/mfa")
 
 _DEFAULT_MFA_OVERRIDES: Dict[str, Any] = {
     "NUM_JOBS": 16,
@@ -46,6 +52,19 @@ def _resolve_container_python() -> str:
 
 def _normalize_orth(text: str) -> str:
     return ws_reg.sub(" ", text.strip())
+
+
+def _unique_stem(seq_tag: str, used: Set[str]) -> str:
+    """Generate a filename-safe, collision-free stem for a sequence tag."""
+    # cap length to stay under filesystem name limits once the format suffix is appended
+    base = (_STEM_UNSAFE.sub("_", seq_tag).strip("._") or "seq")[:180]
+    stem = base
+    i = 1
+    while stem in used:
+        i += 1
+        stem = f"{base}_{i}"
+    used.add(stem)
+    return stem
 
 
 def _merge_jsonl_gz(inputs: List[str], output: str) -> int:
@@ -88,7 +107,6 @@ class EnsureMfaModelsJob(Job):
     def run(self):
         canonical_root = SysPath(os.environ["MFA_ROOT_DIR"])
         canonical_root.mkdir(parents=True, exist_ok=True)
-        sif_root = SysPath("/opt/mfa")
 
         for model_type, model_name in (
             ("acoustic", self.acoustic_model),
@@ -99,7 +117,7 @@ class EnsureMfaModelsJob(Job):
                 continue
             dst_dir.mkdir(parents=True, exist_ok=True)
 
-            sif_dir = sif_root / "pretrained_models" / model_type
+            sif_dir = _IMAGE_MFA_ROOT / "pretrained_models" / model_type
             sif_matches = (
                 list(sif_dir.glob(f"{model_name}.*")) if sif_dir.exists() else []
             )
@@ -190,6 +208,14 @@ class ConvertWordAlignmentStoreToSqliteJob(Job):
         self.out_num_seqs.set(n)
 
 
+def _add_returnn_to_path() -> None:
+    """
+    Makes the RETURNN of the settings importable in a job, and the recipes in the processes a dataset starts.
+    """
+    recipes = os.path.dirname(os.path.dirname(i6_experiments.__file__))
+    sys.path[:0] = [recipes, get_returnn_root().get_path()]
+
+
 def _store_records(jsonl_path: str) -> Iterator[Dict[str, Any]]:
     """
     :param jsonl_path: a gzipped JSONL word-alignment store
@@ -250,12 +276,9 @@ def word_times_hdf_from_jsonl(jsonl_path: str, hdf_path: str, *, sample_rate: in
 def _letters(word: str) -> str:
     """
     :param word: a transcript or MFA word
-    :return: its letters in upper case, without the marks MFA splits words at
+    :return: its letters and digits in upper case, without its punctuation
     """
-    letters = word.upper()
-    for mark in _SPLIT_MARKS:
-        letters = letters.replace(mark, "")
-    return letters
+    return "".join(_WORD_PARTS.findall(word.upper()))
 
 
 def _is_unk(word: str) -> bool:
@@ -282,9 +305,9 @@ def transcript_word_groups(words: Sequence[str], mfa_words: Sequence[str]) -> Li
     """
     Cuts the MFA words of an utterance into consecutive groups, one per transcript word.
 
-    MFA keeps the order of the words, drops none and splits a word only at an apostrophe or a hyphen, so a word with n
-    of them takes at most n + 1 MFA words. A group fits its word when their letters spell it, case, apostrophes and
-    hyphens aside, an ``<unk>`` standing for any letters.
+    MFA keeps the order of the words, splits a word only at its punctuation and drops the punctuation, so a word takes
+    at most one MFA word per part between its punctuation and a word of punctuation only takes none. A group fits its
+    word when their letters spell it, case and punctuation aside, an ``<unk>`` standing for any letters.
 
     :param words: the transcript words
     :param mfa_words: the MFA words, ``<unk>`` the only marker
@@ -299,10 +322,10 @@ def transcript_word_groups(words: Sequence[str], mfa_words: Sequence[str]) -> Li
     # two) and the count before the last word
     reach: List[Dict[int, Tuple[int, int]]] = [{0: (1, 0)}]
     for word in words:
-        most = 1 + sum(word.count(mark) for mark in _SPLIT_MARKS)
+        most = len(_WORD_PARTS.findall(word))
         step: Dict[int, Tuple[int, int]] = {}
         for used, (ways, _before) in reach[-1].items():
-            for end in range(used + 1, min(used + most, len(mfa_words)) + 1):
+            for end in range(used + min(1, most), min(used + most, len(mfa_words)) + 1):
                 if _group_fits(mfa_words[used:end], word):
                     step[end] = (min(2, step.get(end, (0, 0))[0] + ways), used)
         reach.append(step)
@@ -328,15 +351,39 @@ def _match_kind(word: str, group: Sequence[str]) -> str:
     :param group: the MFA words that spell it
     :return: how they spell it
     """
+    if not group:
+        return "no MFA word, only punctuation"
     if len(group) > 1:
-        return "split, <unk> for a part" if any(_is_unk(w) for w in group) else "split at an apostrophe or hyphen"
+        if any(_is_unk(w) for w in group):
+            return "split, <unk> for a part"
+        return "split at an apostrophe or hyphen" if re.search("['\u2019-]", word) else "split at other punctuation"
     if _is_unk(group[0]):
         return "<unk> for the whole word"
-    return "same word" if group[0].upper() == word.upper() else "same letters, other apostrophes or hyphens"
+    return "same word" if group[0].upper() == word.upper() else "same letters, other punctuation"
+
+
+def _group_times(mfa_words: Sequence[Tuple[str, float, float]], start: int, end: int) -> Tuple[float, float]:
+    """
+    :param mfa_words: the MFA words of an utterance with their start and end in seconds
+    :param start: the first MFA word of a transcript word
+    :param end: the MFA word after its last one
+    :return: the start and the end of the transcript word, one that takes no MFA word is at the end of the word before
+    """
+    if start < end:
+        return mfa_words[start][1], mfa_words[end - 1][2]
+
+    time = mfa_words[start - 1][2] if start > 0 else mfa_words[0][1]
+    return time, time
 
 
 def transcript_word_times_hdf(
-    store_path: str, text_dict_path: str, hdf_path: str, summary_path: str, *, sample_rate: int
+    store_path: str,
+    text_dict_path: str,
+    hdf_path: str,
+    summary_path: str,
+    *,
+    sample_rate: int,
+    skip_mismatches: bool = False,
 ) -> int:
     """
     Writes the HDF of :func:`word_times_hdf_from_jsonl` with the words of the transcripts. A word runs from the start of
@@ -347,6 +394,7 @@ def transcript_word_times_hdf(
     :param hdf_path: the HDF to write, its labels are the sorted words of the transcripts
     :param summary_path: the summary of how the words matched
     :param sample_rate: samples per second of the stored times
+    :param skip_mismatches: whether an utterance whose words do not match is left out, else it fails
     :return: the number of sequences written
     """
     texts = read_text_dict(text_dict_path)
@@ -354,6 +402,7 @@ def transcript_word_times_hdf(
     words_per_match: Counter = Counter()
     seqs_per_match: Counter = Counter()
     covered: Set[str] = set()
+    mismatches: List[str] = []
 
     def records() -> Iterator[Tuple[str, List[Tuple[str, float, float]]]]:
         """
@@ -363,15 +412,18 @@ def transcript_word_times_hdf(
             seq_tag = rec["seq_tag"]
             words = texts[seq_tag].split()
             mfa = [(str(w), float(start), float(end)) for w, start, end in rec["words"]]
+            covered.add(seq_tag)
             try:
                 groups = transcript_word_groups(words, [w for w, _start, _end in mfa])
             except ValueError as exc:
+                if skip_mismatches:
+                    mismatches.append(f"{seq_tag}: {exc}")
+                    continue
                 raise ValueError(f"{seq_tag}: {exc}") from exc
             matches = [_match_kind(word, [w for w, _s, _e in mfa[a:b]]) for word, (a, b) in zip(words, groups)]
             words_per_match.update(matches)
             seqs_per_match.update(set(matches))
-            covered.add(seq_tag)
-            yield seq_tag, [(word, mfa[a][1], mfa[b - 1][2]) for word, (a, b) in zip(words, groups)]
+            yield seq_tag, [(word, *_group_times(mfa, a, b)) for word, (a, b) in zip(words, groups)]
 
     n = _write_word_time_hdf(records(), labels, hdf_path, sample_rate=sample_rate)
     missing = sorted(set(texts) - covered)
@@ -382,6 +434,8 @@ def transcript_word_times_hdf(
         f"words per match {dict(words_per_match)}",
         f"sequences per match {dict(seqs_per_match)}",
     ]
+    if mismatches:
+        lines += [f"left out for words that do not match {len(mismatches)}", *(f"  {m}" for m in mismatches[:10])]
     with open(summary_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     return n
@@ -413,6 +467,7 @@ class MfaWordStoreToWordTimeHdfJob(Job):
         """
         Writes the HDF.
         """
+        _add_returnn_to_path()
         self.out_num_seqs.set(
             word_times_hdf_from_jsonl(self.store.get_path(), self.out_hdf.get_path(), sample_rate=self.sample_rate)
         )
@@ -423,15 +478,19 @@ class MfaWordStoreToTranscriptWordTimeHdfJob(Job):
     Writes the word-time HDF of :func:`transcript_word_times_hdf`, the words of the transcripts timed by MFA.
     """
 
-    def __init__(self, store: tk.Path, text_dict: tk.Path, *, sample_rate: int):
+    __sis_hash_exclude__ = {"skip_mismatches": False}
+
+    def __init__(self, store: tk.Path, text_dict: tk.Path, *, sample_rate: int, skip_mismatches: bool = False):
         """
         :param store: the gzipped JSONL MFA store
         :param text_dict: the transcript of every sequence by its tag
         :param sample_rate: samples per second of the stored times
+        :param skip_mismatches: whether an utterance whose words do not match is left out, else it fails
         """
         self.store = store
         self.text_dict = text_dict
         self.sample_rate = sample_rate
+        self.skip_mismatches = skip_mismatches
         self.rqmt = {"cpu": 1, "mem": 8, "time": 4}
         self.out_hdf = self.output_path("word_times.hdf")
         self.out_summary = self.output_path("summary.txt")
@@ -447,6 +506,7 @@ class MfaWordStoreToTranscriptWordTimeHdfJob(Job):
         """
         Writes the HDF and the summary.
         """
+        _add_returnn_to_path()
         self.out_num_seqs.set(
             transcript_word_times_hdf(
                 self.store.get_path(),
@@ -454,6 +514,7 @@ class MfaWordStoreToTranscriptWordTimeHdfJob(Job):
                 self.out_hdf.get_path(),
                 self.out_summary.get_path(),
                 sample_rate=self.sample_rate,
+                skip_mismatches=self.skip_mismatches,
             )
         )
 
@@ -533,9 +594,53 @@ class MfaStoreToTextDictJob(Job):
 class _MfaAlignBase(Job):
     """Shared MFA forced-alignment job, parameterized over how the corpus is materialized.
 
-    Subclasses implement ``_materialize`` to stage audio/text into scratch and supply the output
-    paths, counts and config attributes referenced here.
+    Subclasses implement ``_materialize`` to stage audio/text into scratch.
     """
+
+    # an option at its default leaves the job id as it is
+    __sis_hash_exclude__ = {"mfa_python_exe": None, "mfa_model_root": None, "aligner_options": None}
+
+    def __init__(
+        self,
+        *,
+        dictionary: str,
+        acoustic_model: str,
+        mfa_config_overrides: Optional[Dict[str, Any]],
+        skip_missing: bool,
+        debug: bool,
+        mfa_python_exe: Optional[tk.Path],
+        mfa_model_root: Optional[tk.Path],
+        aligner_options: Optional[Dict[str, Any]],
+    ):
+        """
+        :param dictionary: name of the pronunciation dictionary
+        :param acoustic_model: name of the acoustic model
+        :param mfa_config_overrides: settings of MFA in place of their defaults
+        :param skip_missing: whether an utterance MFA does not align is listed, else it fails the job
+        :param debug: whether the temporary files are kept
+        :param mfa_python_exe: python of an image or an environment with MFA (see
+            :func:`i6_experiments.users.sheremeta.alignment.mfa.container.get_mfa_python_exe`), by default the job
+            itself runs in the image
+        :param mfa_model_root: folder with the models for that python, as ``MfaDownloadModelJob`` writes it, by default
+            the models in the image
+        :param aligner_options: arguments of MFA's ``PretrainedAligner``, for example its beams
+        """
+        assert mfa_model_root is None or mfa_python_exe is not None, "a job in the image reads MFA_ROOT_DIR"
+
+        self.dictionary = dictionary
+        self.acoustic_model = acoustic_model
+        self.mfa_config_overrides = {**_DEFAULT_MFA_OVERRIDES, **(mfa_config_overrides or {})}
+        self.skip_missing = skip_missing
+        self.debug = debug
+        self.mfa_python_exe = mfa_python_exe
+        self.mfa_model_root = mfa_model_root
+        self.aligner_options = aligner_options
+
+        self.out_alignments = self.output_path("word_alignments.jsonl.gz")
+        self.out_missing = self.output_path("missing.txt")
+        self.out_num_seqs = self.output_var("num_seqs")
+        self.out_num_words = self.output_var("num_words")
+        self.out_align_log = self.output_path("align.log")
 
     def tasks(self):
         # size the slurm request to mfa's own worker count so each mfa job gets a cpu and ~2g
@@ -589,54 +694,82 @@ class _MfaAlignBase(Job):
         env["MFA_ROOT_DIR"] = str(shim)
         return env
 
+    def _setup_mfa_root_beside_image(self, scratch: SysPath) -> Dict[str, str]:
+        """
+        Sets up the folder MFA works in for a python that sees only the scratch folder of this job.
+
+        :param scratch: the scratch folder
+        :return: the environment of the python
+        """
+        mfa_root = scratch / "mfa_root"
+        mfa_root.mkdir()
+        if self.mfa_model_root is None:
+            (mfa_root / "pretrained_models").symlink_to(_IMAGE_MFA_ROOT / "pretrained_models")
+        else:
+            models = SysPath(self.mfa_model_root.get_path()) / "pretrained_models"
+            shutil.copytree(models, mfa_root / "pretrained_models")
+
+        # python packages of this job stay out of the image, the postgres server needs a locale the image has
+        env = {name: value for name, value in os.environ.items() if name not in ("PYTHONPATH", "PYTHONHOME")}
+        env.update(PYTHONNOUSERSITE="1", LC_ALL="C.UTF-8", TMPDIR=str(scratch))
+        # the image sets MFA_ROOT_DIR itself, only the name with the prefix gets past that
+        env.update(MFA_ROOT_DIR=str(mfa_root), APPTAINERENV_MFA_ROOT_DIR=str(mfa_root))
+
+        return env
+
     def _materialize(self, corpus_dir: SysPath) -> Dict[str, str]:
         """Stage the dataset into ``corpus_dir`` and return the {audio_stem: seq_tag} mapping."""
         raise NotImplementedError
 
-    def _run_helper(
-        self,
-        corpus_dir: SysPath,
-        seq_tag_map_path: SysPath,
-        counts_path: SysPath,
-        env: dict,
-    ) -> None:
-        # mfa runs in a separate python3.10 subprocess since it can't share this job's host interpreter
+    def _run_helper(self, scratch: SysPath, env: Dict[str, str]) -> None:
+        # mfa runs in a python of its own that may see only the scratch folder, so all of its files are there
+        python = _resolve_container_python() if self.mfa_python_exe is None else self.mfa_python_exe.get_path()
+        alignments_path, missing_path = scratch / "word_alignments.jsonl.gz", scratch / "missing.txt"
         helper_cmd = [
-            _resolve_container_python(),
-            str(_HELPER_SCRIPT),
+            python,
+            str(shutil.copy(_HELPER_SCRIPT, scratch)),
             "--corpus-dir",
-            str(corpus_dir),
+            str(scratch / "corpus"),
             "--seq-tag-map",
-            str(seq_tag_map_path),
+            str(scratch / "seq_tag_map.json"),
             "--dictionary",
             self.dictionary,
             "--acoustic-model",
             self.acoustic_model,
             "--mfa-config",
             json.dumps(self.mfa_config_overrides, sort_keys=True),
+            "--aligner-options",
+            json.dumps(self.aligner_options or {}, sort_keys=True),
             "--out-alignments",
-            self.out_alignments.get_path(),
+            str(alignments_path),
             "--out-missing",
-            self.out_missing.get_path(),
+            str(missing_path),
             "--out-counts",
-            str(counts_path),
+            str(scratch / "counts.json"),
         ]
         if not self.skip_missing:
             helper_cmd.append("--no-skip-missing")
         with open(self.out_align_log.get_path(), "w", encoding="utf-8") as f:
-            subprocess.check_call(
-                helper_cmd, env=env, stdout=f, stderr=subprocess.STDOUT
-            )
+            try:
+                subprocess.check_call(helper_cmd, cwd=scratch, env=env, stdout=f, stderr=subprocess.STDOUT)
+            finally:
+                # the helper stops its postgres server unless it was killed, a leaked one holds the per-job root
+                stop_cmd = [python, "-m", "montreal_forced_aligner", "server", "stop"]
+                subprocess.run(stop_cmd, cwd=scratch, env=env, stdout=f, stderr=subprocess.STDOUT, check=False)
+                for path, output in ((alignments_path, self.out_alignments), (missing_path, self.out_missing)):
+                    if path.exists():
+                        shutil.copyfile(path, output.get_path())
 
     def run(self):
-        scratch = self._scratch_root()
+        if self.mfa_python_exe is None:
+            scratch = self._scratch_root()
+            mfa_env = self._setup_per_job_mfa_root(scratch / "mfa_root")
+        else:
+            scratch = SysPath(tempfile.mkdtemp(prefix=f"{self._scratch_name()}_")).resolve()
+            mfa_env = self._setup_mfa_root_beside_image(scratch)
         # mfa's clean=True rmtree's MFA_ROOT_DIR/<corpus basename> on startup, so the staged corpus
         # must live next to the per-job mfa root, never inside it, else mfa wipes the corpus first
-        per_job_root = scratch / "mfa_root"
         corpus_dir = scratch / "corpus"
-        mfa_env = self._setup_per_job_mfa_root(per_job_root)
-        seq_tag_map_path = scratch / "seq_tag_map.json"
-        counts_path = scratch / "counts.json"
 
         # breadcrumb symlink so the scratch workspace is reachable from the job dir while running
         scratch_link = SysPath("mfa_scratch")
@@ -649,14 +782,12 @@ class _MfaAlignBase(Job):
             print(f"materializing corpus into {corpus_dir} ...", flush=True)
             seq_tag_map = self._materialize(corpus_dir)
             print(f"materialized {len(seq_tag_map)} seqs, starting mfa (log: output/align.log)", flush=True)
-            seq_tag_map_path.write_text(json.dumps(seq_tag_map))
-            self._run_helper(corpus_dir, seq_tag_map_path, counts_path, mfa_env)
-            counts = json.loads(counts_path.read_text())
+            (scratch / "seq_tag_map.json").write_text(json.dumps(seq_tag_map))
+            self._run_helper(scratch, mfa_env)
+            counts = json.loads((scratch / "counts.json").read_text())
             self.out_num_seqs.set(counts["num_seqs"])
             self.out_num_words.set(counts["num_words"])
         finally:
-            # always stop the auto-started postgres server, otherwise it leaks and holds the per-job root
-            subprocess.run(["mfa", "server", "stop"], env=mfa_env, check=False)
             shim = self._mfa_root_shim()
             if shim.is_symlink():
                 shim.unlink()

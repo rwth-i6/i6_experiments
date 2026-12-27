@@ -1,47 +1,32 @@
 """Sharded MFA alignment for HuggingFace datasets, one scratch-staged shard per job."""
 
-import re
 from pathlib import Path as SysPath
 from typing import Any, Dict, List, Optional, Set
 
 from sisyphus import tk
 
 from i6_experiments.users.sheremeta.alignment.mfa.core import (
-    _DEFAULT_MFA_OVERRIDES,
     EnsureMfaModelsJob,
     MergeWordAlignmentStoresJob,
     _MfaAlignBase,
     _normalize_orth,
+    _unique_stem,
 )
 
 
-_STEM_UNSAFE = re.compile(r"[^A-Za-z0-9._-]")
 _AVAILABLE_FORMATS = ("ogg", "wav", "flac", "aiff", "vorbis")
-
-
-def _unique_stem(seq_tag: str, used: Set[str]) -> str:
-    """Generate a filename-safe, collision-free stem for a sequence tag."""
-    # cap length to stay under filesystem name limits once the format suffix is appended
-    base = (_STEM_UNSAFE.sub("_", seq_tag).strip("._") or "seq")[:180]
-    stem = base
-    i = 1
-    while stem in used:
-        i += 1
-        stem = f"{base}_{i}"
-    used.add(stem)
-    return stem
 
 
 class RunMfaAlignHuggingFaceShardJob(_MfaAlignBase):
     """Align a single shard of a HuggingFace dataset split, emitting word alignments as JSONL."""
 
-    __sis_hash_exclude__ = {"after": None}
+    __sis_hash_exclude__ = {**_MfaAlignBase.__sis_hash_exclude__, "after": None}
 
     def __init__(
         self,
         *,
         hf_dataset_dir: tk.Path,
-        ensure_models_done: tk.Variable,
+        ensure_models_done: Optional[tk.Variable] = None,
         num_shards: int,
         shard_index: int,
         split: str = "train",
@@ -56,9 +41,22 @@ class RunMfaAlignHuggingFaceShardJob(_MfaAlignBase):
         skip_missing: bool = True,
         debug: bool = False,
         after: Optional[tk.Path] = None,
+        mfa_python_exe: Optional[tk.Path] = None,
+        mfa_model_root: Optional[tk.Path] = None,
+        aligner_options: Optional[Dict[str, Any]] = None,
     ):
         assert 0 <= shard_index < num_shards, (shard_index, num_shards)
         assert materialize_format in _AVAILABLE_FORMATS, materialize_format
+        super().__init__(
+            dictionary=dictionary,
+            acoustic_model=acoustic_model,
+            mfa_config_overrides=mfa_config_overrides,
+            skip_missing=skip_missing,
+            debug=debug,
+            mfa_python_exe=mfa_python_exe,
+            mfa_model_root=mfa_model_root,
+            aligner_options=aligner_options,
+        )
         self.hf_dataset_dir = hf_dataset_dir
         self.ensure_models_done = ensure_models_done
         self.num_shards = num_shards
@@ -69,19 +67,8 @@ class RunMfaAlignHuggingFaceShardJob(_MfaAlignBase):
         self.text_column = text_column
         self.sample_rate = sample_rate
         self.materialize_format = materialize_format
-        self.dictionary = dictionary
-        self.acoustic_model = acoustic_model
-        self.mfa_config_overrides = mfa_config_overrides or _DEFAULT_MFA_OVERRIDES
-        self.skip_missing = skip_missing
-        self.debug = debug
         # graph-only edge for concurrency capping, the path itself is never read at runtime
         self.after = after
-
-        self.out_alignments = self.output_path("word_alignments.jsonl.gz")
-        self.out_missing = self.output_path("missing.txt")
-        self.out_num_seqs = self.output_var("num_seqs")
-        self.out_num_words = self.output_var("num_words")
-        self.out_align_log = self.output_path("align.log")
 
     def _scratch_name(self) -> str:
         return f"hf_{self.shard_index}"
@@ -155,13 +142,18 @@ def align_huggingface_dataset(
     mfa_config_overrides: Optional[Dict[str, Any]] = None,
     max_concurrent: Optional[int] = 4,
     alias: Optional[str] = None,
+    mfa_python_exe: Optional[tk.Path] = None,
+    mfa_model_root: Optional[tk.Path] = None,
+    aligner_options: Optional[Dict[str, Any]] = None,
 ) -> tk.Path:
     """Align a HuggingFace dataset, sharded and capped at ``max_concurrent`` in-flight shards.
 
     The cap chains shard i onto shard i - max_concurrent so staged shards don't blow through
     hpcwork's file-count quota.
     """
-    ensure = EnsureMfaModelsJob(acoustic_model=acoustic_model, dictionary=dictionary)
+    ensure_models_done = None
+    if mfa_python_exe is None:
+        ensure_models_done = EnsureMfaModelsJob(acoustic_model=acoustic_model, dictionary=dictionary).out_done
 
     shard_outs: List[tk.Path] = []
     for split, num_shards in shards_per_split.items():
@@ -172,7 +164,7 @@ def align_huggingface_dataset(
                 after = split_outs[i - max_concurrent]
             job = RunMfaAlignHuggingFaceShardJob(
                 hf_dataset_dir=hf_dir,
-                ensure_models_done=ensure.out_done,
+                ensure_models_done=ensure_models_done,
                 num_shards=num_shards,
                 shard_index=i,
                 split=split,
@@ -185,6 +177,9 @@ def align_huggingface_dataset(
                 acoustic_model=acoustic_model,
                 mfa_config_overrides=mfa_config_overrides,
                 after=after,
+                mfa_python_exe=mfa_python_exe,
+                mfa_model_root=mfa_model_root,
+                aligner_options=aligner_options,
             )
             if alias:
                 job.add_alias(

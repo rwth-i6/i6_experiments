@@ -8,12 +8,7 @@ from typing import Any, Dict, Optional
 from sisyphus import Job, Task, tk
 from i6_core.lib import corpus
 
-from i6_experiments.users.sheremeta.alignment.mfa.core import (
-    _DEFAULT_MFA_OVERRIDES,
-    EnsureMfaModelsJob,
-    _MfaAlignBase,
-    _normalize_orth,
-)
+from i6_experiments.users.sheremeta.alignment.mfa.core import EnsureMfaModelsJob, _MfaAlignBase, _normalize_orth
 
 
 class PrepareMfaCorpusFromBlissJob(Job):
@@ -71,33 +66,32 @@ class RunMfaAlignJob(_MfaAlignBase):
         self,
         bliss_corpus: tk.Path,
         corpus_manifest: tk.Path,
-        ensure_models_done: tk.Variable,
+        ensure_models_done: Optional[tk.Variable] = None,
         dictionary: str = "english_us_arpa",
         acoustic_model: str = "english_us_arpa",
         mfa_config_overrides: Optional[Dict[str, Any]] = None,
         use_symlinks: bool = True,
         skip_missing: bool = True,
         debug: bool = False,
+        mfa_python_exe: Optional[tk.Path] = None,
+        mfa_model_root: Optional[tk.Path] = None,
+        aligner_options: Optional[Dict[str, Any]] = None,
     ):
+        super().__init__(
+            dictionary=dictionary,
+            acoustic_model=acoustic_model,
+            mfa_config_overrides=mfa_config_overrides,
+            skip_missing=skip_missing,
+            debug=debug,
+            mfa_python_exe=mfa_python_exe,
+            mfa_model_root=mfa_model_root,
+            aligner_options=aligner_options,
+        )
         self.bliss_corpus = bliss_corpus
         self.corpus_manifest = corpus_manifest
         self.ensure_models_done = ensure_models_done
-        self.dictionary = dictionary
-        self.acoustic_model = acoustic_model
-        self.use_symlinks = use_symlinks
-        self.skip_missing = skip_missing
-        self.debug = debug
-
-        if mfa_config_overrides is not None:
-            self.mfa_config_overrides = mfa_config_overrides
-        else:
-            self.mfa_config_overrides = _DEFAULT_MFA_OVERRIDES
-
-        self.out_alignments = self.output_path("word_alignments.jsonl.gz")
-        self.out_missing = self.output_path("missing.txt")
-        self.out_num_seqs = self.output_var("num_seqs")
-        self.out_num_words = self.output_var("num_words")
-        self.out_align_log = self.output_path("align.log")
+        # a python beside this job sees no audio outside the scratch folder
+        self.use_symlinks = use_symlinks and mfa_python_exe is None
 
     def _materialize_corpus(self, corpus_dir: SysPath) -> None:
         # mfa expects a flat corpus dir: one audio + one same-stem .lab per utt
@@ -152,19 +146,27 @@ def align_bliss_corpus(
     use_symlinks: bool = True,
     skip_missing: bool = True,
     alias: Optional[str] = None,
+    mfa_python_exe: Optional[tk.Path] = None,
+    mfa_model_root: Optional[tk.Path] = None,
+    aligner_options: Optional[Dict[str, Any]] = None,
 ) -> tk.Path:
     """Main pipeline for aligning a Bliss dataset."""
-    ensure = EnsureMfaModelsJob(acoustic_model=acoustic_model, dictionary=dictionary)
+    ensure_models_done = None
+    if mfa_python_exe is None:
+        ensure_models_done = EnsureMfaModelsJob(acoustic_model=acoustic_model, dictionary=dictionary).out_done
     prep = PrepareMfaCorpusFromBlissJob(bliss_corpus=bliss, max_utts=max_utts)
     align = RunMfaAlignJob(
         bliss_corpus=bliss,
         corpus_manifest=prep.out_manifest,
-        ensure_models_done=ensure.out_done,
+        ensure_models_done=ensure_models_done,
         dictionary=dictionary,
         acoustic_model=acoustic_model,
         mfa_config_overrides=mfa_config_overrides,
         use_symlinks=use_symlinks,
         skip_missing=skip_missing,
+        mfa_python_exe=mfa_python_exe,
+        mfa_model_root=mfa_model_root,
+        aligner_options=aligner_options,
     )
     if alias:
         align.add_alias(alias)

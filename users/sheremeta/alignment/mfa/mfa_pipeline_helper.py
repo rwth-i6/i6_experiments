@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 import sqlalchemy as sa
@@ -28,6 +30,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--mfa-config", type=str, default="{}",
                    help="JSON dict of MFA config overrides (UPPERCASE keys, "
                         "matching module-level globals in montreal_forced_aligner.config).")
+    p.add_argument("--aligner-options", type=json.loads, default={},
+                   help="JSON dict of further PretrainedAligner arguments, for example its beams.")
     p.add_argument("--out-alignments", required=True, type=Path,
                    help="Output path for word_alignments.jsonl.gz.")
     p.add_argument("--out-missing", required=True, type=Path,
@@ -58,23 +62,29 @@ def main() -> None:
     acoustic_model_path = validate_model_arg(args.acoustic_model, "acoustic")
     dictionary_path = validate_model_arg(args.dictionary, "dictionary")
 
+    # the programs of this python's environment, the postgres server among them
+    os.environ["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}"
     subprocess.check_call(["mfa", "server", "init"])
 
-    aligner = PretrainedAligner(
-        corpus_directory=str(args.corpus_dir),
-        dictionary_path=dictionary_path,
-        acoustic_model_path=acoustic_model_path,
-        clean=True,
-    )
-
     try:
-        aligner.align()
-        num_seqs, num_words, missing = _query_and_write_jsonl(
-            aligner, seq_tag_map, args.out_alignments
+        aligner = PretrainedAligner(
+            corpus_directory=str(args.corpus_dir),
+            dictionary_path=dictionary_path,
+            acoustic_model_path=acoustic_model_path,
+            clean=True,
+            **args.aligner_options,
         )
+        try:
+            aligner.align()
+            num_seqs, num_words, missing = _query_and_write_jsonl(
+                aligner, seq_tag_map, args.out_alignments
+            )
+        finally:
+            # always tear down the mfa db, even if align() or the query raised
+            aligner.cleanup()
     finally:
-        # always tear down the mfa server/db, even if align() or the query raised
-        aligner.cleanup()
+        # the server ends before this process, whose container may end with it
+        subprocess.run(["mfa", "server", "stop"], check=False)
 
     args.out_missing.write_text("".join(t + "\n" for t in missing))
     args.out_counts.write_text(
