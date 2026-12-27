@@ -48,6 +48,11 @@ def main() -> None:
     args = parse_args()
     seq_tag_map: dict[str, str] = json.loads(args.seq_tag_map.read_text())
 
+    # MFA skips an option it doesn't have and only logs its name
+    _known, unknown = PretrainedAligner.extract_relevant_parameters(args.aligner_options)
+    if unknown:
+        raise SystemExit(f"MFA's PretrainedAligner does not have the options {unknown}")
+
     mfa_config.update_configuration(json.loads(args.mfa_config))
 
     # clean=True below rmtree's mfa's working dir on startup, so refuse to run if it resolves onto the corpus

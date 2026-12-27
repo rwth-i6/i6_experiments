@@ -125,8 +125,8 @@ def ctc_align_dataset(
     :param ctc_log_probs_def: function that computes the log probabilities (see :func:`model_ctc_log_probs`)
     :param num_shards: number of HDFs, each with the alignments of its share of the utterances
     :param whole_node: whether one job on a node with four GPUs writes all HDFs, by default each has a job with one GPU
-    :param config: further RETURNN options of the forward jobs, such as the behavior version of the training run where
-        the model definition does not have it
+    :param config: further RETURNN options of the forward jobs, for example the behavior version of the training run.
+        The call fails if the model definition sets one of them to another value, which would replace the given one.
     :param alias: name of the outputs, by default they are not registered
     :return: the HDFs with the output label or the blank of every frame, the blank at the vocabulary size, the input of
         :class:`i6_experiments.users.sheremeta.datasets.postprocessors.ctc.CtcAlignmentPostprocessorV1`
@@ -146,10 +146,13 @@ def ctc_align_dataset(
         forward_config["aux_loss_layers"] = [aux_ctc_layer]
     forward_config.update(config or {})
 
-    # the config of the model definition wins over the one of the forward job
+    # the options of the forward jobs after the model definition replaced some of them (see forward_to_hdf)
+    behavior_version = max(model.definition.behavior_version, forward_config.get("behavior_version", 0))
     model_config = model.definition.config if isinstance(model.definition, ModelDefWithCfg) else {}
-    collapse_threshold = {**forward_config, **model_config}.get("ctc_soft_collapse_threshold")
-    assert collapse_threshold is None, "ctc_soft_collapse_threshold merges frames"
+    job_config = {**forward_config, "behavior_version": behavior_version, **model_config}
+    replaced = {name: job_config[name] for name, value in (config or {}).items() if job_config[name] != value}
+    assert not replaced, f"the model definition sets options of config to other values: {replaced}"
+    assert job_config.get("ctc_soft_collapse_threshold") is None, "ctc_soft_collapse_threshold merges frames"
 
     if whole_node:
         alignments = batched_forward_to_hdf(

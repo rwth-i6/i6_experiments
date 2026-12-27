@@ -1,6 +1,6 @@
 import gzip
 from pathlib import Path as SysPath
-from typing import Any, Dict, Iterator, Optional, Set, Tuple
+from typing import Any, Dict, Iterator, Optional, Set, Tuple, Union
 
 import numpy as np
 from sisyphus import tk
@@ -21,6 +21,21 @@ from i6_experiments.users.sheremeta.alignment.mfa.core import (
 from i6_experiments.users.sheremeta.alignment.shards import split_dataset
 from i6_experiments.users.sheremeta.datasets.fixed_alignment import AUDIO_KEY, TRANSCRIPT_KEY
 from i6_experiments.users.zeyer.recog_batched import MergeSearchOutputShardsJob
+
+
+def _sample_rates(options: Union[Dict[str, Any], list, tuple]) -> Set[int]:
+    """
+    :param options: RETURNN options of a dataset or a part of them
+    :return: every sample rate in the options, also in those of the datasets that the dataset reads from
+    """
+    rates: Set[int] = set()
+    for key, value in options.items() if isinstance(options, dict) else enumerate(options):
+        if isinstance(value, (dict, list, tuple)):
+            rates |= _sample_rates(value)
+        elif key in ("sample_rate", "sampling_rate") and value is not None:
+            rates.add(value)
+
+    return rates
 
 
 def _read_utterances(
@@ -90,10 +105,14 @@ class RunMfaAlignReturnnDatasetJob(_MfaAlignBase):
         :param acoustic_model: name of the acoustic model
         :param audio_key: the data key of the waveform
         :param transcript_key: the data key of the transcript as one string
-        :param sample_rate: sample rate of the waveform
-        :param aligner_options: arguments of MFA's ``PretrainedAligner``, for example its beams
+        :param sample_rate: sample rate of the waveform. The job fails if the options of the dataset have another one.
+        :param aligner_options: arguments of MFA's ``PretrainedAligner``, for example its beams. The job fails if MFA
+            does not have one of them.
         :param mfa_config_overrides: MFA settings that replace the defaults
         """
+        other_rates = _sample_rates(dataset) - {sample_rate}
+        assert not other_rates, f"sample_rate is {sample_rate}, but the options of the dataset have {other_rates}"
+
         super().__init__(
             dictionary=dictionary,
             acoustic_model=acoustic_model,
@@ -174,8 +193,10 @@ def mfa_align_dataset(
     :param dictionary: name of the pronunciation dictionary
     :param acoustic_model: name of the acoustic model
     :param transcript_key: the data key of the transcript as one string
-    :param sample_rate: sample rate of the waveform
-    :param aligner_options: arguments of MFA's ``PretrainedAligner``. If None, ``retry_beam`` is set to 400.
+    :param sample_rate: sample rate of the waveform. It has to be the one in the options of the dataset, if they have
+        one.
+    :param aligner_options: arguments of MFA's ``PretrainedAligner``, for example its beams. ``retry_beam`` is 400 if it
+        is not among them. The alignment jobs fail if MFA does not have one of them.
     :param mfa_config_overrides: MFA settings that replace the defaults
     :param alias: prefix for the names of the sisyphus aliases and outputs. If None, none are registered.
     :return: the word-time HDF (see
@@ -202,7 +223,7 @@ def mfa_align_dataset(
             audio_key=audio_key,
             transcript_key=transcript_key,
             sample_rate=sample_rate,
-            aligner_options={"retry_beam": 400} if aligner_options is None else aligner_options,
+            aligner_options={"retry_beam": 400, **(aligner_options or {})},
             mfa_config_overrides=mfa_config_overrides,
         )
         if alias:
