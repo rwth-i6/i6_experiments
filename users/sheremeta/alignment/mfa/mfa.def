@@ -7,9 +7,8 @@ From: mambaorg/micromamba:1.5-bookworm
     export FAKEROOTDONTTRYCHOWN=1
 
     apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl wget git \
-        ffmpeg sox libsndfile1 libsox-fmt-all \
-        g++ \
+        ca-certificates curl \
+        libsndfile1 \
         fakeroot \
         && rm -rf /var/lib/apt/lists/*
 
@@ -27,16 +26,14 @@ From: mambaorg/micromamba:1.5-bookworm
     ln -sf /opt/conda/bin/mfa /usr/local/bin/mfa
 
     /usr/local/bin/mfa version
-    ffmpeg -hide_banner -encoders 2>/dev/null | grep -E "libvorbis|libopus"
 
 %environment
     export PATH=/opt/conda/bin:$PATH
     export MFA_ROOT_DIR=/opt/mfa
     export PYTHONUNBUFFERED=1
-    export OMP_NUM_THREADS=4
 
 %runscript
     exec "$@"
 
 %labels
-    Description "Montreal Forced Aligner 3.3.9 with ffmpeg and sox, without models"
+    Description "Montreal Forced Aligner 3.3.9"
