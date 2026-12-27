@@ -13,6 +13,7 @@ Jobs:
   * ``HumDialJudge``      -- upstream ``eval.py`` on the transcripts with an OpenAI-compatible judge.
   * ``HumDialScore``      -- Int / Rej / Delay / Final per language and combined (``summary.json``).
   * ``humdial_benchmark_py`` -- wiring of one model.
+  * ``HumDialStopWindow`` / ``humdial_stop_window_py`` -- stop rates after interruptions and backchannels.
 """
 
 from __future__ import annotations
@@ -223,6 +224,100 @@ class HumDialInference(BackendInferenceMixin, Job):
         Path(self.out_fit.get_path()).write_text(json.dumps(fit, indent=2))
         n = pack_tree(replies, self.out_dir.get_path())
         print(f"[humdial] packed {n} replies", flush=True)
+
+
+class HumDialStopWindow(BackendInferenceMixin, Job):
+    """Stop rate of one model within 2 s of an interruption (I) and of a backchannel (B), arXiv 2610.35581."""
+
+    __sis_hash_exclude__: ClassVar[dict] = {"lora_weights": None, "lora_config": None, "limit": 0, "code_version": 1}
+
+    def __init__(
+        self,
+        *,
+        data_zip: tk.Path,
+        venv_python_path,
+        offline_module: str,
+        offline_extra_args: tuple = (),
+        extra_inputs: tuple = (),
+        lora_weights: tk.Path | None = None,
+        lora_config: tk.Path | None = None,
+        seed: int | None = None,
+        batch_size: int = 16,
+        limit: int = 0,
+        threshold_db: float = -45.0,
+        code_version: int = 2,  # 2: a stop begins at or after the interjection
+    ):
+        self.data_zip = data_zip
+        self.venv_python_path = venv_python_path
+        self.offline_module = offline_module
+        self.offline_extra_args = tuple(offline_extra_args)
+        self.extra_inputs = tuple(extra_inputs)
+        self.lora_weights = lora_weights
+        self.lora_config = lora_config
+        self.seed = seed
+        self.batch_size = batch_size
+        self.limit = limit
+        # speech = reply frame RMS above this (dBFS): the replies' silence sits near -72, 95% of speech above -65
+        self.threshold_db = threshold_db
+        self.code_version = code_version
+        # what BackendInferenceMixin._offline reads; no server, script or retrieval LLM on this path
+        self.offline_script = None
+        self.retrieval_llm = None
+        self.out_summary = self.output_path("summary.json")
+        self.out_rows = self.output_path("rows.json")
+        self.out_traces = self.output_path("traces.npz")
+        self.out_replies = self.output_path("replies", directory=True)
+        self.rqmt = {"gpu": 1, "cpu": 4, "mem": 48, "time": 5}
+
+    @classmethod
+    def hash(cls, parsed_args):
+        # ``extra_inputs`` only records dependencies, as in HumDialInference
+        return super().hash({k: v for k, v in parsed_args.items() if k != "extra_inputs"})
+
+    def tasks(self):
+        yield Task("run", rqmt=self.rqmt)
+
+    def completed_fraction(self):
+        """Replies written over both passes (``progress_watcher``, in ``progress.json``)."""
+        from .common import job_progress_fraction
+
+        return job_progress_fraction(self, ("progress.json",))
+
+    def _python_exe(self):
+        return self.venv_python_path.get()
+
+    def run(self):
+        """Node-local scratch for both passes; the driver does not resume, so a retry starts over."""
+        import numpy as np
+
+        from .common import progress_watcher
+
+        sw = _humdial_lib("stop_window").stop_window
+        scratch = node_local_scratch("humdial_stop", fresh=True)
+        try:
+            data = extract_lang(self.data_zip.get_path(), "en", scratch / "data", sw.CATEGORIES)
+            items = sw.plan(data, limit=self.limit)
+            print(f"[humdial-stop] {len(items)} items, 2 passes, speech above {self.threshold_db} dBFS", flush=True)
+            passes = []  # the pairs of each pass started so far
+
+            def drive(pairs):
+                passes.append(pairs)
+                manifest = write_pair_manifest(pairs, name=f"offline_manifest_pass{len(passes)}.json")
+                self._offline(python_exe=self._python_exe(), manifest=manifest, batch_size=self.batch_size,
+                              driver_args=("--text_trace",))  # fmt: skip
+
+            with progress_watcher(lambda: (sum(o.exists() for p in passes for _, o in p), 2 * len(items))):
+                rows, traces = sw.measure(items, scratch / "passes", drive, self.threshold_db)
+            summary = {**sw.summarise(rows), "threshold_db": self.threshold_db, "limit": self.limit,
+                       "partial": bool(self.limit)}  # fmt: skip
+            print("[humdial-stop]", {k: summary[k] for k in ("audio", "control", "no_onset")}, flush=True)
+            Path(self.out_summary.get_path()).write_text(json.dumps(summary, indent=2))
+            Path(self.out_rows.get_path()).write_text(json.dumps(rows))
+            np.savez_compressed(self.out_traces.get_path(), **traces)
+            n = pack_tree(scratch / "passes" / "p2_out", self.out_replies.get_path())
+            print(f"[humdial-stop] packed {n} files of pass 2", flush=True)
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
 
 
 def transcribe_counts(work: Path, categories: list[str]) -> tuple[int, int] | None:
@@ -487,3 +582,36 @@ def humdial_benchmark_py(
         tk.register_output(f"humdial/{tag}/summary.json", sc.out_summary)
         sc.add_alias(f"humdial/{tag}/score")
     return out
+
+
+def humdial_stop_window_py(
+    tag: str,
+    *,
+    backend,
+    venv_python,
+    seed: int | None = None,
+    batch_size: int = 16,
+    limit: int = 0,
+    moshi_checkpoint: tk.Path | None = None,
+    checkpoint_step: int | None = None,
+    moshi_overlay_kind: str = "lora",
+    code_version: int = 2,
+) -> HumDialStopWindow:
+    """One model on the stop window; registers ``humdial_stop/<tag>/``."""
+    from .knowledge_benchmark import resolve_lora
+
+    assert backend.offline_module and backend.server is None, f"{tag}: the stop window runs offline drivers only"
+    lora_weights, lora_config = resolve_lora(moshi_checkpoint, checkpoint_step, moshi_overlay_kind)
+    job = HumDialStopWindow(
+        data_zip=HumDialData().out_zip, venv_python_path=venv_python, offline_module=backend.offline_module,
+        offline_extra_args=backend.offline_extra_args, extra_inputs=backend.extra_inputs,
+        lora_weights=lora_weights, lora_config=lora_config,
+        seed=seed, batch_size=batch_size, limit=limit, code_version=code_version,
+    )  # fmt: skip
+    # rqmt is not hashed; the backend's memory, as humdial_benchmark_py
+    job.rqmt = {**job.rqmt, "mem": max(job.rqmt["mem"], (backend.rqmt_override or {}).get("mem", 0))}
+    for name, out in (("summary.json", job.out_summary), ("rows.json", job.out_rows),
+                      ("traces.npz", job.out_traces), ("replies", job.out_replies)):  # fmt: skip
+        tk.register_output(f"humdial_stop/{tag}/{name}", out)
+    job.add_alias(f"humdial_stop/{tag}/measure")
+    return job

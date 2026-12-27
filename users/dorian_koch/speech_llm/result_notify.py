@@ -241,6 +241,8 @@ SINK_KINDS = {
     "InteractionBenchGrade": "interaction_bench",
     "HumDialTranscribe": "humdial_asr",
     "HumDialScore": "humdial",
+    "HumDialStopWindow": "humdial_stop",
+    "WlInterjectionData": "wl_data",
     "McifDuplexSummary": "mcif",
     "SftDataReport": "sft_data",
     "RlVoicePool": "voice_pool",

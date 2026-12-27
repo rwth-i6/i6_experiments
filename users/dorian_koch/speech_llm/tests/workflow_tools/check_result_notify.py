@@ -173,6 +173,28 @@ def check_reader_renders_the_live_log():
     }
     text, ok = read_results.render({"tag": "voice_pool/x", "summary": {"summary": pool}})
     assert ok and "kept 23/30" in text and "held-out 3" in text and "ecapa 0.57" in text, text
+    stream = {"I": 0.96, "n_I": 200, "B": 0.85, "n_B": 40, "F1": 0.2595}
+    stop = {"audio": stream, "text": {**stream, "I": 0.9745, "n_I": 196}, "control": {**stream, "I": 0.005, "F1": None},
+            "same_prefix": 0.9667, "limit": 40, "partial": True}  # fmt: skip
+    text, ok = read_results.render({"tag": "humdial_stop/x", "summary": {"summary": stop}})
+    assert ok and text.startswith("PARTIAL (limit 40)"), text
+    assert "audio I 0.960 (n=200) B 0.850 (n=40) F1 0.260" in text, text
+    assert "text I 0.975 (n=196)" in text, text
+    assert "control I 0.005" in text and "F1 -" in text and "same prefix 0.967" in text, text
+    text, ok = read_results.render({"tag": "x", "summary": {"summary": {**stop, "limit": 0, "partial": False}}})
+    assert ok and "PARTIAL" not in text, text
+    data = {
+        "items": 40,
+        "kept": 39,
+        "drops": {"request_duration": 1},
+        "by_split": {"train": {"continue/backchannel": 10, "stop/ask": 3, "stop/deny": 4}, "dev": {"stop/ask": 1}},
+        "voices": {"train": 29, "dev": 8},
+        "seconds_10_50_90": {"ask": [3.3, 4.0, 4.4]},
+        "audio_hours": 0.056,
+    }
+    text, ok = read_results.render({"tag": "wl_data/x", "summary": {"summary": data}})
+    assert ok and "kept 39/40 (dropped 1 request_duration), 0.056 h" in text, text
+    assert "train 7 stop / 10 continue, 29 voices; dev 1 stop / 0 continue, 8 voices" in text, text
     print(f"[ok] read_results renders all {len(recs)} records of RESULTS.jsonl; an unknown shape is flagged")
 
 

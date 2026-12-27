@@ -7,7 +7,9 @@ from .common import (
     run_worker_script_per_gpu,
     add_torchcodec_to_env,
     job_progress_fraction,
+    prepend_pythonpath,
     run_worker_script,
+    speech_llm_src,
 )
 import json
 import importlib.util
@@ -651,6 +653,8 @@ class ChatterboxInferenceV2(Job):
             args += ["--seed_key_column", GROUP_INDEX]
 
         def env_hook(env):
+            # the worker imports the corpus row columns from ``speech_llm.full_duplex``
+            env["PYTHONPATH"] = prepend_pythonpath(speech_llm_src(), env.get("PYTHONPATH"))
             add_torchcodec_to_env(env, ffmpeg_path=self.ffmpeg_path, npp_venv_python=self.venv_python_path.get(),
                                   venv_python=self.venv_python_path.get(), who="ChatterboxInferenceV2")  # fmt: skip
 

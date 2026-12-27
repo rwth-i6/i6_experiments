@@ -102,6 +102,34 @@ def _humdial(p: dict) -> str:
     )
 
 
+def _stop_window(p: dict) -> str:
+    """One line for a ``HumDialStopWindow`` summary: stop rates after interruptions (I) and backchannels (B), F1."""
+    cells = []
+    for stream in ("audio", "text", "control"):
+        m = p.get(stream) or {}
+        cells.append(
+            f"{stream} I {_num(m.get('I'), '{:.3f}')} (n={m.get('n_I', '?')}) B {_num(m.get('B'), '{:.3f}')} "
+            f"(n={m.get('n_B', '?')}) F1 {_num(m.get('F1'), '{:.3f}')}"
+        )
+    tag = f"PARTIAL (limit {p.get('limit')}) " if p.get("partial") else ""
+    return f"{tag}stop window: " + " | ".join(cells) + f" | same prefix {_num(p['same_prefix'], '{:.3f}')}"
+
+
+def _wl_data(p: dict) -> str:
+    """One line for a ``WlInterjectionData`` summary: items kept, per split the stop / continue items and voices."""
+    cells = []
+    for split, kinds in p["by_split"].items():
+        n = {k: sum(v for name, v in kinds.items() if name.startswith(k + "/")) for k in ("stop", "continue")}
+        cells.append(
+            f"{split} {n['stop']} stop / {n['continue']} continue, {(p.get('voices') or {}).get(split, '?')} voices"
+        )
+    drops = ", ".join(f"{v} {k}" for k, v in (p.get("drops") or {}).items())
+    return (
+        f"interjections: kept {p.get('kept')}/{p.get('items')} (dropped {drops or 0}), "
+        f"{_num(p.get('audio_hours'))} h; " + "; ".join(cells)
+    )
+
+
 def _mcif(p: dict) -> str:
     """One line for an MCIF short-track summary: per metric and language the text-stream score (/ the speech
     transcript's, when scored)."""
@@ -196,6 +224,10 @@ def _part_lines(lab0: str, p: dict) -> list[str]:
         return [_mib(p)]
     if p.get("humdial") in ("transcribe", "score"):  # HumDialTranscribe / HumDialScore
         return [_humdial(p)]
+    if {"audio", "text", "control", "same_prefix"} <= set(p):  # HumDialStopWindow
+        return [_stop_window(p)]
+    if {"by_split", "kept", "seconds_10_50_90"} <= set(p):  # WlInterjectionData
+        return [_wl_data(p)]
     if p.get("mcif") and isinstance(p.get("metrics"), dict):  # McifDuplexSummary
         return [_mcif(p)]
     if "sft_report" in p and isinstance(p.get("totals"), dict):  # SftDataReport

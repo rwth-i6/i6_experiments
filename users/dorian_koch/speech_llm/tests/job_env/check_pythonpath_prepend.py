@@ -18,19 +18,21 @@ Checks:
       the manager's env says (code review 2026-12-03, B7: nine job modules copied ``os.environ`` themselves and so
       dropped ``HF_HUB_CACHE``; harmless only while the manager env exports the same ``HF_HOME``);
   [5] no job module under ``speech_llm/`` (``tests/`` and the in-job ``workers/`` aside) copies ``os.environ``
-      (``dict(os.environ)``, ``os.environ.copy()``, ``{**os.environ}``) outside :data:`OWN_ENV`.
+      (``dict(os.environ)``, ``os.environ.copy()``, ``{**os.environ}``) outside :data:`OWN_ENV`;
+  [6] ``ChatterboxInferenceV2``'s worker imports ``speech_llm.full_duplex`` with the job's env and no PYTHONPATH.
 
 CAN FAIL: the self-test re-runs [2] with a ``prepend_pythonpath`` that REPLACES (drops the inherited value) and one
 that appends, [3] on an in-memory copy of ``common.py`` with the old hand-rolled line put back, and [5] on an in-memory
 copy of ``fdb.py`` with its old ``dict(os.environ)`` put back; each must be flagged. [4] failed on the job modules
 before they used ``worker_env`` (2026-12-07).
 
-Run from the setup root, no GPU, ~2 s:
+Run from the setup root, no GPU, ~10 s:
     CUDA_HOME=/usr .venv/bin/python
     recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_pythonpath_prepend.py
 """
 
 import ast
+import contextlib
 import os
 import re
 import sys
@@ -46,13 +48,14 @@ import i6_experiments.users.dorian_koch.speech_llm.common as common  # noqa: E40
 import i6_experiments.users.dorian_koch.speech_llm.mtr_duplexbench as mtr  # noqa: E402
 import i6_experiments.users.dorian_koch.speech_llm.persona_prompts as pp  # noqa: E402
 import i6_experiments.users.dorian_koch.speech_llm.selfplay_bench as sb  # noqa: E402
+import i6_experiments.users.dorian_koch.speech_llm.tts as tts  # noqa: E402
 import i6_experiments.users.dorian_koch.speech_llm.turnbench as tb  # noqa: E402
 
 SPEECH_LLM = SETUP / "recipe" / "i6_experiments" / "users" / "dorian_koch" / "speech_llm"
 SIS_RECIPE = SETUP / "recipe" / "speech_llm" / "full_duplex" / "sis_recipe"
 #: modules that bind ``prepend_pythonpath`` at import (patched there for the self-test); the jobs reach it through
 #: ``common.worker_env``
-BINDERS = (common,)
+BINDERS = (common, tts)
 #: (module, function) allowed to copy ``os.environ``: the builder itself, the generic server launcher (its callers pass
 #: their env), and an ``ldd`` probe of a binary (``LD_LIBRARY_PATH`` only, no Python worker)
 OWN_ENV = {
@@ -116,6 +119,66 @@ def _env_of_run(module, job) -> dict:
     raise AssertionError(f"{type(job).__name__}.run() never called subprocess.run")
 
 
+def _tts_worker_env(tmp: str) -> dict:
+    """The env ``ChatterboxInferenceV2._run`` gives its worker, built without spawning anything."""
+    job = _fake_job(
+        tts.ChatterboxInferenceV2,
+        config={},
+        chunk=1,
+        qwen3_slots=1,
+        in_hfs=None,
+        in_hf=_Stub(),
+        out_hf=_Stub(),
+        keep_columns=[],
+        out_stats=_Stub(os.path.join(tmp, "stats.json")),
+        speaker_dir=_Stub(),
+        speaker_alias={},
+        venv_python_path=_Stub("/venv/python"),
+        annotate_python_path=_Stub("/venv/python"),
+        parakeet_python_path=None,
+        stress_python_path=None,
+        qwen3_tts_python_path=None,
+        shard=None,
+        id_prefix=None,
+        ffmpeg_path=_Stub(),
+    )
+    hooks = []
+
+    def launcher(python_exe, script_path, args_for, *, log_label, env_hook):
+        hooks.append(env_hook)
+        raise _Captured(None)
+
+    real = tts.run_worker_script_per_gpu, tts.add_torchcodec_to_env
+    tts.run_worker_script_per_gpu = launcher
+    tts.add_torchcodec_to_env = lambda env, **kw: None  # library paths of a real FFmpeg build and venv
+    try:
+        with contextlib.suppress(_Captured):
+            job._run(tmp)
+        assert hooks, "ChatterboxInferenceV2._run never started its worker"
+        env = common.worker_env(offline=False, pythonpath=None, hf_cache=True)
+        hooks[0](env)
+        return env
+    finally:
+        tts.run_worker_script_per_gpu, tts.add_torchcodec_to_env = real
+
+
+def check_tts_worker_import(tmp: str) -> list[str]:
+    """[6]: a fresh interpreter with the job's env imports the worker's package; without the prefix it must fail."""
+    import subprocess
+
+    def imports(env) -> bool:
+        cmd = [sys.executable, "-c", "import speech_llm.full_duplex.data.sft_row_schema"]
+        return subprocess.run(cmd, env=env, cwd=tmp, capture_output=True, check=False).returncode == 0
+
+    env = _with_pythonpath(None, lambda: _tts_worker_env(tmp))
+    bad = []
+    if imports({k: v for k, v in env.items() if k != "PYTHONPATH"}):
+        bad.append("speech_llm imports with no PYTHONPATH at all: this check cannot tell")
+    if not imports(env):
+        bad.append(f"the worker's env (PYTHONPATH={env.get('PYTHONPATH')!r}) cannot import speech_llm.full_duplex")
+    return bad
+
+
 def _with_pythonpath(value, fn):
     saved = os.environ.get("PYTHONPATH")
     try:
@@ -170,6 +233,7 @@ def callers(tmp: str) -> dict:
                 ),
             ),
         ),
+        "ChatterboxInferenceV2._run": (common.speech_llm_src(), lambda: _tts_worker_env(tmp)),
         "TurnBenchScore.run": (
             tmp,
             lambda: _env_of_run(
@@ -320,6 +384,10 @@ def main():
         failed |= bool(bad5)
         print(f"[{'ok' if not bad5 else 'FAIL'}] [5] {len(jobs)} job modules, no own os.environ copy"
               + "".join(f"\n   - {b}" for b in bad5))  # fmt: skip
+        bad6 = check_tts_worker_import(tmp)
+        failed |= bool(bad6)
+        print(f"[{'ok' if not bad6 else 'FAIL'}] [6] the speech worker's env imports speech_llm.full_duplex"
+              + "".join(f"\n   - {b}" for b in bad6))  # fmt: skip
 
         # self-test: each mutation must be flagged
         def replace(prefix, existing):
@@ -338,6 +406,11 @@ def main():
             ok = hit == set(callers(tmp))
             failed |= not ok
             print(f"[{'ok' if ok else 'FAIL'}] can fail: {what:46s} -> {len(hit)}/{len(callers(tmp))} callers flagged")
+        got = _patched(lambda: check_tts_worker_import(tmp), lambda prefix, existing: existing or "")
+        ok = len(got) == 1 and "cannot import" in got[0]
+        failed |= not ok
+        print(f"[{'ok' if ok else 'FAIL'}] can fail: {'a prepend that DROPS the prefix':46s} -> "
+              f"{(got or ['NOT flagged'])[0][:100]}")  # fmt: skip
         key = "i6_experiments/users/dorian_koch/speech_llm/common.py"
         new = 'env["PYTHONPATH"] = prepend_pythonpath(prefix, env.get("PYTHONPATH"))'
         old = 'env["PYTHONPATH"] = prefix + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")'
