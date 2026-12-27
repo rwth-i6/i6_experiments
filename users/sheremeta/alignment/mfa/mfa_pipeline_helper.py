@@ -153,7 +153,7 @@ def _query_and_write_jsonl(
             for file_name, begin, end, word in session.execute(query):
                 if file_name != current_name:
                     n = _emit(current_name, current_words, seq_tag_map, out_jsonl)
-                    if n is not None:
+                    if current_name is not None and n is not None:
                         num_seqs += 1
                         num_words += n
                         seen.add(current_name)
@@ -164,7 +164,7 @@ def _query_and_write_jsonl(
             # flush the final file, the loop only emits on a name change
             n = _emit(current_name, current_words, seq_tag_map, out_jsonl)
 
-            if n is not None:
+            if current_name is not None and n is not None:
                 num_seqs += 1
                 num_words += n
                 seen.add(current_name)

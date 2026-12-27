@@ -33,11 +33,12 @@ class PrepareMfaCorpusFromBlissJob(Job):
 
         with open(self.out_manifest.get_path(), "w", encoding="utf-8") as out_f:
             for segment in c.segments():
-                if not getattr(segment, "orth", None):
+                if not segment.orth:
                     continue
                 if self.max_utts is not None and num_utts >= self.max_utts:
                     break
 
+                assert segment.recording is not None and segment.recording.audio is not None, segment.name
                 audio_path = SysPath(segment.recording.audio)
                 # audio stem is the downstream join key: RunMfaAlignJob maps stem -> segment.fullname() (the seq_tag)
                 utt_id = audio_path.stem
@@ -127,6 +128,7 @@ class RunMfaAlignJob(_MfaAlignBase):
                     f"for recording {recording.fullname()!r}."
                 )
             segment = recording.segments[0]
+            assert recording.audio is not None, recording.fullname()
             audio_stem = SysPath(recording.audio).stem
             seq_tag_map[audio_stem] = segment.fullname()
         return seq_tag_map

@@ -527,7 +527,9 @@ def word_time_hdf_seq_tags(hdf_path: str) -> List[str]:
     import h5py
 
     with h5py.File(hdf_path, "r") as f:
-        return [tag.decode("utf-8") if isinstance(tag, bytes) else str(tag) for tag in f["seqTags"][...].tolist()]
+        seq_tags = f["seqTags"]
+        assert isinstance(seq_tags, h5py.Dataset), hdf_path
+        return [tag.decode("utf-8") if isinstance(tag, bytes) else str(tag) for tag in seq_tags[...].tolist()]
 
 
 class WordTimeHdfSeqTagsJob(Job):
