@@ -51,8 +51,8 @@ from i6_experiments.users.dorian_koch.speech_llm.lib import finetune_adapters  #
 from speech_llm.full_duplex.internal_models.moshi import finetune_launcher as moshi_l  # noqa: E402
 from speech_llm.full_duplex.external_models.moshirag import finetune_launcher as moshirag_l  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex import finetune_launcher as ppx_l  # noqa: E402
-from speech_llm.full_duplex.moshi_family.training import train_perf as tp_mod  # noqa: E402
-from speech_llm.full_duplex.moshi_family.training.train_loop import _TrackingDict  # noqa: E402
+from speech_llm.full_duplex.common.training import train_perf as tp_mod  # noqa: E402
+from speech_llm.full_duplex.common.training.train_loop import _TrackingDict  # noqa: E402
 from speech_llm.full_duplex.common.rl_spec import policy as rl_policy  # noqa: E402
 from speech_llm.full_duplex.common.rl_spec import presets as rl_presets  # noqa: E402
 from speech_llm.full_duplex.common.rl_spec.components import FastTrainPerf  # noqa: E402

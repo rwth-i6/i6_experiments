@@ -32,7 +32,6 @@ moshi_family venv, CPU, ~20 s:
 """
 
 import ast
-import glob
 import inspect
 import json
 import os
@@ -48,16 +47,17 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family.training import train_data_common as tdc  # noqa: E402
+from speech_llm.full_duplex.common.training import train_data_common as tdc  # noqa: E402
 from speech_llm.full_duplex.moshi_family.models import loaders as moshi_loaders  # noqa: E402
 from speech_llm.full_duplex.moshi_family.models.lm import LMModel as MoshiLM  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex.eval import heldout_loss as HL  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex.finetune_launcher import _ForwardTrain  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders as ppx_loaders  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMModel as PpxLM  # noqa: E402
-from speech_llm.full_duplex.moshi_family.training.train_loop import TrainConfig, run_training  # noqa: E402
+from speech_llm.full_duplex.common.training.train_loop import TrainConfig, run_training  # noqa: E402
 
-MOSHI_FAMILY = FULL_DUPLEX / "moshi_family"
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import framework_roots, moved_source  # noqa: E402
 TINY = {
     "dim": 32,
     "num_heads": 2,
@@ -268,15 +268,15 @@ ck(not any(e._forward_hooks for e in [pcore.text_emb, *pcore.emb]), "no hook lef
 
 # ---------------------------------------------------------------------------------------------------------------
 print("[4] wiring: every run_training launcher passes model=; RL and the CE loss feed the collector")
-for path in sorted(glob.glob(str(MOSHI_FAMILY / "**" / "*launcher.py"), recursive=True)):
+for path in sorted(p for root in framework_roots(str(SETUP)) for p in root.rglob("*launcher.py")):
     tree = ast.parse(Path(path).read_text())
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "run_training"]
     if calls:
         ck(
             all(any(k.arg == "model" for k in c.keywords) for c in calls),
-            f"{Path(path).relative_to(MOSHI_FAMILY)} run_training(model=...)",
+            f"{Path(path).relative_to(FULL_DUPLEX)} run_training(model=...)",
         )
-rl_src = (MOSHI_FAMILY / "rl" / "trainer.py").read_text()
+rl_src = Path(moved_source(str(SETUP), "rl/trainer.py")).read_text()
 ck('phase("fwd_theta"), scale_diagnostics(self._scale_diag, model=self.core)' in rl_src, "RL pi_theta forward wrapped")
 ck("_feed_scale_diagnostics(" in inspect.getsource(tdc.duplex_ce_loss)
    and "diag.add_text_logits(" in inspect.getsource(tdc._feed_scale_diagnostics),

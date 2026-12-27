@@ -58,13 +58,13 @@ import torch.distributed as dist
 from torch.distributed.device_mesh import init_device_mesh
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.environ["FULL_DUPLEX"])))  # speech_llm's parent
-import speech_llm.full_duplex.moshi_family.training.fsdp_full_ft as F
+import speech_llm.full_duplex.common.training.fsdp_full_ft as F
 import speech_llm.full_duplex.internal_models.moshi.finetune_launcher as ml
 from speech_llm.full_duplex.moshi_family.build import overlay_state_dict
-from speech_llm.full_duplex.moshi_family.training.finetune_core import ShardedFullCheckpoints
+from speech_llm.full_duplex.common.training.finetune_core import ShardedFullCheckpoints
 from speech_llm.full_duplex.moshi_family.models import loaders
 from speech_llm.full_duplex.moshi_family.models.lm import LMModel
-from speech_llm.full_duplex.moshi_family.training.train_data_common import MOSHI_FORK_CE_WEIGHTS, duplex_ce_loss
+from speech_llm.full_duplex.common.training.train_data_common import MOSHI_FORK_CE_WEIGHTS, duplex_ce_loss
 
 rank = int(os.environ["RANK"])
 dist.init_process_group("gloo")

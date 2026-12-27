@@ -73,16 +73,16 @@ from speech_llm.full_duplex.internal_models.personaplex.engine import (  # bound
 )
 from speech_llm.full_duplex.internal_models.personaplex.models import lm as ppx_lm
 from speech_llm.full_duplex.internal_models.personaplex.offline import warmup
-from speech_llm.full_duplex.moshi_family.rl import lora_utils
-from speech_llm.full_duplex.moshi_family.rl.lora_utils import (  # bound before a mutant replaces the module's
+from speech_llm.full_duplex.common.rl import lora_utils
+from speech_llm.full_duplex.common.rl.lora_utils import (  # bound before a mutant replaces the module's
     combined_lora_state,
 )
-from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_rollout
-from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_rollout import teacher_forced_logprobs
-from speech_llm.full_duplex.moshi_family.rl.v2 import launcher_v2
-from speech_llm.full_duplex.moshi_family.rl.v2.model import load_policy
-from speech_llm.full_duplex.moshi_family.training.train_loop import is_lora_param, save_trained_params
-from speech_llm.full_duplex.moshi_family.training.train_perf import apply_train_perf
+from speech_llm.full_duplex.common.rl.rollouts import ppx_rollout
+from speech_llm.full_duplex.common.rl.rollouts.ppx_rollout import teacher_forced_logprobs
+from speech_llm.full_duplex.common.rl.v2 import launcher_v2
+from speech_llm.full_duplex.common.rl.v2.model import load_policy
+from speech_llm.full_duplex.common.training.train_loop import is_lora_param, save_trained_params
+from speech_llm.full_duplex.common.training.train_perf import apply_train_perf
 from speech_llm.full_duplex.common.rl_spec.components import (
     FastTrainPerf,
     HistoricTrainPerf,

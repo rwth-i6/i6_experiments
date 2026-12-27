@@ -52,8 +52,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(FD)))  # speech_llm's parent
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-import speech_llm.full_duplex.moshi_family.corpora.knowledge_concat as kcat  # noqa: E402
-import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc  # noqa: E402
+import speech_llm.full_duplex.data.corpora.knowledge_concat as kcat  # noqa: E402
+import speech_llm.full_duplex.common.training.train_data_common as tdc  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex import train_data as td  # noqa: E402
 
 #: the fixture (codes + meta.npz); CHECK_UTA_FIXTURE=<dir> runs the same checks on another build of the same 20 rows,

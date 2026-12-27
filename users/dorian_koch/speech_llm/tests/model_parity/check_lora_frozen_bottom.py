@@ -39,7 +39,7 @@ import torch
 from speech_llm.full_duplex.moshi_family.build import LoraConfig
 from speech_llm.full_duplex.internal_models.personaplex import engine, finetune_launcher
 from speech_llm.full_duplex.internal_models.personaplex.models import lm as ppx_lm
-from speech_llm.full_duplex.moshi_family.training.train_loop import is_lora_param, save_trained_params
+from speech_llm.full_duplex.common.training.train_loop import is_lora_param, save_trained_params
 
 from _tiny_ppx import install_tiny_loaders, tiny_lm  # noqa: E402
 

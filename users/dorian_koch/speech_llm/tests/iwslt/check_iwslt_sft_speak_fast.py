@@ -166,7 +166,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mutant", choices=sorted(MUTANTS))
     args = ap.parse_args()
-    import speech_llm.full_duplex.moshi_family.rl.asr.seamless_asr as sa
+    import speech_llm.full_duplex.common.rl.asr.seamless_asr as sa
 
     items = []
     for k in range(11):

@@ -40,7 +40,7 @@ from pathlib import Path
 from sisyphus import Job, Task, tk
 
 # module level: the worker chdirs, after which a lazy `speech_llm` import is not found (check_worker_lazy_imports)
-from speech_llm.full_duplex.moshi_family.ingest.fisher_arrow import (
+from speech_llm.full_duplex.data.ingest.fisher_arrow import (
     FisherArrowStore,
     infer_ldc_part,
     resolve_fisher_arrow,
@@ -283,7 +283,7 @@ class FisherToMoshiTrainData(Job):
     synthetic TriviaQA pipeline it needs no TTS and no forced-alignment pass: the two channels already
     ARE the duplex tracks, and the LDC transcripts already supply timed, speaker-labelled text. This
     job just cuts conversations into windows and emits the **same arrow layout** that
-    ``moshi_family.training.moshi_train_data.build_data_loader`` reads -- ``audio_assistant`` / ``audio_user``
+    ``common.training.moshi_train_data.build_data_loader`` reads -- ``audio_assistant`` / ``audio_user``
     raw wav bytes plus word-level ``alignments`` -- so the result drops into
     ``SpeechFinetune(train_data=...)`` with no loader changes.
 
@@ -698,7 +698,7 @@ class FisherToMoshiTrainData(Job):
 
 
 class FisherTwoSidedCalls(Job):
-    """The Fisher calls of a two-sided corpus (worker ``moshi_family/ingest/fisher_twosided_main.py`` ``select``): every
+    """The Fisher calls of a two-sided corpus (worker ``data/ingest/fisher_twosided_main.py`` ``select``): every
     call with both channels at 8 kHz, an LDC transcript and at least ``min_call_s``, not in any of ``exclude``;
     ``hours`` 0 = all of them sorted by call id (the full corpus), else sorted, permuted with ``seed`` and taken until
     ``hours``. ``out_calls``: call ids, ``.sph`` / transcript paths relative to the corpus roots, durations. CPU, ~7 min
@@ -730,13 +730,13 @@ class FisherTwoSidedCalls(Job):
 def _fisher_worker() -> str:
     from i6_experiments.users.dorian_koch.speech_llm.common import full_duplex_dir
 
-    return os.path.join(full_duplex_dir(), "moshi_family", "ingest", "fisher_twosided_main.py")
+    return os.path.join(full_duplex_dir(), "data", "ingest", "fisher_twosided_main.py")
 
 
 class FisherTwoSidedCodes(Job):
     """One shard of a ``FisherTwoSidedCalls`` list (``calls[shard::num_shards]``) -> one two-sided Mimi codes row per
     whole call (the conversation-prefix / recorded-partner corpus layout: both channels' codes, both sides' words).
-    Worker ``moshi_family/ingest/fisher_twosided_main.py`` (its docstring: Parakeet word timings over the LDC
+    Worker ``data/ingest/fisher_twosided_main.py`` (its docstring: Parakeet word timings over the LDC
     transcript's segments, the offline encode).
 
     Tasks: ``words`` (GPU, the NeMo venv ``asr_python``), ``codes`` (GPU, ``mimi_python``), each resuming per call
@@ -816,7 +816,7 @@ class FisherTwoSidedCodes(Job):
                 "words",
                 *self._common(),
                 "--parakeet_worker",
-                os.path.join(full_duplex_dir(), "moshi_family", "rl", "asr", "parakeet_worker.py"),
+                os.path.join(full_duplex_dir(), "common", "rl", "asr", "parakeet_worker.py"),
                 "--model",
                 self.asr_model,
                 "--batch",

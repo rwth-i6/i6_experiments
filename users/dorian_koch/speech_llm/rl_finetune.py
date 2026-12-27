@@ -1,7 +1,7 @@
 """Sisyphus job for GRPO interactivity-alignment post-training (arXiv 2606.11167).
 
 A thin Job that mirrors ``SpeechFinetune`` but for the RL trainer: it writes the
-``moshi_family.rl.launcher`` YAML config and runs it under the same torchrun + PYTHONPATH machinery
+``common.rl.legacy.launcher`` YAML config and runs it under the same torchrun + PYTHONPATH machinery
 (``finetune.launch_training``), so the lib (``moshi_family``) is on the path and the HF cache is wired
 exactly as the SFT path. Unlike ``SpeechFinetune`` it needs **no arrow ``train_data``** (the GRPO data
 is the per-axis ``SegmentSource``, not a teacher-forcing dataset), so it skips the duration/epoch
@@ -30,7 +30,7 @@ from .finetune import (
 
 
 def _render_knowledge_keys(job: "RLFinetune") -> str:
-    """Knowledge-GRPO keys (``moshi_family.rl.launcher._build_knowledge``), rendered only for
+    """Knowledge-GRPO keys (``common.rl.legacy.launcher._build_knowledge``), rendered only for
     ``segment_source="knowledge"`` (PersonaPlex, or base Moshi since 2026-10-02) -- every earlier config renders exactly
     as before."""
     if getattr(job, "segment_source", None) not in ("knowledge", "multitask"):
@@ -87,14 +87,14 @@ answer_end_pad_s: {getattr(job, "answer_end_pad_s", 1.0)}
 
 # Knobs the launcher reads for a run kind but whose renderer had no line for them (2026-10-12 audit): rendered only
 # when they differ from the RLFinetune default, so every earlier config stays byte-identical.
-# self-play: moshi_family.rl.launcher main() reads these for every PersonaPlex run (advantage split / component weights)
+# self-play: rl.legacy.launcher main() reads these for every PersonaPlex run (advantage split / component weights)
 _SELFPLAY_EXTRA_KEYS = ("advantage_split", "scale_std", "brevity_weight", "garbled_weight", "ramble_weight")
 # base-Moshi interactivity (synthetic / codes / seamless): main() reads these unconditionally. NOT brevity/garbled/
 # ramble_weight: main() reads those only for PersonaPlex or knowledge,
 # so rendering them would trip report_unread_config.
 _INTERACTIVITY_EXTRA_KEYS = ("log_every", "skip_zero_signal", "probe_every", "loss_norm", "lr_schedule",
                              "advantage_split", "scale_std")  # fmt: skip
-# every run kind (moshi_family.rl.launcher main() -> apply_rollout_text_sampler): the rollout TEXT sampler, "released"
+# every run kind (common.rl.legacy.launcher main() -> apply_rollout_text_sampler): the rollout TEXT sampler, "released"
 # (T 0.7 / top-k 25, every run before 2026-10-12) or "t1" (T 1, no top-k = the trained pi)
 _COMMON_EXTRA_KEYS = ("rollout_text_sampler",)
 
@@ -133,7 +133,7 @@ def _render_interactivity_keys(job: "RLFinetune") -> str:
 
 
 def _render_selfplay_keys(job: "RLFinetune") -> str:
-    """PersonaPlex self-play GRPO keys (``moshi_family.rl.launcher._build_personaplex_selfplay``), rendered only for
+    """PersonaPlex self-play GRPO keys (``common.rl.legacy.launcher._build_personaplex_selfplay``), rendered only for
     ``segment_source="selfplay"``."""
     return (
         f"""family: "{job.family}"
@@ -159,7 +159,7 @@ lr_schedule: "{job.lr_schedule}"
 
 def _render_multitask_key(job: "RLFinetune") -> str:
     """Multi-task GRPO (``segment_source="multitask"``): the knowledge keys above plus ONE JSON line (valid YAML) with
-    the trainer's axis order and the self-play builder's own keys (``moshi_family.rl.launcher`` multi-task branch)."""
+    the trainer's axis order and the self-play builder's own keys (``common.rl.legacy.launcher`` multi-task branch)."""
     import json
 
     if getattr(job, "segment_source", None) != "multitask":
@@ -179,7 +179,7 @@ def _render_multitask_key(job: "RLFinetune") -> str:
             "num_samples": sp["num_samples"],
             "probe_samples": sp["probe_samples"],
             "reward_transcript": sp["reward_transcript"],
-            # the reward's own ASR (2026-10-26, moshi_family.rl.asr.fw_asr): only when set;
+            # the reward's own ASR (2026-10-26, common.rl.asr.fw_asr): only when set;
             # addon_python = a CreateVenv output
             **(
                 {"asr": {k: (v.get() if hasattr(v, "get_path") else v) for k, v in sp["asr"].items()}}
@@ -219,7 +219,7 @@ def _render_multitask_key(job: "RLFinetune") -> str:
 
 
 def _render_partner_key(job: "RLFinetune") -> str:
-    """``init_lora`` and ``selfplay_partner`` (``moshi_family.rl.rollouts.partner_channel.DEFAULT_SPEC``, one JSON line
+    """``init_lora`` and ``selfplay_partner`` (``common.rl.rollouts.partner_channel.DEFAULT_SPEC``, one JSON line
     = valid YAML), each rendered only when set -- every earlier self-play config renders exactly as before."""
     import json
 
@@ -232,7 +232,7 @@ def _render_partner_key(job: "RLFinetune") -> str:
 
 
 def _render_rl_config(job: "RLFinetune") -> str:
-    """Render the ``moshi_family.rl.launcher`` YAML (GRPO knobs; paper defaults)."""
+    """Render the ``common.rl.legacy.launcher`` YAML (GRPO knobs; paper defaults)."""
     if getattr(job, "segment_source", None) in ("knowledge", "multitask"):
         train_data = job.out_knowledge_manifest.get()
     elif getattr(job, "segment_source", None) == "selfplay":
@@ -365,7 +365,7 @@ def _rl_render_shim(job: "RLFinetune", _batch_size: int, _max_steps: int) -> str
 
 
 if TYPE_CHECKING:  # go-to-definition target of launcher_module (run as a subprocess, never imported)
-    from speech_llm.full_duplex.moshi_family.rl.launcher import main as rl_launcher_main  # noqa: F401
+    from speech_llm.full_duplex.common.rl.legacy.launcher import main as rl_launcher_main  # noqa: F401
 
 # The launcher_module + pythonpath_package are all ``launch_training`` reads off the adapter; the config is
 # rendered by the job itself (no arrow sizing).
@@ -504,7 +504,7 @@ def _selfplay_rubric_payload(k: _SelfplayKnobs) -> dict | None:
 
     assert k.judge_rubric in SPJ2_RUBRICS, k.judge_rubric
     # selfplay_reward (the recipe's reward spec): "rubric" (spj2 or selfplay_bench.SP_REWARD_RUBRICS) + the
-    # keys of moshi_family.rl.rewards.selfplay.spec.DEFAULT_REWARD_SPEC (components, weights,
+    # keys of common.rl.rewards.selfplay.spec.DEFAULT_REWARD_SPEC (components, weights,
     # transcript format /
     # gap / source text, judge sampling), shipped to the launcher in the rubric JSON's "reward"
     spec = dict(k.selfplay_reward or {})
@@ -550,7 +550,7 @@ def _check_selfplay_partner(selfplay_partner: dict | None, segment_source: str):
     """``selfplay_partner``: self-play / multi-task only, known keys, augment only with the Mimi round trip."""
     if selfplay_partner is None:
         return
-    # moshi_family.rl.rollouts.partner_channel.DEFAULT_SPEC (validated in full by the launcher); noise_pool = a
+    # common.rl.rollouts.partner_channel.DEFAULT_SPEC (validated in full by the launcher); noise_pool = a
     # DnsNoisePool output (tk.Path: a dependency of this job)
     assert segment_source in ("selfplay", "multitask"), "selfplay_partner: self-play or multi-task"
     unknown = set(selfplay_partner) - {
@@ -587,7 +587,7 @@ def _check_multitask(k: _SelfplayKnobs):
         n_sp = cyc.count("selfplay")
         assert len(cyc) == k.grad_accum and n_sp % 2 == 0 and cyc.count("knowledge") + n_sp == len(cyc), cyc
         assert k.convs_per_call % sp["num_samples"] == 0, (k.convs_per_call, sp)
-        # one model, one batch: the two generators must step the same number of rows (moshi_family.rl.multitask)
+        # one model, one batch: the two generators must step the same number of rows (common.rl.multitask)
         assert 2 * k.convs_per_call == k.rows_per_call, (k.convs_per_call, k.rows_per_call)
         assert k.multitask["selfplay_judge"] and k.selfplay_policy == "shared" and k.init_lora is None, k.multitask
     else:
@@ -682,7 +682,7 @@ def _init_knowledge(job, k: _KnowledgeKnobs):
     # against a reference reply; the prompts are spoken requests, speech_llm.instruct_prompts)
     # "instruct_mt" (2026-10-11): multi-turn instruct threads
     # (instruct_prompts.InstructThreadPrep rows) as episodes,
-    # the last reply judged in context (moshi_family.rl.rewards.instruct_reward.InstructThreadReward)
+    # the last reply judged in context (common.rl.rewards.instruct_reward.InstructThreadReward)
     assert k.knowledge_reward in ("knowledge", "instruct", "instruct_mt"), k.knowledge_reward
     assert k.knowledge_reward != "instruct_mt" or (k.segment_source == "knowledge" and k.questions_per_episode == 1), (
         "instruct_mt: the threads set the turns"
@@ -693,7 +693,7 @@ def _init_knowledge(job, k: _KnowledgeKnobs):
 
 def _init_knowledge_pools(job, k: _KnowledgePoolKnobs):
     """Broad-spectrum knowledge pools and the correctness judge's version (checked)."""
-    # broad-spectrum pools (moshi_family.rl.data.knowledge_segments):
+    # broad-spectrum pools (common.rl.data.knowledge_segments):
     # further (category, questions, audio) sets next to
     # knowledge_questions/_audio (labelled knowledge_base_category), category-balanced draws, a fixed probe shard of
     # n_probe_per_category per category, and the correctness judge's prompt version (knowledge_reward.JUDGE_SYSTEMS)
@@ -718,7 +718,7 @@ def _init_knowledge_pools(job, k: _KnowledgePoolKnobs):
 
 def _init_text_teacher(job, k: _TextTeacherKnobs):
     """Text-mode on-policy distillation knobs (checked)."""
-    # text-mode OPD (moshi_family.rl.rewards.text_teacher), ``text_teacher``:
+    # text-mode OPD (common.rl.rewards.text_teacher), ``text_teacher``:
     #   "base_text": the frozen base LM in text-only mode, a per-token teacher on the reply's content tokens
     #     (reverse KL x text_teacher_weight next to the GRPO loss);
     #   "qctx_speech": the frozen init with the question in its system prompt, on every reply frame;
@@ -748,7 +748,7 @@ def _init_text_teacher(job, k: _TextTeacherKnobs):
     )  # fmt: skip
     job.teacher_grade_questions = int(k.teacher_grade_questions)
     # ``opd_only``: the GRPO advantage is zeroed, every group takes the distillation-only update (rollouts still
-    # judged and logged; moshi_family.rl.trainer.RLTrainerConfig.opd_only)
+    # judged and logged; common.rl.trainer.RLTrainerConfig.opd_only)
     assert not k.opd_only or (k.text_teacher is not None and k.skip_zero_signal), (
         "opd_only: needs text_teacher + skip_zero_signal"
     )
@@ -769,7 +769,7 @@ def _init_aux_tasks(job, k: _AuxTaskKnobs):
         "knowledge_train_cycle: single-question knowledge GRPO only"
     )
     job.knowledge_train_cycle = int(k.knowledge_train_cycle)
-    # auxiliary prompt tasks (moshi_family.rl.data.aux_tasks): ``{"knowledge": w, "sysq": w, "echo":
+    # auxiliary prompt tasks (common.rl.data.aux_tasks): ``{"knowledge": w, "sysq": w, "echo":
     # w}`` per-draw task
     # weights; ``question_draw_offset``: training draws start at that pool index (continuing from an RL init)
     assert k.aux_tasks is None or (
@@ -821,11 +821,11 @@ class RLFinetune(Job):
         "quality_asr": "whisper",
         "quality_asr_model": None,
         # reward-side Whisper beam width (2026-10-11;
-        # moshi_family.rl.rewards.quality.ASR_NUM_BEAMS): excluded at 5 = every
+        # common.rl.rewards.quality.ASR_NUM_BEAMS): excluded at 5 = every
         # earlier ASR arm; 1 = greedy (asr_bench 2026-10-05)
         "quality_asr_num_beams": 5,
         # the NeMo venv's python for quality_asr="parakeet" (2026-10-28;
-        # moshi_family.rl.asr.parakeet_worker): excluded at
+        # common.rl.asr.parakeet_worker): excluded at
         # None = every earlier arm (none used parakeet: it needed NeMo in moshi_family_venv)
         "quality_asr_python": None,
         "rqmt": None,
@@ -862,7 +862,7 @@ class RLFinetune(Job):
         "scale_std": True,
         "init_lora": None,
         "questions_per_episode": 1,
-        # instruction-following GRPO (2026-10-03, moshi_family.rl.rewards.instruct_reward): excluded at the default
+        # instruction-following GRPO (2026-10-03, common.rl.rewards.instruct_reward): excluded at the default
         "knowledge_reward": "knowledge",
         "answer_end_pad_s": 1.0,
         # broad-spectrum knowledge pools (2026-10-11): excluded at their defaults (TriviaQA only)
@@ -873,7 +873,7 @@ class RLFinetune(Job):
         "knowledge_judge_version": "v1",
         # extra max_tokens per knowledge-judge call for a judge that reasons first (gpt-oss; 2026-10-18): excluded at 0
         "knowledge_judge_reasoning_tokens": 0,
-        # text-mode on-policy distillation (2026-10-11, moshi_family.rl.rewards.text_teacher):
+        # text-mode on-policy distillation (2026-10-11, common.rl.rewards.text_teacher):
         # excluded at their defaults (off)
         "text_teacher": None,
         "text_teacher_weight": 0.0,
@@ -888,7 +888,7 @@ class RLFinetune(Job):
         "text_teacher_hidden_weight": 0.0,
         # overfit diagnostics (2026-10-18): the first N training questions repeated; excluded at 0 (off)
         "knowledge_train_cycle": 0,
-        # auxiliary prompt tasks (2026-10-12, moshi_family.rl.data.aux_tasks): excluded at their defaults (off)
+        # auxiliary prompt tasks (2026-10-12, common.rl.data.aux_tasks): excluded at their defaults (off)
         "aux_tasks": None,
         "question_draw_offset": 0,
         "aux_seed": 0,
@@ -916,7 +916,7 @@ class RLFinetune(Job):
         "selfplay_loss_norm_s": None,
         # multi-task GRPO (2026-10-03): excluded at None
         "multitask": None,
-        # rollout text sampler (2026-10-12, moshi_family.rl.rollouts.ppx_rollout.set_text_sampler):
+        # rollout text sampler (2026-10-12, common.rl.rollouts.ppx_rollout.set_text_sampler):
         # excluded at "released"
         "rollout_text_sampler": "released",
     }
@@ -1038,9 +1038,9 @@ class RLFinetune(Job):
         ``selfplay_policy``: ``"shared"`` (one LoRA plays both sides) or ``"two_lora"`` (one per side).
         ``selfplay_stop_silent_s``: end a conversation once both its sides have been silent this long (per conversation
         since 2026-10-27; 0 = off; ``selfplay_stop_min_s``: never before that much of the conversation;
-        ``moshi_family.rl.rollouts.ppx_selfplay`` "Early stop"; the probe always runs the whole slot).
+        ``common.rl.rollouts.ppx_selfplay`` "Early stop"; the probe always runs the whole slot).
 
-        Multi-task GRPO (``segment_source="multitask"``, 2026-10-03; ``moshi_family.rl.multitask``): every step rolls
+        Multi-task GRPO (``segment_source="multitask"``, 2026-10-03; ``common.rl.multitask``): every step rolls
         out knowledge AND self-play groups on one shared LoRA, in the order ``multitask["axis_cycle"]`` (len =
         ``grad_accum``). The knowledge part takes the knowledge args (``num_samples``, ``probe_samples``,
         ``reward_transcript``, ``quality_judge``); the self-play part the self-play args plus ``multitask["selfplay"]``
@@ -1379,7 +1379,7 @@ class RLFinetune(Job):
 class KnowledgeDrawSubsets(Job):
     """Seen vs unseen TRAINING questions of the knowledge RL arms, for a memorisation-vs-transfer eval. ``manifest``: an
     arm's ``out_knowledge_manifest`` (single pool). The draw order is rebuilt by the arms' own
-    ``moshi_family.rl.data.knowledge_segments.KnowledgeQuestionSource``, so draw ``i`` here is draw ``i`` there.
+    ``common.rl.data.knowledge_segments.KnowledgeQuestionSource``, so draw ``i`` here is draw ``i`` there.
     ``seen``: ``n`` questions sampled (``seed``) from draws ``[0, seen_draws)``; ``unseen``: ``n`` from draws
     ``[unseen_from, end)``, which no arm of ``unseen_from // questions per step`` steps or fewer reached. Both are row
     subsets of the manifest's ``questions`` (an ``LLMPreprocess`` out_hf, i.e. ``knowledge_benchmark_py(data=...)``'s
@@ -1410,7 +1410,7 @@ class KnowledgeDrawSubsets(Job):
         from .common import speech_llm_src
 
         sys.path.insert(0, speech_llm_src())
-        from speech_llm.full_duplex.moshi_family.rl.data.knowledge_segments import KnowledgeQuestionSource
+        from speech_llm.full_duplex.common.rl.data.knowledge_segments import KnowledgeQuestionSource
 
         src = KnowledgeQuestionSource(self.manifest.get())
         assert src.categories is None, "single-pool manifests only"

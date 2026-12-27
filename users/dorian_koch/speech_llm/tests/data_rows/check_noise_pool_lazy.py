@@ -40,7 +40,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(FD)))  # speech_llm's parent
 import numpy as np  # noqa: E402
 import pyarrow as pa  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family.training import train_data_common as tdc  # noqa: E402
+from speech_llm.full_duplex.common.training import train_data_common as tdc  # noqa: E402
 
 SR = 24000
 REAL_POOL = os.path.join(ROOT, "output", "noise", "dns5_24000")
@@ -302,7 +302,7 @@ def staging_cases(old, src: str, tag: str) -> dict:
 EXIT_MID_COPY = """
 import atexit, os, shutil, sys, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(sys.argv[1])))  # speech_llm's parent
-from speech_llm.full_duplex.moshi_family.training import train_data_common as tdc
+from speech_llm.full_duplex.common.training import train_data_common as tdc
 def started(a, b, *k):
     b.write(b"x" * 4096)
     b.flush()
@@ -337,7 +337,7 @@ def exit_mid_copy_leaves(src: str, mode: str):
 WORKER = """
 import os, shutil, sys, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(sys.argv[1])))  # speech_llm's parent
-from speech_llm.full_duplex.moshi_family.training import train_data_common as tdc
+from speech_llm.full_duplex.common.training import train_data_common as tdc
 real = shutil.copyfileobj
 def counted(a, b, *k):
     with open(sys.argv[3], "a") as f:

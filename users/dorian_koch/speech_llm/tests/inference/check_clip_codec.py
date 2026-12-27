@@ -126,7 +126,7 @@ def _check_readers(tmp, name, path, want):
     for i in want:
         assert filecmp.cmp(f"{ref}/{i}.wav", f"{m}/{i}.wav", shallow=False), f"{name}: materialise_clips clip {i}"
         assert filecmp.cmp(ro / f"{i}.wav", o / f"{i}.wav", shallow=False), f"{name}: offline_cli clip {i}"
-    from speech_llm.full_duplex.moshi_family.rl.data.knowledge_segments import LEAD_IN_S, KnowledgeQuestionSource
+    from speech_llm.full_duplex.common.rl.data.knowledge_segments import LEAD_IN_S, KnowledgeQuestionSource
 
     lead = np.zeros(round(LEAD_IN_S * SR), dtype=np.float32)
 

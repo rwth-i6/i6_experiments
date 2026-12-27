@@ -1,4 +1,4 @@
-"""Guard: the user-text INPUT stream (``moshi_family.training.user_text_stream``, 2026-10-18; ``LMGen(user_stream=)``).
+"""Guard: the user-text INPUT stream (``common.training.user_text_stream``, 2026-10-18; ``LMGen(user_stream=)``).
 
 WHY. The user-text head's token of frame t-1 is fed back as an input at frame t (``proj(text_emb(u))`` added to the
 embedding sum). It can go silently wrong in five ways: the one-frame shift is off (training then teaches a shortcut or
@@ -40,8 +40,8 @@ import torch
 
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 from speech_llm.full_duplex.internal_models.personaplex.models.lm import AUDIO_TOKENS_PER_STREAM, LMGen, LMModel
-from speech_llm.full_duplex.moshi_family.training.train_data_common import TEXT_PADDING_ID, USER_TEXT_IGNORE
-from speech_llm.full_duplex.moshi_family.training.user_text_stream import (
+from speech_llm.full_duplex.common.training.train_data_common import TEXT_PADDING_ID, USER_TEXT_IGNORE
+from speech_llm.full_duplex.common.training.user_text_stream import (
     USER_STREAM_NONE,
     UserTextStream,
     shift_one,
@@ -320,8 +320,8 @@ def part_oracle_tokens():
         PersonaPlexDataConfig,
         PersonaPlexTokenizer,
     )
-    from speech_llm.full_duplex.moshi_family.training.train_data_common import user_text_targets
-    from speech_llm.full_duplex.moshi_family.training.user_text_stream import oracle_tokens
+    from speech_llm.full_duplex.common.training.train_data_common import user_text_targets
+    from speech_llm.full_duplex.common.training.user_text_stream import oracle_tokens
 
     repo = "nvidia/personaplex-7b-v1"
     hf_hub_download(repo, loaders.TEXT_TOKENIZER_NAME)  # offline: from the cache
@@ -348,7 +348,7 @@ def part_oracle_tokens():
 
 
 def part_refusal():
-    from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_rollout import Recorder
+    from speech_llm.full_duplex.common.rl.rollouts.ppx_rollout import Recorder
 
     lm = tiny_lm()
     gen = LMGen(lm, device="cpu", use_sampling=True, user_stream=stream_for(lm))

@@ -7,7 +7,7 @@ the NaN plant).
 from types import SimpleNamespace
 
 import torch
-from speech_llm.full_duplex.moshi_family.training.train_data_common import (
+from speech_llm.full_duplex.common.training.train_data_common import (
     AUDIO_OFFSET,
     TEXT_EPAD_ID,
     TEXT_PADDING_ID,

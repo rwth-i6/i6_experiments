@@ -451,8 +451,8 @@ def stage_codes(mutant, tmp):
     import torch
     from datasets import load_from_disk
 
-    import speech_llm.full_duplex.moshi_family.corpora.knowledge_codes as kc
-    import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc
+    import speech_llm.full_duplex.data.corpora.knowledge_codes as kc
+    import speech_llm.full_duplex.common.training.train_data_common as tdc
     from speech_llm.full_duplex.internal_models.personaplex import train_data as td
 
     ann_on, ann_off = os.path.join(tmp, "ann_on"), os.path.join(tmp, "ann_off")
@@ -566,7 +566,7 @@ def stage_codes(mutant, tmp):
         f"({refused})",
     )
     # c6 / c7 BACKFILL: the assistant-only codes build + the add-on sidecar (annotate stage a4) -> the attach worker
-    import speech_llm.full_duplex.moshi_family.corpora.knowledge_user_words as kuw
+    import speech_llm.full_duplex.data.corpora.knowledge_user_words as kuw
 
     side = os.path.join(tmp, "side_off")
     plain_off = build(os.path.join(tmp, "codes_plain_off"), ann_off, False)

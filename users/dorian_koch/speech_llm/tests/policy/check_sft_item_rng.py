@@ -158,7 +158,7 @@ def resume_and_rank(label: str, make, *, ks=(4, 23), n: int = 30, tail: int = 6,
 
 # ------------------------------------------------------------------------------------------------ [1]
 def check_batched_row_loader() -> None:
-    from speech_llm.full_duplex.moshi_family.training.train_data_common import batched_row_loader
+    from speech_llm.full_duplex.common.training.train_data_common import batched_row_loader
 
     def make(m, skip, seed=SEED):
         return batched_row_loader(Table(N_ROWS), toy_item(), batch_size=BS, seed=seed, skip_batches=skip, item_rng=m)
@@ -221,7 +221,7 @@ def check_personaplex_loaders() -> None:
                 aux_share=0.2,
             ),
         )
-        import speech_llm.full_duplex.moshi_family.corpora.knowledge_concat as kc
+        import speech_llm.full_duplex.data.corpora.knowledge_concat as kc
 
         seen = []
 
@@ -294,7 +294,7 @@ def check_personaplex_launcher() -> None:
 # ------------------------------------------------------------------------------------------------ [4]
 def check_moshi() -> None:
     import speech_llm.full_duplex.internal_models.moshi.finetune_launcher as ml
-    import speech_llm.full_duplex.moshi_family.training.moshi_train_data as mtd
+    import speech_llm.full_duplex.common.training.moshi_train_data as mtd
 
     class Corpus:
         index_stream = mtd._Corpus.index_stream
@@ -351,7 +351,7 @@ def check_moshi() -> None:
 # ------------------------------------------------------------------------------------------------ [5]
 def check_moshirag() -> None:
     import speech_llm.full_duplex.external_models.moshirag.finetune_launcher as rl
-    import speech_llm.full_duplex.moshi_family.training.moshirag_train_data as mrd
+    import speech_llm.full_duplex.common.training.moshirag_train_data as mrd
 
     class Tok:
         def build_codes(self, assistant, user, sr, alignments, reference, *, encode_reference, rng):
@@ -462,8 +462,8 @@ def make_sft_rt(item_rng: str, start_step: int):
     import pyarrow as pa
 
     import speech_llm.full_duplex.internal_models.personaplex.train_data as ptd
-    import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc
-    from speech_llm.full_duplex.moshi_family.rl.sft_anchor import SftAnchorRt
+    import speech_llm.full_duplex.common.training.train_data_common as tdc
+    from speech_llm.full_duplex.common.rl.sft_anchor import SftAnchorRt
 
     spec = types.SimpleNamespace(
         loss={},
@@ -503,7 +503,7 @@ def make_haru_rt(item_rng: str, start_step: int):
     import pyarrow as pa
 
     import speech_llm.full_duplex.internal_models.haru.sft as hs
-    import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc
+    import speech_llm.full_duplex.common.training.train_data_common as tdc
 
     spec = types.SimpleNamespace(
         data="x",
@@ -597,12 +597,12 @@ def check_spj2_alignment() -> None:
 # ------------------------------------------------------------------------------------------------ [8]
 MUTANTS = {
     "rank_ignored": (
-        "speech_llm.full_duplex.moshi_family.training.train_data_common",
+        "speech_llm.full_duplex.common.training.train_data_common",
         "(rank if item_rng == ITEM_RNG_PER_ITEM_RANK else None)",
         "None",
     ),
     "epochs_not_counted": (
-        "speech_llm.full_duplex.moshi_family.training.train_data_common",
+        "speech_llm.full_duplex.common.training.train_data_common",
         "item_rng_at(seed, epoch * rows_per_rank + pos, item_rank) if per_item else rng",
         "item_rng_at(seed, pos, item_rank) if per_item else rng",
     ),
@@ -617,7 +617,7 @@ MUTANTS = {
         "            floor_weight=la.floor_weight,\n",
     ),
     "moshi_one_generator": (
-        "speech_llm.full_duplex.moshi_family.training.moshi_train_data",
+        "speech_llm.full_duplex.common.training.moshi_train_data",
         "r = item_rng_at(seed, q, item_rank) if per_item else rng",
         "r = rng",
     ),
@@ -627,7 +627,7 @@ MUTANTS = {
         ",\n",
     ),
     "sft_anchor_drops_knob": (
-        "speech_llm.full_duplex.moshi_family.rl.sft_anchor",
+        "speech_llm.full_duplex.common.rl.sft_anchor",
         "            item_rng=spec.item_rng,\n",
         "",
     ),

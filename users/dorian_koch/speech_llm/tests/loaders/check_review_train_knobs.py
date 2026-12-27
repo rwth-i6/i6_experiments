@@ -52,8 +52,8 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 import yaml  # noqa: E402
 
-import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc  # noqa: E402
-import speech_llm.full_duplex.moshi_family.training.train_loop as TL  # noqa: E402
+import speech_llm.full_duplex.common.training.train_data_common as tdc  # noqa: E402
+import speech_llm.full_duplex.common.training.train_loop as TL  # noqa: E402
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import FakePath, raises  # noqa: E402
 
@@ -142,7 +142,7 @@ def section_1():
               "1g ddp_no_sync without grad_sync_module raises")  # fmt: skip
 
         # run_finetune hands the adapter's module to the loop
-        from speech_llm.full_duplex.moshi_family.training.finetune_core import TrainAdapter, Trainables, run_finetune
+        from speech_llm.full_duplex.common.training.finetune_core import TrainAdapter, Trainables, run_finetune
 
         rec = FsdpLike()
 

@@ -39,7 +39,7 @@ from _guardlib import FakePath  # noqa: E402
 import numpy as np  # noqa: E402
 import yaml  # noqa: E402
 
-import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc  # noqa: E402
+import speech_llm.full_duplex.common.training.train_data_common as tdc  # noqa: E402
 from speech_llm.full_duplex.internal_models.haru.finetune_launcher import micro_batches  # noqa: E402
 
 FAILS: list = []

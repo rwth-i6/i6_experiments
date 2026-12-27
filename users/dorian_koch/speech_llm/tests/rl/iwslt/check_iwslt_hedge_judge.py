@@ -86,7 +86,7 @@ def _ctx(out_dir: str):
 
 def _built(policy: str, task: str):
     """The judged task ``task`` of the IWSLT task set at ``policy`` and its runtime reward (``build_task_reward``)."""
-    from speech_llm.full_duplex.moshi_family.rl.v2.rewards import build_task_reward
+    from speech_llm.full_duplex.common.rl.v2.rewards import build_task_reward
     from speech_llm.full_duplex.common.rl_spec.iwslt import iwslt_if_tasks
 
     data = {t: ("/dev/null/x",) for t in INSTRUCTIONS}
@@ -107,7 +107,7 @@ def _sent_system(reward, task: str) -> str:
 # --------------------------------------------------------------------------- 1. the prompt reaches the judge call
 def check_prompt_reaches_judge(mutant: str | None) -> None:
     import speech_llm.full_duplex.common.tasks.iwslt.tasks as T
-    from speech_llm.full_duplex.moshi_family.rl.v2 import rewards as V2
+    from speech_llm.full_duplex.common.rl.v2 import rewards as V2
     from speech_llm.full_duplex.common.rl_spec import iwslt as I
     from speech_llm.full_duplex.common.rl_spec import policy as P
 
@@ -141,8 +141,8 @@ def check_hedge_cost(mutant: str | None) -> None:
     import dataclasses
 
     import speech_llm.full_duplex.common.tasks.iwslt.tasks as T
-    from speech_llm.full_duplex.moshi_family.rl.rewards import iwslt_reward as R
-    from speech_llm.full_duplex.moshi_family.rl.v2 import rewards as V2
+    from speech_llm.full_duplex.common.rl.rewards import iwslt_reward as R
+    from speech_llm.full_duplex.common.rl.v2 import rewards as V2
     from speech_llm.full_duplex.common.rl_spec import policy as P
 
     cap = mutant_if(mutant == "no_cap", R.IwsltReward, "points",
@@ -188,8 +188,8 @@ def check_hedge_cost(mutant: str | None) -> None:
 
 # ---------------------------------------------------------------------- 2. the anchors judge with the same prompt
 def check_anchors_same_prompt(mutant: str | None) -> None:
-    from speech_llm.full_duplex.moshi_family.rl.asr import asr_worker
-    from speech_llm.full_duplex.moshi_family.rl.data import iwslt_anchors as A
+    from speech_llm.full_duplex.common.rl.asr import asr_worker
+    from speech_llm.full_duplex.common.rl.data import iwslt_anchors as A
     from speech_llm.full_duplex.common.rl_spec import policy as P
 
     class Tts:
@@ -223,7 +223,7 @@ def stub_judge(hedge_reply: dict, asked: list, commit_score: dict | None = None,
     Records each hedge case text it is asked about in ``asked``. ``near_slip``: each near-miss's FIRST call scores
     one too high (s2tt 3, sqa 1: the real judge's rare slip), later calls as above."""
     import speech_llm.full_duplex.common.tasks.iwslt.tasks as T
-    from speech_llm.full_duplex.moshi_family.rl.rewards import iwslt_reward as R
+    from speech_llm.full_duplex.common.rl.rewards import iwslt_reward as R
 
     goods = {(f.good, f.ref) for f in R.S2TT_FIXTURES + R.SQA_FIXTURES}
     nears = {f.near for f in R.S2TT_FIXTURES + R.SQA_FIXTURES}
@@ -252,8 +252,8 @@ def check_selftest(mutant: str | None) -> None:
     import dataclasses
 
     import speech_llm.full_duplex.common.tasks.iwslt.tasks as T
-    from speech_llm.full_duplex.moshi_family.rl.rewards import iwslt_reward as R
-    from speech_llm.full_duplex.moshi_family.rl.v2 import rewards as V2
+    from speech_llm.full_duplex.common.rl.rewards import iwslt_reward as R
+    from speech_llm.full_duplex.common.rl.v2 import rewards as V2
     from speech_llm.full_duplex.common.rl_spec import policy as P
 
     single = mutant_if(mutant == "near_single_call", R, "_fixture_score", "n = reward.prompt.fixture_calls",

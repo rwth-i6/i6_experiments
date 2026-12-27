@@ -39,7 +39,7 @@ from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to
 from speech_llm.full_duplex.internal_models.personaplex import engine
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMGen, LMModel
-from speech_llm.full_duplex.moshi_family.training.train_loop import is_lora_param
+from speech_llm.full_duplex.common.training.train_loop import is_lora_param
 
 TINY = {
     "dim": 64,

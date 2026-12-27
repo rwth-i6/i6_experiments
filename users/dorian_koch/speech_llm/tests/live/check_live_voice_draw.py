@@ -33,8 +33,8 @@ import tempfile
 
 import numpy as np
 
-from speech_llm.full_duplex.moshi_family.live import server as ls
-from speech_llm.full_duplex.moshi_family.live import voice_index as vx
+from speech_llm.full_duplex.common.live import server as ls
+from speech_llm.full_duplex.common.live import voice_index as vx
 from speech_llm.full_duplex.internal_models.personaplex.duplex import PersonaPlexDuplex
 
 FAILS: list[str] = []

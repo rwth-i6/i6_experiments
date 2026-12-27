@@ -20,7 +20,10 @@ from pathlib import Path
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 LIB = SETUP / "recipe" / "speech_llm" / "full_duplex"
 RECIPES = SETUP / "recipe" / "i6_experiments" / "users" / "dorian_koch" / "speech_llm"
-SCAN_ROOTS = [LIB / "common" / "rl_spec", LIB / "moshi_family", RECIPES]
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import framework_roots  # noqa: E402
+
+SCAN_ROOTS = [*framework_roots(str(SETUP)), RECIPES]
 sys.path.append(str(SETUP / "recipe"))
 from speech_llm.full_duplex.legacy_names import full_name  # noqa: E402
 

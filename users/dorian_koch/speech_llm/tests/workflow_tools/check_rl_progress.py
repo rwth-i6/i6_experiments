@@ -168,11 +168,11 @@ def main(mutant: str | None = None) -> None:
         assert len(table(run(["--setup", setup], sq))) == 5, "--all rows without --all"
         assert run(["--setup", setup], []) == "no RLFinetuneV2 jobs\n"
     # [5] the formats we parse are the ones written today (checked against the sources, run from the setup root)
-    trainer = pathlib.Path("recipe/speech_llm/full_duplex/moshi_family/rl/trainer.py").read_text()
+    trainer = pathlib.Path("recipe/speech_llm/full_duplex/common/rl/trainer.py").read_text()
     assert 'f"step {step}/{self.cfg.max_steps} loss' in trainer and "eta {eta / 3600:.2f}h" in trainer, (
         "trainer.py no longer logs 'step N/M ... eta Xh' (hours): update rl_progress.STEP_RE"
     )
-    loop = pathlib.Path("recipe/speech_llm/full_duplex/moshi_family/training/train_loop.py").read_text()
+    loop = pathlib.Path("recipe/speech_llm/full_duplex/common/training/train_loop.py").read_text()
     names = tuple(re.findall(r'^(?:TRAINER|LEGACY)_STATE_NAME = "([^"]+)"', loop, re.M))
     assert names == rl_progress.STATE_FILES, f"sidecar names changed: {names} vs {rl_progress.STATE_FILES}"
     print("check_rl_progress: ALL PASS")

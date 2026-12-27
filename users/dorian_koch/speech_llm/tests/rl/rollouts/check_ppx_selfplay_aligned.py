@@ -44,9 +44,9 @@ import torch  # noqa: E402
 
 import check_ppx_selfplay_rl as fx  # noqa: E402  (the tiny PersonaPlex fixture; sets float64)
 from _guardlib import source_mutant  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl.rollouts import aligned_exchange as ax  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_selfplay as ps  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl.rollouts.conversation_prefix import PrefixDraw, RecordedDraw  # noqa: E402
+from speech_llm.full_duplex.common.rl.rollouts import aligned_exchange as ax  # noqa: E402
+from speech_llm.full_duplex.common.rl.rollouts import ppx_selfplay as ps  # noqa: E402
+from speech_llm.full_duplex.common.rl.rollouts.conversation_prefix import PrefixDraw, RecordedDraw  # noqa: E402
 
 N_CB = 8
 G, C = 2, 6

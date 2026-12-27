@@ -312,7 +312,7 @@ def personaplex_family_backend_spec(
         ), (voice, voice_prompt_dir)
         extra = (*extra, "--voice_prompt_dir", voice_prompt_dir)
     # ``eval_perf`` (None = the driver default "fast"; args unchanged so no eval re-hashes): "fast" =
-    # ``moshi_family.training.train_perf.EvalPerf``'s preset (merged LoRA, compiled / fused decode, prompt prefill,
+    # ``common.training.train_perf.EvalPerf``'s preset (merged LoRA, compiled / fused decode, prompt prefill,
     # length-sorted batches), "off" = the stepped decode path; the output's ``eval_perf.json`` records the preset.
     if eval_perf is not None:
         assert eval_perf in ("off", "fast"), eval_perf
@@ -415,7 +415,7 @@ def haru_family_backend_spec(
     eval_perf: str | None = None,
 ) -> BackendSpec:
     """Haru-4B (``higurashi-ai/Haru-4B``) via ``internal_models.haru`` and the architecture-neutral reply driver
-    (``moshi_family.duplex.reply``): ``python -m moshi_family.haru.offline_inference``.
+    (``common.duplex.reply``): ``python -m moshi_family.haru.offline_inference``.
 
     ``system_prompt``: the persona of Haru's character card (``card:<preset>`` = an upstream preset card);
     ``voice``: the reference clip. Both are the same for every clip and both are hashed driver arguments.

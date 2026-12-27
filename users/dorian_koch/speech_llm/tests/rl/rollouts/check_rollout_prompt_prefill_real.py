@@ -42,10 +42,10 @@ from speech_llm.full_duplex.moshi_family.models import prompt_cache as prompt_kv
 from speech_llm.full_duplex.moshi_family.modules import transformer as tr  # noqa: E402
 from speech_llm.full_duplex.moshi_family.modules.paged_kv import PagedKVCache  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMGen  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl.data import aux_tasks  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl.rollout import AXIS_KNOWLEDGE, Segment  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_rollout as pr  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_policy import PpxRolloutGenerator  # noqa: E402
+from speech_llm.full_duplex.common.rl.data import aux_tasks  # noqa: E402
+from speech_llm.full_duplex.common.rl.rollout import AXIS_KNOWLEDGE, Segment  # noqa: E402
+from speech_llm.full_duplex.common.rl.rollouts import ppx_rollout as pr  # noqa: E402
+from speech_llm.full_duplex.common.rl.rollouts.ppx_policy import PpxRolloutGenerator  # noqa: E402
 
 assert torch.cuda.is_available(), "check_rollout_prompt_prefill_real needs a GPU"
 SR, SEED = 24000, 1234
@@ -65,10 +65,10 @@ def mutant_ctx(name: str | None) -> contextlib.ExitStack:
 
 
 def build() -> PpxRolloutGenerator:
-    from speech_llm.full_duplex.moshi_family.rl.v2.build import Ctx
-    from speech_llm.full_duplex.moshi_family.rl.v2.launcher_v2 import set_process_switches
-    from speech_llm.full_duplex.moshi_family.rl.v2.model import apply_sampler, load_policy
-    from speech_llm.full_duplex.moshi_family.rl.v2.rollouts import MonologueRolloutRt
+    from speech_llm.full_duplex.common.rl.v2.build import Ctx
+    from speech_llm.full_duplex.common.rl.v2.launcher_v2 import set_process_switches
+    from speech_llm.full_duplex.common.rl.v2.model import apply_sampler, load_policy
+    from speech_llm.full_duplex.common.rl.v2.rollouts import MonologueRolloutRt
     from speech_llm.full_duplex.common.rl_spec import policy as P
     from speech_llm.full_duplex.common.rl_spec import presets
     from speech_llm.full_duplex.common.rl_spec.components import MonologueRollout

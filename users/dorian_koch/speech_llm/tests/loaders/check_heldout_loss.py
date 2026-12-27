@@ -67,7 +67,7 @@ from speech_llm.full_duplex.internal_models.personaplex.eval import heldout_set 
 from speech_llm.full_duplex.internal_models.personaplex.models import lm as ppx_lm
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 from speech_llm.full_duplex.internal_models.personaplex.train_data import build_data_loader
-from speech_llm.full_duplex.moshi_family.training.train_data_common import TEXT_EPAD_ID
+from speech_llm.full_duplex.common.training.train_data_common import TEXT_EPAD_ID
 
 SETUP = os.getcwd()
 LAUNCHER = moved_source(SETUP, "personaplex/finetune_launcher.py")
@@ -417,7 +417,7 @@ n_rows = int(ts0.num_rows)
 w8 = os.path.join(tmp, "row_weights.npy")
 np.save(w8, np.array([0.3, 1.0, 0.5, 1.0][:n_rows] + [1.0] * max(0, n_rows - 4), dtype=np.float32))
 sp8 = os.path.join(tmp, "spans.json")
-from speech_llm.full_duplex.moshi_family.training.train_data_common import normalize_alignments  # noqa: E402
+from speech_llm.full_duplex.common.training.train_data_common import normalize_alignments  # noqa: E402
 
 
 def _hits(i):

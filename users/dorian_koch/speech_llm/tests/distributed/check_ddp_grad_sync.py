@@ -133,12 +133,12 @@ from speech_llm.full_duplex.moshi_family.models.lm import LMModel as MoshiLM
 from speech_llm.full_duplex.internal_models.personaplex.finetune_launcher import _ForwardTrain
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMModel
-from speech_llm.full_duplex.moshi_family.training.train_data_common import (
+from speech_llm.full_duplex.common.training.train_data_common import (
     MOSHI_FORK_CE_WEIGHTS,
     PAPER_CE_WEIGHTS,
     duplex_ce_loss,
 )
-from speech_llm.full_duplex.moshi_family.training.train_loop import is_lora_param
+from speech_llm.full_duplex.common.training.train_loop import is_lora_param
 
 TINY = dict(dim=32, num_heads=2, num_layers=2, hidden_scale=2.0, text_card=100, context=64,
             depformer_dim=16, depformer_dim_feedforward=32, depformer_num_heads=2, depformer_num_layers=1)
@@ -185,7 +185,7 @@ def ppx_fsdp_spread(through_wrapper):
     fp32 compute here so the comparison is exact), different data per rank. Synchronised means: the gathered
     gradient == the MEAN of the ranks' own unsharded gradients. -> max deviation (inf if the path raises)."""
     from torch.distributed.device_mesh import init_device_mesh
-    from speech_llm.full_duplex.moshi_family.training.fsdp_full_ft import shard_for_full_ft
+    from speech_llm.full_duplex.common.training.fsdp_full_ft import shard_for_full_ft
 
     kw = dict(loaders._lm_kwargs)
     kw.update(TINY, dep_q=16)

@@ -35,10 +35,10 @@ import numpy as np
 import torch
 
 from _guardlib import source_mutant
-from speech_llm.full_duplex.moshi_family.training import train_data_common as tdc
+from speech_llm.full_duplex.common.training import train_data_common as tdc
 from speech_llm.full_duplex.internal_models.personaplex import censor_words
 from speech_llm.full_duplex.internal_models.personaplex.finetune_launcher import _HeadsCheckpoints
-from speech_llm.full_duplex.moshi_family.training.train_loop import TRAINER_STATE_NAME, prune_optimizer_state
+from speech_llm.full_duplex.common.training.train_loop import TRAINER_STATE_NAME, prune_optimizer_state
 
 MUTANT = sys.argv[sys.argv.index("--mutant") + 1] if "--mutant" in sys.argv else ""  # "splice" | "check": must fail
 

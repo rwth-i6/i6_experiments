@@ -22,7 +22,7 @@ def tiny_lm():
 def install_tiny_loaders(*, patch_hf_download: bool = True) -> None:
     """Process-wide: ``loaders.get_moshi_lm`` returns ``tiny_lm()``, the checkpoint prefetch is a no-op and (default)
     ``hf_hub_download`` returns a dummy path. The real Mimi and tokenizer loads stay untouched."""
-    import speech_llm.full_duplex.moshi_family.training.io_prefetch as io_prefetch
+    import speech_llm.full_duplex.common.training.io_prefetch as io_prefetch
     from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 
     if patch_hf_download:

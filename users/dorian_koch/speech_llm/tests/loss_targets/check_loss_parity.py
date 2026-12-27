@@ -35,7 +35,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family.training.train_data_common import (  # noqa: E402
+from speech_llm.full_duplex.common.training.train_data_common import (  # noqa: E402
     AUDIO_OFFSET,
     TEXT_EPAD_ID,
     TEXT_PADDING_ID,
@@ -229,7 +229,7 @@ def check_ppx_loss_weight_wiring():
     call, which puts them in the weights; the held-out loss (``heldout_loss.make_loss_step``) does the same; the
     renderer emits the keys only when set."""
     from speech_llm.full_duplex.internal_models.personaplex.train_data import personaplex_ce_weights
-    from speech_llm.full_duplex.moshi_family.training.train_data_common import PAPER_CE_WEIGHTS
+    from speech_llm.full_duplex.common.training.train_data_common import PAPER_CE_WEIGHTS
 
     ppx = SETUP / "recipe/speech_llm/full_duplex/internal_models/personaplex"
     launcher = (ppx / "finetune_launcher.py").read_text()

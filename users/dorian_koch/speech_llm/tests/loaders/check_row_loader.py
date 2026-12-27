@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import torch
 
-from speech_llm.full_duplex.moshi_family.training.train_data_common import (
+from speech_llm.full_duplex.common.training.train_data_common import (
     batched_row_loader,
     prefetch_batches,
     shard_rng,
@@ -167,7 +167,7 @@ import logging  # noqa: E402
 
 import pyarrow as pa  # noqa: E402
 
-import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc  # noqa: E402
+import speech_llm.full_duplex.common.training.train_data_common as tdc  # noqa: E402
 
 id_table = pa.table({"id": [f"ep{i}@a#w0" for i in range(NUM_ROWS)]})
 
@@ -285,9 +285,7 @@ print(f"[ok] too few rows for a batch raises  {str(got)[:60]}...; without the ch
 # only consecutive failures, so a partly broken corpus in a mix trained on silently with a log line per bad row).
 import ast  # noqa: E402
 
-_mtd = os.path.join(
-    os.getcwd(), "recipe", "speech_llm", "full_duplex", "moshi_family", "training", "moshi_train_data.py"
-)
+_mtd = os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex", "common", "training", "moshi_train_data.py")
 with open(_mtd) as _f:
     _mtd_src = _f.read()
 _fn = next(

@@ -268,7 +268,7 @@ def loader_part():
 
     sys.path.insert(0, os.path.join(SETUP, "recipe"))
     import speech_llm.full_duplex.internal_models.personaplex.train_data as td
-    from speech_llm.full_duplex.moshi_family.training.train_data_common import read_arrow_table
+    from speech_llm.full_duplex.common.training.train_data_common import read_arrow_table
 
     keep, dropped = np.load(os.path.join(OUT, "keep.npy")), np.load(os.path.join(OUT, "dropped.npy"))
     n = read_arrow_table(JRE).num_rows

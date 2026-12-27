@@ -37,7 +37,7 @@ import i6_experiments.users.dorian_koch.speech_llm.system_prompts.clip_prompts a
 from i6_experiments.users.dorian_koch.speech_llm.common import speech_llm_src  # noqa: E402
 
 sys.path.insert(0, speech_llm_src())
-import speech_llm.full_duplex.moshi_family.rl.data.system_prompts as rt  # noqa: E402  (the module ``run`` imports)
+import speech_llm.full_duplex.common.rl.data.system_prompts as rt  # noqa: E402  (the module ``run`` imports)
 
 WORKER = """
 import importlib.abc, json, sys

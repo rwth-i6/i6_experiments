@@ -48,7 +48,7 @@ os.environ.setdefault("SPEECH_LLM_FISHER_ROOT", "/tmp")  # only for import; test
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
 from _guardlib import FakePath, patched, source_mutant  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm import fisher_prep  # noqa: E402
-from speech_llm.full_duplex.moshi_family.ingest import fisher_arrow, fisher_twosided_main as fts  # noqa: E402
+from speech_llm.full_duplex.data.ingest import fisher_arrow, fisher_twosided_main as fts  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.datasets import cutset_jobs  # noqa: E402
 from speech_llm.full_duplex.sis_recipe.doriank import training_corpora  # noqa: E402
 
@@ -534,7 +534,7 @@ def _run_all_checks() -> None:
 # fisher_prep.FisherSphToWav._list_sources
 def _old_list_sources(self) -> tuple[list[tuple[str, str | None]], dict]:
     """List ``(path_or_call_id, arrow_dir_or_None)`` items for this shard across LDC dirs and Arrow datasets."""
-    from speech_llm.full_duplex.moshi_family.ingest.fisher_arrow import (
+    from speech_llm.full_duplex.data.ingest.fisher_arrow import (
         FisherArrowStore,
         infer_ldc_part,
         resolve_fisher_arrow,

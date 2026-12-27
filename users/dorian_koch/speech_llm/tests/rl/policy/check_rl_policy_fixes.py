@@ -70,7 +70,7 @@ def _sqa_table(d: str) -> str:
 
 def check_probe_recordings(mutant: str | None) -> None:
     from speech_llm.full_duplex.common.tasks.iwslt.sft import segment_key
-    from speech_llm.full_duplex.moshi_family.rl.data import iwslt_source as src
+    from speech_llm.full_duplex.common.rl.data import iwslt_source as src
 
     from speech_llm.full_duplex.common.rl_spec.components import IwsltItems
     from speech_llm.full_duplex.common.rl_spec.iwslt import iwslt_if_tasks
@@ -189,7 +189,7 @@ class _Client:
 
 
 def _timing(policy: str, reward_module, mutant: str | None) -> tuple[dict, str, bool]:
-    from speech_llm.full_duplex.moshi_family.rl.v2 import rewards as v2r
+    from speech_llm.full_duplex.common.rl.v2 import rewards as v2r
 
     from speech_llm.full_duplex.common.rl_spec import presets as PR
 
@@ -215,7 +215,7 @@ def _timing(policy: str, reward_module, mutant: str | None) -> tuple[dict, str, 
 
 
 def check_timing_clip(mutant: str | None) -> None:
-    from speech_llm.full_duplex.moshi_family.rl.rewards.selfplay import reward as sp_reward
+    from speech_llm.full_duplex.common.rl.rewards.selfplay import reward as sp_reward
 
     from speech_llm.full_duplex.common.rl_spec.policy import RL2_POLICY_LATEST
 

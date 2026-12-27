@@ -42,7 +42,7 @@ import torch
 from _guardlib import family_sources, moved_source
 
 from speech_llm.full_duplex.internal_models.moshi import duplex as moshi_duplex, engine as moshi_engine
-from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_selfplay
+from speech_llm.full_duplex.common.rl.rollouts import ppx_selfplay
 from speech_llm.full_duplex.moshi_family.text_trace import TEXT_SPECIAL_IDS, decode_monologue
 
 FAILURES: list[str] = []

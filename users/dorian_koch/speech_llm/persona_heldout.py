@@ -5,7 +5,7 @@
                          a training table; both read with the minimal prompt, the row's voice clip, the clean user
                          stream and no channel swap
   PersonaHeldoutLoss     one checkpoint (or base) on one or more sets: per window exactly the launcher's
-                         ``loss_step`` (``internal_models.personaplex.heldout_loss``), eval mode, the run's own loss
+                         ``loss_step`` (``personaplex.eval.heldout_loss``), eval mode, the run's own loss
                          settings from its ``config.yaml``; mean over windows + 95% bootstrap CI
   PersonaHeldoutSummary  merges many PersonaHeldoutLoss outputs into one JSON (run, step, windows_seen, set, metrics,
                          CI; plus held-out minus train-sample per checkpoint with a bootstrap CI)
@@ -242,7 +242,7 @@ class PersonaHeldoutLoss(Job):
 
 class PersonaHeldoutTurnPos(Job):
     """Held-out CE by position within the assistant's current turn, 0-5 / 5-10 / 10-20 / 20+ s and outside a turn
-    (``internal_models.personaplex.heldout_turnpos``; 2026-09-25: does training degrade on turns longer
+    (``internal_models.personaplex.eval.heldout_turnpos``; 2026-09-25: does training degrade on turns longer
     than 10 s?). Text word CE and assistant semantic CE, frame-pooled per bucket, 95% cluster bootstrap over windows.
 
     ``heldout``: one ``PersonaHeldoutSet.out_dataset``. ``train_config``: the config.yaml whose loss / text-stream

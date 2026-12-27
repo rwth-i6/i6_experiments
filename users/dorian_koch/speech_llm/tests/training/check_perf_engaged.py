@@ -1,4 +1,4 @@
-"""Guard: the engaged counters (``moshi_family.training.engaged``, ``eng_*`` in ``metrics.train.jsonl``) show what every
+"""Guard: the engaged counters (``common.training.engaged``, ``eng_*`` in ``metrics.train.jsonl``) show what every
 rollout speed knob of policy ``rl2-2026-12-16`` really did, and WARN when one is on but idle or a live pool grows.
 
 Why (rl_v2.md "Engaged counters", 2026-12-18): 12-16's in-place merged LoRA merged 0 of 545 layers under row gates,
@@ -48,9 +48,9 @@ import torch  # noqa: E402
 
 from speech_llm.full_duplex.moshi_family.modules import lora as L  # noqa: E402
 from speech_llm.full_duplex.moshi_family.modules import paged_kv  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl.tests.testlib import patched, source_mutant  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl.tests.trainer import check_ppx_rollout_parity as par  # noqa: E402
-from speech_llm.full_duplex.moshi_family.training import engaged  # noqa: E402
+from speech_llm.full_duplex.common.rl.tests.testlib import patched, source_mutant  # noqa: E402
+from speech_llm.full_duplex.common.rl.tests.trainer import check_ppx_rollout_parity as par  # noqa: E402
+from speech_llm.full_duplex.common.training import engaged  # noqa: E402
 
 assert torch.cuda.is_available(), "check_perf_engaged needs a GPU"
 FAIL: list[str] = []
@@ -106,7 +106,7 @@ def policy_1216():
 
 def tiny_model():
     """The tiny PersonaPlex on CUDA with a non-zero LoRA everywhere and 12-16's perf, as ``load_policy`` applies it."""
-    from speech_llm.full_duplex.moshi_family.rl.v2.model import _fast_train_perf
+    from speech_llm.full_duplex.common.rl.v2.model import _fast_train_perf
 
     torch.manual_seed(0)
     model = par.make_model()
@@ -134,7 +134,7 @@ class _Ctx:
 
 
 def run_tiny(mutant: str | None) -> None:
-    from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_selfplay import PpxSelfPlayGenerator
+    from speech_llm.full_duplex.common.rl.rollouts.ppx_selfplay import PpxSelfPlayGenerator
 
     model = tiny_model()
     kgen = par.knowledge_gen(model)  # 4 rows

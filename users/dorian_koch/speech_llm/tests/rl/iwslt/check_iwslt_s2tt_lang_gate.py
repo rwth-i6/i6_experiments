@@ -66,7 +66,7 @@ def mutant_if(on: bool, owner: object, name: str, old: str, new: str) -> context
 
 def stub_judge(self: object, hyp: str, meta: dict) -> object:
     """``IwsltReward.judge`` stand-in (module docstring)."""
-    from speech_llm.full_duplex.moshi_family.rl.rewards.iwslt_reward import Verdict
+    from speech_llm.full_duplex.common.rl.rewards.iwslt_reward import Verdict
 
     h = hyp.strip()
     en = {v[0] for v in ITEMS.values()}
@@ -84,7 +84,7 @@ class ListAsr:
 def _score(lang: str, text: str, transcript: str, fuse: str) -> tuple[float, dict]:
     """One rollout of the ``lang`` item through ``IwsltReward(fuse=...)``: (reward, its ``info``)."""
     import numpy as np
-    from speech_llm.full_duplex.moshi_family.rl.rewards.iwslt_reward import IwsltReward, JudgeSettings
+    from speech_llm.full_duplex.common.rl.rewards.iwslt_reward import IwsltReward, JudgeSettings
 
     ref = ITEMS[lang][1]
     seg = types.SimpleNamespace(meta={"iwslt": {"tgt_lang": lang, "reference": ref, "row_id": f"{lang}/x"}})
@@ -95,7 +95,7 @@ def _score(lang: str, text: str, transcript: str, fuse: str) -> tuple[float, dic
 
 # ------------------------------------------------------------------------------------------------------- 1. gate
 def check_gate(mutant: str | None) -> None:
-    from speech_llm.full_duplex.moshi_family.rl.rewards.iwslt_reward import IwsltReward
+    from speech_llm.full_duplex.common.rl.rewards.iwslt_reward import IwsltReward
 
     no_gate = mutant_if(mutant == "no_gate", IwsltReward, "__call__", "(reward if gate else 0.0)", "(reward)")
     en_de, ref_de, sea_de = ITEMS["de"]
@@ -218,7 +218,7 @@ LANG_CASES = [
 
 def check_lang(mutant: str | None) -> None:
     import speech_llm.full_duplex.common.tasks.iwslt.tasks as T
-    from speech_llm.full_duplex.moshi_family.rl.rewards import iwslt_reward as R
+    from speech_llm.full_duplex.common.rl.rewards import iwslt_reward as R
 
     tie = mutant_if(mutant == "tie_passes", T, "reply_in_lang", 'return target > sum(w in markers["en"]',
                     'return target >= sum(w in markers["en"]')  # fmt: skip

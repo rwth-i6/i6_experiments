@@ -43,11 +43,11 @@ import torch
 from datasets import load_from_disk
 
 from moshi.models import loaders as ml
-from speech_llm.full_duplex.moshi_family.rl.legacy.data import seamless_encode_main
-from speech_llm.full_duplex.moshi_family.rl.rollouts.generator import RolloutGenerator
-from speech_llm.full_duplex.moshi_family.rl.rollout import Segment
-from speech_llm.full_duplex.moshi_family.rl.legacy.data.seamless_encode_main import encode_span_with_tail
-from speech_llm.full_duplex.moshi_family.rl.data.segments import CodesSegmentSource
+from speech_llm.full_duplex.common.rl.legacy.data import seamless_encode_main
+from speech_llm.full_duplex.common.rl.rollouts.generator import RolloutGenerator
+from speech_llm.full_duplex.common.rl.rollout import Segment
+from speech_llm.full_duplex.common.rl.legacy.data.seamless_encode_main import encode_span_with_tail
+from speech_llm.full_duplex.common.rl.data.segments import CodesSegmentSource
 
 FS = 1920
 TAIL_S = 12.0

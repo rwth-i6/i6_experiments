@@ -1,4 +1,4 @@
-"""Guard: two silent-failure paths in ``moshi_family/training/train_data_common.py``.
+"""Guard: two silent-failure paths in ``common/training/train_data_common.py``.
 
   1. NON-FINITE LOGITS. ``duplex_ce_loss`` raises when a text or audio logit at a VALID position is NaN or inf, and
      still accepts the NaN that ``forward`` puts at invalid positions (finite loss). CAN FAIL: without the check the
@@ -38,7 +38,7 @@ sys.path.insert(0, os.path.join(SETUP, "recipe"))
 
 import torch  # noqa: E402
 
-import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc  # noqa: E402
+import speech_llm.full_duplex.common.training.train_data_common as tdc  # noqa: E402
 
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
 from _guardlib import source_mutant  # noqa: E402
@@ -208,7 +208,7 @@ def old_module(commit: str, td: str, name: str):
     return mod, path
 
 
-def shutdown_cases(mod, path: str, pkg: str = "speech_llm.full_duplex.moshi_family.training") -> dict:
+def shutdown_cases(mod, path: str, pkg: str = "speech_llm.full_duplex.common.training") -> dict:
     """{case: True when the producer was stopped and joined and the source closed} for ``mod.prefetch_batches``. An
     old version leaks its producers into this process: run it after the current one."""
     import gc

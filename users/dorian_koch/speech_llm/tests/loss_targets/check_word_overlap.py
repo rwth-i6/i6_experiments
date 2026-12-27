@@ -28,7 +28,7 @@ import torch
 from huggingface_hub import hf_hub_download
 
 from finetune.data.interleaver import Interleaver  # the reference
-from speech_llm.full_duplex.moshi_family.training.train_data_common import (
+from speech_llm.full_duplex.common.training.train_data_common import (
     TEXT_EPAD_ID,
     TEXT_PADDING_ID,
     DuplexTokenizerBase,

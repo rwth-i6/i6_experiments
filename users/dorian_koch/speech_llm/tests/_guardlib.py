@@ -175,13 +175,20 @@ def old_source_name(setup: str, path: str) -> str | None:
     return rel[len(head) :] if rel.startswith(head) else None
 
 
+def framework_roots(setup: str) -> list[pathlib.Path]:
+    """The package roots of the model framework below ``full_duplex/`` (where moshi_family's files went)."""
+    fd = pathlib.Path(setup, "recipe", "speech_llm", "full_duplex")
+    return [fd / top for top in ("moshi_family", "common", "data", "internal_models", "external_models")]
+
+
 def family_sources(setup: str) -> dict[str, pathlib.Path]:
     """Every ``.py`` of the model framework: ``{its path below moshi_family/ before the moves: current path}``; a
     file under ``internal_models/`` or ``external_models/`` never there is keyed by its ``full_duplex/`` path."""
     fd = os.path.join(setup, "recipe", "speech_llm", "full_duplex")
     out = {}
-    for top in ("moshi_family", "common", "data", "internal_models", "external_models"):
-        for dirpath, dirs, files in os.walk(os.path.join(fd, top)):
+    for root in framework_roots(setup):
+        top = root.name
+        for dirpath, dirs, files in os.walk(root):
             dirs[:] = [d for d in dirs if d != "__pycache__"]
             for fn in (f for f in files if f.endswith(".py")):
                 path = os.path.join(dirpath, fn)

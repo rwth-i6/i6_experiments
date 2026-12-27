@@ -1,6 +1,6 @@
 """Guard: RL through the architecture seam on PersonaPlex and base Moshi == the family's batched RL generators.
 
-``moshi_family.duplex.rollouts.DuplexRolloutGenerator`` drives any adapter with the whole contract (a recording
+``common.duplex.rollouts.DuplexRolloutGenerator`` drives any adapter with the whole contract (a recording
 session, ``trace()``, ``text_logprobs(trace)``); the production generators of the Moshi family batch several segments
 per engine call. Both must sample and score the same thing, or a result obtained through one says nothing about the
 other. On tiny random models (real LMModel + LMGen, float64, CPU, sampling on, stub codec; the builders of
@@ -42,16 +42,16 @@ import torch
 import check_moshi_rl_logprob as mg
 import check_ppx_selfplay_rl as sg
 from speech_llm.full_duplex.internal_models.moshi import duplex as md
-from speech_llm.full_duplex.moshi_family.duplex.rollouts import DuplexRolloutGenerator
-from speech_llm.full_duplex.moshi_family.duplex.selfplay import selfplay_native
+from speech_llm.full_duplex.common.duplex.rollouts import DuplexRolloutGenerator
+from speech_llm.full_duplex.common.duplex.selfplay import selfplay_native
 from speech_llm.full_duplex.internal_models.personaplex import duplex as pd
 from speech_llm.full_duplex.internal_models.personaplex.duplex import PersonaPlexDuplex
-from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_rollout as pr
-from speech_llm.full_duplex.moshi_family.rl.rollouts.moshi_policy import MoshiRolloutGenerator
-from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_rollout import TARGET_ROW
-from speech_llm.full_duplex.moshi_family.rl.rollout import AXES, AXIS_KNOWLEDGE, Segment
-from speech_llm.full_duplex.moshi_family.rl.tests.trainer import check_ppx_rollout_parity as kg
-from speech_llm.full_duplex.moshi_family.training.train_data_common import TEXT_PADDING_ID
+from speech_llm.full_duplex.common.rl.rollouts import ppx_rollout as pr
+from speech_llm.full_duplex.common.rl.rollouts.moshi_policy import MoshiRolloutGenerator
+from speech_llm.full_duplex.common.rl.rollouts.ppx_rollout import TARGET_ROW
+from speech_llm.full_duplex.common.rl.rollout import AXES, AXIS_KNOWLEDGE, Segment
+from speech_llm.full_duplex.common.rl.tests.trainer import check_ppx_rollout_parity as kg
+from speech_llm.full_duplex.common.training.train_data_common import TEXT_PADDING_ID
 sys.path.insert(0, __file__.rsplit("/", 3)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import patched
 
@@ -256,8 +256,8 @@ def reward(segment, rollouts):
 
 
 def train(other_reference=False):
-    from speech_llm.full_duplex.moshi_family.rl.grpo import GRPOConfig
-    from speech_llm.full_duplex.moshi_family.rl.trainer import RLTrainer, RLTrainerConfig
+    from speech_llm.full_duplex.common.rl.grpo import GRPOConfig
+    from speech_llm.full_duplex.common.rl.trainer import RLTrainer, RLTrainerConfig
 
     model = kg.make_model()
     core = model.lm_gen.lm_model

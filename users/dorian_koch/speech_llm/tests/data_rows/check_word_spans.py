@@ -159,8 +159,8 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 import speech_llm.full_duplex.internal_models.personaplex.train_data as td  # noqa: E402
-import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc  # noqa: E402
-from speech_llm.full_duplex.moshi_family.training.train_data_common import (  # noqa: E402
+import speech_llm.full_duplex.common.training.train_data_common as tdc  # noqa: E402
+from speech_llm.full_duplex.common.training.train_data_common import (  # noqa: E402
     TEXT_EPAD_ID,
     TEXT_PADDING_ID,
     read_arrow_table,

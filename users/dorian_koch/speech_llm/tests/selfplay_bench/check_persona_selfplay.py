@@ -346,7 +346,7 @@ print(f"[4] context {steps} (= frames stepped) == context {kw['context']}; conte
 # silence until its partner is past its own, then the partner's previous-step frame.
 import inspect  # noqa: E402
 
-import speech_llm.full_duplex.moshi_family.duplex.selfplay as seam_sp  # noqa: E402
+import speech_llm.full_duplex.common.duplex.selfplay as seam_sp  # noqa: E402
 
 
 def run_uneven():

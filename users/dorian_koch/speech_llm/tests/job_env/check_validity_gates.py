@@ -209,7 +209,7 @@ def check_fdb_retry_counts_once():
 
 
 def check_rl_finite_grad():
-    src = (REC / "speech_llm" / "full_duplex" / "moshi_family" / "rl" / "trainer.py").read_text()
+    src = (REC / "speech_llm" / "full_duplex" / "common" / "rl" / "trainer.py").read_text()
 
     def ok(s):
         i_clip = s.find("clip_grad_norm_(self.params")
@@ -223,7 +223,7 @@ def check_rl_finite_grad():
 
 def check_resume_world_size():
     import torch
-    from speech_llm.full_duplex.moshi_family.training import train_loop
+    from speech_llm.full_duplex.common.training import train_loop
 
     model = torch.nn.Linear(2, 2)
     opt = torch.optim.AdamW(model.parameters())

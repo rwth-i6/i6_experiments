@@ -135,8 +135,8 @@ def build_trivia_pool(
     from ..common import speech_llm_src
 
     sys.path.insert(0, speech_llm_src())  # the worker's cwd is the job dir: ``speech_llm`` is not importable
-    from speech_llm.full_duplex.moshi_family.rl.data.system_prompts import load_pool
-    from speech_llm.full_duplex.moshi_family.rl.rewards.knowledge_reward import cap_aliases
+    from speech_llm.full_duplex.common.rl.data.system_prompts import load_pool
+    from speech_llm.full_duplex.common.rl.rewards.knowledge_reward import cap_aliases
 
     with open(prompts) as f:
         written = [json.loads(line) for line in f if line.strip()]

@@ -35,7 +35,7 @@ sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
 sys.path.insert(0, str(SETUP / "recipe"))
 
-from speech_llm.full_duplex.moshi_family.training.train_data_common import (  # noqa: E402
+from speech_llm.full_duplex.common.training.train_data_common import (  # noqa: E402
     AUDIO_OFFSET,
     TEXT_ROW,
     corrupt_audio_tokens,

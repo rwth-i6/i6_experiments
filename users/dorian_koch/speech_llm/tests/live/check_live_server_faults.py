@@ -1,4 +1,4 @@
-"""Guard: live-server faults found in the 2026-12-03 code review (``moshi_family/live/server.py`` + ``live/cores.py``).
+"""Guard: live-server faults found in the 2026-12-03 code review (``common/live/server.py`` + ``live/cores.py``).
 
 Each check drives the real code (fake model core, aiohttp test client, Opus via sphn) and fails on the pre-fix code:
 
@@ -61,8 +61,8 @@ from pathlib import Path
 
 import numpy as np
 
-from speech_llm.full_duplex.moshi_family.live import cores
-from speech_llm.full_duplex.moshi_family.live import server as ls
+from speech_llm.full_duplex.common.live import cores
+from speech_llm.full_duplex.common.live import server as ls
 
 FAILS: list[str] = []
 SR = 24000
@@ -181,7 +181,7 @@ class FakeWS:
 
 
 def check_clip_voice() -> None:
-    from speech_llm.full_duplex.moshi_family.live.voice_index import VoiceIndex
+    from speech_llm.full_duplex.common.live.voice_index import VoiceIndex
 
     core = types.SimpleNamespace(frame_size=1920, voice_index=VoiceIndex(None), jre_voices={})
     server = ls.LiveServer(core, idle_min=5, max_hours=1, label="x")
@@ -206,7 +206,7 @@ class InfoSession:
         return None
 
     def step(self, user_pcm):
-        from speech_llm.full_duplex.moshi_family.duplex import Frames
+        from speech_llm.full_duplex.common.duplex import Frames
 
         self.n += 1
         self.info["audio_underflow_frames"] = self.n
@@ -434,7 +434,7 @@ def check_queued_disconnect() -> None:
 
 
 def check_pt_voice() -> None:
-    from speech_llm.full_duplex.moshi_family.live.voice_index import VoiceIndex
+    from speech_llm.full_duplex.common.live.voice_index import VoiceIndex
 
     core = types.SimpleNamespace(frame_size=1920, voice_index=VoiceIndex(None), nat_voices=["NATF0.pt", "NATM1.pt"])
     server = ls.LiveServer(core, idle_min=5, max_hours=1, label="x")

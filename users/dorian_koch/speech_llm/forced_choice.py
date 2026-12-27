@@ -1,4 +1,4 @@
-"""Forced-choice knowledge scoring of a PersonaPlex model (D5a; ``moshi_family.rl.forced_choice``)."""
+"""Forced-choice knowledge scoring of a PersonaPlex model (D5a; ``common.rl.forced_choice``)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ class KnowledgeForcedChoice(MarkerProgress, Job):
     """Every question of a prepared knowledge set (``questions``: an ``LLMPreprocess`` out_hf; ``audio``: its
     ``ChatterboxSingleSpeakerInference`` tts_output, storage hf) heard by the model, which is then made to say the gold
     answer and the gold answers of ``n_distractors`` other questions of the set; candidates ranked by log-probability
-    with the speak-or-stay-silent decision taken out (``moshi_family.rl.forced_choice`` docstring). ``overlay`` (+
+    with the speak-or-stay-silent decision taken out (``common.rl.forced_choice`` docstring). ``overlay`` (+
     ``lora_rank``): a PersonaPlex finetune (None = released). Outputs ``scores.jsonl`` (per question) and
     ``summary.json`` (acc, acc_norm, margin, cap rate)."""
 
@@ -54,7 +54,7 @@ class KnowledgeForcedChoice(MarkerProgress, Job):
 
     def run(self):
         out = os.path.dirname(self.out_summary.get_path())
-        cmd = [self.venv_python_path.get(), "-u", "-m", "speech_llm.full_duplex.moshi_family.rl.forced_choice"]
+        cmd = [self.venv_python_path.get(), "-u", "-m", "speech_llm.full_duplex.common.rl.forced_choice"]
         cmd += ["--hf_repo", self.hf_repo, "--questions", self.questions.get_path(), "--audio", self.audio.get_path()]
         cmd += ["--out", out, "--n_distractors", str(self.n_distractors), "--cap_s", str(self.cap_s)]
         cmd += ["--seed", str(self.seed), "--batch_size", str(self.batch_size)]

@@ -67,7 +67,7 @@ def ppx_loss_names(
     a guard that execs its source: ``weights`` (``personaplex_ce_weights`` of these keys), ``FrameWeights`` and the
     loss, ``loss_fn`` (a mutant with ``duplex_ce_loss``'s signature) or the real one."""
     from speech_llm.full_duplex.internal_models.personaplex.train_data import personaplex_ce_weights
-    from speech_llm.full_duplex.moshi_family.training.train_data_common import FrameWeights, duplex_ce_loss
+    from speech_llm.full_duplex.common.training.train_data_common import FrameWeights, duplex_ce_loss
 
     weights = personaplex_ce_weights(
         loss_norm=loss_norm,

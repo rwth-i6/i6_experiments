@@ -36,7 +36,7 @@ import numpy as np
 import sphn
 import torch
 
-from speech_llm.full_duplex.moshi_family.duplex import reply as reply_mod
+from speech_llm.full_duplex.common.duplex import reply as reply_mod
 from speech_llm.full_duplex.internal_models.personaplex import engine
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMGen, LMModel

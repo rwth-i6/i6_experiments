@@ -291,7 +291,7 @@ def check_moshi_upstream_loop():
     """The engines run on the architecture seam (``moshi_duplex.MoshiSession``: one frame per step). Upstream's
     offline loop (``run_inference.InferenceState.run``, vendored) is the reference it must reproduce."""
     print("\n== base Moshi: the seam's session == upstream's offline loop (InferenceState.run), sampled, batch 2")
-    from speech_llm.full_duplex.moshi_family.duplex.reply import reply_batch
+    from speech_llm.full_duplex.common.duplex.reply import reply_batch
     from speech_llm.full_duplex.internal_models.moshi.duplex import MoshiDuplex, moshi_protocol
 
     r = np.random.default_rng(5)

@@ -38,16 +38,16 @@ import torch
 from datasets import Dataset, Sequence, load_from_disk
 
 from moshi.models import loaders as ml
-from speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main import encode_pair
-from speech_llm.full_duplex.moshi_family.ingest.podcast_mimi_encode import part_features, user_stream_variants
+from speech_llm.full_duplex.data.ingest.podcast_ingest_main import encode_pair
+from speech_llm.full_duplex.data.ingest.podcast_mimi_encode import part_features, user_stream_variants
 from speech_llm.full_duplex.internal_models.personaplex.train_data import (
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
     build_data_loader,
     system_prompt_prefix,
 )
-from speech_llm.full_duplex.moshi_family.ingest.podcast_slice_main import slice_codes
-from speech_llm.full_duplex.moshi_family.training.train_data_common import (
+from speech_llm.full_duplex.data.ingest.podcast_slice_main import slice_codes
+from speech_llm.full_duplex.common.training.train_data_common import (
     NoisePool,
     UserAugmentCfg,
     build_noise_track,
@@ -233,7 +233,7 @@ Dataset.from_dict({n: [v] for n, v in ep.items()}, features=feats).save_to_disk(
 subprocess.run(
     [
         sys.executable,
-        os.path.abspath("recipe/speech_llm/full_duplex/moshi_family/ingest/podcast_slice_main.py"),
+        os.path.abspath("recipe/speech_llm/full_duplex/data/ingest/podcast_slice_main.py"),
         "--in_dir",
         ep_dir,
         "--out_dir",

@@ -1,4 +1,4 @@
-"""Guard: ``moshi_family.corpora.own_reply_codes`` (the ``OwnReplyCodes`` worker: a policy's own replies to a codes
+"""Guard: ``data.corpora.own_reply_codes`` (the ``OwnReplyCodes`` worker: a policy's own replies to a codes
 corpus's user side) keeps every row and puts each reply where training reads it.
 
   1. GENERATE SLICING. ``generate_batch`` on a fake exchange session that keeps the real one's conventions (forced
@@ -158,7 +158,7 @@ def check_plan_records(orc, tmp):
 def check_assemble(orc, rows, tmp):
     import datasets
 
-    from speech_llm.full_duplex.moshi_family.corpora.knowledge_codes import codes_features
+    from speech_llm.full_duplex.data.corpora.knowledge_codes import codes_features
 
     feats = codes_features(voice_id=True, user_augment=True, user_words=True)
     src = os.path.join(tmp, "src")
@@ -209,7 +209,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--mutant", choices=MUTANTS)
     a = p.parse_args()
-    import speech_llm.full_duplex.moshi_family.corpora.own_reply_codes as orc
+    import speech_llm.full_duplex.data.corpora.own_reply_codes as orc
 
     ctx = {
         None: contextlib.nullcontext(),

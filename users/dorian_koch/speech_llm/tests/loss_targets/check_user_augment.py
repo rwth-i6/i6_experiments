@@ -31,7 +31,7 @@ sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
 sys.path.insert(0, str(SETUP / "recipe"))
 
 from i6_experiments.users.dorian_koch.speech_llm.tests._guardlib import moved_source  # noqa: E402
-from speech_llm.full_duplex.moshi_family.training.train_data_common import (  # noqa: E402
+from speech_llm.full_duplex.common.training.train_data_common import (  # noqa: E402
     UserAugmentCfg,
     augment_user_stream,
     revecho_impulse,
@@ -127,7 +127,7 @@ check(AudioAugment().to_hparams() == {}, "AudioAugment() lowers to NO hparams ke
 check(AudioAugment(gain_prob=0.5).to_hparams() == {"aug_gain_prob": 0.5}, "a set probability lowers to exactly one key")
 
 # --- 8. The loader default keeps augmentation off ---------------------------------------------
-from speech_llm.full_duplex.moshi_family.training.moshi_train_data import MoshiDataConfig  # noqa: E402
+from speech_llm.full_duplex.common.training.moshi_train_data import MoshiDataConfig  # noqa: E402
 
 check(not MoshiDataConfig().user_augment.enabled(), "MoshiDataConfig() leaves user augmentation disabled")
 
@@ -223,8 +223,8 @@ import types  # noqa: E402
 
 import pyloudnorm  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family.ingest import podcast_mimi_encode as pme  # noqa: E402
-from speech_llm.full_duplex.moshi_family.training import train_data_common as tdc  # noqa: E402
+from speech_llm.full_duplex.data.ingest import podcast_mimi_encode as pme  # noqa: E402
+from speech_llm.full_duplex.common.training import train_data_common as tdc  # noqa: E402
 
 print("[11] converter clip (clip_peak)")
 FD = SETUP / "recipe" / "speech_llm" / "full_duplex"
@@ -668,7 +668,7 @@ check(
     and "codec_prob=knobs.aug_codec_prob" in _launcher,
     "base-Moshi launcher reads aug_telephone_prob / aug_codec_prob and passes them to UserAugmentCfg",
 )
-from speech_llm.full_duplex.moshi_family.rl.rollouts import partner_channel  # noqa: E402
+from speech_llm.full_duplex.common.rl.rollouts import partner_channel  # noqa: E402
 
 for k in ("telephone_prob", "codec_prob"):
     try:

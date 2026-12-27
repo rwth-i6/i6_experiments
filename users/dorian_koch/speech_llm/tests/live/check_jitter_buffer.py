@@ -1,4 +1,4 @@
-"""Guard: the live server's adaptive jitter target (``moshi_family.live.jitter.JitterTarget``).
+"""Guard: the live server's adaptive jitter target (``common.live.jitter.JitterTarget``).
 
 The live-mic server steps the model on its own 80 ms clock from a queue whose size this controller picks
 (2026-09-24; a tester's tunnel delivered mic audio with gap p95 204 ms, max 719 ms). On synthetic arrival
@@ -24,7 +24,7 @@ Run (any python3 with the recipe on PYTHONPATH; seconds)::
 
 import statistics
 
-from speech_llm.full_duplex.moshi_family.live.jitter import JitterTarget, fill_slack, random_stalls
+from speech_llm.full_duplex.common.live.jitter import JitterTarget, fill_slack, random_stalls
 
 
 def simulate_arrivals(

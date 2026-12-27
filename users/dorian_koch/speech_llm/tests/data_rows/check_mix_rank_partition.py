@@ -38,7 +38,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 
 import numpy as np  # noqa: E402
 
-import speech_llm.full_duplex.moshi_family.training.moshi_train_data as mtd  # noqa: E402
+import speech_llm.full_duplex.common.training.moshi_train_data as mtd  # noqa: E402
 from _guardlib import source_mutant  # noqa: E402
 
 REAL_CORPUS = mtd._Corpus

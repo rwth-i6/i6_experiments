@@ -34,7 +34,7 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 from _guardlib import source_mutant  # noqa: E402
-from speech_llm.full_duplex.moshi_family.live.server import DEFAULT_TEXT_PROMPT  # noqa: E402
+from speech_llm.full_duplex.common.live.server import DEFAULT_TEXT_PROMPT  # noqa: E402
 from speech_llm.full_duplex.moshi_family.models.prompt_cache import PromptCache  # noqa: E402
 from speech_llm.full_duplex.moshi_family.modules import transformer as tr  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex import engine  # noqa: E402

@@ -69,7 +69,7 @@ def mutant_if(on: bool, owner: object, name: str, old: str, new: str) -> context
 # ---------------------------------------------------------------------------------------------------- 1. zero tail
 def check_zero_tail(mutant: str | None) -> None:
     from speech_llm.full_duplex.internal_models.moshi import engine as moshi_engine
-    from speech_llm.full_duplex.moshi_family.duplex import reply
+    from speech_llm.full_duplex.common.duplex import reply
 
     path = TESTS / "knowledge" / "check_knowledge_probe_inmemory.py"
     spec = importlib.util.spec_from_file_location("probe_guard", path)
@@ -106,7 +106,7 @@ class _Client:
 
 
 def check_timing_window(mutant: str | None) -> None:
-    from speech_llm.full_duplex.moshi_family.rl.rewards.selfplay import reward as sp_reward
+    from speech_llm.full_duplex.common.rl.rewards.selfplay import reward as sp_reward
 
     metrics = ["adherence_a", "adherence_b", "understanding_a", "understanding_b", "coherence", "responsiveness"]
     text = "Duration: {duration} s.\nTRANSCRIPT:\n{transcript}\n\nTIMING:\n{timing}\n\nRate."

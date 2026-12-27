@@ -41,8 +41,8 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 import numpy as np
 import pyloudnorm
 
-from speech_llm.full_duplex.moshi_family.ingest import podcast_mimi_encode as pme
-from speech_llm.full_duplex.moshi_family.ingest.podcast_mimi_encode import (
+from speech_llm.full_duplex.data.ingest import podcast_mimi_encode as pme
+from speech_llm.full_duplex.data.ingest.podcast_mimi_encode import (
     LOUDNESS_PEAK_CAP,
     MIMI_SR,
     apply_loudness_norm,
@@ -217,7 +217,7 @@ from datasets import load_from_disk  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 from moshi.models import loaders as ml  # noqa: E402
-from speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main import encode_pair  # noqa: E402
+from speech_llm.full_duplex.data.ingest.podcast_ingest_main import encode_pair  # noqa: E402
 
 torch.manual_seed(0)
 SC, SO = 12.0, 1.0  # a short grid (read from the provenance, like the real one), so mimi is quick on CPU too

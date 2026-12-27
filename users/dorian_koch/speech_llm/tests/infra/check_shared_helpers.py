@@ -23,7 +23,7 @@ from pathlib import Path
 
 SETUP = next((p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir()), Path.cwd())
 I6 = SETUP / "recipe" / "i6_experiments" / "users" / "dorian_koch" / "speech_llm"
-RL = SETUP / "recipe" / "speech_llm" / "full_duplex" / "moshi_family" / "rl"
+RL = SETUP / "recipe" / "speech_llm" / "full_duplex" / "common" / "rl"
 FAILURES: list[str] = []
 
 

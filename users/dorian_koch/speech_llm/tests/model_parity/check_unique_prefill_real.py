@@ -54,8 +54,8 @@ from _guardlib import patched, source_mutant  # noqa: E402
 from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod  # noqa: E402
 from speech_llm.full_duplex.moshi_family.modules import paged_kv  # noqa: E402
 from speech_llm.full_duplex.moshi_family.modules import transformer as tr  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_rollout as pr  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_policy import PpxRolloutGenerator  # noqa: E402
+from speech_llm.full_duplex.common.rl.rollouts import ppx_rollout as pr  # noqa: E402
+from speech_llm.full_duplex.common.rl.rollouts.ppx_policy import PpxRolloutGenerator  # noqa: E402
 
 SEED, N_CB, N_DEC = 1234, 8, 140
 MUTANTS = {
@@ -67,10 +67,10 @@ MUTANTS = {
 
 
 def build() -> PpxRolloutGenerator:
-    from speech_llm.full_duplex.moshi_family.rl.v2.build import Ctx
-    from speech_llm.full_duplex.moshi_family.rl.v2.launcher_v2 import _apply_prompt_prefill, set_process_switches
-    from speech_llm.full_duplex.moshi_family.rl.v2.model import apply_sampler, load_policy
-    from speech_llm.full_duplex.moshi_family.rl.v2.rollouts import MonologueRolloutRt
+    from speech_llm.full_duplex.common.rl.v2.build import Ctx
+    from speech_llm.full_duplex.common.rl.v2.launcher_v2 import _apply_prompt_prefill, set_process_switches
+    from speech_llm.full_duplex.common.rl.v2.model import apply_sampler, load_policy
+    from speech_llm.full_duplex.common.rl.v2.rollouts import MonologueRolloutRt
     from speech_llm.full_duplex.common.rl_spec import policy as P
     from speech_llm.full_duplex.common.rl_spec import presets
     from speech_llm.full_duplex.common.rl_spec.components import MonologueRollout

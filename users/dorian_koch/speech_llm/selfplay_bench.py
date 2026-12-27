@@ -510,7 +510,7 @@ def scenario_rows(scenarios: list, voices: list[dict], *, replicates: int, seed:
 class EvalVoiceCodes(Job):
     """``n`` voice-prompt clips from a pinned public TEST set no finetune of ours trained on (default ESB GigaSpeech
     test, one clip per recording), encoded exactly like the training clips. Worker:
-    ``moshi_family.corpora.eval_voice_codes``
+    ``data.corpora.eval_voice_codes``
     (see its docstring for the seeded selection). CPU, ~3 min for 96 clips."""
 
     def __init__(
@@ -539,7 +539,7 @@ class EvalVoiceCodes(Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "speech_llm.full_duplex.moshi_family.corpora.eval_voice_codes",
+            "speech_llm.full_duplex.data.corpora.eval_voice_codes",
             "--out",
             self.out_dir.get_path(),
             "--n",
@@ -563,7 +563,7 @@ class EvalVoiceCodes(Job):
 
 class RlVoicePool(Job):
     """The RL voice pool: distinct voices for every RL scenario, a TRAIN split and a HELD-OUT split (eval / live only).
-    Worker ``moshi_family.corpora.rl_voice_pool`` (its docstring: windows, the two speaker embedders, privacy filter
+    Worker ``data.corpora.rl_voice_pool`` (its docstring: windows, the two speaker embedders, privacy filter
     against ``references``, dedupe at the same-speaker ``thresholds`` of either model, held-out draw away from
     ``heldout_exclude``, independent verification). ``new``: ``{origin: voice dir}`` of synthetic voices made for this
     pool (held-out candidates); ``train_only``: ``{origin: voice dir}`` of synthetic voices that may only train (the SFT
@@ -633,7 +633,7 @@ class RlVoicePool(Job):
         with open(path, "w") as f:
             json.dump(spec, f, indent=1)
         env = worker_env(offline=True, pythonpath="moshi")
-        mod = "speech_llm.full_duplex.moshi_family.corpora.rl_voice_pool"
+        mod = "speech_llm.full_duplex.data.corpora.rl_voice_pool"
         cmd = [self.venv_python_path.get(), "-u", "-m", mod, path]
         print("[rl-voice-pool] start: " + " ".join(cmd), flush=True)
         subprocess.run(cmd, env=env, check=True)
@@ -836,7 +836,7 @@ Answer with JSON only. Each reason is one sentence of at most 30 words:
 
 #: ``sp_reward_v3_timing`` (2026-10-26: the grader is told about long silences, speaking rate,
 #: whether the model was cut off, and the segment's total duration): ``sp_reward_v2`` plus a TIMING
-#: block the reward fills per conversation (``moshi_family.rl.rewards.selfplay.timing.timing_facts``: planned length,
+#: block the reward fills per conversation (``common.rl.rewards.selfplay.timing.timing_facts``: planned length,
 #: early stop, last speech, joint silences >= 3 s, words/s per side, cut off at the end, overlaps) and one paragraph on
 #: using it. Why: the 1000-step multi-task run learned to say goodbye early and leave the rest of the slot silent, and
 #: the v2 judge, which sees only the transcript, scored those conversations higher. "About 4 words per second" is my
@@ -929,7 +929,7 @@ def _clarified_text(base: str) -> str:
 
 
 #: ``*_timed`` (2026-11-10): the rubric for the ``timed_turns_v1`` transcript
-#: (``moshi_family.rl.rewards.selfplay.transcript.timed_turns_transcript``: lines with start and end time, not cut where
+#: (``common.rl.rewards.selfplay.transcript.timed_turns_transcript``: lines with start and end time, not cut where
 #: both talk, the talk-over totals on top) plus a rule that long talking at the same time is a serious failure. Why: MT
 #: v4 late self-play talks over itself for ~half its speaking time (Open Yap human conversations: median 7%, p90 21%),
 #: and the ``turns_v1`` text alternated the overlapping speech in 4-word chunks, which reads as quick turn-taking. The
@@ -2048,7 +2048,7 @@ class SelfPlayScenarioGen(MarkerProgress, Job):
 
 
 class SelfPlayTrainScenarioSet(Job):
-    """The self-play GRPO TRAINING input (``moshi_family.rl.rollouts.ppx_selfplay.SelfPlayScenarioSource``): one row per
+    """The self-play GRPO TRAINING input (``common.rl.rollouts.ppx_selfplay.SelfPlayScenarioSource``): one row per
     ``SelfPlayScenarioGen`` scenario (ids ``sptr:<category>:<name>``), the Minimal line prepended as in spj2, and a
     seeded voice pair per scenario drawn from ``voices`` (two distinct clips; clips are reused across scenarios)."""
 

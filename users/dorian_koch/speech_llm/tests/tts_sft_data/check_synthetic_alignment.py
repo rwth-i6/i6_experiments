@@ -18,7 +18,7 @@ import random
 sys.path.insert(0, "recipe")
 os.environ.setdefault("CUDA_HOME", "/usr")
 import numpy as np
-from speech_llm.full_duplex.moshi_family.training.train_data_common import (
+from speech_llm.full_duplex.common.training.train_data_common import (
     decode_duplex_row, normalize_alignments, read_arrow_table, speech_onset_sec,
 )
 

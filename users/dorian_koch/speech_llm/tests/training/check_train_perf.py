@@ -1,4 +1,4 @@
-"""Guard: the opt-in training-speed switches (``moshi_family.training.train_perf``, 2026-09-23) change kernels, not
+"""Guard: the opt-in training-speed switches (``common.training.train_perf``, 2026-09-23) change kernels, not
 maths.
 
 WHY. Each switch replaces a computation by a faster one that must be the SAME function. A wrong
@@ -73,7 +73,7 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 import numpy as np
 import torch
 
-from speech_llm.full_duplex.moshi_family.training import train_perf as tp_mod
+from speech_llm.full_duplex.common.training import train_perf as tp_mod
 from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to
 from speech_llm.full_duplex.moshi_family.models import lm as base_lm
 from speech_llm.full_duplex.moshi_family.models import loaders as base_loaders
@@ -81,7 +81,7 @@ from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
 from speech_llm.full_duplex.moshi_family.modules import transformer as tr
 from speech_llm.full_duplex.internal_models.personaplex.models import lm as ppx_lm
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders
-from speech_llm.full_duplex.moshi_family.training.train_data_common import (
+from speech_llm.full_duplex.common.training.train_data_common import (
     MOSHI_FORK_CE_WEIGHTS,
     PAPER_CE_WEIGHTS,
     TEXT_EPAD_ID,
@@ -90,8 +90,8 @@ from speech_llm.full_duplex.moshi_family.training.train_data_common import (
     collate_codes,
     duplex_ce_loss,
 )
-from speech_llm.full_duplex.moshi_family.training.train_loop import is_lora_param
-from speech_llm.full_duplex.moshi_family.training.train_perf import apply_train_perf
+from speech_llm.full_duplex.common.training.train_loop import is_lora_param
+from speech_llm.full_duplex.common.training.train_perf import apply_train_perf
 
 fails = []
 
@@ -478,7 +478,7 @@ ck(all(torch.equal(a, b) for x, y in zip(_fresh, _resumed) for a, b in zip(x, y)
 
 # ---------------------------------------------------------------------------------------------
 print("[5] launcher wiring (every launcher on these modules)")
-TRAIN_PERF = sys.modules["speech_llm.full_duplex.moshi_family.training.train_perf"]
+TRAIN_PERF = sys.modules["speech_llm.full_duplex.common.training.train_perf"]
 LIBDIR = Path(inspect.getsourcefile(TRAIN_PERF)).parent.parent  # moshi_family/
 ALL_BOOL = {"contiguous_step_inputs", "fused_causal_attention", "fused_lora_add", "depformer_skip_masked"}
 #: launcher -> (keys it must read, the fast-forward marker that must sit under `if depformer_skip_masked`,
@@ -879,7 +879,7 @@ reset_flags()
 
 # ---------------------------------------------------------------------------------------------
 print("[10] RL: text-only log-prob forward")
-from speech_llm.full_duplex.moshi_family.rl.rollouts import generator as rl_gen  # noqa: E402
+from speech_llm.full_duplex.common.rl.rollouts import generator as rl_gen  # noqa: E402
 
 _g = torch.Generator().manual_seed(6)
 RL_CODES = torch.randint(0, 50, (3, 17, 30), generator=_g)
@@ -1026,7 +1026,7 @@ ck(
 import json as _json  # noqa: E402
 import tempfile  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family.training.train_loop import TrainConfig, run_training  # noqa: E402
+from speech_llm.full_duplex.common.training.train_loop import TrainConfig, run_training  # noqa: E402
 
 
 def _loop(peak):

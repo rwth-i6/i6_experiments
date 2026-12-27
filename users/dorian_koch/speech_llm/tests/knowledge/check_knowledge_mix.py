@@ -4,7 +4,7 @@ stratified in-batch share, without disturbing the JRE rows (ablation ab_epad1_kn
 WHY. A knowledge row that reached the loader without its voice / role prompt, with its answer planted over the
 question (Whisper's stretched word 0), swapped onto the TTS questioner's channel, or mixed at a share that only
 holds in expectation would train fine and look fine in a loss curve. So everything runs through the real worker
-(``moshi_family.corpora.knowledge_codes``, CPU) on real rows of the v6 corpus and the real
+(``data.corpora.knowledge_codes``, CPU) on real rows of the v6 corpus and the real
 ``build_knowledge_mix_loader`` on p3's corpus (what ab_epad1 trains on):
 
   1. SCHEDULE. ``stratified_share_count(0.3, 8, i)`` is 2 or 3 for every batch, 2,400 of 8,000 rows over the
@@ -23,7 +23,7 @@ holds in expectation would train fine and look fine in a loss curve. So everythi
      with the mix built at seed 1 differs; the coin mixer misses the schedule.
   4. RESUME. ``skip_batches=4`` yields the dialogue codes of the fresh loader's batch 4 onwards (both corpora).
   5. LAUNCHER. reads knowledge_data / knowledge_share unconditionally and routes them to the mix loader.
-  6. CONCAT (ab_epad1_know30_concat, 2026-09-25; ``moshi_family.corpora.knowledge_concat``), on the REAL v6 codes
+  6. CONCAT (ab_epad1_know30_concat, 2026-09-25; ``data.corpora.knowledge_concat``), on the REAL v6 codes
      corpus: the meta worker (the job's command) on all 60,000 rows (every row usable, filler = offline Mimi silence
      1316); the planner over the run's 2,400 knowledge items (dialogues per item, junction kinds, gap lengths, rows =
      know30's stream in order, NO row repeated, knowledge hours vs know30); the mixed loader with the concat stream:
@@ -72,7 +72,7 @@ from speech_llm.full_duplex.internal_models.personaplex.train_data import (  # n
     model_initial_ids,
     system_prompt_prefix,
 )
-from speech_llm.full_duplex.moshi_family.training.train_data_common import (  # noqa: E402
+from speech_llm.full_duplex.common.training.train_data_common import (  # noqa: E402
     TEXT_EPAD_ID,
     TEXT_PADDING_ID,
     TEXT_ROW,
@@ -146,7 +146,7 @@ env = dict(os.environ, PYTHONPATH=os.pathsep.join([LIB, os.path.join(SETUP, "rec
 cmd = [
     sys.executable,
     "-m",
-    "speech_llm.full_duplex.moshi_family.corpora.knowledge_codes",
+    "speech_llm.full_duplex.data.corpora.knowledge_codes",
     "--out",
     out,
     "--voice_wav",
@@ -179,8 +179,8 @@ ck(all(len({a["speaker"] for a in al}) <= 1 for al in K["alignments"]), "one spe
 import soundfile as sf  # noqa: E402
 
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders  # noqa: E402
-from speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main import encode_pair  # noqa: E402
-from speech_llm.full_duplex.moshi_family.ingest.podcast_mimi_encode import apply_loudness_norm  # noqa: E402
+from speech_llm.full_duplex.data.ingest.podcast_ingest_main import encode_pair  # noqa: E402
+from speech_llm.full_duplex.data.ingest.podcast_mimi_encode import apply_loudness_norm  # noqa: E402
 from huggingface_hub import hf_hub_download  # noqa: E402
 
 mimi = loaders.get_mimi(hf_hub_download("nvidia/personaplex-7b-v1", loaders.MIMI_NAME), "cpu")
@@ -349,7 +349,7 @@ print("[6] concat: 2-4 knowledge dialogues back to back (ab_epad1_know30_concat)
 import ast  # noqa: E402
 import collections  # noqa: E402
 
-import speech_llm.full_duplex.moshi_family.corpora.knowledge_concat as kc  # noqa: E402
+import speech_llm.full_duplex.data.corpora.knowledge_concat as kc  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex.models.lm import SINE_TOKENS  # noqa: E402
 
 V6C = os.path.realpath("output/persona_knowledge/v6_codes")
@@ -364,7 +364,7 @@ print(f"  scheme (from the recipe): {SCHEME}")
 cfg = kc.ConcatCfg.from_dict(SCHEME)
 FR, WIN = 12.5, 750
 meta_path = os.path.join(tmp, "concat_meta.npz")
-cmd = [sys.executable, "-m", "speech_llm.full_duplex.moshi_family.corpora.knowledge_concat",
+cmd = [sys.executable, "-m", "speech_llm.full_duplex.data.corpora.knowledge_concat",
        "--codes", V6C, "--out", meta_path,
        "--summary", os.path.join(tmp, "concat_meta_summary.json")] + [
     f"{n}={os.path.realpath(f'output/triviaqa_mix_v6/{n}/chatterbox_inference')}" for n in V6_NAMES]  # fmt: skip

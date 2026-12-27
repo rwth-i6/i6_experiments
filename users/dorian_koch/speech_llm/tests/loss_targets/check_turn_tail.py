@@ -51,14 +51,14 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 import numpy as np
 import torch
 
-import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc
+import speech_llm.full_duplex.common.training.train_data_common as tdc
 from speech_llm.full_duplex.internal_models.personaplex.eval import heldout_loss as HL
 from speech_llm.full_duplex.internal_models.personaplex.train_data import (
     PersonaPlexDataConfig,
     PersonaPlexTokenizer,
     build_data_loader,
 )
-from speech_llm.full_duplex.moshi_family.training.train_data_common import (
+from speech_llm.full_duplex.common.training.train_data_common import (
     AUDIO_OFFSET,
     TEXT_EPAD_ID,
     TEXT_PADDING_ID,

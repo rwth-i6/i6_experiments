@@ -46,7 +46,7 @@ import safetensors.torch as st  # noqa: E402
 import torch  # noqa: E402
 
 from speech_llm.full_duplex.moshi_family import build, offline_cli  # noqa: E402
-from speech_llm.full_duplex.moshi_family.duplex.lora_overlay import LoraOverlay  # noqa: E402
+from speech_llm.full_duplex.common.duplex.lora_overlay import LoraOverlay  # noqa: E402
 
 
 def _adapter(d: Path, saved: float | None, *, rank: int = 2) -> str:

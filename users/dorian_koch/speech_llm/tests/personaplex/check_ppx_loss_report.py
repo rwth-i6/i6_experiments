@@ -37,7 +37,7 @@ import torch
 from i6_experiments.users.dorian_koch.speech_llm.tests._guardlib import source_mutant
 from speech_llm.full_duplex.internal_models.personaplex.engine import _leave_streaming
 from speech_llm.full_duplex.internal_models.personaplex.models import lm as lm_mod
-from speech_llm.full_duplex.moshi_family.rl.tests.trainer import check_ppx_rollout_parity as par
+from speech_llm.full_duplex.common.rl.tests.trainer import check_ppx_rollout_parity as par
 
 MUTANTS = {
     "shift": ("target[:, k + 1, 0]", "target[:, k, 0]"),

@@ -207,7 +207,7 @@ for tag, (module, expected_defaults) in sorted(DRIVERS.items()):
 # and combining it with the caller's after_batch is refused (it used to replace the callback silently).
 import types  # noqa: E402
 
-import speech_llm.full_duplex.moshi_family.duplex.reply as _reply  # noqa: E402
+import speech_llm.full_duplex.common.duplex.reply as _reply  # noqa: E402
 from speech_llm.full_duplex.moshi_family.offline_cli import OfflineRun, run_duplex  # noqa: E402
 
 _seen_kw = {}

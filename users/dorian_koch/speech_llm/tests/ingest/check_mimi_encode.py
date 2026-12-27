@@ -34,7 +34,7 @@ import torch
 from datasets import load_from_disk
 
 from moshi.models import loaders as ml
-from speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main import MIMI_FRAME, encode_pair
+from speech_llm.full_duplex.data.ingest.podcast_ingest_main import MIMI_FRAME, encode_pair
 
 K = ml.CheckpointInfo.from_hf_repo("kyutai/moshiko-pytorch-bf16").get_mimi(device="cpu")
 K.set_num_codebooks(8)
@@ -108,7 +108,7 @@ def _old_silence_tail_codes(self, state):
 def _tail_vs_pcm_path(tail_fn, g=4, capture_s=12.0):
     from types import SimpleNamespace
 
-    from speech_llm.full_duplex.moshi_family.rl.rollouts.generator import RolloutGenerator
+    from speech_llm.full_duplex.common.rl.rollouts.generator import RolloutGenerator
 
     mimi = ml.CheckpointInfo.from_hf_repo("kyutai/moshiko-pytorch-bf16").get_mimi(device="cpu")
     mimi.set_num_codebooks(8)
@@ -148,21 +148,24 @@ import ast  # noqa: E402
 import inspect  # noqa: E402
 
 assert inspect.signature(encode_pair).parameters["mode"].default is inspect.Parameter.empty, "mode has a default again"
-_root = os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex", "moshi_family")
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import framework_roots  # noqa: E402
+
 _bare = []
-for _d, _, _fs in os.walk(_root):
-    for _f in _fs:
-        if _f.endswith(".py") and "/models" not in _d:
-            _p = os.path.join(_d, _f)
-            _bare.extend(
-                f"{os.path.relpath(_p, _root)}:{_n.lineno}"
-                for _n in ast.walk(ast.parse(Path(_p).read_text()))
-                if (
-                    isinstance(_n, ast.Call)
-                    and getattr(_n.func, "id", getattr(_n.func, "attr", None)) == "encode_pair"
-                    and not any(k.arg == "mode" for k in _n.keywords)
+for _root in framework_roots(os.getcwd()):
+    for _d, _, _fs in os.walk(_root):
+        for _f in _fs:
+            if _f.endswith(".py") and "/models" not in _d:
+                _p = os.path.join(_d, _f)
+                _bare.extend(
+                    f"{os.path.relpath(_p, _root.parent)}:{_n.lineno}"
+                    for _n in ast.walk(ast.parse(Path(_p).read_text()))
+                    if (
+                        isinstance(_n, ast.Call)
+                        and getattr(_n.func, "id", getattr(_n.func, "attr", None)) == "encode_pair"
+                        and not any(k.arg == "mode" for k in _n.keywords)
+                    )
                 )
-            )
 assert not _bare, f"encode_pair called without mode=: {_bare}"
 print("[7] encode_pair has no default mode and every call site passes one")
 print("OK")

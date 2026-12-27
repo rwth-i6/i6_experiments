@@ -9,7 +9,7 @@ The other half is regression: the dialogue schema (still written by `podcast_sli
 `part_features("dialogue")`) must be byte-for-byte what it was before the episode schema was added.
 Adding a branch to a shared function is exactly how that gets broken quietly.
 
-Runs on the login node: `datasets` and `moshi_family.ingest.podcast_ingest_main` are stubbed, and the real
+Runs on the login node: `datasets` and `data.ingest.podcast_ingest_main` are stubbed, and the real
 `codes_features` key list is recovered from its SOURCE by AST so the base schema is still pinned to
 the real thing rather than to the stub.
 
@@ -25,6 +25,7 @@ from pathlib import Path
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 LIB = SETUP / "recipe/speech_llm/full_duplex/moshi_family"
+INGEST = SETUP / "recipe/speech_llm/full_duplex/data/ingest"
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 fails = []
@@ -38,7 +39,7 @@ def check(name, cond, detail=""):
 
 # ---- recover the REAL base schema's keys from source, without importing torch -------------------
 def codes_features_keys() -> list[str]:
-    tree = ast.parse((LIB / "ingest" / "podcast_ingest_main.py").read_text())
+    tree = ast.parse((INGEST / "podcast_ingest_main.py").read_text())
     fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "codes_features")
     keys: list[str] = []
     for node in ast.walk(fn):
@@ -88,13 +89,13 @@ sys.modules["datasets"] = ds
 pkg = types.ModuleType("moshi_family")
 pkg.__path__ = [str(LIB)]
 sys.modules["moshi_family"] = pkg
-pim = types.ModuleType("speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main")
+pim = types.ModuleType("speech_llm.full_duplex.data.ingest.podcast_ingest_main")
 pim.codes_features = lambda: {k: _Value("string") for k in BASE}
 pim.encode_pair = lambda *a, **k: None
 pim.validate_codes = lambda *a, **k: None
-sys.modules["speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main"] = pim
+sys.modules["speech_llm.full_duplex.data.ingest.podcast_ingest_main"] = pim
 
-spec = importlib.util.spec_from_file_location("pme", LIB / "ingest" / "podcast_mimi_encode.py")
+spec = importlib.util.spec_from_file_location("pme", INGEST / "podcast_mimi_encode.py")
 pme = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pme)
 
@@ -155,7 +156,7 @@ try:
 except Exception as e_:
     check("an unknown row_mode falls through to episode", False, repr(e_)[:100])
 
-src = (LIB / "ingest" / "podcast_mimi_encode.py").read_text()
+src = (INGEST / "podcast_mimi_encode.py").read_text()
 tree = ast.parse(src)
 choices = None
 for node in ast.walk(tree):
@@ -175,7 +176,7 @@ print("[5] the worker writes every column the episode schema declares")
 # The schema and its producer are in different files and different VENVS, so nothing but this
 # connects them. A column declared here and never set by the worker is a KeyError at the end of a
 # multi-hour shard, after the GPU work is already spent.
-worker = (LIB / "ingest" / "podcast_episode_main.py").read_text()
+worker = (INGEST / "podcast_episode_main.py").read_text()
 jobsrc = (SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/podcast_ingest.py").read_text()
 missing = [k for k in e if k not in BASE and f'"{k}"' not in worker and f'"{k}"' not in src]
 check("no episode column is unset by both worker and encoder", not missing, f"missing {missing}")
@@ -199,7 +200,7 @@ for node in ast.walk(wtree):
 check("the encoder subprocess passes --row_mode episode", sent)
 
 print("[7] the DuplexChat-venv worker must not import the moshi_family PACKAGE")
-# The bug: `from moshi_family.ingest.perm_repair import repair_permutation`. The module is pure numpy, but
+# The bug: `from data.ingest.perm_repair import repair_permutation`. The module is pure numpy, but
 # importing it as a package member executes moshi_family/__init__.py, which pulls in the moshi model
 # stack. That venv is torch 2.11.0+cu128 for DialogueSidon and has no sentencepiece, so this died
 # with ModuleNotFoundError AFTER the GPU was allocated. Caught by the smoke; guarded here.

@@ -26,7 +26,7 @@ DNS5_NOISE_FILES = (
 class DnsNoisePool(Job):
     """DNS-Challenge noise as memory-mappable int16 clips at ``sample_rate`` (one arrow file per tarball).
 
-    Read with ``moshi_family.training.train_data_common.NoisePool``. CPU only; the tarballs are streamed and
+    Read with ``common.training.train_data_common.NoisePool``. CPU only; the tarballs are streamed and
     decoded in memory, so the only files written are the outputs (see ``dns_noise_main.py``).
     """
 
@@ -74,7 +74,7 @@ class DnsNoisePool(Job):
     def run(self):
         run_worker_script(
             self.mimi_venv_python.get(),
-            os.path.join(full_duplex_dir(), "moshi_family", "ingest", "dns_noise_main.py"),
+            os.path.join(full_duplex_dir(), "data", "ingest", "dns_noise_main.py"),
             [
                 "--out_dir",
                 self.out_dir.get(),

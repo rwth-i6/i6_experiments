@@ -149,7 +149,7 @@ check(c1._sis_id() != c2._sis_id(), "an edited coherence rubric moves the cohere
 
 # ------------------------------------------------------------------ 3
 print("[3] scenario-set job -> self-play worker", flush=True)
-from speech_llm.full_duplex.moshi_family.duplex.selfplay_bench import side_prompt  # noqa: E402
+from speech_llm.full_duplex.common.duplex.selfplay_bench import side_prompt  # noqa: E402
 
 tmp = tempfile.mkdtemp(prefix="spj2_guard_")
 vpath = os.path.join(tmp, "voices")

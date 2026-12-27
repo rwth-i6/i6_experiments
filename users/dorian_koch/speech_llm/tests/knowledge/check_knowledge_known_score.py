@@ -1,5 +1,5 @@
 """Guard: ``KnowledgeKnownScore`` scores the ANSWER tokens, length-normalised, on the right frames (ablation
-ab2_know_known, 2026-09-29; worker ``internal_models.personaplex.knowledge_known_score``).
+ab2_know_known, 2026-09-29; worker ``internal_models.personaplex.eval.knowledge_known_score``).
 
 WHY. The known-only arm trains on whatever this score calls "known". Three silent ways to get it wrong: score frames
 that are not the answer (an off-by-one between the text row and the per-frame CE, or a word split that grabs the
@@ -51,7 +51,7 @@ import torch  # noqa: E402
 import speech_llm.full_duplex.internal_models.personaplex.eval.heldout_loss as HL  # noqa: E402
 import speech_llm.full_duplex.internal_models.personaplex.eval.knowledge_known_score as KKS  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex.train_data import persona_item_builder  # noqa: E402
-from speech_llm.full_duplex.moshi_family.training.train_data_common import (  # noqa: E402
+from speech_llm.full_duplex.common.training.train_data_common import (  # noqa: E402
     TEXT_EPAD_ID,
     TEXT_PADDING_ID,
     TEXT_ROW,

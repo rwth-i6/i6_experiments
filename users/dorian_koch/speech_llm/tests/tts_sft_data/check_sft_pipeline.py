@@ -384,7 +384,7 @@ os.chdir(sys.argv[1])
 if len(sys.argv) > 2:
     tts.parakeet_worker_path = lambda: \
 os.path.join(importlib.util.find_spec("speech_llm").submodule_search_locations[0],
-                                                    "full_duplex", "moshi_family", "rl", "asr", "parakeet_worker.py")
+                                                    "full_duplex", "common", "rl", "asr", "parakeet_worker.py")
 print(tts.parakeet_worker_path())
 """
 _TASK_CWD_MUTANT = False

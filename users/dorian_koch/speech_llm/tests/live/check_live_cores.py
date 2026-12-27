@@ -1,4 +1,4 @@
-"""Guard: the live server serves any model family through the core contract (``moshi_family.live.cores``).
+"""Guard: the live server serves any model family through the core contract (``common.live.cores``).
 
 The server must not know which model it serves: frame length, voices and record fields come from the core. Checks on
 the real ``LiveServer.handle_chat`` (fake cores, aiohttp test client, CPU) and the real family modules:
@@ -41,8 +41,8 @@ import tempfile
 
 import numpy as np
 
-from speech_llm.full_duplex.moshi_family.live import cores
-from speech_llm.full_duplex.moshi_family.live import server as ls
+from speech_llm.full_duplex.common.live import cores
+from speech_llm.full_duplex.common.live import server as ls
 
 FAILS: list[str] = []
 DIST = os.environ["SPEECH_LLM_HF_HOME"] + "/hub/models--nvidia--personaplex-7b-v1/snapshots/*/dist"
@@ -68,7 +68,7 @@ class FakeSession:
         self.a.events.append(("close", self.info["opened"]))
 
     def _frames(self, n):
-        from speech_llm.full_duplex.moshi_family.duplex import Frames
+        from speech_llm.full_duplex.common.duplex import Frames
 
         fs = self.a.spec.frame_samples
         ids = np.arange(self.k, self.k + n, dtype=np.int64)[None]

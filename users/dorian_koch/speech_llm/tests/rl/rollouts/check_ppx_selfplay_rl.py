@@ -70,15 +70,15 @@ from speech_llm.full_duplex.internal_models.personaplex import selfplay as sp
 from speech_llm.full_duplex.internal_models.personaplex.components import encode_system_prompt
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMGen, LMModel
-from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_rollout as pr
-from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_selfplay as ps
-from speech_llm.full_duplex.moshi_family.rl.rollouts import selfplay_rollouts as spr
-from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_policy import TARGET_ROW
-from speech_llm.full_duplex.moshi_family.rl.rollout import AXIS_SELFPLAY, Segment
-from speech_llm.full_duplex.moshi_family.rl.rewards.selfplay.judge_message import render_message
-from speech_llm.full_duplex.moshi_family.rl.rewards.selfplay.reward import SelfPlayJudgeReward, parse_reply
-from speech_llm.full_duplex.moshi_family.rl.rewards.selfplay.transcript import two_sided_transcript
-from speech_llm.full_duplex.moshi_family.training.train_data_common import TEXT_PADDING_ID
+from speech_llm.full_duplex.common.rl.rollouts import ppx_rollout as pr
+from speech_llm.full_duplex.common.rl.rollouts import ppx_selfplay as ps
+from speech_llm.full_duplex.common.rl.rollouts import selfplay_rollouts as spr
+from speech_llm.full_duplex.common.rl.rollouts.ppx_policy import TARGET_ROW
+from speech_llm.full_duplex.common.rl.rollout import AXIS_SELFPLAY, Segment
+from speech_llm.full_duplex.common.rl.rewards.selfplay.judge_message import render_message
+from speech_llm.full_duplex.common.rl.rewards.selfplay.reward import SelfPlayJudgeReward, parse_reply
+from speech_llm.full_duplex.common.rl.rewards.selfplay.transcript import two_sided_transcript
+from speech_llm.full_duplex.common.training.train_data_common import TEXT_PADDING_ID
 sys.path.insert(0, __file__.rsplit("/", 3)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import source_mutant
 
@@ -286,7 +286,7 @@ def check_logprob():
         gen = selfplay_gen(
             [make_model(sampling=True)], num_samples=2, convs_per_call=6, conversation_s=CONV_S
         )
-        import speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_selfplay as mod
+        import speech_llm.full_duplex.common.rl.rollouts.ppx_selfplay as mod
 
         orig = mod.PpxSelfPlayGenerator._batch
         assert "_batch" not in mod.PpxSelfPlayGenerator.__dict__, (
@@ -342,8 +342,8 @@ def check_logprob():
 
 # ---- 3. routing through the real trainer ---------------------------------------------------------------------------
 def check_routing():
-    from speech_llm.full_duplex.moshi_family.rl.grpo import GRPOConfig
-    from speech_llm.full_duplex.moshi_family.rl.trainer import RLTrainer, RLTrainerConfig
+    from speech_llm.full_duplex.common.rl.grpo import GRPOConfig
+    from speech_llm.full_duplex.common.rl.trainer import RLTrainer, RLTrainerConfig
 
     torch.manual_seed(12)
     pa, pb = make_model(sampling=True), make_model(sampling=True, perturb=0.01)
@@ -481,7 +481,7 @@ def check_dialogue_imports():
     """The benchmark modules' and the reward's real imports provide the shared names (and a dropped name fails)."""
     judge_src = _read(os.path.join(I6, "selfplay_judge.py"))
     bench_src = _read(os.path.join(I6, "selfplay_bench.py"))
-    selfplay_dir = os.path.join(FD, "moshi_family", "rl", "rewards", "selfplay")
+    selfplay_dir = os.path.join(FD, "common", "rl", "rewards", "selfplay")
     transcript_src = _read(os.path.join(selfplay_dir, "transcript.py"))
     reward_src = _read(os.path.join(selfplay_dir, "reward.py"))
     need_j, need_b = {"EMPTY_TRANSCRIPT", "two_sided_transcript"}, {"parse_reply"}
@@ -895,7 +895,7 @@ class RoundMimi(StubMimi):
 
 def check_overlap():
     """``overlap`` == the plain round trip with each side's output one frame late (module docstring, section 8)."""
-    from speech_llm.full_duplex.moshi_family.rl.rollouts.partner_channel import PartnerChannel
+    from speech_llm.full_duplex.common.rl.rollouts.partner_channel import PartnerChannel
 
     segs = scenario_pairs()
     web = {"gain": {"prob": 1.0, "db": [-3.0, 3.0]}, "opus": {"prob": 0.6}, "ns": {"prob": 0.5},

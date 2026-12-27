@@ -51,21 +51,21 @@ import torch.distributed as dist
 from torch.distributed.device_mesh import init_device_mesh
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.environ["FULL_DUPLEX"])))  # speech_llm's parent
-from speech_llm.full_duplex.moshi_family.training.fsdp_full_ft import (
+from speech_llm.full_duplex.common.training.fsdp_full_ft import (
     RESUME_DIR, RESUME_MARKER, complete_resume_states, global_norm, like_sharded,
     resume_sharded_checkpoint, save_sharded_checkpoint, shard_for_full_ft,
 )
 from speech_llm.full_duplex.internal_models.personaplex.finetune_launcher import _ForwardTrain
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMModel
-from speech_llm.full_duplex.moshi_family.training.train_data_common import PAPER_CE_WEIGHTS, duplex_ce_loss
-from speech_llm.full_duplex.moshi_family.training.train_loop import (
+from speech_llm.full_duplex.common.training.train_data_common import PAPER_CE_WEIGHTS, duplex_ce_loss
+from speech_llm.full_duplex.common.training.train_loop import (
     TrainConfig,
     classify_param,
     run_training,
     split_depth_temporal_params,
 )
-from speech_llm.full_duplex.moshi_family.training.train_perf import apply_train_perf
+from speech_llm.full_duplex.common.training.train_perf import apply_train_perf
 
 rank = int(os.environ["RANK"])
 dist.init_process_group("gloo")

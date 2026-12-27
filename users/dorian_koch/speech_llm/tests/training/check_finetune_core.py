@@ -1,4 +1,4 @@
-"""Guard: the shared finetune launcher core (``moshi_family/training/finetune_core.py``), driven for real on CPU.
+"""Guard: the shared finetune launcher core (``common/training/finetune_core.py``), driven for real on CPU.
 
 The core replaced per-launcher copies of setup, save, resume and the data seek (2026-12-01; duplex_framework.md "One
 finetune launcher core"). What it must keep true, each checked on the real class / function, each with a mutation of
@@ -42,8 +42,8 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 
-import speech_llm.full_duplex.moshi_family.training.finetune_core as fc  # noqa: E402
-import speech_llm.full_duplex.moshi_family.training.train_loop as tl  # noqa: E402
+import speech_llm.full_duplex.common.training.finetune_core as fc  # noqa: E402
+import speech_llm.full_duplex.common.training.train_loop as tl  # noqa: E402
 
 FAILS: list = []
 

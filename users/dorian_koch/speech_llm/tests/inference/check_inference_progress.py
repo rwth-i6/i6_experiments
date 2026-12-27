@@ -305,7 +305,7 @@ print("check_inference_progress: a retried per-GPU run starts without the dead a
 # 5. the RL voice pool worker's marker (candidates embedded of candidates + 1; the last unit is the whole job)
 sys.path.insert(0, "recipe")
 import numpy as np  # noqa: E402
-from speech_llm.full_duplex.moshi_family.corpora import rl_voice_pool as rvp  # noqa: E402
+from speech_llm.full_duplex.data.corpora import rl_voice_pool as rvp  # noqa: E402
 
 with tempfile.TemporaryDirectory() as job_dir:
     work = os.path.join(job_dir, gs.JOB_WORK_DIR)
@@ -542,7 +542,7 @@ with tempfile.TemporaryDirectory() as job_dir:
 print("check_inference_progress: progress_marker.write_progress lands in cwd; the censor shard writer fills shard_0/")
 
 # 8c2. two drivers run for real on the CPU with a fake model: the text probe and the interaction bench driver
-text_probe = importlib.import_module("speech_llm.full_duplex.moshi_family.training.text_mode_probe")
+text_probe = importlib.import_module("speech_llm.full_duplex.common.training.text_mode_probe")
 ib_driver = importlib.import_module("speech_llm.full_duplex.evaluations.interaction_bench.driver")
 ib_protocol = importlib.import_module("speech_llm.full_duplex.evaluations.interaction_bench.protocol")
 mtr_driver = importlib.import_module("speech_llm.full_duplex.evaluations.mtr.driver")
@@ -606,9 +606,9 @@ print("check_inference_progress: text probe + interaction bench driver run on th
 
 # 8d. wiring that needs a GPU: the drivers write the marker; the Jobs' loops write it (AST, not text)
 for rel, min_calls in (
-    ("moshi_family/rl/forced_choice.py", 2),
-    ("moshi_family/training/text_mode_probe.py", 2),
-    ("moshi_family/corpora/ctc_user_words.py", 2),
+    ("common/rl/forced_choice.py", 2),
+    ("common/training/text_mode_probe.py", 2),
+    ("data/corpora/ctc_user_words.py", 2),
     ("internal_models/personaplex/censor_words.py", 1),
     ("evaluations/interaction_bench/driver.py", 2),
     ("evaluations/mtr/asr_runner.py", 2),

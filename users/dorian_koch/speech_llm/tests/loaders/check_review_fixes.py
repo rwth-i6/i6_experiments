@@ -166,7 +166,7 @@ class Tok:
 def concat_table(td, n_rows=3):
     from datasets import Dataset
 
-    from speech_llm.full_duplex.moshi_family.training.train_data_common import read_arrow_table
+    from speech_llm.full_duplex.common.training.train_data_common import read_arrow_table
 
     rng = np.random.default_rng(0)
     rows = {
@@ -206,7 +206,7 @@ def concat_table(td, n_rows=3):
 
 
 def check_concat(mutant):
-    from speech_llm.full_duplex.moshi_family.corpora import knowledge_concat as kc
+    from speech_llm.full_duplex.data.corpora import knowledge_concat as kc
 
     if mutant == "concat_by_row":
         mutate(kc, "assemble", "ra, ru, words = rows[i]",
@@ -262,7 +262,7 @@ def check_lora(mutant):
     import torch
 
     from speech_llm.full_duplex.external_models.bayling.duplex import BayLingDuplex
-    from speech_llm.full_duplex.moshi_family.duplex.lora_overlay import LoraOverlay
+    from speech_llm.full_duplex.common.duplex.lora_overlay import LoraOverlay
 
     if mutant == "lora_remove_first":
         mutate(

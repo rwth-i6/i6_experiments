@@ -29,7 +29,7 @@ import subprocess
 import sys
 
 SETUP = os.getcwd()
-WORKER = os.path.join(SETUP, "recipe/speech_llm/full_duplex/moshi_family/rl/asr/parakeet_worker.py")
+WORKER = os.path.join(SETUP, "recipe/speech_llm/full_duplex/common/rl/asr/parakeet_worker.py")
 MODEL = "nvidia/parakeet-tdt-0.6b-v3"
 
 

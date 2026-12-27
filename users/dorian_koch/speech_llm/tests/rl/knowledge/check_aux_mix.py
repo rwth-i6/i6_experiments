@@ -39,7 +39,7 @@ sys.path.insert(0, os.path.join(SETUP, "recipe"))
 import numpy as np  # noqa: E402
 
 from speech_llm.full_duplex.internal_models.personaplex import train_data as td  # noqa: E402
-from speech_llm.full_duplex.moshi_family.training.train_data_common import (  # noqa: E402
+from speech_llm.full_duplex.common.training.train_data_common import (  # noqa: E402
     read_arrow_table,
     row_item_stream,
     stratified_share_count,

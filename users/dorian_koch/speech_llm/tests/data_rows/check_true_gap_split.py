@@ -41,8 +41,8 @@ from sisyphus import tk
 
 from i6_experiments.users.dorian_koch.speech_llm import podcast_ingest as pi
 from i6_experiments.users.dorian_koch.speech_llm.hashing.legacy_pins import LEGACY_PINS, pinned_or_default
-from speech_llm.full_duplex.moshi_family.ingest import podcast_slice_main as psm
-from speech_llm.full_duplex.moshi_family.ingest.podcast_mimi_encode import part_features
+from speech_llm.full_duplex.data.ingest import podcast_slice_main as psm
+from speech_llm.full_duplex.data.ingest.podcast_mimi_encode import part_features
 
 (DUPLEXCHAT,) = sorted(glob.glob("work/i6_core/tools/git/CloneGitRepositoryJob.*/output/DuplexChat/src"))[:1]
 sys.path.insert(0, DUPLEXCHAT)
@@ -137,7 +137,7 @@ Dataset.from_dict({n: [v] for n, v in ep.items()}, features=feats).save_to_disk(
 )
 
 
-SLICER = os.path.abspath("recipe/speech_llm/full_duplex/moshi_family/ingest/podcast_slice_main.py")
+SLICER = os.path.abspath("recipe/speech_llm/full_duplex/data/ingest/podcast_slice_main.py")
 if MUTANT == "always_key":  # a slicer that writes filters.true_gap even when off (a legacy rerun's summary differs)
     _src = Path(SLICER).read_text()
     _key = '**({"true_gap": True} if args.true_gap else {})'

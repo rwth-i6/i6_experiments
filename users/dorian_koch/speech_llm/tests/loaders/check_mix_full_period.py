@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.join(SETUP, "recipe"))
 import torch  # noqa: E402
 
 from speech_llm.full_duplex.internal_models.personaplex import train_data as td  # noqa: E402
-from speech_llm.full_duplex.moshi_family.training.train_data_common import stratified_share_count  # noqa: E402
+from speech_llm.full_duplex.common.training.train_data_common import stratified_share_count  # noqa: E402
 
 P4, P3, V6 = "output/persona_v4/p1_data", "output/persona_v3/p1_data", "output/persona_knowledge/v6_codes"
 FAILS = []

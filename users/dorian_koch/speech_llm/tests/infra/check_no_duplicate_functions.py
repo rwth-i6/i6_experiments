@@ -83,13 +83,13 @@ ALLOWLIST = {
         + "; the whole module is byte-identical, pinned by check_clip_codec.py"
         for fn in ("decode_row", "encode_exact", "wav_to_flac")
     },
-    frozenset({f"{DK}speech_llm/workers/worker_io.py:read_msg", f"{MF}rl/asr/asr_worker.py:read"}): _CROSS_REPO
+    frozenset({f"{DK}speech_llm/workers/worker_io.py:read_msg", f"{FD}common/rl/asr/asr_worker.py:read"}): _CROSS_REPO
     + " (worker_io: speech_annotate / ru_stress / qwen3_tts workers; asr_worker: itself, parakeet_worker and "
     "interaction_bench.asr, which load it by path)",
-    frozenset({f"{DK}speech_llm/workers/worker_io.py:write_msg", f"{MF}rl/asr/asr_worker.py:write"}): _CROSS_REPO
+    frozenset({f"{DK}speech_llm/workers/worker_io.py:write_msg", f"{FD}common/rl/asr/asr_worker.py:write"}): _CROSS_REPO
     + " (as read_msg)",
     frozenset(
-        {f"{DK}speech_llm/row_filters.py:merge_runs", f"{MF}ingest/openyap_common.py:turn_stats.merge"}
+        {f"{DK}speech_llm/row_filters.py:merge_runs", f"{FD}data/ingest/openyap_common.py:turn_stats.merge"}
     ): _CROSS_REPO + " (openyap_common: loaded by path in the Open Yap workers, stdlib + numpy only)",
     frozenset(
         {
@@ -98,7 +98,9 @@ ALLOWLIST = {
         }
     ): "the legacy fork-based PersonaPlex engine (personaplex_offline_inference.py backend) runs in PersonaPlex's fork "
     "venv and is loaded by path without moshi_family; its moshi_family port is the other copy",
-    frozenset({f"{MF}ingest/openyap_ingest_main.py:zero_lag_xcorr", f"{MF}ingest/podcast_episode_main.py:xcorr"}): (
+    frozenset(
+        {f"{FD}data/ingest/openyap_ingest_main.py:zero_lag_xcorr", f"{FD}data/ingest/podcast_episode_main.py:xcorr"}
+    ): (
         "openyap_ingest_main.py waits for its pending conversion (not touched until then); "
         "pinned numerically by check_worker_copies.py"
     ),
@@ -358,7 +360,7 @@ def self_test(srcs: dict, cache: dict) -> bool:
     host, other, third = (
         FD + "common/scoring/dialogue_text.py",
         FD + "data/transcript_util.py",
-        FD + "rl_metric_names.py",
+        FD + "common/rl_metric_names.py",
     )
     copied = _source(srcs[FD + "common/scoring/text_scoring.py"], "wilson_bounds")
     renamed_copy = ast.unparse(_RenameTo({"p": "frac", "c": "centre"}).visit(ast.parse(copied)))

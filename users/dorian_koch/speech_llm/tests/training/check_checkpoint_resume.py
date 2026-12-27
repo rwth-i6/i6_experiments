@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import torch
 
-from speech_llm.full_duplex.moshi_family.training.train_loop import (
+from speech_llm.full_duplex.common.training.train_loop import (
     LEGACY_STATE_NAME,
     TRAINER_STATE_NAME,
     find_latest_checkpoint,
@@ -277,8 +277,10 @@ def unpruned_launchers(moshi_family_dir: Path) -> list:
     return bad
 
 
-MF = Path(os.getcwd()) / "recipe" / "speech_llm" / "full_duplex" / "moshi_family"
-bad = unpruned_launchers(MF)
+sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
+from _guardlib import framework_roots  # noqa: E402
+
+bad = [b for root in framework_roots(os.getcwd()) for b in unpruned_launchers(root)]
 assert not bad, f"save_trainer_state without a following prune_optimizer_state: {bad}"
 # ...and the scan can fail: a save that writes the sidecar and never prunes is reported. (The RL launchers and every
 # launcher on finetune_core save through train_loop.commit_checkpoint, which prunes; the Moshi and PersonaPlex

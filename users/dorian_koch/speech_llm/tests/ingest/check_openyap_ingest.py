@@ -1,4 +1,4 @@
-"""Guard: the Open Yap ingest (``moshi_family/ingest/openyap_common.py`` + ``openyap_ingest_main.py``) produces EPISODE
+"""Guard: the Open Yap ingest (``data/ingest/openyap_common.py`` + ``openyap_ingest_main.py``) produces EPISODE
 rows the JRE pipeline's downstream stages read correctly.
 
 WHY. Open Yap skips diarization / separation / ASR, so four things the JRE path gets from its own stages are
@@ -58,13 +58,11 @@ import pyloudnorm  # noqa: E402
 import soundfile as sf  # noqa: E402
 
 spec = importlib.util.spec_from_file_location(
-    "openyap_common", os.path.join(LIB, "moshi_family", "ingest", "openyap_common.py")
+    "openyap_common", os.path.join(LIB, "data", "ingest", "openyap_common.py")
 )
 C = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(C)
-spec = importlib.util.spec_from_file_location(
-    "oyi", os.path.join(LIB, "moshi_family", "ingest", "openyap_ingest_main.py")
-)
+spec = importlib.util.spec_from_file_location("oyi", os.path.join(LIB, "data", "ingest", "openyap_ingest_main.py"))
 OYI = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(OYI)
 
@@ -267,7 +265,7 @@ def main():
     )
 
     # ---- [3] loudness ------------------------------------------------------------------------------------------
-    from speech_llm.full_duplex.moshi_family.ingest.podcast_mimi_encode import MIMI_SR, apply_loudness_norm
+    from speech_llm.full_duplex.data.ingest.podcast_mimi_encode import MIMI_SR, apply_loudness_norm
 
     meter = pyloudnorm.Meter(MIMI_SR)
     x = track([(0.5, 25.0)], 30.0, sr=MIMI_SR, lufs=-45.0)
@@ -327,8 +325,8 @@ def main():
         "augment": {"gain_prob": 1.0, "noise_prob": 0.0, "echo_reverb_prob": 0.0, "clip_peak": 1.0},
     }
     subprocess.run(
-        [sys.executable, os.path.join(LIB, "moshi_family", "ingest", "openyap_ingest_main.py"), "--archive", arch,
-         "--common", os.path.join(LIB, "moshi_family", "ingest", "openyap_common.py"), "--shard_jsonl", shard,
+        [sys.executable, os.path.join(LIB, "data", "ingest", "openyap_ingest_main.py"), "--archive", arch,
+         "--common", os.path.join(LIB, "data", "ingest", "openyap_common.py"), "--shard_jsonl", shard,
          "--out_dir", out_dir, "--ffmpeg_dir", FFMPEG[0], "--gap", "0.5", "--loudness_norm", json.dumps(cfg),
          "--user_augment", json.dumps(aug), "--device", "cpu", "--convs_per_part", "8"],
         env=env, check=True, cwd=tmp,
@@ -340,7 +338,7 @@ def main():
     atomic_json(tmp)
     from datasets import load_from_disk
 
-    from speech_llm.full_duplex.moshi_family.ingest.podcast_mimi_encode import part_features
+    from speech_llm.full_duplex.data.ingest.podcast_mimi_encode import part_features
 
     parts = sorted(glob.glob(os.path.join(out_dir, "parts", "part_*")))
     ds = load_from_disk(parts[0])
@@ -386,8 +384,8 @@ def main():
     with open(os.path.join(resume_out, "parts", "part_00000", "episodes.json"), "w") as f:
         json.dump(["conv_one"], f)
     rc = subprocess.run(
-        [sys.executable, os.path.join(LIB, "moshi_family", "ingest", "openyap_ingest_main.py"), "--archive", bad_arch,
-         "--common", os.path.join(LIB, "moshi_family", "ingest", "openyap_common.py"), "--shard_jsonl", shard,
+        [sys.executable, os.path.join(LIB, "data", "ingest", "openyap_ingest_main.py"), "--archive", bad_arch,
+         "--common", os.path.join(LIB, "data", "ingest", "openyap_common.py"), "--shard_jsonl", shard,
          "--out_dir", resume_out, "--ffmpeg_dir", FFMPEG[0], "--gap", "0.5", "--device", "cpu",
          "--convs_per_part", "8", "--max_failure_frac", "0.5"],
         env=env, cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
@@ -400,7 +398,7 @@ def main():
         subprocess.run(
             [
                 sys.executable,
-                os.path.join(LIB, "moshi_family", "ingest", "podcast_slice_main.py"),
+                os.path.join(LIB, "data", "ingest", "podcast_slice_main.py"),
                 "--in_dir",
                 in_dir,
                 "--out_dir",

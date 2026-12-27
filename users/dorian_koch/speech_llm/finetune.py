@@ -84,7 +84,7 @@ def corpus_durations(path: str):
     A ``duration`` column if the corpus has one (the dialogue corpora); else, for an SFT dialogue corpus
     (``chatterbox_v2_inference`` rows: ``speaker_audio`` + ``turns``), the last turn's ``end_time``: its tracks end
     there by construction (``chatterbox_v2_core.render``: track length = max turn start + length); for a PersonaPlex
-    codes corpus (``moshi_family.corpora.knowledge_codes``' schema, e.g. ``SftDialogueCodes``), its ``duration_sec``
+    codes corpus (``data.corpora.knowledge_codes``' schema, e.g. ``SftDialogueCodes``), its ``duration_sec``
     column (the seconds its codes hold, after the build's own cut)."""
     import numpy as np
     from datasets import load_from_disk

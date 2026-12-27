@@ -1,4 +1,4 @@
-"""Guard: ``moshi_family.training.io_prefetch.prefetch`` reads a checkpoint into the page cache and changes nothing.
+"""Guard: ``common.training.io_prefetch.prefetch`` reads a checkpoint into the page cache and changes nothing.
 
 Every PersonaPlex / Moshi checkpoint load (self-play, engines, both finetune launchers, overlays,
 resumes) now calls ``prefetch`` before its ``safetensors`` mmap load (2026-09-24). It must only READ.
@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 import torch
 from safetensors.torch import load_file, save_file
 
-import speech_llm.full_duplex.moshi_family.training.io_prefetch as iop
+import speech_llm.full_duplex.common.training.io_prefetch as iop
 
 CHUNK = 1 << 20
 

@@ -37,8 +37,8 @@ import tempfile  # noqa: E402
 
 import torch  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family.training import finetune_core, train_loop  # noqa: E402
-from speech_llm.full_duplex.moshi_family.training.train_data_common import corrupt_audio_tokens  # noqa: E402
+from speech_llm.full_duplex.common.training import finetune_core, train_loop  # noqa: E402
+from speech_llm.full_duplex.common.training.train_data_common import corrupt_audio_tokens  # noqa: E402
 
 SEED, STEPS = 7, 3
 

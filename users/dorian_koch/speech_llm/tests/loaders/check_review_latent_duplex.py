@@ -140,7 +140,7 @@ def stubbed_loaders(built: list):
     import huggingface_hub
     import sentencepiece
 
-    from speech_llm.full_duplex.moshi_family.training import io_prefetch
+    from speech_llm.full_duplex.common.training import io_prefetch
     from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 
     def get_mimi(_path, _device):
@@ -214,7 +214,7 @@ def check_d9(mutant):
     import pyarrow as pa
 
     from speech_llm.full_duplex.internal_models.moshi import finetune_launcher as L
-    from speech_llm.full_duplex.moshi_family.training import train_data_common as tdc
+    from speech_llm.full_duplex.common.training import train_data_common as tdc
 
     if mutant == "d9_no_checks":
         mutate(L, "_read_data_knobs", "    if aug_noise_prob > 0.0:\n", "    if False:\n",
@@ -274,7 +274,7 @@ def make_tgz(path: Path, name: str, files: dict) -> Path:
 
 def check_d10(td: Path, mutant):
     from speech_llm.full_duplex.moshi_family import offline_cli
-    from speech_llm.full_duplex.moshi_family.live import server as ls
+    from speech_llm.full_duplex.common.live import server as ls
 
     if mutant == "d10_extract_in_place":
         mutate(

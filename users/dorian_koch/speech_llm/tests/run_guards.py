@@ -78,7 +78,9 @@ MANIFEST = os.path.join(HERE, "guards_manifest.json")
 ROOTS = (
     "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/**/check_*.py",
     "recipe/speech_llm/full_duplex/common/rl_spec/tests/check_*.py",
-    "recipe/speech_llm/full_duplex/moshi_family/rl/tests/**/test_*.py",
+    "recipe/speech_llm/full_duplex/common/rl/tests/**/test_*.py",
+    "recipe/speech_llm/full_duplex/common/rl/tests/**/check_*.py",
+    "recipe/speech_llm/full_duplex/common/duplex/tests/**/check_*.py",
     # every architecture's own tests (haru, duplex, bayling, lychee, minicpm_o, rl's main() checks, ...)
     "recipe/speech_llm/full_duplex/moshi_family/*/tests/**/check_*.py",
     "recipe/speech_llm/full_duplex/external_models/*/tests/**/check_*.py",

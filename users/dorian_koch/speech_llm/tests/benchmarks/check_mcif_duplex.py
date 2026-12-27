@@ -192,7 +192,7 @@ def c5():
 
 
 def c6():
-    import speech_llm.full_duplex.moshi_family.duplex.reply as reply
+    import speech_llm.full_duplex.common.duplex.reply as reply
     import speech_llm.full_duplex.internal_models.personaplex.duplex as ppd
     import speech_llm.full_duplex.internal_models.personaplex.engine as eng
 

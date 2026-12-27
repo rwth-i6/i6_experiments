@@ -29,11 +29,11 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 from _guardlib import patched, source_mutant  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl.rollout import AXIS_KNOWLEDGE, Segment  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_policy as pp  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl.rollouts.generator import RolloutBatch  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl.rollouts import web_channel as W  # noqa: E402
-from speech_llm.full_duplex.moshi_family.training.train_data_common import TEXT_PADDING_ID  # noqa: E402
+from speech_llm.full_duplex.common.rl.rollout import AXIS_KNOWLEDGE, Segment  # noqa: E402
+from speech_llm.full_duplex.common.rl.rollouts import ppx_policy as pp  # noqa: E402
+from speech_llm.full_duplex.common.rl.rollouts.generator import RolloutBatch  # noqa: E402
+from speech_llm.full_duplex.common.rl.rollouts import web_channel as W  # noqa: E402
+from speech_llm.full_duplex.common.training.train_data_common import TEXT_PADDING_ID  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("check_ppx_rl_logprob", os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "rl", "rollouts", "check_ppx_rl_logprob.py"))  # fmt: skip

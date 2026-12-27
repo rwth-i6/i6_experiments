@@ -52,9 +52,9 @@ import numpy as np
 import torch
 
 import speech_llm.full_duplex.internal_models.personaplex.train_data as td
-import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc
+import speech_llm.full_duplex.common.training.train_data_common as tdc
 from speech_llm.full_duplex.internal_models.personaplex.eval import heldout_loss as HL
-from speech_llm.full_duplex.moshi_family.training.train_data_common import TEXT_EPAD_ID, read_arrow_table
+from speech_llm.full_duplex.common.training.train_data_common import TEXT_EPAD_ID, read_arrow_table
 
 LIB = os.path.join(os.getcwd(), "recipe", "speech_llm", "full_duplex")
 LAUNCHER = os.path.join(LIB, "internal_models", "personaplex", "finetune_launcher.py")

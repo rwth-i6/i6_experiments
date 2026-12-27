@@ -657,7 +657,7 @@ class PersonaPromptGen(Job):
 class VoicePromptCodes(Job):
     """Voice-prompt mimi codes per (episode, diarized speaker) from the stored ``speaker_ref_audio``.
 
-    Runs ``moshi_family.corpora.persona_voice_codes`` in the moshi_family venv, which rebuilds each prompt
+    Runs ``data.corpora.persona_voice_codes`` in the moshi_family venv, which rebuilds each prompt
     with PersonaPlex's OWN inference functions (resample, -24 LUFS, frame iteration, streaming mimi
     encode), trimmed to ``voice_sec`` (4.0 s / 50 frames; PersonaPlex's shipped voices are 3.5-5.6 s, and upstream
     inference itself does not cut: ``persona_voice_codes`` docstring).
@@ -678,7 +678,7 @@ class VoicePromptCodes(Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "speech_llm.full_duplex.moshi_family.corpora.persona_voice_codes",
+            "speech_llm.full_duplex.data.corpora.persona_voice_codes",
             "--out",
             self.out_dir.get_path(),
             "--voice_sec",

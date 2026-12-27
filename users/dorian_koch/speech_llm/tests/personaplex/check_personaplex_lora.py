@@ -30,7 +30,7 @@ import torch
 from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to, overlay_state_dict
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMModel
-from speech_llm.full_duplex.moshi_family.training.train_loop import is_lora_param, save_trained_params
+from speech_llm.full_duplex.common.training.train_loop import is_lora_param, save_trained_params
 
 torch.manual_seed(0)
 kw = dict(loaders._lm_kwargs)

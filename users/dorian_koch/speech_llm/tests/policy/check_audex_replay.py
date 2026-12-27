@@ -36,7 +36,7 @@ import torch.nn.functional as F  # noqa: E402
 
 from speech_llm.full_duplex.internal_models.audex import finetune_launcher as AFL  # noqa: E402
 from speech_llm.full_duplex.internal_models.audex import train_data as ATD  # noqa: E402
-from speech_llm.full_duplex.moshi_family.training.moshi_train_data import TEXT_ROW  # noqa: E402
+from speech_llm.full_duplex.common.training.moshi_train_data import TEXT_ROW  # noqa: E402
 
 FAILS: list[str] = []
 

@@ -62,8 +62,8 @@ from i6_experiments.users.dorian_koch.speech_llm.podcast_ingest import (
     PodcastCodesTrainData,
     select_windows,
 )
-from speech_llm.full_duplex.moshi_family.ingest.podcast_mimi_encode import part_features
-from speech_llm.full_duplex.moshi_family.ingest.podcast_slice_main import (
+from speech_llm.full_duplex.data.ingest.podcast_mimi_encode import part_features
+from speech_llm.full_duplex.data.ingest.podcast_slice_main import (
     PRE_ROLL_MARGIN_SEC,
     drop_short_intruders,
     pre_roll_start,
@@ -179,7 +179,7 @@ def run_slicer(tag, *extra):
     subprocess.run(
         [
             sys.executable,
-            os.path.abspath("recipe/speech_llm/full_duplex/moshi_family/ingest/podcast_slice_main.py"),
+            os.path.abspath("recipe/speech_llm/full_duplex/data/ingest/podcast_slice_main.py"),
             "--in_dir",
             ep_dir,
             "--out_dir",

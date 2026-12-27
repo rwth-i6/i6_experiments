@@ -162,8 +162,8 @@ def parser_body(src):
 for rel, allowed in (
     ("selfplay_judge.py", set()),
     ("selfplay_bench.py", {"parse_judge_reply"}),
-    ("moshi_family/rl/rewards/selfplay/transcript.py", set()),
-    ("moshi_family/rl/rewards/selfplay/reward.py", set()),
+    ("common/rl/rewards/selfplay/transcript.py", set()),
+    ("common/rl/rewards/selfplay/reward.py", set()),
 ):
     p = (I6 if rel.startswith("selfplay_") and "/" not in rel else FD) / rel
     src = p.read_text()

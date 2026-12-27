@@ -43,8 +43,8 @@ import torch.multiprocessing as mp
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 sys.path.insert(0, str(SETUP / "recipe"))
 
-from speech_llm.full_duplex.moshi_family.training import train_loop  # noqa: E402
-from speech_llm.full_duplex.moshi_family.training.train_loop import (  # noqa: E402
+from speech_llm.full_duplex.common.training import train_loop  # noqa: E402
+from speech_llm.full_duplex.common.training.train_loop import (  # noqa: E402
     Fp32MasterWeights,
     TrainConfig,
     restore_trainer_state,

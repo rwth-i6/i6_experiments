@@ -175,10 +175,10 @@ check(
 )
 check(all(TS.wer(a, b) == OLD_wer(a, b) for a, b in LISTS), "text_scoring.wer")
 
-from speech_llm.full_duplex.moshi_family.rl.data import aux_tasks  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl import forced_choice  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl.rewards import knowledge_reward  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl.rollouts import ppx_policy  # noqa: E402
+from speech_llm.full_duplex.common.rl.data import aux_tasks  # noqa: E402
+from speech_llm.full_duplex.common.rl import forced_choice  # noqa: E402
+from speech_llm.full_duplex.common.rl.rewards import knowledge_reward  # noqa: E402
+from speech_llm.full_duplex.common.rl.rollouts import ppx_policy  # noqa: E402
 
 check(
     all(aux_tasks.words(t) == OLD_words(t) for t in TEXTS)
@@ -259,7 +259,7 @@ check(
     "instruct_prompts.n_words is text_scoring.count_words",
 )
 meta = [{"audio_length_s": 5.0, "text": t or "", "id": f"s_{i}"} for i, t in enumerate(TEXTS[:300])]
-evc = load_by_path(FD / "moshi_family" / "corpora" / "eval_voice_codes.py", "evc_under_test")
+evc = load_by_path(FD / "data" / "corpora" / "eval_voice_codes.py", "evc_under_test")
 
 
 def OLD_candidates(meta, *, min_sec, max_sec, min_wps):
@@ -309,13 +309,13 @@ def defs(path):
 
 bad = []
 for rel in (
-    "moshi_family/rl/data/aux_tasks.py",
-    "moshi_family/rl/rollouts/ppx_policy.py",
-    "moshi_family/rl/rollouts/ppx_selfplay.py",
+    "common/rl/data/aux_tasks.py",
+    "common/rl/rollouts/ppx_policy.py",
+    "common/rl/rollouts/ppx_selfplay.py",
     "internal_models/haru/rl.py",
-    "moshi_family/rl/rewards/knowledge_reward.py",
-    "moshi_family/rl/forced_choice.py",
-    "moshi_family/corpora/eval_voice_codes.py",
+    "common/rl/rewards/knowledge_reward.py",
+    "common/rl/forced_choice.py",
+    "data/corpora/eval_voice_codes.py",
 ):
     extra = defs(FD / rel)
     bad += [f"{rel}: def {x}" for x in sorted(extra)]
@@ -368,7 +368,7 @@ check(
     "CAN FAIL: a re-added word pattern is detected",
 )
 check(
-    "_GARBLE_RUN" not in (FD / "moshi_family/rl/rollouts/ppx_policy.py").read_text(),
+    "_GARBLE_RUN" not in (FD / "common/rl/rollouts/ppx_policy.py").read_text(),
     "no private garble pattern in ppx_policy",
 )
 with tempfile.TemporaryDirectory() as _td:

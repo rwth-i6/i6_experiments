@@ -38,8 +38,8 @@ import torch  # noqa: E402
 
 from _guardlib import patched, source_mutant  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex.eval import heldout_loss as hl  # noqa: E402
-from speech_llm.full_duplex.moshi_family.rl.sft_anchor import SftAnchorRt  # noqa: E402
-from speech_llm.full_duplex.moshi_family.training import train_data_common as tdc  # noqa: E402
+from speech_llm.full_duplex.common.rl.sft_anchor import SftAnchorRt  # noqa: E402
+from speech_llm.full_duplex.common.training import train_data_common as tdc  # noqa: E402
 
 if TYPE_CHECKING:
     from speech_llm.full_duplex.common.rl_spec.components import SftAnchor

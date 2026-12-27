@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import numpy as np
 
-from speech_llm.full_duplex.moshi_family.live import server as ls
+from speech_llm.full_duplex.common.live import server as ls
 
 FAILS: list[str] = []
 FS = 1920

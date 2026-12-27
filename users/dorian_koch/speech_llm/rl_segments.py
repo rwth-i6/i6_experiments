@@ -1,11 +1,11 @@
 """Sisyphus job: extract per-axis RL training segments from a lhotse ``CutSet`` (Fisher/Seamless).
 
-Mirrors the other lib-worker jobs: it shells out to ``moshi_family.rl.data.extract_main`` in the ``moshi_family_venv``
+Mirrors the other lib-worker jobs: it shells out to ``common.rl.legacy.data.extract_main`` in the ``moshi_family_venv``
 (which has lhotse + silero-vad + torch), with ``common.speech_llm_src`` on ``PYTHONPATH``. Output is a self-contained
-``segments/`` dir (materialised user-channel audio + ``index.jsonl``) consumed by ``moshi_family.rl.data.segments
+``segments/`` dir (materialised user-channel audio + ``index.jsonl``) consumed by ``common.rl.data.segments
 .CorpusSegmentSource`` -- so it survives a ``tk.import_work_directory`` from a workdir that had raw-Fisher read access
 (the train-time process never touches the permission-restricted corpus). See
-``moshi_family/rl/data/fisher_segments.py``.
+``common/rl/legacy/data/fisher_segments.py``.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ class RLFisherSegments(Job):
 
     def run(self):
         lib_parent = full_duplex_dir()
-        script = os.path.join(lib_parent, "moshi_family", "rl", "legacy", "data", "extract_main.py")
+        script = os.path.join(lib_parent, "common", "rl", "legacy", "data", "extract_main.py")
         args = [
             "--manifest",
             self.cutset_manifest.get(),

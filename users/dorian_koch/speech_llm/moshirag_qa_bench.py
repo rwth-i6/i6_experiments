@@ -146,7 +146,7 @@ DRIVERS = {
     "speech_llm.full_duplex.external_models.lychee.offline_inference": Driver("text_audio", ceiling=True),
     "speech_llm.full_duplex.external_models.minicpm_o.offline_inference": Driver("text_audio", ceiling=True),
 }
-#: Frame peak above this is speech (``moshi_family.duplex.reply.SPEECH_THRESHOLD``).
+#: Frame peak above this is speech (``common.duplex.reply.SPEECH_THRESHOLD``).
 SPEECH_PEAK = 0.02
 #: A cut that removes at least this much speech is counted (summary ``cut_speech_rate``).
 CUT_SPEECH_S = 0.5

@@ -44,7 +44,7 @@ from speech_llm.full_duplex.internal_models.personaplex.train_data import (
     PersonaPlexTokenizer,
     build_data_loader,
 )
-from speech_llm.full_duplex.moshi_family.training.train_data_common import (
+from speech_llm.full_duplex.common.training.train_data_common import (
     TEXT_EPAD_ID,
     TEXT_PADDING_ID,
     TEXT_ROW,

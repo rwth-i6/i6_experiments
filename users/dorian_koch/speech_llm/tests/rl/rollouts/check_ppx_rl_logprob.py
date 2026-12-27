@@ -34,9 +34,9 @@ import torch
 
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMGen, LMModel
-from speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_policy import TARGET_ROW, PpxRolloutGenerator
-from speech_llm.full_duplex.moshi_family.rl.rollout import AXIS_KNOWLEDGE, Segment
-from speech_llm.full_duplex.moshi_family.training.train_data_common import TEXT_PADDING_ID
+from speech_llm.full_duplex.common.rl.rollouts.ppx_policy import TARGET_ROW, PpxRolloutGenerator
+from speech_llm.full_duplex.common.rl.rollout import AXIS_KNOWLEDGE, Segment
+from speech_llm.full_duplex.common.training.train_data_common import TEXT_PADDING_ID
 
 torch.set_default_dtype(torch.float64)
 SR, FR = 24000, 12.5
@@ -165,7 +165,7 @@ def run(mutant: str | None = None):
 
 
 def main():
-    import speech_llm.full_duplex.moshi_family.rl.rollouts.ppx_policy as pp
+    import speech_llm.full_duplex.common.rl.rollouts.ppx_policy as pp
 
     # expose the per-row sampling log-probs on the batch for this guard (the real stats keep only the summary)
     orig = pp.PpxRolloutGenerator._batch

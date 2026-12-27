@@ -44,7 +44,7 @@ from i6_experiments.users.dorian_koch.speech_llm.tests._guardlib import (  # noq
     moved_source,
 )
 import speech_llm.full_duplex.moshi_family.stable_softmax as ss  # noqa: E402
-import speech_llm.full_duplex.moshi_family.training.train_data_common as tdc  # noqa: E402
+import speech_llm.full_duplex.common.training.train_data_common as tdc  # noqa: E402
 
 FAILURES = []
 
@@ -219,9 +219,7 @@ print("[6] wiring")
 RAW = re.compile(r"\bF\.(cross_entropy|log_softmax)\(|torch\.log_softmax\(")
 
 
-CORE_IMPORT = re.compile(
-    r"from speech_llm\.full_duplex\.moshi_family\.training\.finetune_core import [^\n]*\bload_config\b"
-)
+CORE_IMPORT = re.compile(r"from speech_llm\.full_duplex\.common\.training\.finetune_core import [^\n]*\bload_config\b")
 
 
 def loads_via_core(launcher_src: str) -> bool:

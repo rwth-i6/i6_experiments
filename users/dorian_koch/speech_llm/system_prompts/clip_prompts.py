@@ -52,7 +52,7 @@ class PoolClipPrompts(Job):
 
         # a worker resolves recipe imports relative to its cwd (the job dir): ``speech_llm`` is not importable there
         sys.path.insert(0, speech_llm_src())
-        from speech_llm.full_duplex.moshi_family.rl.data.system_prompts import load_pool
+        from speech_llm.full_duplex.common.rl.data.system_prompts import load_pool
 
         texts = load_pool(self.prompts.get_path(), split=self.split, exclude_forbidding=self.exclude_forbidding)
         with open(self.questions.get_path()) as f:

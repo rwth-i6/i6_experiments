@@ -42,7 +42,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family.training.knowledge_probe import (  # noqa: E402
+from speech_llm.full_duplex.common.training.knowledge_probe import (  # noqa: E402
     CHANNEL_CHECK_TAIL_S,
     STEREO_CHANNELS,
     ProbeResult,
@@ -249,7 +249,7 @@ def check_probe_scores_positionally_against_its_own_entries():
     """run_knowledge_probe zips monologues to entries by POSITION, so lengths must be asserted."""
     import inspect
 
-    from speech_llm.full_duplex.moshi_family.training import knowledge_probe
+    from speech_llm.full_duplex.common.training import knowledge_probe
 
     src = inspect.getsource(knowledge_probe.run_knowledge_probe)
     assert "out_dir" not in src, "out_dir is gone; the probe must not name a scratch directory"
@@ -368,7 +368,7 @@ def check_dump_happens_after_scoring():
     """
     import inspect
 
-    from speech_llm.full_duplex.moshi_family.training import knowledge_probe
+    from speech_llm.full_duplex.common.training import knowledge_probe
 
     src = inspect.getsource(knowledge_probe.run_knowledge_probe)
     i_score = src.index("res = ProbeResult(")
@@ -441,7 +441,7 @@ def check_transcripts_are_the_full_reply():
     """
     import inspect
 
-    from speech_llm.full_duplex.moshi_family.training import knowledge_probe
+    from speech_llm.full_duplex.common.training import knowledge_probe
 
     src = inspect.getsource(knowledge_probe.run_knowledge_probe)
     assert '"monologue": mono,' in src, (

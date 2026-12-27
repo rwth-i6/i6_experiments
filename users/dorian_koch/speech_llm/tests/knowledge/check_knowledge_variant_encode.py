@@ -279,9 +279,9 @@ def main_hands_flag(tmp, flag, drop_flag=False):
     import pyarrow as pa
     import soundfile as sf
 
-    from speech_llm.full_duplex.moshi_family.corpora import knowledge_codes as kc
-    from speech_llm.full_duplex.moshi_family.corpora import persona_voice_codes
-    from speech_llm.full_duplex.moshi_family.ingest import podcast_ingest_main, podcast_mimi_encode
+    from speech_llm.full_duplex.data.corpora import knowledge_codes as kc
+    from speech_llm.full_duplex.data.corpora import persona_voice_codes
+    from speech_llm.full_duplex.data.ingest import podcast_ingest_main, podcast_mimi_encode
     from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 
     wav = os.path.join(tmp, "voice.wav")
@@ -330,8 +330,8 @@ def main_hands_flag(tmp, flag, drop_flag=False):
 
 def old_user_variant_columns(mimi, a, waves, recs, aug_cfg, n_frames, device):
     """``user_variant_columns`` as it was before 2026-12-05 (verbatim)."""
-    from speech_llm.full_duplex.moshi_family.ingest.podcast_ingest_main import encode_pair
-    from speech_llm.full_duplex.moshi_family.training.train_data_common import UserAugmentCfg
+    from speech_llm.full_duplex.data.ingest.podcast_ingest_main import encode_pair
+    from speech_llm.full_duplex.common.training.train_data_common import UserAugmentCfg
 
     var = []
     for w in waves:
@@ -353,8 +353,8 @@ def stage_enc(mutant, _tmp):
 
     sys.path.insert(0, os.path.join(SETUP, "recipe"))
     sys.path.insert(0, os.path.join(SETUP, "recipe"))
-    from speech_llm.full_duplex.moshi_family.corpora import knowledge_codes as kc
-    from speech_llm.full_duplex.moshi_family.ingest import podcast_ingest_main as pim
+    from speech_llm.full_duplex.data.corpora import knowledge_codes as kc
+    from speech_llm.full_duplex.data.ingest import podcast_ingest_main as pim
 
     real_uvc = kc.user_variant_columns
     if mutant == "default_batched":

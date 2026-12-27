@@ -3,7 +3,7 @@
 Each conversation takes one training window's two sides -- per side its own persona prompt (at a
 chosen level) and its own speaker's voice prompt, from ``AttachPersonaPrompts(with_other_side=True)``
 -- and lets two models talk for ``duration_sec``, each hearing the other's output codes. The worker
-is ``moshi_family.duplex.selfplay_bench`` (every family; PersonaPlex's frame-level protocol:
+is ``common.duplex.selfplay_bench`` (every family; PersonaPlex's frame-level protocol:
 ``internal_models.personaplex.selfplay``); the output is one arrow dataset of the audio + text streams
 per conversation (PersonaPlex: codes, in the podcast codes schema).
 """
@@ -28,7 +28,7 @@ class PersonaSelfPlay(Job):
     ``lora_rank_*`` None -- the engine then overlays the whole state dict, no LoRA wrapping.
     ``label_*`` name the models in the output rows. ``family`` (2026-11-27): ``personaplex`` (the default; the
     codes exchanged) or a waveform family behind the duplex seam (``haru``: waveforms exchanged, its own sampler;
-    ``hf_repo`` is that family's repo). One worker for both: ``moshi_family.duplex.selfplay_bench``.
+    ``hf_repo`` is that family's repo). One worker for both: ``common.duplex.selfplay_bench``.
 
     ``partner_aligned`` (PersonaPlex; ON for every new declaration since 2026-12-07): each side hears the partner's
     frame ``f`` as its own frame ``f``, the training data's alignment (``--partner_aligned``). Off, the partner is
@@ -133,7 +133,7 @@ class PersonaSelfPlay(Job):
         cmd = [
             self.venv_python_path.get(),
             "-m",
-            "speech_llm.full_duplex.moshi_family.duplex.selfplay_bench",
+            "speech_llm.full_duplex.common.duplex.selfplay_bench",
             "--family",
             family,
         ]
@@ -171,7 +171,7 @@ class SelfPlayTranscribe(MarkerProgress, Job):
     """Per-channel word-level ASR of self-play conversations, with the podcast corpus's OWN ASR.
 
     Decodes each conversation's two code streams to audio (``internal_models.personaplex.selfplay_decode``)
-    and transcribes each channel separately with ``moshi_family/ingest/podcast_asr.py --serve`` -- the same
+    and transcribes each channel separately with ``data/ingest/podcast_asr.py --serve`` -- the same
     backend and model (faster_whisper/medium) and the same word cleaning that produced the JRE
     corpus's ``words_a``/``words_b``. So turn-taking statistics computed on this output and on the
     real windows come from the same ASR, not two. Output: the self-play dataset plus ``words_a`` /
@@ -225,7 +225,7 @@ class SelfPlayTranscribe(MarkerProgress, Job):
             env=env,
             check=True,
         )
-        worker = os.path.join(full_duplex_dir(), "moshi_family", "ingest", "podcast_asr.py")
+        worker = os.path.join(full_duplex_dir(), "data", "ingest", "podcast_asr.py")
         cmd = [
             self.asr_venv_python.get(),
             worker,

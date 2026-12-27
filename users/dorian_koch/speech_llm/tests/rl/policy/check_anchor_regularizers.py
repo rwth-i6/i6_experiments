@@ -42,7 +42,7 @@ from speech_llm.full_duplex.moshi_family.modules.lora import (  # noqa: E402
     lora_delta_sq_norm,
     replace_all_linear_with_lora,
 )
-from speech_llm.full_duplex.moshi_family.training.train_data_common import text_kl_to_reference  # noqa: E402
+from speech_llm.full_duplex.common.training.train_data_common import text_kl_to_reference  # noqa: E402
 
 
 def _lora_mlp(scaling=2.0, rank=4, seed=0):

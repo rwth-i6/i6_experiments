@@ -122,7 +122,7 @@ class StubAnchors:
 
 
 def sources(path: str, policy: str) -> dict:
-    from speech_llm.full_duplex.moshi_family.rl.data.iwslt_source import IwsltItemSource
+    from speech_llm.full_duplex.common.rl.data.iwslt_source import IwsltItemSource
 
     from speech_llm.full_duplex.common.rl_spec.iwslt import iwslt_if_tasks
 
@@ -150,7 +150,7 @@ def check_references(mutant: str | None) -> None:
     from speech_llm.full_duplex.common.tasks.iwslt import tasks as iwslt_tasks
     from speech_llm.full_duplex.common.tasks.iwslt.sft import clean_text
 
-    from speech_llm.full_duplex.moshi_family.rl.data import iwslt_source as src
+    from speech_llm.full_duplex.common.rl.data import iwslt_source as src
     from speech_llm.full_duplex.common.rl_spec import iwslt as spec_iwslt
     from speech_llm.full_duplex.common.rl_spec.policy import RL2_POLICY_LATEST
 

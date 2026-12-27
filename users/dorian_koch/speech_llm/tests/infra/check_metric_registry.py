@@ -8,7 +8,7 @@ registry misses or matches twice would silently drop or merge a curve. Reads the
 ``RLFinetune`` / ``RLFinetuneV2`` job dir (first 400 rows of each stream), builds each run's layout from its own config
 and translates every row with the strict ``Namer``: no row may raise (unknown key, a key two registry entries match,
 a layout that cannot be built), every output name must be ``registered``, and no two keys of a row may land on one name.
-The writer side (structured runs through the real trainer) is ``moshi_family/rl/tests/trainer/test_metric_names.py``.
+The writer side (structured runs through the real trainer) is ``common/rl/tests/trainer/test_metric_names.py``.
 A run that logged a metric before it was registered (stored as ``unregistered.<scope>.<key>``) is read under the
 registered name (``Namer._adopt``; without it the two MT v4 smoke runs fail the scan).
 Can fail: two mutants (a registry entry removed; an entry duplicated under another pattern) run in ``main`` and must
@@ -23,7 +23,7 @@ import sys
 SETUP = os.environ.get("SETUP_ROOT", os.getcwd())  # run from the setup root (run_guards does)
 assert os.path.isdir(os.path.join(SETUP, "work")), f"run from the setup root (no work/ in {SETUP})"
 sys.path.insert(0, os.path.join(SETUP, "recipe"))
-import speech_llm.full_duplex.rl_metric_names as M  # noqa: E402
+import speech_llm.full_duplex.common.rl_metric_names as M  # noqa: E402
 
 W = os.path.join(SETUP, "work")
 RUN_DIRS = (

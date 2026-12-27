@@ -22,7 +22,7 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family.training import knowledge_probe  # noqa: E402
+from speech_llm.full_duplex.common.training import knowledge_probe  # noqa: E402
 
 
 class _Streamable(torch.nn.Module):

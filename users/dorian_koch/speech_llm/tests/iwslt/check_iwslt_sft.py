@@ -5,7 +5,7 @@ Checks, each through the real code:
   (``iwslt.tasks.qe_choice_speech``); the bracket form's text stream by ``qe_choice_text``, its speech by the speech
   one.
 * [rl_probe] ``iwslt.sft.rl_probe_rows`` == the RL source's probe rows
-  (``moshi_family.rl.data.iwslt_source.IwsltItemSource``) on tiny instruct tables, for asr / s2tt / qe / sqa;
+  (``common.rl.data.iwslt_source.IwsltItemSource``) on tiny instruct tables, for asr / s2tt / qe / sqa;
   ``iwslt.sft_jobs.RL_PROBE`` == the RL task set's own ``IwsltItems`` settings (``rl_spec.iwslt.iwslt_if_tasks``).
 * [items] ``build_items`` on tiny tables with a fake LLM: no item's segment is an RL probe segment; every cell
   replies in its language (QE in English); SQA prompts end with the (translated) question; the QE letter points at
@@ -260,7 +260,7 @@ def _cols(dirs):
 def check_rl_probe(dirs):
     from types import SimpleNamespace
 
-    from speech_llm.full_duplex.moshi_family.rl.data.iwslt_source import IwsltItemSource
+    from speech_llm.full_duplex.common.rl.data.iwslt_source import IwsltItemSource
     from speech_llm.full_duplex.common.tasks.iwslt import sft as S
     from speech_llm.full_duplex.common.tasks.iwslt import sft_jobs as J
     from speech_llm.full_duplex.common.rl_spec.iwslt import iwslt_if_tasks
@@ -347,7 +347,7 @@ def check_items(dirs):
     got = J.probe_segments(cols, rp)
     for i in sibs:
         assert S.segment_key(i) in got, f"items: {i} shares a probed recording but is not excluded"
-    from speech_llm.full_duplex.moshi_family.corpora.sft_dialogue_corpus import heldout
+    from speech_llm.full_duplex.data.corpora.sft_dialogue_corpus import heldout
 
     drops, joined = {}, 0
     for sh, its, st in zip(shards, items, stats["shards"]):
@@ -408,7 +408,7 @@ def check_items(dirs):
 def check_assemble():
     import speech_llm.full_duplex.data.seamless_text as ST
 
-    from speech_llm.full_duplex.moshi_family.corpora.sft_dialogue_corpus import assistant_words, decode_tracks
+    from speech_llm.full_duplex.data.corpora.sft_dialogue_corpus import assistant_words, decode_tracks
     from speech_llm.full_duplex.common.tasks.iwslt import sft as S
     from speech_llm.full_duplex.common.tasks.iwslt import sft_speak as W
     from speech_llm.full_duplex.common.tasks.iwslt import tasks as it
@@ -572,7 +572,7 @@ def check_speech():
 
 
 def check_voices():
-    import speech_llm.full_duplex.moshi_family.rl.asr.seamless_asr as sa
+    import speech_llm.full_duplex.common.rl.asr.seamless_asr as sa
 
     from speech_llm.full_duplex.common.tasks.iwslt import sft_speak as W
 
@@ -619,7 +619,7 @@ def check_voices():
 
 
 def check_empty():
-    import speech_llm.full_duplex.moshi_family.rl.asr.seamless_asr as sa
+    import speech_llm.full_duplex.common.rl.asr.seamless_asr as sa
     from datasets import load_from_disk
 
     from speech_llm.full_duplex.common.tasks.iwslt import sft_speak as W
@@ -698,7 +698,7 @@ def _spoken_row(rid: str, user_text: str, reply_text: str, heard: str) -> dict:
 def check_filter():
     """``IwsltSftFilter.run`` on two shards, its Seamless ASR (``run_user_asr``, in process) faked: the user track up
     to the segment's length says ``said`` (anything else is heard as noise)."""
-    import speech_llm.full_duplex.moshi_family.rl.asr.seamless_asr as sa
+    import speech_llm.full_duplex.common.rl.asr.seamless_asr as sa
     from datasets import Dataset, load_from_disk
     from sisyphus import tk
 

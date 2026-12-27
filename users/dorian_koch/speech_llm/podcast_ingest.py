@@ -728,7 +728,7 @@ class PodcastEpisodeIngest(Job):
     previous chunk **as already stitched** -- a chain, with no margin threshold and the decision
     discarded. Over ~89 chunks of a 2.7 h episode, routed through ad breaks, one bad link propagates
     to the end. We leave their function alone and repair the stitched output afterwards against the
-    episode-level diarization (``moshi_family.ingest.perm_repair``), which cannot drift because every
+    episode-level diarization (``data.ingest.perm_repair``), which cannot drift because every
     window is scored against one episode-wide reference. **Measured (Test A, 2026-09-19, 18 episodes
     with ground truth from per-speaker mics): the chain preserves speaker identity 14/18, the
     anchored repair 18/18.** The failure mode is MUSIC interludes (3/6 chained), not solo ad reads
@@ -950,8 +950,8 @@ class PodcastEpisodeIngest(Job):
         """One shard: ``ingest/podcast_episode_main.py`` per episode (download, separate, diarize, ASR), which
         hands each episode to ``ingest/podcast_mimi_encode.py`` in the Mimi venv. Resumes from the parts written."""
         lib_parent = full_duplex_dir()
-        script = os.path.join(lib_parent, "moshi_family", "ingest", "podcast_episode_main.py")
-        encoder = os.path.join(lib_parent, "moshi_family", "ingest", "podcast_mimi_encode.py")
+        script = os.path.join(lib_parent, "data", "ingest", "podcast_episode_main.py")
+        encoder = os.path.join(lib_parent, "data", "ingest", "podcast_mimi_encode.py")
         shard = os.path.join(self.index_dir.get(), f"shard_{self.shard_idx:05d}.jsonl")
         if not os.path.exists(shard):
             raise FileNotFoundError(
@@ -992,7 +992,7 @@ class PodcastEpisodeIngest(Job):
             "--mimi_encoder",
             encoder,
             "--perm_repair_py",
-            os.path.join(lib_parent, "moshi_family", "ingest", "perm_repair.py"),
+            os.path.join(lib_parent, "data", "ingest", "perm_repair.py"),
             "--moshi_lib_parent",
             _moshi_pythonpath(),
             "--diarization_model",
@@ -1017,7 +1017,7 @@ class PodcastEpisodeIngest(Job):
                 "--asr_python",
                 (self.asr_venv_python.get() if hasattr(self.asr_venv_python, "get") else self.asr_venv_python),
                 "--asr_worker",
-                os.path.join(lib_parent, "moshi_family", "ingest", "podcast_asr.py"),
+                os.path.join(lib_parent, "data", "ingest", "podcast_asr.py"),
                 "--asr_backend",
                 self.asr_backend,
                 "--asr_model",
@@ -1258,7 +1258,7 @@ class PodcastDialogueSlice(Job):
 
     def run(self):
         lib_parent = full_duplex_dir()
-        script = os.path.join(lib_parent, "moshi_family", "ingest", "podcast_slice_main.py")
+        script = os.path.join(lib_parent, "data", "ingest", "podcast_slice_main.py")
         run_worker_script(
             self.mimi_venv_python.get(),
             script,
