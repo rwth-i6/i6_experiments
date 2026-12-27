@@ -23,12 +23,13 @@ def _history_attention(
     BLOCK: tl.constexpr,
 ):
     """
-    Attends one row and head over the positions of its history, block by block with a running softmax.
+    Attends one row and head over the positions of its history. The positions are read block by block with a running
+    softmax.
     """
     row = tl.program_id(0)
     head = tl.program_id(1)
     dims = tl.arange(0, DIM)
-    # inside a compiled graph the scale may arrive as float64, the running values have to stay float32
+    # the scale may arrive as float64 inside a compiled graph but the running values have to stay float32
     query = (tl.load(query_ptr + (row * heads + head) * DIM + dims).to(tl.float32) * scale).to(tl.float32)
     length = tl.load(lengths_ptr + row).to(tl.int32)
 
@@ -66,15 +67,15 @@ def history_attention_kernel(
     lengths: torch.Tensor,
 ) -> torch.Tensor:
     """
-    The cuda version of :func:`.history_attention.history_attention`, it reads only the positions of every history.
+    The cuda version of :func:`.history_attention.history_attention`. It reads only the positions of every history.
 
     :param query: the query of every row (R, H, D)
     :param keys: the key every writer wrote to each column (W, H, C, D)
     :param values: the value every writer wrote to each column (W, H, C, D)
     :param writers: the writer of each position of the history of every row (R, P)
     :param columns: the column each position of the history of every row is in (R, P)
-    :param lengths: the positions of the history of every row (R,), at least one, read on the device so that a recorded
-        graph serves every frame
+    :param lengths: the number of positions in the history of every row (R,). It is at least one. The kernel reads it on
+        the device so that a recorded graph serves every frame.
     :return: the attention output of every row (R, H, D)
     """
     rows, heads, dim = query.shape

@@ -14,8 +14,8 @@ def delay_embedding(delay_frames: ReturnnTensor, *, feat_dim: ReturnnDim) -> Ret
     """
     Embeds a delay in frames by the cosines and then the sines of geometrically spaced frequencies.
 
-    :param delay_frames: the delay of every sequence [batch], or one for all []
-    :param feat_dim: the width of the embedding, even
+    :param delay_frames: the delay of every sequence [batch] or one for all []
+    :param feat_dim: the width of the embedding. It must be even.
     :return: the embedding [..., feat_dim] in float32
     """
     width = feat_dim.dimension
@@ -32,7 +32,7 @@ def delay_embedding(delay_frames: ReturnnTensor, *, feat_dim: ReturnnDim) -> Ret
 
 
 class AdaRmsNormDecoderLayer(TransformerDecoderLayer):
-    """Decoder layer scaling its feed-forward input by an MLP of the delay, the Ada RMSNorm of Voxtral Realtime."""
+    """Decoder layer that scales its feed-forward input by an MLP of the delay (Ada RMSNorm of Voxtral Realtime)."""
 
     def __init__(
         self,
@@ -44,10 +44,10 @@ class AdaRmsNormDecoderLayer(TransformerDecoderLayer):
         **kwargs,
     ):
         """
-        :param encoder_dim: None, the layer has no cross-attention
+        :param encoder_dim: must be None because the layer has no cross-attention
         :param out_dim: the model dim
         :param ada_rms_norm_dim: width of the hidden layer of the delay MLP
-        :param delay_dim: width of the delay embedding the MLP reads, None for the model dim
+        :param delay_dim: width of the delay embedding the MLP reads. With None it is the model dim.
         :param kwargs: the options of :class:`TransformerDecoderLayer`
         """
         assert encoder_dim is None, "the delay takes the place of the cross-attention input"
@@ -56,7 +56,7 @@ class AdaRmsNormDecoderLayer(TransformerDecoderLayer):
         hidden_dim = ReturnnDim(ada_rms_norm_dim, name="ada_rms_norm_hidden")
         self.ada_rms_norm_in = rf.Linear(out_dim if delay_dim is None else delay_dim, hidden_dim, with_bias=False)
         self.ada_rms_norm_out = rf.Linear(hidden_dim, out_dim, with_bias=False)
-        # zero init, the scale starts at one
+        # the scale starts at one with zero init
         self.ada_rms_norm_out.weight.initial = 0.0
 
     def __call__(
@@ -66,9 +66,9 @@ class AdaRmsNormDecoderLayer(TransformerDecoderLayer):
         Runs the plain self-attention and the feed-forward on its normed input times one plus the delay MLP.
 
         :param x: the layer input
-        :param spatial_dim: the spatial dim, ``single_step_dim`` while decoding
+        :param spatial_dim: the spatial dim. It is ``single_step_dim`` while decoding.
         :param state: the self-attention state
-        :param encoder: the input of the layer besides x, ``delay`` the embedding of the delay
+        :param encoder: the input of the layer besides x with the embedding of the delay in ``delay``
         :return: (the layer output, the new state)
         """
         assert encoder is not None, "the layer takes the delay embedding as its encoder input"

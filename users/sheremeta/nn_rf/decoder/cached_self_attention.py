@@ -11,7 +11,8 @@ from i6_experiments.users.sheremeta.nn_rf.decoder import step_cache
 
 class CachedCausalSelfAttention(rf.CausalSelfAttention):
     """
-    Causal self-attention that steps over :mod:`.step_cache` when its state is one, the upstream call otherwise.
+    Causal self-attention that steps over :mod:`.step_cache` when it gets a state of this cache. Otherwise it makes the
+    upstream call.
 
     A class with a rotary encoding derives from this one and from RETURNN's rotary class and gives the base of its
     encoding in :attr:`sinusoid_base`.
@@ -20,7 +21,7 @@ class CachedCausalSelfAttention(rf.CausalSelfAttention):
     @property
     def sinusoid_base(self) -> Optional[float]:
         """
-        :return: the base of the rotary encoding (see :func:`.step_cache.attend`), None without one
+        :return: the base of the rotary encoding or None without one (see :func:`.step_cache.attend`)
         """
         return None
 
@@ -29,8 +30,8 @@ class CachedCausalSelfAttention(rf.CausalSelfAttention):
     ) -> Tuple[ReturnnTensor, rf.CausalSelfAttentionState]:
         """
         :param source: the layer input
-        :param axis: the spatial dim, ``single_step_dim`` while decoding
-        :param state: the cached keys and values, RETURNN's own state or a :class:`.step_cache.LayerHistory`
+        :param axis: the spatial dim. It is ``single_step_dim`` while decoding.
+        :param state: the cached keys and values as RETURNN's own state or as a :class:`.step_cache.LayerHistory`
         :return: (the attention output, the new state)
         """
         if not isinstance(state, step_cache.LayerHistory):
@@ -57,14 +58,14 @@ class CachedCausalSelfAttention(rf.CausalSelfAttention):
 
 
 class ScaledRotaryPosCausalSelfAttention(CachedCausalSelfAttention, rf.RotaryPosCausalSelfAttention):
-    """Rotary causal self-attention whose base can be rescaled after training, one means the upstream behaviour."""
+    """Rotary causal self-attention whose base can be rescaled after training. Scale one is the upstream behaviour."""
 
     rope_base_scale: float = 1.0
 
     @property
     def sinusoid_base(self) -> float:
         """
-        :return: the base of the rotary encoding, rescaled
+        :return: the rescaled base of the rotary encoding
         """
         dim = self.key_dim_per_head.dimension
         assert dim is not None, "the key dim per head is static"
@@ -75,15 +76,15 @@ class ScaledRotaryPosCausalSelfAttention(CachedCausalSelfAttention, rf.RotaryPos
         self, source: ReturnnTensor, axis: ReturnnDim, *, state: Optional[rf.CausalSelfAttentionState] = None
     ) -> Tuple[ReturnnTensor, rf.CausalSelfAttentionState]:
         """
-        Attends over the cached history, rebuilding the rotary encoding at the rescaled base.
+        Attends over the cached history with the rotary encoding at the rescaled base.
 
-        A step over :mod:`.step_cache` encodes at the rescaled base itself. Otherwise the upstream call bakes the base
-        into its encoding, so a rescaled base needs the step spelled out. Only step decoding is rescaled, a
-        full-sequence pass keeps the base the model trained with.
+        A step over :mod:`.step_cache` encodes at the rescaled base itself. The upstream call has a fixed base in its
+        encoding. A rescaled base therefore needs the step spelled out. Only step decoding is rescaled. A full-sequence
+        pass keeps the base the model trained with.
 
         :param source: the stream at this step [batch, model dim]
-        :param axis: the spatial dim, ``single_step_dim`` while decoding
-        :param state: the cached keys and values, RETURNN's own state or a :class:`.step_cache.LayerHistory`
+        :param axis: the spatial dim. It is ``single_step_dim`` while decoding.
+        :param state: the cached keys and values as RETURNN's own state or as a :class:`.step_cache.LayerHistory`
         :return: (the attention output, the new state)
         """
         if isinstance(state, step_cache.LayerHistory) or axis != single_step_dim or self.rope_base_scale == 1.0:

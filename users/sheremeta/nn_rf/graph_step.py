@@ -9,12 +9,13 @@ from returnn.tensor import Tensor
 
 def assign(target: Tensor, value: Union[Tensor, int, float], *, indices: Optional[Tensor] = None) -> None:
     """
-    Writes the value of a loop state after a step into the storage of the state, the boundary of a recorded step.
+    Writes the value of a loop state after a step into the storage of the state. A recorded step ends with it.
 
-    :param target: the state, whose storage keeps its place from step to step
-    :param value: its value after the step, over the dims of the target or some of them, or one number for all of it
-    :param indices: [part] the entries of one dim of the target the value is for, each of them once and with that dim
-        as sparse dim. The value then has all dims of the target, the part in place of that one. None for all entries
+    :param target: the state. Its storage stays in place from step to step.
+    :param value: its value after the step. It is one number or a tensor over some or all dims of the target.
+    :param indices: [part] the entries that get the value. Their sparse dim is the dim of the target they belong to. No
+        entry comes twice. The value then has all dims of the target with the part in place of that dim. With None all
+        entries get the value.
     """
     raw = target.raw_tensor
     assert isinstance(raw, torch.Tensor), f"the state {target} has no storage of its own"
@@ -36,10 +37,11 @@ def assign(target: Tensor, value: Union[Tensor, int, float], *, indices: Optiona
 @contextlib.contextmanager
 def _on_stream(stream: torch.cuda.Stream, device_type: str) -> Iterator[None]:
     """
-    Runs its body on another stream, after the work of the current one so far and before the work that follows there.
+    Runs its body on another stream after the earlier work of the current stream and before the later work there. The
+    body keeps the autocast without the cache of its casts.
 
     :param stream: the other stream
-    :param device_type: the device whose autocast the body keeps, without the cache of its casts
+    :param device_type: the device type of the autocast
     """
     current = torch.cuda.current_stream()
     amp, dtype = torch.is_autocast_enabled(device_type), torch.get_autocast_dtype(device_type)
@@ -52,17 +54,17 @@ def _on_stream(stream: torch.cuda.Stream, device_type: str) -> Iterator[None]:
 
 def _recorded(step: Callable[[], None]) -> Optional[torch.cuda.CUDAGraph]:
     """
-    Records a step on the current stream, where it ran before. The recording itself computes nothing.
+    Records a step on the current stream. The step must have run there before. The recording itself computes nothing.
 
     :param step: writes its results into storage that stays
-    :return: the graph, None where the recording failed, which the log says
+    :return: the graph or None if the recording failed. The log then gives the error.
     """
     graph = torch.cuda.CUDAGraph()
-    # only the message stays, the error would keep the graph and the tensors of the step
+    # keep only the message because the error would keep the graph and the tensors of the step
     failure: Optional[str] = None
 
-    # torch.cuda.graph would empty the allocator cache the rest of the train step reuses
-    # and other threads of the trainer may call into cuda meanwhile, only this one must not
+    # torch.cuda.graph would empty the allocator cache that the rest of the train step reuses
+    # other threads of the trainer may call into cuda meanwhile and only this one must not
     graph.capture_begin(capture_error_mode="thread_local")
     try:
         step()
@@ -82,16 +84,16 @@ def _recorded(step: Callable[[], None]) -> Optional[torch.cuda.CUDAGraph]:
 
 
 class GraphStep:
-    """A loop step on state that keeps its storage, the state written back through :func:`assign` by every step."""
+    """Runs a loop step on state that keeps its storage. Every step writes the state back through :func:`assign`."""
 
     def __init__(self, step: Callable[[], None], reset: Callable[[], None], *, record: bool, device_type: str):
         """
-        Records the step where asked, after one warm-up step, the state reset before and after it.
+        Records the step if asked. One warm-up step runs first. The state is reset before and after it.
 
         :param step: computes the state after the step from the state and writes it into the storage of the state
         :param reset: writes the state before the first step into the storage
-        :param record: whether the step is recorded into a CUDA graph, which wants the state on cuda
-        :param device_type: the device the state lives on, whose autocast the recorded step keeps
+        :param record: whether to record the step into a CUDA graph. The state must be on cuda.
+        :param device_type: the device the state lives on. The recorded step keeps the autocast of this device.
         """
         self._step = step
         self._reset = reset
@@ -106,7 +108,7 @@ class GraphStep:
 
     def run(self, steps: int) -> None:
         """
-        Resets the state and runs the step the given number of times, from the graph where it was recorded.
+        Resets the state and runs the step the given number of times. A recorded step is replayed from its graph.
 
         :param steps: iterations of the loop
         """
@@ -120,17 +122,19 @@ class GraphStep:
 
 class GraphRecorder:
     """
-    Runs the parts of a loop on state that keeps its storage, which every part writes back through :func:`assign`. Where
-    the parts are recorded, the first call of a part runs it as it is, the second call records it into a CUDA graph and
-    replays it, and all later calls replay it.
+    Runs the parts of a loop on state that keeps its storage. Every part writes the state back through :func:`assign`.
+
+    With recording the first call of a part runs it as it is. The second call records it into a CUDA graph and replays
+    it. All later calls replay it.
     """
 
     def __init__(self, *, record: bool):
         """
-        :param record: whether the parts are recorded, which wants the state on cuda
+        :param record: whether to record the parts. The state must be on cuda.
         """
         self._stream = torch.cuda.Stream() if record else None
-        # per part what its next call runs, None where that call records it first
+        # what the next call of a part runs
+        # None if that call records the part first
         self._runs: Dict[Callable[[], None], Optional[Callable[[], None]]] = {}
 
         if record:
@@ -139,14 +143,14 @@ class GraphRecorder:
 
     def run(self, part: Callable[[], None]) -> None:
         """
-        :param part: computes values from the state and writes them into its storage, the same method in every call
+        :param part: computes values from the state and writes them into its storage. Every call takes the same method.
         """
         if self._stream is None:
             part()
             return
 
         if part not in self._runs:
-            # what a part makes once and keeps, such as a length on the device, must not belong to its recording
+            # the recording must not hold what a part makes only once such as a length on the device
             with _on_stream(self._stream, "cuda"):
                 part()
             self._runs[part] = None
@@ -160,5 +164,5 @@ class GraphRecorder:
         run()
 
     def forget(self) -> None:
-        """Drops the recordings, for state that got other storage."""
+        """Drops the recordings after the state got other storage."""
         self._runs.clear()

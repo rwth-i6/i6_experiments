@@ -13,15 +13,15 @@ def history_attention(
     lengths: torch.Tensor,
 ) -> torch.Tensor:
     """
-    Attends the query of every row over its history, each position read from the buffer row of its writer and the column
-    it was written to. There may be more writers than rows of the query.
+    Attends the query of every row over its history. Each position is read from the buffer row of its writer and the
+    column it was written to. There may be more writers than rows of the query.
 
     :param query: the query of every row (R, H, D)
     :param keys: the key every writer wrote to each column (W, H, C, D)
-    :param values: the value every writer wrote to each column (W, H, C, V), V may differ from D
+    :param values: the value every writer wrote to each column (W, H, C, V). V may differ from D.
     :param writers: the writer of each position of the history of every row (R, P)
     :param columns: the column each position of the history of every row is in (R, P)
-    :param lengths: the positions of the history of every row (R,), at least one
+    :param lengths: the number of positions in the history of every row (R,). It is at least one.
     :return: the attention output of every row (R, H, V)
     """
     rows, read = writers.long(), columns.long()
@@ -36,11 +36,12 @@ def history_attention(
 
 def attention_for(device: torch.device, *, key_dim: int, value_dim: int) -> Callable[..., torch.Tensor]:
     """
+    Picks the kernel or the torch version of the attention. The kernel reads only the positions of every history.
+
     :param device: where the search runs
     :param key_dim: the key width per head
     :param value_dim: the value width per head
-    :return: the kernel on cuda for keys and values of one power-of-two width, which reads only the positions of every
-        history, the torch version elsewhere
+    :return: the kernel on cuda for keys and values of one power-of-two width and the torch version elsewhere
     """
     if device.type == "cuda" and key_dim == value_dim and key_dim & (key_dim - 1) == 0:
         from i6_experiments.users.sheremeta.nn_rf.decoder.history_attention_kernel import history_attention_kernel

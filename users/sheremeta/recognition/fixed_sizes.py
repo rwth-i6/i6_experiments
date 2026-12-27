@@ -11,7 +11,7 @@ _MIN_FRAMES = 128
 def _next_batch_size(size: int) -> int:
     """
     :param size: the sequences of a batch
-    :return: the next power of two or three quarters of one, so at most a half more
+    :return: the next power of two or three quarters of one. It is at most one and a half times the given size.
     """
     power = 1
     while power < size:
@@ -34,10 +34,10 @@ def next_num_frames(size: int) -> int:
 
 def pad_to_fixed_sizes(frames: Tensor, *, batch_dim: Dim, spatial_dim: Dim) -> Tuple[Tensor, Dim, Dim]:
     """
-    Pads a batch to one of a few sizes, so that a compiled search meets the same sizes again. The sequences behind those
-    of the batch have no frame.
+    Pads a batch to one of a few sizes so that a compiled search gets the same sizes again. The added sequences have no
+    frames.
 
-    :param frames: [batch, frames, ...] the encoder output, its dims in any order
+    :param frames: the encoder output [batch, frames, ...] with its dims in any order
     :param batch_dim: the sequences
     :param spatial_dim: the frames
     :return: the padded encoder output [batch, frames, ...] with its batch and frame dims

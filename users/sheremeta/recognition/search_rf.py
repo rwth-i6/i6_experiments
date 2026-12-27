@@ -8,7 +8,8 @@ from returnn.tensor import Dim, Tensor
 
 def initial_scores(batch_dims: Sequence[Dim], beam_dim: Dim, *, device: Optional[str]) -> Tensor:
     """
-    Beam scores before the first step, only beam 0 is alive so the first expansion yields distinct continuations.
+    Gives the beam scores before the first step. Only beam 0 is alive so that the first expansion yields distinct
+    continuations.
 
     :param batch_dims: the sequences
     :param beam_dim: the beams
@@ -21,8 +22,10 @@ def initial_scores(batch_dims: Sequence[Dim], beam_dim: Dim, *, device: Optional
 
 def any_true(mask: Tensor) -> bool:
     """
+    Reads on the host whether a mask holds anywhere.
+
     :param mask: a bool tensor
-    :return: whether it holds anywhere, read on the host
+    :return: whether any entry is true
     """
     found = rf.reduce_any(mask, axis=mask.dims).raw_tensor
     assert found is not None
@@ -31,8 +34,10 @@ def any_true(mask: Tensor) -> bool:
 
 def largest(values: Tensor) -> int:
     """
+    Reads the largest value of a tensor on the host.
+
     :param values: an integer tensor
-    :return: its largest value, read on the host
+    :return: the largest value
     """
     found = rf.reduce_max(values, axis=values.dims).raw_tensor
     assert found is not None
@@ -41,13 +46,13 @@ def largest(values: Tensor) -> int:
 
 def write_at(buffer: Tensor, *, axis: Dim, pos: Tensor, value: Union[Tensor, int, float], mask: Tensor) -> Tensor:
     """
-    Writes one value per row into a buffer at a position of its own, only where the mask holds.
+    Writes one value per row into a buffer. Every row has a position of its own.
 
     :param buffer: [..., axis] the buffer
     :param axis: the axis written along
     :param pos: [...] the position of every row
-    :param value: [...] the value of every row, or one value for all rows
-    :param mask: [...] the rows to write, the others keep their buffer
+    :param value: [...] the value of every row or one value for all rows
+    :param mask: [...] the rows to write. The others keep their buffer.
     :return: the written buffer
     """
     at = rf.compare(rf.range_over_dim(axis, device=buffer.device), "==", pos)
@@ -68,17 +73,18 @@ def recombine_candidates(
     scores: Tensor, keys: Sequence[Tensor], *, axis: Dim, mode: str, rank_by: Optional[Tensor] = None
 ) -> Tensor:
     """
-    Recombines the candidates whose keys all agree, so one of them survives and the others drop to -inf.
+    Recombines the candidates whose keys all agree. One of them survives and the others drop to -inf.
 
-    Within a group the best member survives, ties go to the lowest index. Its score is the group's maximum or its
-    log-sum-exp depending on ``mode``.
+    The best member of a group survives. Ties go to the lowest index. Its score is the maximum or the log-sum-exp of the
+    group depending on ``mode``.
 
     :param scores: [..., axis] candidate scores
-    :param keys: the keys of every candidate [..., axis, ...], two candidates agree on a key where it is equal over
-        every dim it has beyond those of the scores
+    :param keys: the keys of every candidate [..., axis, ...]. Two candidates agree on a key if it is equal over all its
+        dims that the scores do not have.
     :param axis: the candidates
-    :param mode: "max" keeps the best score, "sum" adds the group's probabilities
-    :param rank_by: [..., axis] what the best member is picked by, -inf for a dead candidate, the scores when None
+    :param mode: "max" keeps the best score and "sum" adds the probabilities of the group
+    :param rank_by: [..., axis] the values that pick the best member with -inf for a dead candidate. With None the
+        scores pick it.
     :return: [..., axis] the scores with every candidate that does not survive at -inf
     """
     assert mode in ("max", "sum"), mode
@@ -96,7 +102,7 @@ def recombine_candidates(
         same = equal if same is None else rf.logical_and(same, equal)
     assert same is not None, "the candidates need a key"
 
-    # every candidate sees the scores of its group, the best member survives with the group's score
+    # give the best member of every group the score of the group
     scores_other, _ = rf.replace_dim(scores, in_dim=axis, out_dim=other)
     grouped = rf.where(same, scores_other, float("-inf"))
     total = _reduced(grouped, axis=other, mode=mode)
@@ -120,22 +126,22 @@ def recombine_extensions(
     mode: str,
 ) -> Tensor:
     """
-    Recombines the extensions of all hypotheses by one symbol, so of those with the same label sequence one survives and
+    Recombines the extensions of all hypotheses by one symbol. Of those with the same label sequence one survives and
     the others drop to -inf.
 
-    The live hypotheses have to hold different label sequences. A hypothesis then shares its sequence among its own
-    extensions that add no label and the label extension of the hypothesis one label shorter. Within such a group the
-    best member survives, ties go to the first hypothesis and then to the first symbol. Its score is the group's maximum
-    or its log-sum-exp depending on ``mode``.
+    The live hypotheses must have different label sequences. The group of a hypothesis then holds its own extensions
+    that add no label and the label extension of the hypothesis that is one label shorter. The best member of a group
+    survives. Ties go to the first hypothesis and then to the first symbol. Its score is the maximum or the log-sum-exp
+    of the group depending on ``mode``.
 
-    :param cand: [..., beam, vocab] scores of the extensions, those of a dead hypothesis at -inf
-    :param labels: [..., beam, labels] label sequences of the hypotheses, 0 past their lengths
+    :param cand: [..., beam, vocab] the scores of the extensions with -inf for those of a dead hypothesis
+    :param labels: [..., beam, labels] the label sequences of the hypotheses with 0 past their lengths
     :param lengths: [..., beam] their lengths
-    :param extends: [vocab] whether a symbol adds a label, the others keep the label sequence
+    :param extends: [vocab] whether a symbol adds a label. The others keep the label sequence.
     :param beam_dim: the hypotheses
     :param labels_dim: the label positions
     :param vocab_dim: the symbols
-    :param mode: "max" keeps the best score, "sum" adds the group's probabilities
+    :param mode: "max" keeps the best score and "sum" adds the probabilities of the group
     :return: [..., beam, vocab] the scores with every extension that does not survive at -inf
     """
     assert mode in ("max", "sum"), mode
@@ -163,13 +169,15 @@ def recombine_extensions(
     source_cand, _ = rf.replace_dim(cand, in_dim=beam_dim, out_dim=source_dim)
     grown = rf.where(is_source, rf.gather(source_cand, indices=last, axis=vocab_dim), float("-inf"))
 
-    # the score and the best member of every group, its own extensions stand at the source equal to the hypothesis
+    # the score and the best member of every group
+    # the own extensions of a hypothesis are at the source with its index
     is_own = rf.compare_bc(sources, "==", hyps)
     total = _reduced(rf.where(is_own, _reduced(own, axis=vocab_dim, mode=mode), grown), axis=source_dim, mode=mode)
     best_source = rf.reduce_argmax(rf.where(is_own, best_own, grown), axis=source_dim)
     best_symbol = rf.where(rf.compare(best_source, "==", hyps), rf.reduce_argmax(own, axis=vocab_dim), last)
 
-    # the best member takes the score of its group, a label extension outside of the groups keeps its own
+    # give the best member the score of its group
+    # a label extension outside of the groups keeps its own score
     grouped = rf.scatter(
         total,
         indices=best_source * num_symbols + best_symbol,
@@ -185,10 +193,10 @@ def recombine_extensions(
 
 def length_normalized(raw: Tensor, length: Tensor, exponent: float) -> Tensor:
     """
-    Divides summed log probabilities by the length raised to the exponent, exponent 0 gives them unchanged.
+    Divides summed log probabilities by the length raised to the exponent. Exponent 0 gives them unchanged.
 
     :param raw: [...] summed log probabilities
-    :param length: [...] number of emitted symbols, clamped to at least one
+    :param length: [...] number of emitted symbols. It is clamped to at least one.
     :param exponent: the exponent of the length
     :return: [...] the normalized scores
     """
@@ -199,7 +207,7 @@ def length_normalized(raw: Tensor, length: Tensor, exponent: float) -> Tensor:
 
 def freeze_ended(log_prob: Tensor, ended: Tensor, symbol: int, *, vocab_dim: Dim) -> Tensor:
     """
-    Gives the ended entries one continuation at log probability 0, so they keep their score and emit the symbol.
+    Gives the ended entries one continuation at log probability 0. They keep their score and emit the symbol.
 
     :param log_prob: [..., vocab] log probabilities of the next symbol
     :param ended: [...] the entries that ended
@@ -213,11 +221,11 @@ def freeze_ended(log_prob: Tensor, ended: Tensor, symbol: int, *, vocab_dim: Dim
 
 def log_cumsum_exp(source: Tensor, *, spatial_dim: Dim) -> Tensor:
     """
-    The log of the cumulative sum of the exponentials along an axis, a scan in log space that doubles its reach every
-    step, so no term underflows however far apart the values lie.
+    Computes the log of the cumulative sum of the exponentials along an axis. The scan runs in log space and doubles its
+    reach every step. No term underflows even if the values lie far apart.
 
     :param source: [..., spatial_dim] log values
-    :param spatial_dim: the axis, of static size
+    :param spatial_dim: the axis with a static size
     :return: [..., spatial_dim] at every position the log-sum-exp of the values up to it
     """
     size = spatial_dim.dimension
@@ -231,7 +239,7 @@ def log_cumsum_exp(source: Tensor, *, spatial_dim: Dim) -> Tensor:
 
 
 class BeamHistory:
-    """Symbols and parent entries recorded at every step, followed back into the full hypotheses."""
+    """Records the symbols and parents of the entries at every step and follows them back into the full hypotheses."""
 
     def __init__(self):
         self.symbols: List[Tensor] = []
@@ -240,16 +248,16 @@ class BeamHistory:
     def record(self, symbol: Tensor, parent: Tensor) -> None:
         """
         :param symbol: [batch..., beam] the symbol every entry emitted at this step
-        :param parent: [batch..., beam] the entry of the step before that every entry continues, its beam as sparse dim
+        :param parent: [batch..., beam] the parent of every entry with the beam of the previous step as sparse dim
         """
         self.symbols.append(symbol)
         self.parents.append(parent)
 
     def hyps(self) -> Tuple[Tensor, Dim]:
         """
-        Follows every entry of the last step back through its parents, so the result lists the symbols it emitted.
+        Follows every entry of the last step back through its parents and lists the symbols it emitted.
 
-        :return: [batch..., beam, steps] the symbols of every entry of the last step, and the steps dim
+        :return: [batch..., beam, steps] the symbols of every entry of the last step and the steps dim
         """
         assert self.symbols, "no step recorded"
         steps = [self.symbols[-1]]
@@ -265,7 +273,7 @@ class BeamHistory:
 
 class LabelSyncBeam:
     """
-    Running state of a label-synchronous beam, every entry emits one symbol per step.
+    The running state of a label-synchronous beam. Every entry emits one symbol per step.
 
     Holds the summed log probability, the number of emitted symbols for the length normalization, the ended flag and
     the history of every entry. Ended entries keep emitting ``end_symbol`` at log probability 0. The caller decides
@@ -285,7 +293,7 @@ class LabelSyncBeam:
         :param batch_dims: the sequences
         :param beam_dim: the entries of every sequence
         :param end_symbol: the symbol the ended entries emit
-        :param length_norm_exponent: exponent of the length normalization, 0 for none
+        :param length_norm_exponent: exponent of the length normalization. With 0 there is none.
         :param device: device of the search
         """
         self.beam_dim = beam_dim
@@ -298,12 +306,12 @@ class LabelSyncBeam:
 
     def expand(self, log_prob: Tensor, *, vocab_dim: Dim) -> Tuple[Tensor, Tensor, Tensor]:
         """
-        Keeps the best continuations over all entries and symbols, ranked by the length-normalized score.
+        Keeps the continuations over all entries and symbols with the best length-normalized scores.
 
         :param log_prob: [batch..., beam, vocab] log probabilities of the next symbol per entry
         :param vocab_dim: the symbols
-        :return: the parent of every new entry with the old beam as sparse dim, its symbol and whether its parent had
-            ended, [batch..., new beam] each, the new beam is the beam dim from then on
+        :return: [batch..., new beam] the parent of every new entry with the old beam as sparse dim, its symbol and
+            whether its parent had ended. The new beam replaces the beam dim.
         """
         k = self.beam_dim.dimension
         assert k is not None
@@ -328,12 +336,13 @@ class LabelSyncBeam:
 
 def top_k_nd(source: Tensor, *, axes: Sequence[Dim], k: int) -> Tuple[Tensor, List[Tensor], Dim]:
     """
-    Takes the top k over several axes at once, as if they were flattened into one in the given order.
+    Takes the top k over several axes at once. The result is the same as over one axis that flattens them in the given
+    order.
 
     :param source: the scores
     :param axes: the axes searched jointly
     :param k: the entries kept
-    :return: the top k values, one index per axis with that axis as sparse dim, and the dim of the kept entries
+    :return: the top k values, one index per axis with that axis as sparse dim and the dim of the kept entries
     """
     values, indices, k_dim = rf.top_k(source, axis=list(axes), k=k)
     assert isinstance(indices, (list, tuple)), "top_k over several axes gives an index per axis"
@@ -344,12 +353,12 @@ def order_beams(
     scores: Tensor, tensors: Sequence[Tensor], *, axis: Dim, k: Optional[int] = None
 ) -> Tuple[Tensor, List[Tensor], Dim]:
     """
-    Sorts the beams of every sequence by score, best first, and reorders tensors over the beams alike.
+    Sorts the beams of every sequence by score with the best one first. Tensors over the beams are reordered alike.
 
     :param scores: [..., axis]
     :param tensors: tensors over the beams [..., axis, ...]
     :param axis: the beams
-    :param k: the number of beams to keep, all when None
+    :param k: the number of beams to keep. With None all are kept.
     :return: the scores, the tensors and the dim of the kept beams
     """
     keep = axis.dimension if k is None else k

@@ -10,13 +10,14 @@ _group_cross_attention_class = None
 
 def group_cross_attention_class():
     """
-    Builds the upstream chunk-masked cross-attention with its attention stated to the frontend, once.
+    Builds the upstream chunk-masked cross-attention with its attention stated to the frontend. The class is built only
+    once.
 
-    The upstream module computes the energies of every frame and masks the ones outside the query's
-    chunks. This one hands the chunk of every query and of every frame to :func:`rf.dot_attention`, which
-    then reads only the frames a query attends. Same parameters, same numbers.
+    The upstream module computes the energies of every frame and masks the ones outside the query's chunks. This one
+    hands the chunk of every query and of every frame to :func:`rf.dot_attention`. The frontend then reads only the
+    frames a query attends. The parameters and the numbers are the same.
 
-    :return: the attention class, a subclass of ChunkMaskedCrossAttention
+    :return: the attention class as a subclass of ChunkMaskedCrossAttention
     """
     global _group_cross_attention_class
     if _group_cross_attention_class is not None:
@@ -24,7 +25,7 @@ def group_cross_attention_class():
     from i6_experiments.users.zeyer.nn_rf.decoder.streaming.cross_attn import ChunkMaskedCrossAttention
 
     class ChunkGroupCrossAttention(ChunkMaskedCrossAttention):
-        """Attends through the frontend with the chunks as groups, the decoder sets the mode on every instance."""
+        """Attends through the frontend with the chunks as groups. The decoder sets the mode on every instance."""
 
         group_mode = "less_equal"
         max_group_size: Optional[int] = None
@@ -107,11 +108,11 @@ class ChunkCrossAttentionDecoderLayer(TransformerDecoderLayer):
         Runs the plain self-attention, the cross-attention and the feed-forward.
 
         :param x: the layer input
-        :param spatial_dim: the spatial dim, ``single_step_dim`` while decoding
+        :param spatial_dim: the spatial dim. It is ``single_step_dim`` while decoding.
         :param state: the self-attention state
-        :param encoder: the input of the layer besides x, ``cross_att`` the keys and the values of the frames,
-            ``enc_spatial_dim`` their dim, ``query_chunk_idx`` the chunk of every position, ``key_chunk_idx`` of every
-            frame
+        :param encoder: the input of the layer besides x. ``cross_att`` holds the keys and the values of the frames and
+            ``enc_spatial_dim`` is their dim. ``query_chunk_idx`` is the chunk of every position and ``key_chunk_idx``
+            is the chunk of every frame.
         :return: (the layer output, the new state)
         """
         assert encoder is not None, "the layer takes the frames as its encoder input"

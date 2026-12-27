@@ -20,10 +20,10 @@ from returnn.torch.util.graph_capture import (
 
 from i6_experiments.users.sheremeta.nn_rf.graph_step import GraphRecorder
 
-# a torch call of a part, its name and its arguments with a number for every tensor
+# the name of a torch call and its arguments with a number for every tensor
 _Call = Tuple[str, str]
 
-# the conversions that the tensors of a trace make through torch.Tensor.to, with their type
+# the conversions that a trace makes through torch.Tensor.to and the type of each
 _CONVERSIONS: Dict[Any, torch.dtype] = {
     torch.Tensor.char: torch.int8,
     torch.Tensor.byte: torch.uint8,
@@ -39,20 +39,21 @@ _CONVERSIONS: Dict[Any, torch.dtype] = {
 
 class _Calls(TorchFunctionMode):
     """
-    Writes down the torch calls of a part and finds the tensors the part takes from outside, its inputs. In a trace
-    every input is replaced by its stand-in.
+    Writes down the torch calls of a part and finds its inputs. These are the tensors that the part takes from outside.
+    In a trace every input is replaced by its stand-in.
     """
 
     def __init__(self, inputs: Sequence[torch.Tensor] = (), stand_ins: Sequence[torch.Tensor] = ()):
         """
-        :param inputs: the inputs an earlier run of the part found, none in the first run
+        :param inputs: the inputs that an earlier run of the part found. The first run gets none.
         :param stand_ins: what the trace has in place of each of them
         """
         super().__init__()
         self.inputs: List[torch.Tensor] = list(inputs)
         self.calls: List[_Call] = []
         self._stand_ins = list(stand_ins)
-        # the number of an input, and a negative one for a tensor the part made
+        # the number of an input counts from 0
+        # a tensor that the part made has a negative number
         self._numbers = WeakTensorKeyDictionary()
         self._num_made = 0
         for tensors in (inputs, stand_ins):
@@ -62,7 +63,7 @@ class _Calls(TorchFunctionMode):
     def __torch_function__(self, func: Any, types: Any, args: Any = (), kwargs: Optional[Dict[str, Any]] = None) -> Any:
         kwargs = kwargs or {}
         if func in _CONVERSIONS:
-            # one call for both, the run and the trace
+            # give the run and the trace the same call
             func, kwargs = torch.Tensor.to, {**kwargs, "dtype": _CONVERSIONS[func]}
 
         name = resolve_name(func) or str(func)
@@ -72,7 +73,7 @@ class _Calls(TorchFunctionMode):
 
         made = [leaf for leaf in tree_leaves(result) if isinstance(leaf, torch.Tensor)]
         if not made and not name.endswith("__setitem__"):
-            # a size or a type, which only some of the tensors of a trace give through a torch call
+            # skip sizes and types because only some tensors of a trace give them through a torch call
             return result
 
         self.calls.append((name, f"{[self._described(leaf, name) for leaf in leaves]} {spec}"))
@@ -86,7 +87,7 @@ class _Calls(TorchFunctionMode):
     def _replaced(self, leaf: Any) -> Any:
         """
         :param leaf: an argument of a call
-        :return: its stand-in in a trace, for everything but an input the argument itself
+        :return: the stand-in of an input in a trace. Everything else stays as it is.
         """
         if not self._stand_ins or not isinstance(leaf, torch.Tensor) or leaf not in self._numbers:
             return leaf
@@ -98,7 +99,8 @@ class _Calls(TorchFunctionMode):
         """
         :param leaf: an argument of a call
         :param name: the call
-        :return: the number of a tensor, which is a new input where no call before made it, else the value
+        :return: the number of a tensor or the value of another argument. A tensor that no earlier call made is a new
+            input.
         """
         if not isinstance(leaf, torch.Tensor):
             return repr(leaf)
@@ -113,9 +115,10 @@ class _Calls(TorchFunctionMode):
 
 def _layout(tensors: Sequence[torch.Tensor]) -> Tuple[Any, ...]:
     """
+    Collects what is constant in a compiled part.
+
     :param tensors: the tensors of a loop
-    :return: what a compiled part holds of them as constants: their sizes, strides and types, which of them share their
-        memory, and the autocast
+    :return: the sizes, strides and types of the tensors, which of them share their memory and the autocast
     """
     devices = {str(tensor.device) for tensor in tensors}
     assert len(devices) == 1, f"the tensors of a loop are on one device, not on {sorted(devices)}"
@@ -138,8 +141,10 @@ def _layout(tensors: Sequence[torch.Tensor]) -> Tuple[Any, ...]:
 
 def _run_plain(part: Callable[[], None], device_type: str) -> None:
     """
+    Runs a part under the current autocast without the cache of its casts.
+
     :param part: a part
-    :param device_type: the device whose autocast the part keeps, without the cache of its casts
+    :param device_type: the device type of the autocast
     """
     amp, dtype = torch.is_autocast_enabled(device_type), torch.get_autocast_dtype(device_type)
     with rf.set_static_traceable_ctx(), torch.autocast(device_type, dtype=dtype, enabled=amp, cache_enabled=False):
@@ -152,10 +157,10 @@ def _compile_and_run(part: Callable[[], None], found: _Calls) -> Callable[..., A
 
     :param part: the part
     :param found: its last run
-    :return: the compiled part, a function of the inputs that writes into them
+    :return: the compiled part as a function that takes the inputs and writes into them
     """
     _apply_inductor_workarounds()
-    # emptied below, the compiled part must not keep the loop it was traced from
+    # emptied below because the compiled part must not keep the loop it was traced from
     traced: List[Any] = [part, found]
 
     def _step(*stand_ins: torch.Tensor) -> Tuple[()]:
@@ -187,7 +192,7 @@ def _taken(part: Callable[[], None], found: _Calls, tensors: Sequence[torch.Tens
     :param part: a part
     :param found: a run of it
     :param tensors: the tensors of its loop
-    :return: the numbers of those the part takes, in the order of its inputs
+    :return: the numbers of the tensors that the part takes in the order of its inputs
     """
     numbers = {id(tensor): number for number, tensor in enumerate(tensors)}
     for index, tensor in enumerate(found.inputs):
@@ -217,7 +222,7 @@ class _Version:
         """
         :param tensors: the tensors of a loop
         :param name: the name of the part
-        :return: the part on these tensors, which it keeps
+        :return: a function that runs the part on these tensors and keeps them
         """
         compiled, inputs = self.compiled, [tensors[number] for number in self.taken]
 
@@ -229,40 +234,43 @@ class _Version:
         return _run
 
 
-# the compiled parts of all loops of the process, by the program of the loop, the part and the layout of the tensors
+# the compiled parts of all loops of the process
+# the key is the program of the loop, the name of the part and the layout of the tensors
 _COMPILED: Dict[Tuple[Hashable, str, Tuple[Any, ...]], _Version] = {}
 
 
 class CompiledParts:
     """
-    Runs the parts of a loop as compiled by Inductor, on state that keeps its storage and that every part writes back
-    through :func:`assign` (``graph_step``). A compiled part gets all its tensors as inputs, so it serves every later
-    loop of the process with the same program and the same sizes, from the first call on. Where there is none yet, the
-    first two calls run the part as it is and the third one compiles it.
+    Compiles the parts of a loop with Inductor and runs them. The state of the loop keeps its storage and every part
+    writes it back through :func:`assign` (see ``graph_step``).
 
-    The compiled parts run through a recorder. Where it records them into CUDA graphs, the host launches a part as a
-    whole and not every kernel of it.
+    A compiled part gets all its tensors as inputs. Later loops of the process with the same program and the same sizes
+    use it from their first call on. The first two calls of a new part run it as it is and the third call compiles it.
+
+    The compiled parts run through a recorder. The host launches a part as a whole instead of kernel by kernel if the
+    recorder records it into a CUDA graph.
     """
 
     def __init__(self, tensors: Callable[[], Sequence[torch.Tensor]], *, program: Hashable, recorder: GraphRecorder):
         """
-        :param tensors: gives every tensor the parts read or write and do not make themselves, in the same order for all
-            loops of the program, on one device. A part may leave some of them out
-        :param program: what the parts do besides the sizes of the tensors, equal only for loops whose parts take the
-            same steps with the same numbers of the host
+        :param tensors: gives every tensor that the parts read or write and do not make themselves. The tensors are on
+            one device and all loops of the program give them in the same order. A part may leave some of them out.
+        :param program: a key that is equal only for loops whose parts run the same operations with the same constants.
+            The key does not contain the sizes of the tensors.
         :param recorder: runs the compiled parts
         """
         self._tensors = tensors
         self._program = program
         self._recorder = recorder
-        # per part the run that found its inputs, None after the first call
+        # the run that found the inputs of a part
+        # None after the first call of the part
         self._found: Dict[Callable[[], None], Optional[_Calls]] = {}
-        # per part its compiled version on the tensors of the loop
+        # the compiled version of a part on the tensors of the loop
         self._runs: Dict[Callable[[], None], Callable[[], None]] = {}
 
     def run(self, part: Callable[[], None]) -> None:
         """
-        :param part: computes values from the state and writes them into its storage, the same method in every call
+        :param part: computes values from the state and writes them into its storage. Every call takes the same method.
         """
         if part in self._runs:
             self._recorder.run(self._runs[part])
@@ -277,7 +285,7 @@ class CompiledParts:
 
         device_type = tensors[0].device.type
         if part not in self._found:
-            # makes what a part makes once and keeps, such as a length on the device
+            # makes what a part makes only once such as a length on the device
             _run_plain(part, device_type)
             self._found[part] = None
             return
@@ -297,7 +305,7 @@ class CompiledParts:
         print(f"compiled version {len(_COMPILED)} of {part.__qualname__} in {seconds:.1f} s", file=log.v3)
 
     def forget(self) -> None:
-        """Drops the tensors of the parts, for state that got other storage. The compiled versions stay."""
+        """Drops the tensors of the parts after the state got other storage. The compiled versions stay."""
         self._found.clear()
         self._runs.clear()
         self._recorder.forget()

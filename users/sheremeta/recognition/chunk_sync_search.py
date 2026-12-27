@@ -26,11 +26,11 @@ _LABEL_BLOCK = 64
 @dataclass(frozen=True)
 class ChunkSyncResult:
     """
-    The hypotheses of :func:`chunk_sync_search`, best first.
+    The hypotheses of :func:`chunk_sync_search` with the best one first.
 
-    :param labels: [batch..., beam, labels] their label sequences, written up to their lengths
+    :param labels: [batch..., beam, labels] the label sequences filled up to their lengths
     :param lengths: [batch..., beam] the lengths
-    :param scores: [batch..., beam] their log scores, -inf for an entry without a hypothesis
+    :param scores: [batch..., beam] the log scores with -inf for an entry without a hypothesis
     :param cap_hits: [batch...] the chunks in which hypotheses reached the label cap and had to close
     :param beam_dim: the hypotheses of a sequence
     :param labels_dim: the label positions
@@ -46,13 +46,14 @@ class ChunkSyncResult:
 
 class _ChunkLoop(Generic[StateT]):
     """
-    The hypotheses of :func:`chunk_sync_search` on tensors that keep their storage, and the parts of its loop.
+    The hypotheses of :func:`chunk_sync_search` and the parts of its loop. The tensors of the hypotheses keep their
+    storage.
 
     Every hypothesis of a sequence is in a slot. The first half of the slots is for the closed hypotheses of a chunk and
-    the second half for the open ones. At the end of the chunk its closed hypotheses go into the second half, since they
-    are the open ones of the next, and what is left in the first half has no score any more. The model works on the
-    second half alone. A part computes all its values first and then writes them, so it can be recorded once and
-    replayed.
+    the second half for the open ones. At the end of the chunk its closed hypotheses go into the second half because
+    they are the open ones of the next chunk. The hypotheses left in the first half have no score any more. The model
+    works only on the second half. A part first computes all its values and then writes them. It can therefore be
+    recorded once and replayed.
     """
 
     def __init__(
@@ -87,22 +88,26 @@ class _ChunkLoop(Generic[StateT]):
             [*batch_dims, dim] for dim in (self.closed_dim, self.open_dim, self.slots_dim)
         ]
 
-        # the label sequence of the hypothesis in every slot, 0 past its length, and the state of the model
+        # the label sequence and length of the hypothesis in every slot and the state of the model
+        # a label sequence is 0 past its length
         self.labels = rf.zeros([*slots_dims, self.labels_dim], dtype="int32", device=device, sparse_dim=view.vocab_dim)
         self.lengths = rf.zeros(slots_dims, dtype="int32", device=device)
         self.state = view.start(self.slots_dim)
 
-        # a sequence that is over stays at its last chunk, one without a chunk at index 0
+        # a finished sequence stays at its last chunk
+        # a sequence without a chunk stays at index 0
         self.last_chunk = rf.clip_by_value(num_chunks - 1, clip_value_min=0)
         self.index = rf.full(dims=(), fill_value=-1, dtype=num_chunks.dtype, device=device)
         self.chunk = rf.zeros(batch_dims, dtype=num_chunks.dtype, device=device)
         self.active = rf.zeros(batch_dims, dtype="bool", device=device)
 
-        # the labels the open hypotheses have got in the chunk, and the chunks that ended at the label cap
+        # the number of labels the open hypotheses have got in the chunk
+        # the number of chunks that ended at the label cap
         self.step = rf.zeros((), dtype="int32", device=device)
         self.cap_hits = rf.zeros(batch_dims, dtype="int32", device=device)
 
-        # the scores between two chunks and in the chunk, without a sum a closed hypothesis is its own best member
+        # the scores between two chunks and in the chunk
+        # a recombined hypothesis also keeps the score of its best member
         self.scores = rf.zeros(open_dims, dtype="float32", device=device)
         self.open_scores = rf.zeros(open_dims, dtype="float32", device=device)
         self.closed_scores = rf.zeros(closed_dims, dtype="float32", device=device)
@@ -116,7 +121,8 @@ class _ChunkLoop(Generic[StateT]):
             out_dims=[self.closed_dim, self.open_dim],
         )
 
-        # the slot every hypothesis comes from, the label an open one gets and the length of the longest one with it
+        # the slot every hypothesis comes from and the label an open one gets
+        # the length of the longest hypothesis with this label
         self.closed_slots = rf.zeros(closed_dims, dtype="int64", device=device, sparse_dim=self.slots_dim)
         self.open_slots = rf.zeros(open_dims, dtype="int64", device=device, sparse_dim=self.slots_dim)
         self.label = rf.zeros(open_dims, dtype="int32", device=device, sparse_dim=view.vocab_dim)
@@ -124,7 +130,7 @@ class _ChunkLoop(Generic[StateT]):
 
     def _moved(self, slots: Tensor, half: Tensor) -> Tuple[Tensor, Tensor, StateT]:
         """
-        Finds what goes into one half of the slots, for a sequence that is over what is there already.
+        Finds what goes into one half of the slots. For a finished sequence this is what the slots already hold.
 
         :param slots: [batch..., half] the slot every hypothesis comes from
         :param half: [half] the slot it goes into
@@ -150,11 +156,11 @@ class _ChunkLoop(Generic[StateT]):
 
     def _one_list(self, closed: Tensor, opened: Tensor) -> Tuple[Tensor, Tensor]:
         """
-        Leaves the best of the closed and open hypotheses together, as many as one list holds.
+        Keeps the best of all closed and open hypotheses. One list holds as many as the beam size.
 
         :param closed: [batch..., closed] the scores of the closed hypotheses
         :param opened: [batch..., open] the scores of the open hypotheses
-        :return: both scores, -inf for every hypothesis that drops out
+        :return: both scores with -inf for every hypothesis that drops out
         """
         scores, dim = rf.concat((closed, self.closed_dim), (opened, self.open_dim))
         scores = rf.where(rf.top_k_mask(scores, axis=dim, k=self.beam_size), scores, float("-inf"))
@@ -162,7 +168,7 @@ class _ChunkLoop(Generic[StateT]):
         return closed, opened
 
     def enter(self) -> None:
-        """Moves the sequences on to their next chunk, where the closed hypotheses of the last one are open."""
+        """Moves the sequences on to their next chunk. The closed hypotheses of the last chunk are open in it."""
         index = self.index + 1
         active = rf.compare(self.view.num_chunks, ">", index)
         chunk = rf.clip_by_value(self.last_chunk, clip_value_max=index)
@@ -181,13 +187,13 @@ class _ChunkLoop(Generic[StateT]):
 
     def score(self) -> None:
         """
-        Finds the best closed hypotheses, after every open one closed too, and the best extensions of the open ones by a
-        label. The slots stay as they are.
+        Finds the best closed hypotheses and the best extensions of the open ones by a label. Every open hypothesis also
+        closes and competes with those that closed before. The slots stay as they are.
         """
         closed_dim, open_dim, slots_dim, vocab_dim = self.closed_dim, self.open_dim, self.slots_dim, self.view.vocab_dim
         cand = self.open_scores + self.view.log_probs(self.view.select(self.state, self.open_half), self.chunk)
 
-        # every open hypothesis closes, the best closed hypotheses stay
+        # close every open hypothesis and keep the best closed ones
         closing = rf.gather(cand, indices=self.view.close_id, axis=vocab_dim)
         all_scores, _ = rf.concat((self.closed_scores, closed_dim), (closing, open_dim), out_dim=slots_dim)
         all_best, _ = rf.concat((self.closed_best, closed_dim), (closing, open_dim), out_dim=slots_dim)
@@ -200,7 +206,8 @@ class _ChunkLoop(Generic[StateT]):
         assert isinstance(closed_slots, Tensor), "top_k over one axis gives one index"
         closed_best = rf.gather(all_best, indices=closed_slots, axis=slots_dim)
 
-        # the best extensions by a label stay open, at the label cap there are none
+        # keep the best extensions by a label open
+        # there are none at the label cap
         at_cap = rf.compare(self.step, ">=", self.max_labels_per_chunk)
         had_to_close = rf.logical_and(rf.reduce_any(rf.is_finite(self.open_scores), axis=open_dim), at_cap)
         extends = rf.logical_and(self.view.extends, rf.logical_not(at_cap))
@@ -213,7 +220,8 @@ class _ChunkLoop(Generic[StateT]):
             closed_scores, open_scores = self._one_list(closed_scores, open_scores)
             closed_best = rf.where(rf.is_finite(closed_scores), closed_best, float("-inf"))
 
-        # a sequence goes on while its open hypotheses can change the closed ones, with one list while it has any
+        # a sequence goes on while its open hypotheses can change the closed ones
+        # with one list it goes on while it has an open hypothesis
         reduce_open = rf.reduce_logsumexp if self.recombination == "sum" else rf.reduce_max
         reach = reduce_open(open_scores, axis=open_dim)
         weakest = rf.reduce_min(closed_scores, axis=closed_dim)
@@ -248,7 +256,10 @@ class _ChunkLoop(Generic[StateT]):
         assign(self.step, self.step + 1)
 
     def leave(self) -> None:
-        """Ends the chunk with its closed hypotheses in the second half of the slots, a sequence that is over stays."""
+        """
+        Ends the chunk and puts its closed hypotheses into the second half of the slots. A finished sequence keeps what
+        it has there.
+        """
         slots, scores = [
             rf.replace_dim(value, in_dim=self.closed_dim, out_dim=self.open_dim)[0]
             for value in (self.closed_slots, self.closed_scores)
@@ -261,9 +272,9 @@ class _ChunkLoop(Generic[StateT]):
 
     def make_room(self, *, longest: int = 0, closes: bool = False) -> bool:
         """
-        Makes room for the next symbol of the hypotheses, on the host.
+        Makes room for the next symbol of the hypotheses. This runs on the host.
 
-        :param longest: the length of the longest hypothesis after the symbol, 0 where they get no label
+        :param longest: the length of the longest hypothesis after the symbol. It is 0 if they get no label.
         :param closes: whether the symbol is the close symbol
         :return: whether a tensor of the loop got other storage
         """
@@ -293,20 +304,21 @@ class _ChunkLoop(Generic[StateT]):
 
 class _FrameLoop(Generic[StateT]):
     """
-    The hypotheses of :func:`chunk_sync_search` for a strictly monotonic model on tensors that keep their storage, and
-    the part of its loop. Every hypothesis of a sequence is in a slot and takes one symbol in every frame, and the best
-    hypotheses go into the slots. The part computes all its values first and then writes them, so it can be recorded
-    once and replayed.
+    The hypotheses of :func:`chunk_sync_search` for a strictly monotonic model and the part of its loop. The tensors of
+    the hypotheses keep their storage. Every hypothesis of a sequence is in a slot and takes one symbol in every frame.
+    The best hypotheses then go into the slots. The part first computes all its values and then writes them. It can
+    therefore be recorded once and replayed.
     """
 
     def __init__(
         self, view: SearchView[StateT], *, beam_size: int, recombination: str, max_symbols: Optional[int] = None
     ):
         """
-        :param view: the model over the encoder output of a batch, strictly monotonic
+        :param view: the strictly monotonic model over the encoder output of a batch
         :param beam_size: hypotheses of a sequence
         :param recombination: "none", "max" or "sum"
-        :param max_symbols: the frames the state of the model has room for from the start, None for a state that grows
+        :param max_symbols: the number of frames to reserve room for in the state of the model. With None the state
+            grows.
         """
         self.view = view
         self.beam_size = beam_size
@@ -317,18 +329,21 @@ class _FrameLoop(Generic[StateT]):
         self.labels_dim = Dim(_LABEL_BLOCK, name="labels")
         slots_dims = [*batch_dims, self.slots_dim]
 
-        # the label sequence of the hypothesis in every slot, 0 past its length, its score and the state of the model
+        # the label sequence, length and score of the hypothesis in every slot and the state of the model
+        # a label sequence is 0 past its length
         self.labels = rf.zeros([*slots_dims, self.labels_dim], dtype="int32", device=device, sparse_dim=view.vocab_dim)
         self.lengths = rf.zeros(slots_dims, dtype="int32", device=device)
         self.scores = rf.zeros(slots_dims, dtype="float32", device=device)
         assign(self.scores, initial_scores(batch_dims, self.slots_dim, device=device))
         self.state = view.start(self.slots_dim, max_symbols=max_symbols)
 
-        # a sequence that is over stays at its last frame, one without a frame at index 0
+        # a finished sequence stays at its last frame
+        # a sequence without a frame stays at index 0
         self.last_chunk = rf.clip_by_value(num_chunks - 1, clip_value_min=0)
         self.index = rf.full(dims=(), fill_value=-1, dtype=num_chunks.dtype, device=device)
 
-        # the slot every picked hypothesis goes into, and on the host the most labels a hypothesis has after the frame
+        # the slot every picked hypothesis goes into
+        # the host keeps an upper bound of the number of labels of a hypothesis
         self.into = rf.set_sparse_dim(rf.range_over_dim(self.picked_dim, dtype="int64", device=device), self.slots_dim)
         self.most_labels = 0
 
@@ -358,7 +373,7 @@ class _FrameLoop(Generic[StateT]):
         chunk = rf.clip_by_value(self.last_chunk, clip_value_max=index)
         state = view.enter_chunk(self.state, chunk, active)
 
-        # every hypothesis with every symbol, those with the same label sequence recombined
+        # extend every hypothesis by every symbol and recombine those with the same label sequence
         cand = self.scores + view.log_probs(state, chunk)
         if self.recombination != "none":
             cand = recombine_extensions(
@@ -375,7 +390,8 @@ class _FrameLoop(Generic[StateT]):
         scores, indices, _ = rf.top_k(cand, axis=[slots_dim, vocab_dim], k_dim=self.picked_dim)
         assert isinstance(indices, (list, tuple)), "top_k over two axes gives an index per axis"
 
-        # a sequence that is over keeps its hypotheses, a live hypothesis of the others takes its symbol
+        # a finished sequence keeps its hypotheses
+        # every live hypothesis of the other sequences takes its symbol
         parent, symbol = indices
         parent = rf.where(active, parent, self.into)
         scores = rf.where(active, scores, rf.gather(self.scores, indices=parent, axis=slots_dim))
@@ -395,8 +411,8 @@ class _FrameLoop(Generic[StateT]):
 
     def make_room(self) -> bool:
         """
-        Makes room for the symbols of the next frame, on the host. A hypothesis gets at most one label per frame, so the
-        longest label sequence is read only where that bound passes the buffer.
+        Makes room for the symbols of the next frame. This runs on the host. A hypothesis gets at most one label per
+        frame. The longest label sequence is read from the device only when this bound passes the buffer.
 
         :return: whether a tensor of the loop got other storage
         """
@@ -445,34 +461,34 @@ def chunk_sync_search(
     """
     Searches the chunks of every sequence in their order.
 
-    A hypothesis is open until it closes the chunk. Label step by label step every open hypothesis closes or goes on by
-    a label, and the best hypotheses stay. With two lists these are the best closed ones and the best open ones, with
-    one list closed and open hypotheses compete for the same places. At the label cap an open hypothesis can only
-    close, at the log prob the model gives the close symbol. The closed hypotheses of a chunk are the open ones of the
-    next.
+    A hypothesis is open until it closes the chunk. In every label step each open hypothesis closes or goes on by a
+    label and the best hypotheses stay. With two lists these are the best closed ones and the best open ones. With one
+    list closed and open hypotheses compete for the same places. At the label cap an open hypothesis can only close. It
+    closes at the log prob that the model gives the close symbol. The closed hypotheses of a chunk are the open ones of
+    the next.
 
     Recombination leaves one of the closed hypotheses with equal label sequences. The best of them goes on with its
-    model state, under max with its own score and under sum with the sum of all their scores.
+    model state. Under max it keeps its own score. Under sum it gets the sum of all their scores.
 
     A sequence leaves the chunk once no hypothesis is open. With two lists it also leaves once the open ones are too
-    unlikely to change the closed ones. Without recombination and under max that is when the best open hypothesis is
-    below the weakest closed one, and under sum when all open hypotheses together are below ``sum_stop_ratio`` times
+    unlikely to change the closed ones. Without recombination and under max this is when the best open hypothesis is
+    below the weakest closed one. Under sum it is when all open hypotheses together are below ``sum_stop_ratio`` times
     the weakest closed one.
 
-    A strictly monotonic model takes one symbol in every chunk. Every hypothesis goes on by every symbol, and the best
-    hypotheses stay in one list after every chunk, recombined as the closed ones, without the label cap and the stop.
+    A strictly monotonic model takes one symbol in every chunk. Every hypothesis goes on by every symbol. The best
+    hypotheses stay in one list after every chunk and are recombined like the closed ones. The label cap and the stop
+    are not used.
 
     :param view: the model over the encoder output of a batch
     :param beam_size: hypotheses in a list
-    :param max_labels_per_chunk: the label cap, the most labels a hypothesis gets in one chunk
-    :param two_lists: whether the closed and the open hypotheses have a list each, else they share one
+    :param max_labels_per_chunk: the label cap. A hypothesis gets at most this many labels in one chunk.
+    :param two_lists: whether the closed and the open hypotheses have a list each. Otherwise they share one.
     :param recombination: "none", "max" or "sum"
-    :param sum_stop_ratio: the ratio under sum with two lists, with 0 every sequence stays in every chunk up to the
-        label cap
-    :param record: whether the parts of the loop are recorded into CUDA graphs and replayed, which wants the model on
-        cuda
-    :param compiled: whether the part of the loop is compiled, for a strictly monotonic model whose batch has one of a
-        few sizes (``fixed_sizes``). With ``record`` the compiled part is what is recorded
+    :param sum_stop_ratio: the ratio under sum with two lists. With 0 every sequence stays in every chunk up to the
+        label cap.
+    :param record: whether to record the parts of the loop into CUDA graphs and replay them. The model must be on cuda.
+    :param compiled: whether to compile the part of the loop. The model must be strictly monotonic and the batch should
+        have one of a few sizes (see ``fixed_sizes``). With ``record`` the compiled part is recorded.
     :return: the closed hypotheses of the last chunk of every sequence
     """
     assert beam_size >= 1 and max_labels_per_chunk >= 1, (beam_size, max_labels_per_chunk)
@@ -485,7 +501,7 @@ def chunk_sync_search(
         # the state of a compiled loop has room for every frame from the start and keeps its size
         max_symbols = next_num_frames(num_frames) if compiled else None
         frames = _FrameLoop(view, beam_size=beam_size, recombination=recombination, max_symbols=max_symbols)
-        # after the state, which takes its memory from the cache that a new recorder empties
+        # a new recorder empties the memory cache and is made after the state that takes its memory from there
         recorder = GraphRecorder(record=record)
         runner = CompiledParts(frames.tensors, program=frames.program, recorder=recorder) if compiled else recorder
         for _ in range(num_frames):
@@ -507,12 +523,12 @@ def chunk_sync_search(
         recombination=recombination,
         margin=margin,
     )
-    # after the state, which takes its memory from the cache that a new recorder empties
+    # a new recorder empties the memory cache and is made after the state that takes its memory from there
     recorder = GraphRecorder(record=record)
     for _ in range(largest(view.num_chunks)):
         recorder.run(loop.enter)
 
-        # one label step after another, up to the cap or until no sequence goes on
+        # take label steps up to the cap or until no sequence goes on
         while True:
             recorder.run(loop.score)
             longest = largest(loop.longest)

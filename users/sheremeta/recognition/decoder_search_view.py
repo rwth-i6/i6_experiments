@@ -27,12 +27,13 @@ class DecoderViewState:
 
 class DecoderSearchView(ABC):
     """
-    A model as the chunk-synchronous search steps it (``SearchView`` in ``decoder_protocol``), whose decoder reads a
-    symbol when a hypothesis takes it. A subclass gives the step of the decoder and the scores of its output.
+    A model with a decoder as the chunk-synchronous search uses it (see ``SearchView`` in ``decoder_protocol``). The
+    decoder reads a symbol when a hypothesis takes it. A subclass gives the step of the decoder and the scores of its
+    output.
 
-    The decoder reads a symbol together with what it reads of the chunk the hypothesis goes on in. A label stays in its
-    chunk, and the close symbol leads into the next one. So does every symbol of a strictly monotonic model. After the
-    last chunk of a sequence the decoder reads that chunk again, and what it then gives is never scored. Before the
+    The decoder reads every symbol in the chunk where the hypothesis goes on. After a label this is the same chunk.
+    After the close symbol it is the next one. It is also the next one after every symbol of a strictly monotonic model.
+    After the last chunk of a sequence the decoder reads that chunk again and its output is never scored. Before the
     first chunk the decoder reads the start symbol in chunk 0.
     """
 
@@ -53,14 +54,14 @@ class DecoderSearchView(ABC):
         """
         :param decoder: the decoder
         :param batch_dims: the sequences
-        :param vocab_dim: every symbol the model scores, the close symbol among them
+        :param vocab_dim: all symbols the model scores including the close symbol
         :param close_id: the close symbol
         :param extends: [vocab] the symbols that are labels
         :param num_chunks: [batch...] the chunks of every sequence
-        :param start_id: the symbol the decoder reads first, in the vocab
-        :param modules: what a step and its scores run, their options the same in every search
+        :param start_id: the symbol of the vocab that the decoder reads first
+        :param modules: the modules that run in a step and its scores. Their options must be the same in every search.
         :param strictly_monotonic: whether the model takes one symbol in every chunk
-        :param reads_every_symbol: whether the decoder reads every symbol, else the labels only
+        :param reads_every_symbol: whether the decoder reads every symbol. Otherwise it reads only the labels.
         """
         self._decoder = decoder
         self._start_id = start_id
@@ -80,10 +81,11 @@ class DecoderSearchView(ABC):
         The decoder reads a symbol in a chunk.
 
         :param decoder_state: the state of the decoder
-        :param symbol: [batch..., hyps] the symbol of every hypothesis, int32 with the vocab as sparse dim
+        :param symbol: [batch..., hyps] the int32 symbol of every hypothesis with the vocab as sparse dim
         :param chunk: [batch...] the chunk of every sequence
-        :param active: [batch..., hyps] the hypotheses that read their symbol, the others keep their state, None for all
-        :return: what the decoder gives and its state after the symbol
+        :param active: [batch..., hyps] the hypotheses that read their symbol. The others keep their state. With None
+            all hypotheses read their symbol.
+        :return: the output of the decoder and its state after the symbol
         """
 
     @abstractmethod
@@ -96,15 +98,16 @@ class DecoderSearchView(ABC):
 
     def _read_tensors(self) -> List[Tensor]:
         """
-        :return: what the step and the scores of a subclass read besides the state, the symbols and the parameters, the
-            encoder output and its lengths on the device
+        Lists what a subclass reads besides the state, the symbols and the parameters.
+
+        :return: tensors such as the encoder output and its lengths on the device
         """
         return []
 
     @property
     def program(self) -> Hashable:
         """
-        :return: the classes, the symbols and the modules, which the program does not keep alive
+        :return: the classes, weak references to the modules, the symbols and the options
         """
         modules = tuple(weakref.ref(module) for module in self._modules)
         symbols = self.vocab_dim.dimension, self.close_id, self._start_id
@@ -130,7 +133,7 @@ class DecoderSearchView(ABC):
     def start(self, slots_dim: Dim, *, max_symbols: Optional[int] = None) -> DecoderViewState:
         """
         :param slots_dim: the slots
-        :param max_symbols: the most symbols a hypothesis gets, None for a state that grows
+        :param max_symbols: the largest number of symbols of a hypothesis. With None the state grows.
         :return: the state after the start symbol
         """
         hyp_dims = [*self.batch_dims, slots_dim]
@@ -149,9 +152,11 @@ class DecoderSearchView(ABC):
 
     def assign(self, target: DecoderViewState, source: DecoderViewState, *, slots: Tensor) -> None:
         """
+        Writes a state into some slots of the kept state.
+
         :param target: the state the search keeps
-        :param source: a state made from it, written into its storage
-        :param slots: [hyps] the slot every hypothesis of the source goes into
+        :param source: a state made from it
+        :param slots: [hyps] the target slot of every source hypothesis
         """
         self._decoder.assign_state_rf(target.decoder, source.decoder, slots=slots)
         assign(target.output, source.output, indices=slots)
@@ -160,7 +165,7 @@ class DecoderSearchView(ABC):
         """
         :param state: the state the search keeps
         :param closes: whether the next symbol is the close symbol
-        :return: the state itself, or one whose decoder has larger storage
+        :return: the same state or its replacement in larger storage
         """
         if closes and not self.reads_every_symbol:
             return state
@@ -172,7 +177,8 @@ class DecoderSearchView(ABC):
     def select(self, state: DecoderViewState, slots: Tensor) -> DecoderViewState:
         """
         :param state: the state the search keeps
-        :param slots: [batch..., hyps] the slot every hypothesis comes from, or [hyps] where all sequences take the same
+        :param slots: [batch..., hyps] or [hyps] the slot that every hypothesis comes from. Without batch dims all
+            sequences take the same slots.
         :return: the state of these hypotheses
         """
         assert slots.sparse_dim is not None
@@ -186,7 +192,7 @@ class DecoderSearchView(ABC):
         """
         :param state: a state
         :param chunk: [batch...] the chunk of every sequence
-        :param active: [batch...] the sequences that are not over
+        :param active: [batch...] the sequences that are not finished
         :return: the same state
         """
         return state
@@ -202,11 +208,11 @@ class DecoderSearchView(ABC):
     def advance(self, state: DecoderViewState, label: Tensor, active: Tensor, chunk: Tensor) -> DecoderViewState:
         """
         :param state: a state
-        :param label: [batch..., hyps] the symbol of every active hypothesis, a label unless the model is strictly
-            monotonic
+        :param label: [batch..., hyps] the symbol of every active hypothesis. It is a label unless the model is strictly
+            monotonic.
         :param active: [batch..., hyps] the hypotheses that take their symbol
         :param chunk: [batch...] the chunk of every sequence
-        :return: the state after the symbols the decoder reads, the one before for the other hypotheses
+        :return: the state after the symbols that the decoder reads. The other hypotheses keep their state.
         """
         if self.strictly_monotonic:
             # a decoder of the labels reads only the labels and gets 0 in place of the other symbols
@@ -223,7 +229,7 @@ class DecoderSearchView(ABC):
         :param state: a state
         :param active: [batch..., hyps] the hypotheses that close their chunk
         :param chunk: [batch...] the chunk of every sequence
-        :return: the state after the close symbol, the same where the decoder reads the labels only
+        :return: the state after the close symbol. It is the given state if the decoder reads only the labels.
         """
         if not self.reads_every_symbol:
             return state
@@ -237,7 +243,7 @@ class DecoderSearchView(ABC):
     def _next_chunk(self, chunk: Tensor) -> Tensor:
         """
         :param chunk: [batch...] the chunk of every sequence
-        :return: the chunk after it, the last one where it is the last
+        :return: [batch...] the next chunk or the last one again at the end of a sequence
         """
         return rf.clip_by_value(chunk + 1, clip_value_max=self._last_chunk)
 
@@ -247,7 +253,7 @@ class DecoderSearchView(ABC):
         :param symbol: [batch..., hyps] the symbol of every hypothesis
         :param chunk: [batch...] the chunk the decoder reads it in
         :param active: [batch..., hyps] the hypotheses that read their symbol
-        :return: the state after the symbols, the one before for the other hypotheses
+        :return: the state after the symbols. The other hypotheses keep their state.
         """
         output, decoder = self._step(state.decoder, symbol, chunk, active)
 

@@ -15,46 +15,53 @@ class KeptStateDecoder(Protocol):
     def kept_state_rf(self, *, hyp_dims: Sequence[Dim], num_steps: Optional[int] = None) -> Any:
         """
         :param hyp_dims: the hypotheses
-        :param num_steps: the symbols the state has room for from the start, None for a state that grows
-        :return: the state before the first symbol, in storage of its own
+        :param num_steps: the number of symbols to reserve room for. With None the state grows.
+        :return: the state before the first symbol in storage of its own
         """
         ...
 
     def with_room_rf(self, state: Any) -> Any:
         """
+        Makes room for one more symbol.
+
         :param state: a kept state
-        :return: the state itself where it has room for one more symbol, else one in other storage that takes its place
+        :return: the same state or its replacement in larger storage
         """
         ...
 
     def assign_state_rf(self, target: Any, source: Any, *, slots: Optional[Tensor] = None) -> None:
         """
+        Writes a state into the storage of a kept state.
+
         :param target: a kept state
-        :param source: a state made from it, written into its storage
-        :param slots: [hyps] the hypothesis of the target every hypothesis of the source goes into, None for all of them
+        :param source: a state made from it
+        :param slots: [hyps] the target hypothesis of every source hypothesis. With None the source covers all of them.
         """
         ...
 
     def reorder_state_rf(self, state: Any, parent: Tensor) -> Any:
         """
         :param state: a state
-        :param parent: [batch..., hyps] the hypothesis every new one comes from, with the old ones as sparse dim
+        :param parent: [batch..., hyps] the parent of every new hypothesis with the old hypotheses as sparse dim
         :return: the state of the new hypotheses
         """
         ...
 
     def state_tensors_rf(self, state: Any) -> Sequence[torch.Tensor]:
         """
-        :param state: a kept state, for a search that is compiled
-        :return: every tensor of the state, always in the same order
+        Lists the tensors of a state so that a compiled search step can take them as inputs.
+
+        :param state: a kept state
+        :return: all tensors of the state in a fixed order
         """
         ...
 
 
 class LabelSyncDecoder(Protocol[StateT]):
     """
-    Decoder the label-synchronous search steps on rf tensors, conditioned on everything it reads when its state is
-    built. A step gives the logits with the vocabulary as feature dim, a reorder takes the parent of every hypothesis.
+    Decoder that the label-synchronous search steps on rf tensors. It gets everything it reads besides the labels when
+    its state is built. A step gives the logits with the vocabulary as feature dim. A reorder takes the parent of every
+    hypothesis.
     """
 
     def initial_state(self, enc: Tensor, *, enc_spatial_dim: Dim, hyp_dims: Sequence[Dim]) -> StateT:
@@ -68,7 +75,7 @@ class LabelSyncDecoder(Protocol[StateT]):
 
 
 class LabelSyncSearchModel(Protocol):
-    """What the label-synchronous search reads of a model, its start and end ids and its stepping decoder."""
+    """Gives the label-synchronous search the start and end ids and the decoder of a model."""
 
     @property
     def bos_id(self) -> int:
@@ -85,17 +92,17 @@ class LabelSyncSearchModel(Protocol):
 
 class SearchView(Protocol[StateT]):
     """
-    A model over the encoder output of one batch, as the chunk-synchronous search steps it.
+    A model over the encoder output of one batch as the chunk-synchronous search uses it.
 
-    A hypothesis goes on by a label or by the close symbol, which moves it to the next chunk. The chunks of a model that
-    works frame by frame are its frames. The search keeps the hypotheses of a sequence in slots, and a state of the view
-    holds what the model needs of every hypothesis it is over.
+    A hypothesis goes on by a label or by the close symbol. The close symbol moves it to the next chunk. The chunks of a
+    model that works frame by frame are its frames. The search keeps the hypotheses of a sequence in slots. A state of
+    the view holds what the model needs to know about each of its hypotheses.
 
-    The search keeps one state over all slots, whose storage stays where it is, so the parts of its loop can be recorded
-    into graphs. It selects the hypotheses the model works on into a state of their own (see :meth:`select`). A method
-    that changes the state gives another one and leaves the state it got as it was, and the search writes the new one
-    into some slots of its own (see :meth:`assign`). Of all states made from the kept one, only one gets a symbol before
-    it is written back.
+    The search keeps one state over all slots. The storage of this state stays in place so that the parts of the search
+    loop can be recorded into graphs. The search selects the hypotheses that the model works on into a state of their
+    own (see :meth:`select`). A method that changes a state returns a new one and leaves the given one as it was. The
+    search then writes the new state into some slots of the kept one (see :meth:`assign`). Only one of the states made
+    from the kept one may get a symbol before it is written back.
     """
 
     @property
@@ -108,22 +115,22 @@ class SearchView(Protocol[StateT]):
     @property
     def vocab_dim(self) -> Dim:
         """
-        :return: every symbol the model scores, the close symbol among them
+        :return: all symbols the model scores including the close symbol
         """
         ...
 
     @property
     def close_id(self) -> int:
         """
-        :return: the close symbol, the blank of a transducer
+        :return: the close symbol. In a transducer it is the blank.
         """
         ...
 
     @property
     def extends(self) -> Tensor:
         """
-        :return: [vocab] the symbols that are labels, the search takes none of the others besides the close symbol
-            unless the model is strictly monotonic
+        :return: [vocab] whether a symbol is a label. The close symbol is the only other symbol that the search takes
+            unless the model is strictly monotonic.
         """
         ...
 
@@ -144,64 +151,71 @@ class SearchView(Protocol[StateT]):
     @property
     def program(self) -> Hashable:
         """
-        :return: what the methods do besides the sizes of the tensors, for a search that is compiled, equal only for
-            views that take the same steps with the same numbers of the host
+        Tells which views can share the compiled parts of a search.
+
+        :return: a key that is equal only for views whose methods run the same operations with the same constants. The
+            key does not contain the sizes of the tensors.
         """
         ...
 
     def tensors(self, state: StateT) -> Sequence[torch.Tensor]:
         """
-        :param state: the state the search keeps, for a search that is compiled
-        :return: every tensor the methods read or write and do not make themselves, always in the same order, the
-            parameters and the tensors of the state among them
+        Lists the tensors that the methods read or write so that a compiled search step can take them as inputs.
+
+        :param state: the state the search keeps
+        :return: the parameters, the tensors of the state and all other tensors that the methods do not make themselves.
+            Their order is fixed.
         """
         ...
 
     def start(self, slots_dim: Dim, *, max_symbols: Optional[int] = None) -> StateT:
         """
         :param slots_dim: the slots
-        :param max_symbols: the most symbols a hypothesis gets, which the state has room for from the start, None for a
-            state that grows
-        :return: the state before the first chunk, equal in all slots, in storage of its own
+        :param max_symbols: the largest number of symbols of a hypothesis. The state gets room for all of them. With
+            None the state grows.
+        :return: the state before the first chunk in storage of its own. All slots are equal.
         """
         ...
 
     def assign(self, target: StateT, source: StateT, *, slots: Tensor) -> None:
         """
+        Writes a state into some slots of the kept state.
+
         :param target: the state the search keeps
-        :param source: a state made from it, written into its storage
-        :param slots: [hyps] the slot every hypothesis of the source goes into, the same for all sequences and each slot
-            once, with the slots as sparse dim
+        :param source: a state made from it
+        :param slots: [hyps] the target slot of every source hypothesis with the slots as sparse dim. All sequences take
+            the same slots and no slot is taken twice.
         """
         ...
 
     def with_room(self, state: StateT, *, closes: bool) -> StateT:
         """
-        Makes room for the next symbol, on the host before every :meth:`advance` and every :meth:`close`.
+        Makes room for the next symbol. The search calls it on the host before every :meth:`advance` and every
+        :meth:`close`.
 
         :param state: the state the search keeps
         :param closes: whether the next symbol is the close symbol
-        :return: the state itself where it has room or the model does not read the symbol, else one in other storage
-            that takes its place
+        :return: the same state or its replacement in larger storage
         """
         ...
 
     def select(self, state: StateT, slots: Tensor) -> StateT:
         """
         :param state: the state the search keeps
-        :param slots: [batch..., hyps] the slot every hypothesis comes from, with the slots as sparse dim, where several
-            may come from the same one, or [hyps] where all sequences take the same slots
+        :param slots: [batch..., hyps] or [hyps] the slot that every hypothesis comes from with the slots as sparse dim.
+            Several hypotheses may come from one slot. Without batch dims all sequences take the same slots.
         :return: the state of these hypotheses
         """
         ...
 
     def enter_chunk(self, state: StateT, chunk: Tensor, active: Tensor) -> StateT:
         """
-        Moves the sequences on to a chunk, once for every chunk and before its first symbol.
+        Moves the sequences on to a chunk. The search calls it once per chunk before the first symbol of the chunk.
 
         :param state: the state
-        :param chunk: [batch...] the chunk of every sequence, its last one where the sequence is over, 0 without a chunk
-        :param active: [batch...] the sequences that are not over, the others keep their state
+        :param chunk: [batch...] the chunk of every sequence. A finished sequence has its last chunk or 0 if it has no
+            chunk at all.
+        :param active: [batch...] the sequences that are not finished. The others keep their state.
         :return: the state in the chunk
         """
         ...
@@ -217,9 +231,9 @@ class SearchView(Protocol[StateT]):
     def advance(self, state: StateT, label: Tensor, active: Tensor, chunk: Tensor) -> StateT:
         """
         :param state: the state
-        :param label: [batch..., hyps] the symbol every active hypothesis takes, a label unless the model is strictly
-            monotonic, 0 for the others
-        :param active: [batch..., hyps] the hypotheses that take their symbol, the others keep their state
+        :param label: [batch..., hyps] the symbol of every active hypothesis and 0 for the others. The symbol is a label
+            unless the model is strictly monotonic.
+        :param active: [batch..., hyps] the hypotheses that take their symbol. The others keep their state.
         :param chunk: [batch...] the chunk of :meth:`enter_chunk`
         :return: the state after the symbols
         """
@@ -228,8 +242,8 @@ class SearchView(Protocol[StateT]):
     def close(self, state: StateT, active: Tensor, chunk: Tensor) -> StateT:
         """
         :param state: the state
-        :param active: [batch..., hyps] the hypotheses that close their chunk, the others keep their state
+        :param active: [batch..., hyps] the hypotheses that close their chunk. The others keep their state.
         :param chunk: [batch...] the chunk of :meth:`enter_chunk`
-        :return: the state after the close symbol, the same for a model that does not read it
+        :return: the state after the close symbol. It is the given state if the model does not read the close symbol.
         """
         ...

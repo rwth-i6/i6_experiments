@@ -10,13 +10,13 @@ from i6_experiments.users.sheremeta.nn_rf.encoder.attention_zoneout import _last
 
 class CausalAttentionTimeZoneoutMixin:
     """
-    Attention time zoneout for a causal self-attention class whose call gives the attention output and its state: in
-    training, a frame takes the attention output of the frame before it with the keep probability, so a run of kept
-    frames repeats the output of the last frame before the run.
+    Attention time zoneout for a causal self-attention class whose call gives the attention output and its state. In
+    training a frame gets the attention output of the frame before it with the keep probability. A run of kept frames
+    repeats the output of the last frame before the run.
 
     In evaluation the attention output is unchanged. The keeps are drawn over the dims of the source besides the
-    features, so the first frame of a call never keeps, and neither does a single step, the only frame of its call.
-    Mixed in before the attention class, which the calls pass their further arguments to.
+    features. The first frame of a call is never kept. A single step is the only frame of its call and is never kept
+    either. The class is mixed in before the attention class and passes further arguments of its calls on to it.
     """
 
     def __init__(self, *args, zoneout_prob: float, **kwargs):
@@ -30,14 +30,14 @@ class CausalAttentionTimeZoneoutMixin:
     def draw_keep(self, dims, *, device: Optional[str]) -> ReturnnTensor:
         """
         :param dims: the dims to draw over
-        :return: bool, True with the keep probability
+        :return: a bool tensor that is True with the keep probability
         """
         return rf.random_uniform(dims, device=device) < self.zoneout_prob
 
     def __call__(self, source: ReturnnTensor, axis: ReturnnDim, **kwargs) -> Tuple[ReturnnTensor, rf.State]:
         """
         :param source: the layer input
-        :param axis: the spatial dim, ``single_step_dim`` for one step
+        :param axis: the spatial dim. It is ``single_step_dim`` for one step.
         :return: the attention output and the state of the attention class
         """
         out, state = super().__call__(source, axis, **kwargs)
