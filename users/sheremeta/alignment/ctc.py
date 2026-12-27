@@ -30,7 +30,9 @@ def ctc_viterbi_alignment(log_probs: Tensor, *, frames_dim: Dim, labels: Tensor,
 
     # a placeholder label for an empty transcript
     padded, (padded_dim,) = rf.pad(labels, axes=[labels_dim], padding=[(0, 1)], value=0, handle_dynamic_dims=True)
-    targets_dim = Dim(rf.maximum(labels_dim.get_size_tensor(), 1), name="targets")
+    num_targets = rf.maximum(labels_dim.get_size_tensor(), 1)
+    assert isinstance(num_targets, Tensor)
+    targets_dim = Dim(num_targets, name="targets")
     targets = rf.gather(padded, indices=rf.range_over_dim(targets_dim, device=labels.device), axis=padded_dim)
 
     alignment, score = best_path_ctc(
