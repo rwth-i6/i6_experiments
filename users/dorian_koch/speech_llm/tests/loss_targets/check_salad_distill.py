@@ -251,8 +251,8 @@ CUTS_STEP = [
     ('            text_content_scale=None if plan is None else plan["ce_scale"],\n', ""),
     ("        if plan is not None:\n            main = distill.after(main, out, codes, plan)\n", ""),
 ]
-CUTS_LOSS = [("    total = float(weights.text_loss_weight) * text_loss_trained + audio_loss",
-              "    total = float(weights.text_loss_weight) * text_loss + audio_loss")]  # fmt: skip
+CUTS_LOSS = [("    total = float(weights.text_loss_weight) * text_loss_trained + ",
+              "    total = float(weights.text_loss_weight) * text_loss + ")]  # fmt: skip
 
 
 def stripped(owner, name, cuts):

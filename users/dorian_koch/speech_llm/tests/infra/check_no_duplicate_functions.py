@@ -51,6 +51,7 @@ OUT_OF_SCOPE = {
     "/bayling/runtime/": "upstream BayLing runtime",
     "/lychee/upstream/": "upstream Lychee runtime",
     "/full_duplex/external_models/flmaudio/": "upstream FLM-Audio snapshot",
+    "/openaudiobench/upstream.py": "upstream OpenAudioBench grading code, generated verbatim (gen_upstream.py)",
     "/full_duplex/model/": "another user's directory",
     "/sis_recipe/schmitt/": "another user's directory",
     "/sis_recipe/datasets/": "another user's directory",
@@ -71,7 +72,6 @@ IDIOMS = {
 
 #: frozenset of "path:qualname" (path relative to recipe/) -> why these copies stay
 FD = "speech_llm/full_duplex/"
-MF = FD + "moshi_family/"
 DK = "i6_experiments/users/dorian_koch/"
 _CROSS_REPO = (
     "two repos, two run environments: the i6 copy serves standalone worker scripts whose job venv sees only their own "
@@ -79,7 +79,7 @@ _CROSS_REPO = (
 )
 ALLOWLIST = {
     **{
-        frozenset({f"{DK}speech_llm/workers/clip_codec.py:{fn}", f"{MF}clip_codec.py:{fn}"}): _CROSS_REPO
+        frozenset({f"{DK}speech_llm/workers/clip_codec.py:{fn}", f"{FD}common/clip_codec.py:{fn}"}): _CROSS_REPO
         + "; the whole module is byte-identical, pinned by check_clip_codec.py"
         for fn in ("decode_row", "encode_exact", "wav_to_flac")
     },

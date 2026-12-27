@@ -304,8 +304,8 @@ def check_model_table(mutant: str | None) -> None:
                 source_mutant(
                     tmt,
                     "table_models",
-                    "minicpm_o_backend_spec(), voicebench=TEXT_VB",
-                    "minicpm_o_backend_spec(), voicebench={}",
+                    "rows[name] = TableModel(name, spec, run, voicebench=TEXT_VB, mfdb=mfdb)",
+                    "rows[name] = TableModel(name, spec, run, voicebench={}, mfdb=mfdb)",
                 )
             )
         rows = tmt.table_models({"ppx_ft_guard_arm": _run()}, know)
@@ -326,16 +326,19 @@ def check_model_table(mutant: str | None) -> None:
         seen: list = []
         st.enter_context(patched(tp, "ppx_voicebench", lambda *a, **kw: seen.append(kw)))
         st.enter_context(patched(tp, "ppx_suite", lambda *a, **kw: None))
+        st.enter_context(patched(tp, "ppx_fdb_upstream", lambda *a, **kw: None))
+        st.enter_context(patched(tmt, "register_oab", lambda *a, **kw: None))
         st.enter_context(patched(tmt, "register_selfplay_judge_v2", lambda *a, **kw: None))
         st.enter_context(patched(tmt, "OPENAI_JUDGES", True))
         if mutant == "openai_not_passed":
             st.enter_context(
-                source_mutant(tmt, "register_model_table", "openai_judge=OPENAI_JUDGES,", "openai_judge=False,")
+                source_mutant(tmt, "register_model_table", '"openai_judge": OPENAI_JUDGES}', '"openai_judge": False}')
             )
         tmt.register_model_table({"ppx_ft_guard_arm": _run()}, know)
+    n_calls = len(vb_rows) + sum(bool(m.vb_text) for m in rows.values())  # a vb_text row: its --monologue sidecar too
     check(
-        len(seen) == len(vb_rows) and all(kw.get("openai_judge") is True for kw in seen),
-        f"[5] OPENAI_JUDGES=True reaches every row's ppx_voicebench ({len(seen)} of {len(vb_rows)})",
+        len(seen) == n_calls and all(kw.get("openai_judge") is True for kw in seen),
+        f"[5] OPENAI_JUDGES=True reaches every row's ppx_voicebench ({len(seen)} of {n_calls})",
     )
 
 

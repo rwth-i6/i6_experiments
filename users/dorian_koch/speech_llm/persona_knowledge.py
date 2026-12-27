@@ -26,7 +26,7 @@ import subprocess
 
 from sisyphus import Job, Task, tk
 
-from .common import MarkerProgress, job_progress_fraction, worker_env
+from .common import MarkerProgress, RqmtUnhashed, job_progress_fraction, worker_env
 
 #: PersonaPlex's QA role, verbatim from the paper (section 3.2.1) and ``personaplex.engine.DEFAULT_SYSTEM_PROMPT``.
 PERSONAPLEX_QA_ROLE = (
@@ -306,7 +306,7 @@ class SftDialogueCodes(Job):
             raise RuntimeError(f"worker wrote no {self.out_summary.get_path()}")
 
 
-class OwnReplyCodes(Job):
+class OwnReplyCodes(RqmtUnhashed, Job):
     """A PersonaPlex policy's OWN replies to the user side of a codes corpus (``SftDialogueCodes`` output) -> a codes
     corpus of the same rows with the assistant channel and its words replaced (worker
     ``data.corpora.own_reply_codes``: the steps there). The policy hears each row's clean user channel under
@@ -320,13 +320,6 @@ class OwnReplyCodes(Job):
     ``asr_python``: the NeMo venv (Parakeet word timings). Tasks: ``generate`` (GPUs, one worker per card, resuming per
     batch), ``assemble`` (CPU). Not hashed: ``rqmt``. Output ``out_dir`` (dataset), ``out_summary``,
     ``out_monologue``."""
-
-    @classmethod
-    def hash(cls, parsed_args):
-        """``rqmt`` (how it runs) never reaches the hash; ``asr_batch`` does (batched ASR may change the words)."""
-        d = dict(parsed_args)
-        d.pop("rqmt", None)
-        return super().hash(d)
 
     def __init__(
         self,
@@ -342,7 +335,7 @@ class OwnReplyCodes(Job):
         batch: int = 48,
         seed: int = 0,
         asr_model: str = "nvidia/parakeet-tdt-0.6b-v3",
-        asr_batch: int = 16,
+        asr_batch: int = 16,  # hashed: batched ASR may change the words
         code_version: int = 1,
         rqmt: dict | None = None,
     ):

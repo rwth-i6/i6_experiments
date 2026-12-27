@@ -1443,6 +1443,16 @@ def job_progress_fraction(
     return max(0.0, min(1.0, done / total))
 
 
+class RqmtUnhashed:
+    """Mixin, listed before ``Job``: ``rqmt`` (how the job runs) never reaches its hash."""
+
+    @classmethod
+    def hash(cls, parsed_args):
+        d = dict(parsed_args)
+        d.pop("rqmt", None)
+        return super().hash(d)
+
+
 class MarkerProgress:
     """Mixin for a Job whose worker writes ``progress.json`` markers (``write_progress``): its ``completed_fraction`` is
     :func:`job_progress_fraction` over ``progress_markers`` (globs under the work dir, or under ``progress_root()``)."""

@@ -246,6 +246,7 @@ SINK_KINDS = {
     "McifDuplexSummary": "mcif",
     "SftDataReport": "sft_data",
     "RlVoicePool": "voice_pool",
+    "FDBUpstreamScore": "fdb_upstream",
 }
 
 
@@ -263,6 +264,7 @@ NOT_SINK_KINDS = {
     "KnowledgeDialogueCodes": "data prep / legacy training: its summary describes data, not a result",
     "SftDialogueCodes": "data prep: SFT dialogues as a PersonaPlex codes corpus; its summary describes data, not a "
                         "result",
+    "OwnReplyCodes": "data prep: a policy's own replies as a codes corpus; its summary describes data, not a result",
     "KnowledgeKnownScore": "data prep / legacy training: its summary describes data, not a result",
     "KnowledgeVoiceConvert": "data prep / legacy training: its summary describes data, not a result",
     "KnowledgeVoicePool": "data prep / legacy training: its summary describes data, not a result",

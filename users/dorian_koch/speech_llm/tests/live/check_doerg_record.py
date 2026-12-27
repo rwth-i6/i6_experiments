@@ -170,11 +170,11 @@ async def conversation(
     return server, recorded
 
 
-async def end_mid_step(td: str, how: str) -> dict:
+async def end_mid_step(td: str, how: str, release_after_record: bool = False) -> dict:
     """A conversation that ends while the core's step 10 is in flight: ``how`` = "client" (the client closes),
     "cancel" (the handler task is cancelled) or "client+cancel" (the client closes, then the handler is cancelled in
     the grace wait). Returns the record, the core's steps 0.5 s after it, the conversation loops still alive then and
-    at the moment the record was saved."""
+    at the moment the record was saved. ``release_after_record``: the step is released after the record is saved."""
     import sphn
     from aiohttp import web
     from aiohttp.test_utils import TestClient, TestServer
@@ -231,6 +231,10 @@ async def end_mid_step(td: str, how: str) -> dict:
                 if server.sessions:
                     break
                 await asyncio.sleep(0.01)
+        for _ in range(1000 if release_after_record else 0):
+            if server.sessions:
+                break
+            await asyncio.sleep(0.01)
         core.release.set()
         for _ in range(100):
             if server.sessions:
@@ -305,7 +309,7 @@ def check_end_mid_step(td: str) -> None:
     grace = ls._Chat.step_grace_s
     ls._Chat.step_grace_s = 0
     try:
-        ok, what = whole(asyncio.run(end_mid_step(os.path.join(td, "6m"), "client")))
+        ok, what = whole(asyncio.run(end_mid_step(os.path.join(td, "6m"), "client", release_after_record=True)))
     finally:
         ls._Chat.step_grace_s = grace
     check(not ok, f"6b CAN FAIL: the step cancelled at once loses that frame ({what})")
