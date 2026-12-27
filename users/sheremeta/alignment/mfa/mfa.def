@@ -1,0 +1,45 @@
+Bootstrap: docker
+From: mambaorg/micromamba:1.5-bookworm
+
+%post
+    set -eux
+    export DEBIAN_FRONTEND=noninteractive
+    export FAKEROOTDONTTRYCHOWN=1
+
+    apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl wget git \
+        ffmpeg sox libsndfile1 libsox-fmt-all \
+        g++ \
+        fakeroot \
+        && rm -rf /var/lib/apt/lists/*
+
+    export MAMBA_ROOT_PREFIX=/opt/conda
+
+    micromamba install -n base -c conda-forge -y \
+        montreal-forced-aligner=3.3.9 \
+        python=3.10
+
+    export PATH=/opt/conda/bin:$PATH
+    export MFA_ROOT_DIR=/opt/mfa
+
+    mkdir -p "$MFA_ROOT_DIR"
+
+    /opt/conda/bin/mfa model download acoustic english_us_arpa
+    /opt/conda/bin/mfa model download dictionary english_us_arpa
+
+    ln -sf /opt/conda/bin/mfa /usr/local/bin/mfa
+
+    /usr/local/bin/mfa version
+    ffmpeg -hide_banner -encoders 2>/dev/null | grep -E "libvorbis|libopus"
+
+%environment
+    export PATH=/opt/conda/bin:$PATH
+    export MFA_ROOT_DIR=/opt/mfa
+    export PYTHONUNBUFFERED=1
+    export OMP_NUM_THREADS=4
+
+%runscript
+    exec "$@"
+
+%labels
+    Description "Montreal Forced Aligner 3.3.9 with its English models, ffmpeg and sox"
