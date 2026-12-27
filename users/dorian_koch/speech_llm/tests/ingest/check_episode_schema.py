@@ -219,9 +219,9 @@ check("--perm_repair_py is a REQUIRED arg", '"--perm_repair_py"' in worker and "
 check("the job passes --perm_repair_py", '"--perm_repair_py"' in jobsrc)
 # Non-vacuity: the isolation only matters if the package init really is heavy. If moshi_family ever
 # becomes import-light this guard should be reconsidered rather than silently kept.
-init = (LIB / "__init__.py").read_text()
+init = (SETUP / "recipe/speech_llm/full_duplex/common/moshi_lib/__init__.py").read_text()  # what moshi_family adopts
 check(
-    "moshi_family/__init__ really does pull in the model stack (so the isolation is needed)",
+    "moshi_family (= common/moshi_lib) __init__ really does pull in the model stack (so the isolation is needed)",
     "from . import models" in init or "import models" in init,
     init[:120],
 )

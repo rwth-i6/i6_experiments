@@ -199,10 +199,10 @@ def small_kw(loaders, **extra):
 # base Moshi / Audex: moshi_engine.run_pairs
 # ------------------------------------------------------------------------------------------------
 from speech_llm.full_duplex.internal_models.moshi import engine as moshi_engine  # noqa: E402
-from speech_llm.full_duplex.moshi_family.client_utils import RawPrinter  # noqa: E402
-from speech_llm.full_duplex.moshi_family.models import loaders as mloaders  # noqa: E402
-from speech_llm.full_duplex.moshi_family.models.lm import LMGen, LMModel  # noqa: E402
-from speech_llm.full_duplex.moshi_family.run_inference import InferenceState  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.client_utils import RawPrinter  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.models import loaders as mloaders  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.models.lm import LMGen, LMModel  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.run_inference import InferenceState  # noqa: E402
 
 torch.manual_seed(0)
 MOSHI_LM = LMModel(device="cpu", dtype=torch.float64, **small_kw(mloaders)).eval()

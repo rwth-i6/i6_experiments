@@ -338,7 +338,7 @@ def tiny_lm():
 
 
 def part_model():
-    from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to, overlay_state_dict
+    from speech_llm.full_duplex.common.moshi_lib.build import LoraConfig, apply_lora_to, overlay_state_dict
     from speech_llm.full_duplex.common.training.train_loop import is_lora_param, save_trained_params
 
     base = tiny_lm()
@@ -477,7 +477,7 @@ MID_K = 1  # tiny model: the head on the output of layer 1 of 4 (the run: 15 of 
 def part_mid():
     import re
 
-    from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to
+    from speech_llm.full_duplex.common.moshi_lib.build import LoraConfig, apply_lora_to
     from speech_llm.full_duplex.common.training.train_loop import is_lora_param
 
     m = tiny_lm4()
@@ -811,7 +811,7 @@ def part_ctc():
 
     # 8e through the launcher's composition on a tiny LMModel + LoRA (bf16 hidden): finite, the head and the LoRA get
     # gradient, kind "ce" (the default) = the pre-change call, LP -> backbone grad = knob-off grad
-    from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to
+    from speech_llm.full_duplex.common.moshi_lib.build import LoraConfig, apply_lora_to
     from speech_llm.full_duplex.common.training.train_loop import is_lora_param
 
     base = tiny_lm()

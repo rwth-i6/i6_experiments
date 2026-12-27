@@ -6,7 +6,7 @@ declares is not a type error or an import error -- it is an argparse exit(2) on 
 the job has already queued and allocated a GPU. Nothing upstream can catch it.
 
 That risk went up when the five drivers stopped each declaring their own arguments and started sharing
-``moshi_family.offline_cli.build_parser``, because now one edit moves all of them at once. So pin both
+``common.offline_cli.build_parser``, because now one edit moves all of them at once. So pin both
 directions: every flag the harness can send is accepted, and the defaults that encode a real
 per-backend decision (capture window, batch size) still differ where they should.
 
@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
-from speech_llm.full_duplex.moshi_family.offline_cli import build_parser
+from speech_llm.full_duplex.common.offline_cli import build_parser
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 HARNESS = SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/lib/inference_harness.py"
@@ -208,7 +208,7 @@ for tag, (module, expected_defaults) in sorted(DRIVERS.items()):
 import types  # noqa: E402
 
 import speech_llm.full_duplex.common.duplex.reply as _reply  # noqa: E402
-from speech_llm.full_duplex.moshi_family.offline_cli import OfflineRun, run_duplex  # noqa: E402
+from speech_llm.full_duplex.common.offline_cli import OfflineRun, run_duplex  # noqa: E402
 
 _seen_kw = {}
 

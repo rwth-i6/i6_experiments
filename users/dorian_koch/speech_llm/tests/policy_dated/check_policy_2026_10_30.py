@@ -1,7 +1,7 @@
 """Guard: the POLICY_2026_10_30 / RL2_POLICY_2026_10_30 default (``stable_softmax``) reaches new arms and no existing
 arm.
 
-``stable_softmax`` (exact CE / log-softmax / KL gradients, ``moshi_family.stable_softmax``; guard
+``stable_softmax`` (exact CE / log-softmax / KL gradients, ``common.stable_softmax``; guard
 ``check_stable_softmax.py``) is a launcher config key, hashed, so it is dated:
 
   [1] epochs: 10-29 < 10-30 = POLICY_LATEST, RULE_STABLE_SOFTMAX dated 10-30; RL2_POLICY_LATEST >= rl2-2026-10-30.

@@ -29,7 +29,7 @@ import numpy as np
 import soundfile as sf
 from datasets import Dataset, Features, Sequence, Value, load_from_disk
 
-from speech_llm.full_duplex.moshi_family import offline_cli
+from speech_llm.full_duplex.common import offline_cli
 
 FAILURES: list[str] = []
 

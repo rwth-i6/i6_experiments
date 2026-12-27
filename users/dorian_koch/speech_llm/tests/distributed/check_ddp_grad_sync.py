@@ -125,11 +125,11 @@ def gather_spread(params):
     return worst_of(float((got[0] - o).abs().max()) for o in got[1:])
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.environ["FULL_DUPLEX"])))  # speech_llm's parent
-from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to
-from speech_llm.full_duplex.moshi_family.modules.lora import replace_all_linear_with_lora
-from speech_llm.full_duplex.moshi_family.modules.transformer import StreamingTransformer
-from speech_llm.full_duplex.moshi_family.models import loaders as moshi_loaders
-from speech_llm.full_duplex.moshi_family.models.lm import LMModel as MoshiLM
+from speech_llm.full_duplex.common.moshi_lib.build import LoraConfig, apply_lora_to
+from speech_llm.full_duplex.common.moshi_lib.modules.lora import replace_all_linear_with_lora
+from speech_llm.full_duplex.common.moshi_lib.modules.transformer import StreamingTransformer
+from speech_llm.full_duplex.common.moshi_lib.models import loaders as moshi_loaders
+from speech_llm.full_duplex.common.moshi_lib.models.lm import LMModel as MoshiLM
 from speech_llm.full_duplex.internal_models.personaplex.finetune_launcher import _ForwardTrain
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMModel

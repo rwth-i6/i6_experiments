@@ -305,7 +305,7 @@ def check_t5_dims(mutant: str | None) -> None:
 def check_tensor_attributes(mutant: str | None) -> None:
     import torch
 
-    from speech_llm.full_duplex.moshi_family.conditioners import base
+    from speech_llm.full_duplex.common.moshi_lib.conditioners import base
 
     t = base.TensorCondition.from_tensor(torch.zeros(1, 2, 3))
     old = property(lambda self: self.text.keys())
@@ -318,8 +318,8 @@ def check_tensor_attributes(mutant: str | None) -> None:
 def check_pad_empty(mutant: str | None) -> None:
     import torch
 
-    from speech_llm.full_duplex.moshi_family.conditioners import base
-    from speech_llm.full_duplex.moshi_family.conditioners.tensors import TensorConditioner
+    from speech_llm.full_duplex.common.moshi_lib.conditioners import base
+    from speech_llm.full_duplex.common.moshi_lib.conditioners.tensors import TensorConditioner
 
     c = TensorConditioner(dim=3, output_dim=4, device="cpu")
     empty = base.TensorCondition(torch.zeros(2, 0, 3), torch.zeros(2, 0, dtype=torch.bool))

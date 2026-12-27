@@ -918,7 +918,7 @@ def check_overlap():
         fed = []
         p = gen.players[0]
         orig = p.lm_gen.step
-        from speech_llm.full_duplex.moshi_family.utils import compile as CP
+        from speech_llm.full_duplex.common.moshi_lib.utils import compile as CP
 
         scope = []  # the graph capture mode's scope at every step (thread_local while the channel's worker runs)
         p.lm_gen.step = lambda heard, _o=orig: (

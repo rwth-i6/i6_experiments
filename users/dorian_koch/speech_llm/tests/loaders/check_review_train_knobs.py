@@ -429,7 +429,7 @@ def section_5():
           f"5g jobs pickled before the knobs run with the defaults ({len(cmds)} commands)")  # fmt: skip
 
     # the scripts: configure only with the flag (heldout_loss, heldout_turnpos) / the settings key (known score)
-    from speech_llm.full_duplex.moshi_family import stable_softmax
+    from speech_llm.full_duplex.common import stable_softmax
     from speech_llm.full_duplex.internal_models.personaplex.eval import heldout_loss as HL
     from speech_llm.full_duplex.internal_models.personaplex.eval import heldout_turnpos as HT
     from speech_llm.full_duplex.internal_models.personaplex.eval import knowledge_known_score as KS

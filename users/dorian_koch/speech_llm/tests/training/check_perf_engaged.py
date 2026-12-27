@@ -46,8 +46,8 @@ for _sub in ("rl/rollouts", "model_parity"):  # the real model's builders (--rea
 
 import torch  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family.modules import lora as L  # noqa: E402
-from speech_llm.full_duplex.moshi_family.modules import paged_kv  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.modules import lora as L  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.modules import paged_kv  # noqa: E402
 from speech_llm.full_duplex.common.rl.tests.testlib import patched, source_mutant  # noqa: E402
 from speech_llm.full_duplex.common.rl.tests.trainer import check_ppx_rollout_parity as par  # noqa: E402
 from speech_llm.full_duplex.common.training import engaged  # noqa: E402

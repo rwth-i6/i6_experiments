@@ -279,7 +279,7 @@ check(
 )
 if rank == 0:
     import safetensors.torch as st_
-    from speech_llm.full_duplex.moshi_family.build import overlay_state_dict
+    from speech_llm.full_duplex.common.moshi_lib.build import overlay_state_dict
     wfile = ck / "checkpoints" / "checkpoint_000001" / "consolidated" / "model.safetensors"
     sd = st_.load_file(str(wfile))
     base = build()

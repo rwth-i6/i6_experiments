@@ -20,7 +20,7 @@ sys.path.insert(0, str(SETUP / "recipe"))
 import torch  # noqa: E402
 
 from speech_llm.full_duplex.internal_models.personaplex.text_sampling import TEXT_EPAD_ID, TEXT_PAD_ID, two_stage_sample  # noqa: E402
-from speech_llm.full_duplex.moshi_family.utils.sampling import sample_token  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.utils.sampling import sample_token  # noqa: E402
 
 FAIL = []
 

@@ -273,7 +273,7 @@ def make_tgz(path: Path, name: str, files: dict) -> Path:
 
 
 def check_d10(td: Path, mutant):
-    from speech_llm.full_duplex.moshi_family import offline_cli
+    from speech_llm.full_duplex.common import offline_cli
     from speech_llm.full_duplex.common.live import server as ls
 
     if mutant == "d10_extract_in_place":
@@ -504,7 +504,7 @@ def check_d10(td: Path, mutant):
 
 # ---------------------------------------------------------------------------------------------------- 5. D12
 def check_d12(mutant):
-    from speech_llm.full_duplex.moshi_family import text_trace as tt
+    from speech_llm.full_duplex.common import text_trace as tt
 
     def legacy(tokenizer, ids):
         size = tokenizer.get_piece_size()

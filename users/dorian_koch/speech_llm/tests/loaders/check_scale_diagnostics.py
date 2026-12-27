@@ -48,8 +48,8 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 import torch  # noqa: E402
 
 from speech_llm.full_duplex.common.training import train_data_common as tdc  # noqa: E402
-from speech_llm.full_duplex.moshi_family.models import loaders as moshi_loaders  # noqa: E402
-from speech_llm.full_duplex.moshi_family.models.lm import LMModel as MoshiLM  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.models import loaders as moshi_loaders  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.models.lm import LMModel as MoshiLM  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex.eval import heldout_loss as HL  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex.finetune_launcher import _ForwardTrain  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders as ppx_loaders  # noqa: E402

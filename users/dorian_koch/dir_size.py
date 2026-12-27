@@ -30,11 +30,11 @@ BASELINE = os.path.join(HERE, "dir_size_baseline.json")
 #: other users' directories. Each must exist (a stale entry fails the check).
 ROOTS = {
     "recipe/speech_llm/full_duplex": (
-        "moshi_family/models",
-        "moshi_family/modules",
-        "moshi_family/quantization",
-        "moshi_family/utils",
-        "moshi_family/conditioners",
+        "common/moshi_lib/models",
+        "common/moshi_lib/modules",
+        "common/moshi_lib/quantization",
+        "common/moshi_lib/utils",
+        "common/moshi_lib/conditioners",
         "external_models/moshirag",
         "internal_models/personaplex/models",
         "internal_models/personaplex/modules",

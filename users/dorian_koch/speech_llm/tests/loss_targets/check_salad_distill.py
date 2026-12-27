@@ -42,8 +42,8 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family import stable_softmax  # noqa: E402
-from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to  # noqa: E402
+from speech_llm.full_duplex.common import stable_softmax  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.build import LoraConfig, apply_lora_to  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex import finetune_launcher as FL  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex.models import lm as ppx_lm  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders  # noqa: E402
@@ -216,7 +216,7 @@ from _guardlib import patched, raises, source_mutant  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.lib import finetune_adapters as FA  # noqa: E402
 from speech_llm.full_duplex.common.training import salad_teacher as ST  # noqa: E402
 from speech_llm.full_duplex.common.training import train_data_common as TDC  # noqa: E402
-from speech_llm.full_duplex.moshi_family.modules import lora as LORA  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.modules import lora as LORA  # noqa: E402
 from speech_llm.full_duplex.common.rl.rewards.text_teacher import N_SPECIAL, qctx_prompt, renorm_content  # noqa: E402
 from speech_llm.full_duplex.common.training.train_data_common import normalize_alignments  # noqa: E402
 

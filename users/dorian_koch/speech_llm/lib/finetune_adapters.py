@@ -488,8 +488,8 @@ def _ppx_distill_yaml(hp: dict, who: str, *, full: bool) -> str:
 
 def _ppx_speech_branch_yaml(hp: dict, who: str, *, full: bool) -> str:
     """``speech_branch_layers`` (Lychee-FD-style speech branch over the top k temporal layers,
-    ``moshi_family.modules.speech_branch``) as YAML, "" when unset or 0; LoRA only (the branch shares the frozen base
-    weights and trains its own adapters)."""
+    ``common.moshi_lib.modules.speech_branch``) as YAML, "" when unset or 0; LoRA only (the branch shares the frozen
+    base weights and trains its own adapters)."""
     k = int(hp.get("speech_branch_layers") or 0)
     if not k:
         return ""
@@ -831,7 +831,7 @@ def render_launcher_fix_keys(hp: dict, supported, *, who: str, rendered_elsewher
     return out
 
 
-# PersonaPlex LoRA on the owned lib: the SAME uniform LoRA as base Moshi (moshi_family.build.apply_lora_to)
+# PersonaPlex LoRA on the owned lib: the SAME uniform LoRA as base Moshi (common.moshi_lib.build.apply_lora_to)
 # and the base-Moshi checkpoint layout, so ResolveOverlayCheckpoint(overlay_kind="lora") resolves it and
 # `personaplex_family_backend_spec(lora_rank=R)` re-wraps the layers at inference. New ``name`` -> the
 # existing heads-only arms keep their hashes.

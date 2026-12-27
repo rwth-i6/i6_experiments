@@ -289,8 +289,8 @@ def check_shardable():
     import torch.nn as nn
     from torch.distributed.fsdp import FSDPModule
 
-    from speech_llm.full_duplex.moshi_family.modules.streaming import StreamingContainer, StreamingModule
-    from speech_llm.full_duplex.moshi_family.modules.transformer import (
+    from speech_llm.full_duplex.common.moshi_lib.modules.streaming import StreamingContainer, StreamingModule
+    from speech_llm.full_duplex.common.moshi_lib.modules.transformer import (
         StreamingTransformer,
         StreamingTransformerLayer,
     )

@@ -73,7 +73,7 @@ class MimiAugmentationProbe(Job):
         # The worker runs under the JOB venv, whose sys.path has neither the recipe tree nor the
         # owned `moshi_family` package -- Sisyphus puts the recipe root on the WORKER's path
         # programmatically, not via PYTHONPATH, so a subprocess never inherits it. Without this the
-        # worker dies on `from moshi_family.models.loaders import CheckpointInfo` ~5 s in, after the
+        # worker dies on `from common.moshi_lib.models.loaders import CheckpointInfo` ~5 s in, after the
         # GPU is allocated (hit 2026-09-18, job 4220940).
         # ⚠ Walk up UNRESOLVED: `recipe/` is a symlink tree, so resolving would land in projects/
         # and miss the sibling packages. Same reasoning as `launch_training` in finetune.py.

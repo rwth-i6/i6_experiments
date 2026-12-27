@@ -51,9 +51,9 @@ sys.path.insert(0, os.path.join(_TESTS, "rl", "rollouts"))  # its helpers
 import torch  # noqa: E402
 
 from _guardlib import patched, source_mutant  # noqa: E402
-from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod  # noqa: E402
-from speech_llm.full_duplex.moshi_family.modules import paged_kv  # noqa: E402
-from speech_llm.full_duplex.moshi_family.modules import transformer as tr  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.modules import lora as lora_mod  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.modules import paged_kv  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.modules import transformer as tr  # noqa: E402
 from speech_llm.full_duplex.common.rl.rollouts import ppx_rollout as pr  # noqa: E402
 from speech_llm.full_duplex.common.rl.rollouts.ppx_policy import PpxRolloutGenerator  # noqa: E402
 

@@ -5,7 +5,7 @@ stores may hold a row's samples as ``audio_flac`` (exact FLAC PCM_16, ``clip_cod
 (list<float32>), per row: the writer streams, so a store can mix FLAC rows and float rows (the other column null).
 This writes the same clips in three layouts -- old float, FLAC-only, hybrid (int16-valued rows FLAC, one non-int16
 row kept as floats) -- and drives the real readers on each: ``clip_store.open_clips`` / ``materialise_clips``
-(bit-identical arrays, byte-identical wavs), ``moshi_family.offline_cli._materialise_arrow_clips`` (byte-identical
+(bit-identical arrays, byte-identical wavs), ``common.offline_cli._materialise_arrow_clips`` (byte-identical
 wavs: all offline drivers read through it), ``rl.data.knowledge_segments.KnowledgeQuestionSource.segment`` (identical
 ``user_pcm``) and the whisper worker's ``_LazyArrowClips`` (its class source, executed: the worker module itself
 imports faster_whisper). Also: the two ``clip_codec.py`` copies are byte-identical, and ``encode_exact`` refuses
@@ -43,7 +43,7 @@ from i6_experiments.users.dorian_koch.speech_llm.lib.clip_store import (
 
 datasets.disable_progress_bars()
 D = os.path.join(os.getcwd(), "recipe/i6_experiments/users/dorian_koch/speech_llm/workers")
-F = os.path.join(os.getcwd(), "recipe/speech_llm/full_duplex/moshi_family")
+F = os.path.join(os.getcwd(), "recipe/speech_llm/full_duplex/common")
 SR = 24000
 HYBRID = Features(
     {
@@ -119,7 +119,7 @@ def _check_readers(tmp, name, path, want):
     m = os.path.join(tmp, f"m_{name}")
     materialise_clips(path, m)
     ref = os.path.join(tmp, "ref_wav")
-    from speech_llm.full_duplex.moshi_family.offline_cli import _materialise_arrow_clips
+    from speech_llm.full_duplex.common.offline_cli import _materialise_arrow_clips
 
     o = _materialise_arrow_clips(Path(path), Path(tmp, f"o_{name}"))
     ro = Path(tmp, "ref_offline")
@@ -194,7 +194,7 @@ def main():
         _old_store(old, clips)
         # references: what the readers produce from the old float layout
         materialise_clips(old, os.path.join(tmp, "ref_wav"))
-        from speech_llm.full_duplex.moshi_family.offline_cli import _materialise_arrow_clips
+        from speech_llm.full_duplex.common.offline_cli import _materialise_arrow_clips
 
         _materialise_arrow_clips(Path(old), Path(tmp, "ref_offline"))
         flac_only, hybrid = os.path.join(tmp, "flac_only"), os.path.join(tmp, "hybrid")

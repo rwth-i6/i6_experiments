@@ -32,13 +32,13 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 import numpy as np
 import torch
 
-from speech_llm.full_duplex.moshi_family.models import loaders
-from speech_llm.full_duplex.moshi_family.models.lm import LMModel
+from speech_llm.full_duplex.common.moshi_lib.models import loaders
+from speech_llm.full_duplex.common.moshi_lib.models.lm import LMModel
 from speech_llm.full_duplex.common.rl.rollouts import moshi_policy
 from speech_llm.full_duplex.common.rl.rollouts.moshi_policy import MoshiRolloutGenerator
 from speech_llm.full_duplex.common.rl.rollouts.ppx_policy import TARGET_ROW
 from speech_llm.full_duplex.common.rl.rollout import AXIS_KNOWLEDGE, Segment
-from speech_llm.full_duplex.moshi_family.run_inference import InferenceState
+from speech_llm.full_duplex.common.moshi_lib.run_inference import InferenceState
 from speech_llm.full_duplex.common.training.train_data_common import TEXT_PADDING_ID
 
 torch.set_default_dtype(torch.float64)

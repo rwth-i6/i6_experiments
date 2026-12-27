@@ -61,7 +61,7 @@ import numpy as np
 import torch
 import yaml
 
-from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to
+from speech_llm.full_duplex.common.moshi_lib.build import LoraConfig, apply_lora_to
 from speech_llm.full_duplex.internal_models.personaplex.eval import heldout_loss as HL
 from speech_llm.full_duplex.internal_models.personaplex.eval import heldout_set as HS
 from speech_llm.full_duplex.internal_models.personaplex.models import lm as ppx_lm

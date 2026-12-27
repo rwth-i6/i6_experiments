@@ -62,7 +62,7 @@ def batch(seed=0, B=2, T=12, V=4096):
 
 def bf16_reference(out, codes, loss_mask):
     """The historical ``text_only_loss`` body (before the ``fp32`` argument), verbatim."""
-    from speech_llm.full_duplex.moshi_family import stable_softmax
+    from speech_llm.full_duplex.common import stable_softmax
 
     fm = loss_mask.to(codes.device)
     text_logits = torch.nan_to_num(out.text_logits[:, 0])

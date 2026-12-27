@@ -1,13 +1,13 @@
-"""Guard: no cuDNN attention in the moshi_family framework (``moshi_family/__init__.py``).
+"""Guard: no cuDNN attention in the moshi_family framework (``common/moshi_lib/__init__.py``).
 
 In moshi_family_venv on CUDA 13 (cuDNN 9.20) torch's SDPA picks cuDNN attention, which builds a new graph per KV length
 in step-by-step decoding (~230 ms per new length, Haru live 10x slower) and whose backward returned NaN gradients (Haru
 IWSLT RL, 2026-12-13). The NaN: cuDNN < 9.26 on sm90, a non-causal call (any mask, or none) with KV length % 128 == 64
 and a query row whose logsumexp is below -88.7 (-ln FLT_MAX) gets NaN dq; forward, dk, dv finite (pytorch#196678).
-Importing ``moshi_family`` switches it off process-wide. On a GPU, through the real ``StreamingTransformer`` (bf16,
+Importing ``common.moshi_lib`` switches it off process-wide. On a GPU, through the real ``StreamingTransformer`` (bf16,
 head dim 128):
 
-  1. Importing ``moshi_family`` leaves ``torch.backends.cuda.cudnn_sdp_enabled()`` False.
+  1. Importing ``common.moshi_lib`` leaves ``torch.backends.cuda.cudnn_sdp_enabled()`` False.
   2. A training forward + backward (fused causal path, ``fused_causal_training``) and the masked causal path run no
      cuDNN attention op.
   3. Streaming decode steps (growing KV) run no cuDNN attention op.
@@ -49,7 +49,7 @@ def cudnn_ops(fn: Callable[[], None]) -> int:
 
 def calls(fused: bool) -> tuple[Callable[[], None], Callable[[], None]]:
     """(train, decode) closures on a small real StreamingTransformer."""
-    from speech_llm.full_duplex.moshi_family.modules.transformer import (
+    from speech_llm.full_duplex.common.moshi_lib.modules.transformer import (
         StreamingMultiheadAttention,
         StreamingTransformer,
     )
@@ -98,9 +98,9 @@ def main() -> int:
     if not torch.cuda.is_available():
         print("FAIL needs a GPU")
         return 1
-    from speech_llm.full_duplex import moshi_family  # noqa: F401  (the import is what is checked)
+    from speech_llm.full_duplex.common import moshi_lib  # noqa: F401  (the import is what is checked)
 
-    check(not torch.backends.cuda.cudnn_sdp_enabled(), "1 importing moshi_family switches cuDNN SDPA off")
+    check(not torch.backends.cuda.cudnn_sdp_enabled(), "1 importing common.moshi_lib switches cuDNN SDPA off")
     counts = {}
     for allowed in (False, True):  # False: as the import left it; True: the mutant, the switch undone
         if allowed:

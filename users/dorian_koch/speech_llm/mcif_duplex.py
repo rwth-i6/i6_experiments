@@ -10,7 +10,7 @@ IWSLT 2026 evaluation). New here is only what a duplex model needs:
   (``prompted``: one clip per (language, item) with its instruction as the text prompt; else one clip per audio,
   for a model without a text-prompt channel, which hears the segment only).
 * inference: ``SpeechInference`` knowledge mode (lead-in, the segment, ``capture_s`` of silence) with the driver's
-  ``--clip_prompts`` (``moshi_family.offline_cli.load_clip_prompts``) and ``--text_trace``.
+  ``--clip_prompts`` (``common.offline_cli.load_clip_prompts``) and ``--text_trace``.
 * ``McifDuplexTranscribe`` -- the spoken reply transcribed as the SFT pipeline checks speech per language
   (``chatterbox_v2_core.DEFAULT_ANNOTATORS``): Parakeet-TDT-0.6B-v3 for en/de/it, Qwen3-ASR-0.6B for zh.
 * ``McifDuplexHyps``       -- per language two hypothesis files in ``McifEvalJob``'s format: the TEXT STREAM (what
@@ -93,10 +93,10 @@ def _load_by_path(name: str, path: str):
 
 
 def _text_trace():
-    """``moshi_family/text_trace.py`` loaded by path (:func:`_load_by_path`)."""
+    """``common/text_trace.py`` loaded by path (:func:`_load_by_path`)."""
     from .common import full_duplex_dir
 
-    return _load_by_path("_mcif_text_trace", os.path.join(full_duplex_dir(), "moshi_family", "text_trace.py"))
+    return _load_by_path("_mcif_text_trace", os.path.join(full_duplex_dir(), "common", "text_trace.py"))
 
 
 def _iwslt_tasks():

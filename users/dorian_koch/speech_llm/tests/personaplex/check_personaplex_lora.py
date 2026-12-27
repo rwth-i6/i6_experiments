@@ -2,7 +2,7 @@
 
 WHY. The PersonaPlex launcher and the PersonaPlex inference engine are built bespoke (not through
 ``MoshiFamilyModel``), so each must wrap the SAME layers under the SAME names via
-``moshi_family.build.apply_lora_to``, or an adapter trained by one silently fails to reach the other.
+``common.moshi_lib.build.apply_lora_to``, or an adapter trained by one silently fails to reach the other.
 
   1. IDENTITY AT INIT. Wrapping a PersonaPlex ``LMModel`` must not change its outputs (lora_B = 0).
      A non-zero lora_B must change them -- so the comparison can fail.
@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import torch
 
-from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to, overlay_state_dict
+from speech_llm.full_duplex.common.moshi_lib.build import LoraConfig, apply_lora_to, overlay_state_dict
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMModel
 from speech_llm.full_duplex.common.training.train_loop import is_lora_param, save_trained_params

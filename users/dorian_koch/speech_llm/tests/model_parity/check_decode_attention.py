@@ -1,7 +1,7 @@
 """Guard: the streaming decode-attention kernel (``StreamingMultiheadAttention.decode_kernel``) is the same function.
 
 WHY. The flag swaps the per-step attention of the temporal transformer from SDPA + a boolean mask over every ring
-slot to ``moshi_family.modules.decode_attention``, which reads only each row's filled prefix of the cache. The
+slot to ``common.moshi_lib.modules.decode_attention``, which reads only each row's filled prefix of the cache. The
 prefix is derived from ``RingKVCache.end_offset`` instead of the positions + mask, so a wrong slot count (one key
 too few after the ring wraps, a skipped row counted as stepped) still produces fluent audio -- only a direct
 comparison can tell.
@@ -38,9 +38,9 @@ import torch  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
 
 from _guardlib import patched, source_mutant  # noqa: E402
-from speech_llm.full_duplex.moshi_family.modules import decode_attention as da  # noqa: E402
-from speech_llm.full_duplex.moshi_family.modules import transformer as tr  # noqa: E402
-from speech_llm.full_duplex.moshi_family.utils.compile import CUDAGraphed  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.modules import decode_attention as da  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.modules import transformer as tr  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.utils.compile import CUDAGraphed  # noqa: E402
 
 assert torch.cuda.is_available(), "check_decode_attention needs a GPU (Triton kernel)"
 DEV = "cuda"

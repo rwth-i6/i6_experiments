@@ -36,7 +36,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) 
 
 import torch
 
-from speech_llm.full_duplex.moshi_family.build import LoraConfig
+from speech_llm.full_duplex.common.moshi_lib.build import LoraConfig
 from speech_llm.full_duplex.internal_models.personaplex import engine, finetune_launcher
 from speech_llm.full_duplex.internal_models.personaplex.models import lm as ppx_lm
 from speech_llm.full_duplex.common.training.train_loop import is_lora_param, save_trained_params

@@ -35,7 +35,7 @@ import torch
 from safetensors.torch import save_file
 
 import speech_llm.full_duplex.internal_models.personaplex.selfplay as sp
-from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to
+from speech_llm.full_duplex.common.moshi_lib.build import LoraConfig, apply_lora_to
 from speech_llm.full_duplex.internal_models.personaplex import engine
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMGen, LMModel

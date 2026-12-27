@@ -1,4 +1,4 @@
-"""Guard: every inner-monologue text decode goes through ONE decoder, ``moshi_family.text_trace.decode_monologue``.
+"""Guard: every inner-monologue text decode goes through ONE decoder, ``common.text_trace.decode_monologue``.
 
 Audit item 7a (2026-10-12). PersonaPlex's text-logit dump and RL rollouts dropped the four text specials (EPAD 0, BOS 1,
 EOS 2, PAD 3), while the self-play eval (``personaplex/selfplay.decode_text``), the base-Moshi eval engine
@@ -43,7 +43,7 @@ from _guardlib import family_sources, moved_source
 
 from speech_llm.full_duplex.internal_models.moshi import duplex as moshi_duplex, engine as moshi_engine
 from speech_llm.full_duplex.common.rl.rollouts import ppx_selfplay
-from speech_llm.full_duplex.moshi_family.text_trace import TEXT_SPECIAL_IDS, decode_monologue
+from speech_llm.full_duplex.common.text_trace import TEXT_SPECIAL_IDS, decode_monologue
 
 FAILURES: list[str] = []
 SR = 24000

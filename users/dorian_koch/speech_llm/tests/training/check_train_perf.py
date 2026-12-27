@@ -74,11 +74,11 @@ import numpy as np
 import torch
 
 from speech_llm.full_duplex.common.training import train_perf as tp_mod
-from speech_llm.full_duplex.moshi_family.build import LoraConfig, apply_lora_to
-from speech_llm.full_duplex.moshi_family.models import lm as base_lm
-from speech_llm.full_duplex.moshi_family.models import loaders as base_loaders
-from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
-from speech_llm.full_duplex.moshi_family.modules import transformer as tr
+from speech_llm.full_duplex.common.moshi_lib.build import LoraConfig, apply_lora_to
+from speech_llm.full_duplex.common.moshi_lib.models import lm as base_lm
+from speech_llm.full_duplex.common.moshi_lib.models import loaders as base_loaders
+from speech_llm.full_duplex.common.moshi_lib.modules import lora as lora_mod
+from speech_llm.full_duplex.common.moshi_lib.modules import transformer as tr
 from speech_llm.full_duplex.internal_models.personaplex.models import lm as ppx_lm
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders
 from speech_llm.full_duplex.common.training.train_data_common import (
@@ -945,7 +945,7 @@ def hook_macs_per_frame(model, run, n_frames):
 
     A plain-Linear ``ActivationGating`` runs its two weights through ``F.linear`` inside a compiled
     kernel, so no Linear hook fires there; it is counted from the gating module's own call instead."""
-    from speech_llm.full_duplex.moshi_family.modules.gating import ActivationGating
+    from speech_llm.full_duplex.common.moshi_lib.modules.gating import ActivationGating
 
     tot = [0]
 

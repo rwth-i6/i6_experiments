@@ -39,9 +39,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) 
 
 import torch  # noqa: E402
 
-from speech_llm.full_duplex.moshi_family.models import prompt_cache as pc  # noqa: E402
-from speech_llm.full_duplex.moshi_family.modules import rope as rp  # noqa: E402
-from speech_llm.full_duplex.moshi_family.modules import transformer as tr  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.models import prompt_cache as pc  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.modules import rope as rp  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.modules import transformer as tr  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex.models import loaders  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex.models import lm as ppx_lm  # noqa: E402
 import speech_llm.full_duplex.internal_models.personaplex.selfplay as sp  # noqa: E402

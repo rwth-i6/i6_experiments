@@ -1,10 +1,10 @@
 """Guard: RL v2 from a speech-branch SFT adapter (``PersonaPlexModel(init_lora=..., stack_init_lora=True)``).
 
-WHY. An SFT adapter with ``speech_branch.`` keys (``moshi_family.modules.speech_branch``) carries a second stack of the
-top ``k`` temporal layers that shares the trunk's frozen weights. RL must rebuild exactly that model: attach the branch
-before its own LoRA, keep the SFT adapter unmerged (a merge into the shared weights moves trunk and branch alike),
-train the branch's LoRA from the audio terms only, and save checkpoints every eval re-attaches. Each can go wrong and
-still train with a plausible loss. Driven through the real callers: ``rl.v2.model.load_policy`` (the policy),
+WHY. An SFT adapter with ``speech_branch.`` keys (``common.moshi_lib.modules.speech_branch``) carries a second stack of
+the top ``k`` temporal layers that shares the trunk's frozen weights. RL must rebuild exactly that model: attach the
+branch before its own LoRA, keep the SFT adapter unmerged (a merge into the shared weights moves trunk and branch
+alike), train the branch's LoRA from the audio terms only, and save checkpoints every eval re-attaches. Each can go
+wrong and still train with a plausible loss. Driven through the real callers: ``rl.v2.model.load_policy`` (the policy),
 ``personaplex.engine.PersonaPlexModel`` (the eval engine), ``rl.rollouts.ppx_rollout.teacher_forced_logprobs`` (the
 GRPO / KL log-probs), the SFT anchor's ``_ForwardTrain`` (audio CE) and ``rl.v2.launcher_v2.save_checkpoint``.
 
@@ -61,11 +61,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) 
 
 import torch
 
-from speech_llm.full_duplex.moshi_family.build import LoraConfig
-from speech_llm.full_duplex.moshi_family.modules import lora as lora_mod
-from speech_llm.full_duplex.moshi_family.modules.lora import LoRALinear, adapters_disabled, decode_merged
-from speech_llm.full_duplex.moshi_family.modules.transformer import StreamingMultiheadAttention
-from speech_llm.full_duplex.moshi_family.modules import speech_branch as sb
+from speech_llm.full_duplex.common.moshi_lib.build import LoraConfig
+from speech_llm.full_duplex.common.moshi_lib.modules import lora as lora_mod
+from speech_llm.full_duplex.common.moshi_lib.modules.lora import LoRALinear, adapters_disabled, decode_merged
+from speech_llm.full_duplex.common.moshi_lib.modules.transformer import StreamingMultiheadAttention
+from speech_llm.full_duplex.common.moshi_lib.modules import speech_branch as sb
 from speech_llm.full_duplex.internal_models.personaplex import engine, finetune_launcher
 from speech_llm.full_duplex.internal_models.personaplex.models import LMGen
 from speech_llm.full_duplex.internal_models.personaplex.engine import (  # bound before a mutant replaces the module's
@@ -233,7 +233,7 @@ def apply_mutant() -> None:
         orig_hidden = sb.hidden_states
         ppx_lm.hidden_states = lambda lm, x, **kw: (lambda h: (h, h))(orig_hidden(lm, x, **kw)[0])
     elif args.mutant == "context_trunk_only":  # the rollouts' KV context change misses the branch
-        from speech_llm.full_duplex.moshi_family.modules.transformer import set_attention_context
+        from speech_llm.full_duplex.common.moshi_lib.modules.transformer import set_attention_context
 
         def trunk_only(lm_model: ppx_lm.LMModel, context: int | None) -> None:
             set_attention_context(lm_model.transformer, context)

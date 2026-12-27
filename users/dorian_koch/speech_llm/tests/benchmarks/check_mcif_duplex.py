@@ -115,7 +115,7 @@ def _stream(pieces) -> str:
 def c2():
     import glob
 
-    from speech_llm.full_duplex.moshi_family.text_trace import decode_monologue, text_pieces
+    from speech_llm.full_duplex.common.text_trace import decode_monologue, text_pieces
 
     zh = [f"<0x{b:02X}>" for b in "中文".encode()]
     got = _stream(["<pad>", "▁Hello", ",", "<pad>", "▁world", "▁", *zh, "<pad>", "▁ok"])
@@ -175,7 +175,7 @@ def c4():
 
 
 def c5():
-    from speech_llm.full_duplex.moshi_family.offline_cli import load_clip_prompts
+    from speech_llm.full_duplex.common.offline_cli import load_clip_prompts
 
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "p.json")

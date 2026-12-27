@@ -35,8 +35,8 @@ import torch  # noqa: E402
 
 from _guardlib import source_mutant  # noqa: E402
 from speech_llm.full_duplex.common.live.server import DEFAULT_TEXT_PROMPT  # noqa: E402
-from speech_llm.full_duplex.moshi_family.models.prompt_cache import PromptCache  # noqa: E402
-from speech_llm.full_duplex.moshi_family.modules import transformer as tr  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.models.prompt_cache import PromptCache  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.modules import transformer as tr  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex import engine  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex.duplex import PersonaPlexDuplex  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex.live import DEFAULT_REPO, default_voice  # noqa: E402

@@ -41,7 +41,7 @@ def unit():
     from safetensors import safe_open
     from safetensors.torch import save_file
 
-    from speech_llm.full_duplex.moshi_family.build import BASE_TABLES_ATTR, overlay_state_dict
+    from speech_llm.full_duplex.common.moshi_lib.build import BASE_TABLES_ATTR, overlay_state_dict
     from speech_llm.full_duplex.internal_models.personaplex import voice_reembed as vr
     from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMGen, LMModel, ScaledEmbedding
 

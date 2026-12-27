@@ -54,7 +54,7 @@ SAVE_EVERY = 500
 CHECKPOINT_DIR_KINDS = ("lora", "full", "audex_stage0")
 
 #: The knowledge benchmark's lead-in: seconds of user-channel silence before the question. The recipe-side copy of
-#: ``moshi_family.offline_cli.DEFAULT_LEAD_IN_S`` (the drivers' default, and RL's ``knowledge_segments.LEAD_IN_S``);
+#: ``common.offline_cli.DEFAULT_LEAD_IN_S`` (the drivers' default, and RL's ``knowledge_segments.LEAD_IN_S``);
 #: ``tests/policy/check_lead_in_default.py`` keeps every copy equal.
 DEFAULT_LEAD_IN_S = 2.0
 
@@ -389,7 +389,7 @@ def _mirror_progress(scratch: Path, every_s: float = 30.0):
 
 
 def collect_eval_perf(scratch: Path, final_dir: Path) -> None:
-    """The offline drivers' ``eval_perf.<first clip>.json`` (``moshi_family.offline_cli.write_eval_perf``: the decode
+    """The offline drivers' ``eval_perf.<first clip>.json`` (``common.offline_cli.write_eval_perf``: the decode
     preset each worker ran) -> one ``eval_perf.json`` in ``final_dir``. Workers that disagree fail the job: an
     output is one preset. A driver that writes none (no ``--eval_perf`` seam) leaves no file."""
     parts = [json.loads(p.read_text()) for p in sorted(scratch.glob("eval_perf.*.json"))]

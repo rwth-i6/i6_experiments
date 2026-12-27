@@ -5,7 +5,7 @@ Why (duplication audit item 8, 2026-10-12): "2 s of user-channel silence before 
 ``SpeechInference.lead_in_s``, ``track_persona_depth``'s depth base, and RL's TRAINING layout
 (``rl/knowledge_segments.LEAD_IN_S``, ``ppx_policy`` / ``moshi_policy`` defaults). They agreed. A drifted copy would
 either move every knowledge number (eval side) or silently train on a different input layout than the benchmark
-measures (RL side). Now the package copies reference ``moshi_family.offline_cli.DEFAULT_LEAD_IN_S`` and the recipe
+measures (RL side). Now the package copies reference ``common.offline_cli.DEFAULT_LEAD_IN_S`` and the recipe
 copies ``speech_inference.DEFAULT_LEAD_IN_S``; the few that must stay literal (isolated venvs, fork-era drivers,
 RL files that running arms import) are listed in ``LITERAL_OK``.
 
@@ -37,13 +37,13 @@ SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_d
 RECIPE = SETUP / "recipe"
 FD = RECIPE / "speech_llm" / "full_duplex"
 I6 = RECIPE / "i6_experiments" / "users" / "dorian_koch"
-CANON = ("speech_llm/full_duplex/moshi_family/offline_cli.py", "DEFAULT_LEAD_IN_S")
+CANON = ("speech_llm/full_duplex/common/offline_cli.py", "DEFAULT_LEAD_IN_S")
 
 #: Every copy of the knowledge lead-in. Key = "<path under recipe/>::<site>" (site = function qualname, a module
 #: constant, or "--lead_in_s" for an argparse default).
 KNOWLEDGE_SITES = {
-    "speech_llm/full_duplex/moshi_family/offline_cli.py::DEFAULT_LEAD_IN_S",
-    "speech_llm/full_duplex/moshi_family/offline_cli.py::--lead_in_s",
+    "speech_llm/full_duplex/common/offline_cli.py::DEFAULT_LEAD_IN_S",
+    "speech_llm/full_duplex/common/offline_cli.py::--lead_in_s",
     "speech_llm/full_duplex/common/duplex/reply.py::run_pairs",
     "speech_llm/full_duplex/internal_models/moshi/engine.py::run_pairs",
     "speech_llm/full_duplex/internal_models/kame/engine.py::run_pairs",
@@ -61,7 +61,7 @@ KNOWLEDGE_SITES = {
 }
 #: Registered sites that may stay a literal, and why.
 LITERAL_OK = {
-    "speech_llm/full_duplex/moshi_family/offline_cli.py::DEFAULT_LEAD_IN_S": "the canonical definition",
+    "speech_llm/full_duplex/common/offline_cli.py::DEFAULT_LEAD_IN_S": "the canonical definition",
     "i6_experiments/users/dorian_koch/speech_llm/speech_inference.py::DEFAULT_LEAD_IN_S": "the recipe-side copy: "
     "the manager does not import moshi_family (its __init__ pulls in torch models)",
     "speech_llm/full_duplex/external_models/flmaudio/offline_inference.py::--lead_in_s": "runs in flm_audio_venv; "
@@ -234,7 +234,7 @@ MUTATIONS = [
         "moshi/engine.py::run_pairs: a literal",
     ),
     (
-        "speech_llm/full_duplex/moshi_family/offline_cli.py",
+        "speech_llm/full_duplex/common/offline_cli.py",
         "DEFAULT_LEAD_IN_S = 2.0",
         "DEFAULT_LEAD_IN_S = 2.5",
         "the canonical value changes, the literal copies do not",

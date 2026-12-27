@@ -1,4 +1,4 @@
-"""Guard: ``moshi_family.stable_softmax`` (key ``stable_softmax``) computes exact CE / log-softmax / KL gradients, its
+"""Guard: ``common.stable_softmax`` (key ``stable_softmax``) computes exact CE / log-softmax / KL gradients, its
 off path is the code it replaced, and every training loss and RL log-prob path goes through it.
 
 Barron, Gnanapragasam & Tschannen 2026 (arXiv 2610.31642): the standard CE forms ``1 + e^-m`` (m = the target's logit
@@ -43,7 +43,7 @@ from i6_experiments.users.dorian_koch.speech_llm.tests._guardlib import (  # noq
     family_sources,
     moved_source,
 )
-import speech_llm.full_duplex.moshi_family.stable_softmax as ss  # noqa: E402
+import speech_llm.full_duplex.common.stable_softmax as ss  # noqa: E402
 import speech_llm.full_duplex.common.training.train_data_common as tdc  # noqa: E402
 
 FAILURES = []

@@ -10,7 +10,7 @@ old behaviour; guard check_clip_codec.py). Both layouts are read forever.
 
 Dependencies: numpy and soundfile only. This file exists twice, byte-identical (check_clip_codec.py compares them):
 ``i6_experiments/users/dorian_koch/speech_llm/workers/clip_codec.py`` (clip_store and the standalone worker scripts,
-which run under job venvs without i6_experiments) and ``moshi_family/clip_codec.py`` (offline drivers, RL readers).
+which run under job venvs without i6_experiments) and ``common/clip_codec.py`` (offline drivers, RL readers).
 """
 
 import io

@@ -39,10 +39,7 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import torch
 
-from speech_llm.full_duplex.moshi_family.modules.transformer import (
-    RingKVCache,
-    StreamingTransformer,
-)
+from speech_llm.full_duplex.common.moshi_lib.modules.transformer import RingKVCache, StreamingTransformer
 
 # Ring wraps at `CONTEXT`; run several times that so a wrap-related error cannot hide in the tail.
 CONTEXT = 8

@@ -33,7 +33,7 @@ sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 
 import torch
 
-from speech_llm.full_duplex.moshi_family.models.lm import LMModel as CanonicalLM
+from speech_llm.full_duplex.common.moshi_lib.models.lm import LMModel as CanonicalLM
 from speech_llm.full_duplex.internal_models.personaplex.models.lm import (
     AUDIO_TOKENS_PER_STREAM,
     LMGen,

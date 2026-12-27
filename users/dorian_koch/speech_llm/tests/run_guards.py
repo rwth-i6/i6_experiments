@@ -82,7 +82,7 @@ ROOTS = (
     "recipe/speech_llm/full_duplex/common/rl/tests/**/check_*.py",
     "recipe/speech_llm/full_duplex/common/duplex/tests/**/check_*.py",
     # every architecture's own tests (haru, duplex, bayling, lychee, minicpm_o, rl's main() checks, ...)
-    "recipe/speech_llm/full_duplex/moshi_family/*/tests/**/check_*.py",
+    "recipe/speech_llm/full_duplex/common/moshi_lib/*/tests/**/check_*.py",
     "recipe/speech_llm/full_duplex/external_models/*/tests/**/check_*.py",
     "recipe/speech_llm/full_duplex/internal_models/*/tests/**/check_*.py",
     "recipe/speech_llm/full_duplex/evaluations/interaction_bench/tests/test_*.py",

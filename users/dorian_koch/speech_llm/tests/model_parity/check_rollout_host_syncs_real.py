@@ -45,7 +45,7 @@ import torch  # noqa: E402
 
 from _guardlib import patched, source_mutant  # noqa: E402
 from check_rollout_prompt_prefill_real import prompted, questions  # noqa: E402
-from speech_llm.full_duplex.moshi_family.modules import paged_kv  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.modules import paged_kv  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex import duplex as dx  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex import selfplay as sp  # noqa: E402
 from speech_llm.full_duplex.common.rl.rollout import Segment  # noqa: E402

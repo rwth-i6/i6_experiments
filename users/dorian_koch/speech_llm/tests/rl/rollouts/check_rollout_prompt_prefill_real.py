@@ -38,9 +38,9 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
 from _guardlib import patched  # noqa: E402
-from speech_llm.full_duplex.moshi_family.models import prompt_cache as prompt_kv  # noqa: E402
-from speech_llm.full_duplex.moshi_family.modules import transformer as tr  # noqa: E402
-from speech_llm.full_duplex.moshi_family.modules.paged_kv import PagedKVCache  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.models import prompt_cache as prompt_kv  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.modules import transformer as tr  # noqa: E402
+from speech_llm.full_duplex.common.moshi_lib.modules.paged_kv import PagedKVCache  # noqa: E402
 from speech_llm.full_duplex.internal_models.personaplex.models.lm import LMGen  # noqa: E402
 from speech_llm.full_duplex.common.rl.data import aux_tasks  # noqa: E402
 from speech_llm.full_duplex.common.rl.rollout import AXIS_KNOWLEDGE, Segment  # noqa: E402

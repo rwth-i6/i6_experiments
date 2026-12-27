@@ -1976,6 +1976,50 @@
     "env": "venv:moshi_family_venv_v1",
     "timeout": 900
   },
+  "recipe/speech_llm/full_duplex/common/moshi_lib/modules/tests/check_bi_linear_empty.py": [
+    {
+      "env": "module"
+    },
+    {
+      "args": [
+        "--require-cuda"
+      ],
+      "env": "venv:moshi_family_venv_v1",
+      "gpu": true,
+      "timeout": 900
+    }
+  ],
+  "recipe/speech_llm/full_duplex/common/moshi_lib/modules/tests/check_cublas_workspace_fallback.py": [
+    {
+      "env": "module"
+    },
+    {
+      "args": [
+        "--require-cuda",
+        "--require-fallback"
+      ],
+      "env": "module",
+      "gpu": true,
+      "timeout": 900
+    },
+    {
+      "args": [
+        "--require-cuda"
+      ],
+      "env": "venv:moshi_family_venv_v1",
+      "gpu": true,
+      "timeout": 900
+    }
+  ],
+  "recipe/speech_llm/full_duplex/common/moshi_lib/modules/tests/check_rms_norm_compile.py": {
+    "env": "module",
+    "mutants": [
+      "shared_grad_cache",
+      "wrong_norm",
+      "shared_code_object"
+    ],
+    "timeout": 300
+  },
   "recipe/speech_llm/full_duplex/common/rl/tests/asr/parakeet/test_parakeet_fast.py": {
     "env": "module",
     "mutants": [
@@ -3532,49 +3576,5 @@
   "recipe/speech_llm/full_duplex/internal_models/haru/tests/sft/check_haru_user_text_channel.py": {
     "env": "venv:moshi_family_venv_v1",
     "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/moshi_family/modules/tests/check_bi_linear_empty.py": [
-    {
-      "env": "module"
-    },
-    {
-      "args": [
-        "--require-cuda"
-      ],
-      "env": "venv:moshi_family_venv_v1",
-      "gpu": true,
-      "timeout": 900
-    }
-  ],
-  "recipe/speech_llm/full_duplex/moshi_family/modules/tests/check_cublas_workspace_fallback.py": [
-    {
-      "env": "module"
-    },
-    {
-      "args": [
-        "--require-cuda",
-        "--require-fallback"
-      ],
-      "env": "module",
-      "gpu": true,
-      "timeout": 900
-    },
-    {
-      "args": [
-        "--require-cuda"
-      ],
-      "env": "venv:moshi_family_venv_v1",
-      "gpu": true,
-      "timeout": 900
-    }
-  ],
-  "recipe/speech_llm/full_duplex/moshi_family/modules/tests/check_rms_norm_compile.py": {
-    "env": "module",
-    "mutants": [
-      "shared_grad_cache",
-      "wrong_norm",
-      "shared_code_object"
-    ],
-    "timeout": 300
   }
 }

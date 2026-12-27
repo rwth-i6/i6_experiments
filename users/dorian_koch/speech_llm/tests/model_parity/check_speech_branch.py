@@ -1,4 +1,4 @@
-"""Guard: the speech branch (``moshi_family.modules.speech_branch``, PersonaPlex ``speech_branch_layers``).
+"""Guard: the speech branch (``common.moshi_lib.modules.speech_branch``, PersonaPlex ``speech_branch_layers``).
 
 WHY. The branch is a second copy of the top ``k`` temporal layers that shares the frozen base weights and gets its own
 LoRA and streaming state; the depformer reads it, ``text_linear`` reads the trunk. Each of these can go silently wrong
@@ -39,9 +39,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) 
 
 import torch
 
-from speech_llm.full_duplex.moshi_family.build import LoraConfig
-from speech_llm.full_duplex.moshi_family.modules import speech_branch as sb
-from speech_llm.full_duplex.moshi_family.modules import transformer as tr
+from speech_llm.full_duplex.common.moshi_lib.build import LoraConfig
+from speech_llm.full_duplex.common.moshi_lib.modules import speech_branch as sb
+from speech_llm.full_duplex.common.moshi_lib.modules import transformer as tr
 from speech_llm.full_duplex.internal_models.personaplex import engine, finetune_launcher
 from speech_llm.full_duplex.internal_models.personaplex.models import LMGen, loaders
 from speech_llm.full_duplex.internal_models.personaplex.models import lm as ppx_lm

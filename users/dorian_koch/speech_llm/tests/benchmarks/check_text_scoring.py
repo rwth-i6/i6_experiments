@@ -1,7 +1,7 @@
 """Guard: one copy of each text scorer / normaliser, ``recipe/speech_llm/full_duplex/common/scoring/text_scoring.py``.
 
 ``alias_match`` existed twice (the in-training probe and the quick eval, kept equal by a test) and Whisper's text
-normaliser three times (``moshi_family.text_norm``, ``corpus_wer``, ``analysis/evalstats``). Now every environment
+normaliser three times (``common.text_norm``, ``corpus_wer``, ``analysis/evalstats``). Now every environment
 imports the one module, ``speech_llm.full_duplex.common.scoring.text_scoring`` (job venvs, the manager), ``analysis/``
 through ``evalstats``.
 
