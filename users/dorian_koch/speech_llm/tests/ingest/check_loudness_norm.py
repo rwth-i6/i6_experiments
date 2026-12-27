@@ -25,6 +25,11 @@ above was a no-op on the pilot. Driven through ``apply_loudness_norm``, the func
      output loudness is -24 +-1 LU. The reference encode runs on main()'s device (CUDA when visible):
      Mimi codes are exact run to run on one device but CPU vs CUDA differ on ~0.6-0.9% of tokens
      (2026-12-11, the deeper codebooks most), which failed [8] whenever a GPU was visible.
+  9. ``_loudness`` (the meter with subnormals flushed: ~6x faster on digital silence) gives the plain meter's value
+     on speech with long digital silence and switches FTZ/DAZ off again, also when the meter raises (a leaked flag
+     would change every later Mimi encode on that thread). Can fail: a copy that never switches it off (in [9]).
+ 10. A caller that already flushes subnormals still does after ``_loudness`` (its setting is restored, not
+     switched off). Can fail: a copy that switches it off after the meter (in [10]).
 Shown able to fail (2026-09-23): with ``apply_loudness_norm``'s per_chunk branch replaced by the
 per_channel one in a copy of the module, [6] and [8] fail.
 
@@ -33,6 +38,7 @@ moshi_family venv (pyloudnorm); CPU or GPU, seconds:
         recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_loudness_norm.py'
 """
 
+import contextlib
 import os
 import sys
 
@@ -290,4 +296,54 @@ print(
     f"a {loud['a']['chunk_lufs_out']} b {loud['b']['chunk_lufs_out']} (in a {loud['a']['chunk_lufs_in']} b "
     f"{loud['b']['chunk_lufs_in']})"
 )
+# ---- [9] the meter with subnormals flushed (``_loudness``) ----------------------------------------
+
+
+def subnormals_kept() -> bool:
+    """FTZ/DAZ off on this thread: a subnormal survives arithmetic."""
+    return bool((np.array([1e-310]) * 1.0)[0] != 0.0)
+
+
+def leaky_loudness(m, x):
+    """The trap: FTZ switched on and never switched off."""
+    torch.set_flush_denormal(True)
+    return float(m.integrated_loudness(x))
+
+
+# speech with long digital silence (the TTS tracks are ~50% exact zeros): the K-weighting IIR runs into subnormals
+gapped = []
+for v in (-40.0, -24.0, -12.0):
+    s_ = at_lufs(speechlike(10.0), v)
+    gapped.append(np.concatenate([s_, np.zeros(20 * MIMI_SR, np.float32), s_]).astype(np.float64))
+assert all(pme._loudness(meter, x) == float(meter.integrated_loudness(x)) for x in gapped), "flushed value differs"
+assert subnormals_kept()
+with contextlib.suppress(ValueError):
+    pme._loudness(meter, np.zeros(100))  # shorter than one gating block: the meter raises
+assert subnormals_kept(), "_loudness left FTZ/DAZ on: Mimi encodes on this thread would change"
+leaky_loudness(meter, gapped[0])
+assert not subnormals_kept(), "non-vacuity: a leaked flag must be detected"
+torch.set_flush_denormal(False)
+print("[9] _loudness (subnormals flushed) = the plain meter on gapped speech; FTZ off after it, also after a raise")
+
+# ---- [10] the caller's own flush setting is restored ---------------------------------------------
+
+
+def off_after(m, x):
+    """The trap: the flag switched off after the meter, whatever the caller had."""
+    torch.set_flush_denormal(True)
+    try:
+        return float(m.integrated_loudness(x))
+    finally:
+        torch.set_flush_denormal(False)
+
+
+torch.set_flush_denormal(True)
+assert not subnormals_kept() and pme._flushing()
+pme._loudness(meter, gapped[0])
+assert not subnormals_kept(), "_loudness switched off the caller's own flushing"
+off_after(meter, gapped[0])
+assert subnormals_kept(), "non-vacuity: a flag switched off must be detected"
+assert not pme._flushing(), "the probe agrees with numpy"
+print("[10] a caller that flushes subnormals still does after _loudness")
+
 print("OK")

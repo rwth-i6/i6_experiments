@@ -5,8 +5,9 @@
 WHY. A converted row can be silently wrong and still train: the user's track or words stored as the assistant's (the
 model would learn to be the user), the user's voice clip as the voice prompt, a German system prompt in the "English"
 data, held-out dialogues of Haru instruction SFT in the anchor, or an anchor that reads the rows with a swap they
-cannot support. Everything runs through the real code on real rows (moshi_family_venv; on a GPU node ~3 min, on
-CPU ~10 min: the worker's 9 x (1 + 3) encodes of 60 s):
+cannot support. Everything runs through the real code on real rows (moshi_family_venv; on a GPU node ~3 min,
+on CPU ~6 min at 1 thread: the worker's 9 x (1 + 3) offline encodes of a 60 s 2-channel batch, ~9 s each;
+the source side is computed while it runs):
 
   1. SELECTION (``select_rows`` on every English cell at the production ``per_cell``): ``per_cell`` rows per cell,
      each with an English system prompt and in Haru instruction SFT's train split (the id hash recomputed here), the
@@ -31,6 +32,7 @@ Run (setup root or worktree view, moshi_family venv; HF cache):
         recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_sft_dialogue_codes.py'
 """
 
+import contextlib
 import difflib
 import hashlib
 import io
@@ -77,12 +79,28 @@ def similarity(a: list[str], b: list[str]) -> float:
     return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
 
 
+def alongside(worker, fn):
+    """``fn()`` while ``worker`` runs; if it raises, the worker is killed first (no orphan holding the GPU)."""
+    try:
+        return fn()
+    except BaseException:
+        worker.kill()
+        worker.wait()
+        raise
+
+
+sleeper = subprocess.Popen(["sleep", "30"])
+with contextlib.suppress(ZeroDivisionError):
+    alongside(sleeper, lambda: 1 / 0)
+ck(sleeper.returncode == -9, "a source side that raises kills the worker", f"(exit {sleeper.returncode})")
+
+
 # ---- 1. selection ------------------------------------------------------------------------------------------------
 job = m.english_sft_codes()
 print(f"[1] selection: {len(job.cells)} cells, per_cell {job.per_cell}, prompt_lang {job.prompt_lang}")
 ck([n for n, _ in job.cells] == sorted(n for n, _ in job.cells) and all(n.endswith("_en") for n, _ in job.cells)
    and len(job.cells) == 9, "nine English cells", [n for n, _ in job.cells])  # fmt: skip
-tables = {}
+tables, ids_of = {}, {}
 for name, path in job.cells:
     t = load_from_disk(path.get_path()).data.table
     tables[name] = t
@@ -91,6 +109,7 @@ for name, path in job.cells:
     again = select_rows(t, name, per_cell=job.per_cell, prompt_lang=job.prompt_lang,
                         heldout_every=job.heldout_every, seed=job.seed)  # fmt: skip
     ids, langs = t.column("id").to_pylist(), t.column("prompt_lang").to_pylist()
+    ids_of[name] = ids
     held = [int(hashlib.sha1(ids[i].encode()).hexdigest(), 16) % job.heldout_every == 0 for i in rows]
     ck(len(rows) == job.per_cell and rows == again and all(langs[i] == "en" for i in rows) and not any(held),
        f"{name}: {len(rows)} rows, English prompts, train split, deterministic")  # fmt: skip
@@ -105,45 +124,73 @@ out = os.path.join(tmp, "dataset")
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 cmd = job.worker_cmd(out=out, device=DEVICE, per_cell=1)
 cmd[0] = sys.executable
-# 2 rows per Arrow part: the rows cross part boundaries, as the 61k-row production run's do (an OOM fix, 2026-12-07)
-cmd[3:3] = ["--flush_rows", "2"]
+# 2 rows per Arrow part: the rows cross part boundaries, as the 61k-row production run's do (an OOM fix, 2026-12-07);
+# 2 prep threads: a 1-CPU guard starves the first row behind 6 (~30 s)
+cmd[3:3] = ["--flush_rows", "2", "--workers", "2"]
 env = dict(os.environ, PYTHONPATH=os.path.realpath(os.path.join(SETUP, "recipe", "speech_llm", "..")))
 print(f"[2] worker: {' '.join(cmd[:4])} ... ({len(job.cells)} cells, 1 row each)", flush=True)
-subprocess.run(cmd, env=env, check=True, cwd=tmp)
+worker = subprocess.Popen(cmd, env=env, cwd=tmp)
+
+
+
+def prepare_source() -> tuple[dict, dict, dict]:
+    """The source side of the rows the worker converts, computed while it runs (imports and model loads included)."""
+    from huggingface_hub import hf_hub_download
+
+    from speech_llm.full_duplex.data.corpora.persona_voice_codes import encode_voice_prompt
+    from speech_llm.full_duplex.data.ingest.openyap_ingest_main import normalize_per_track
+    from speech_llm.full_duplex.data.ingest.podcast_ingest_main import encode_pair
+    from speech_llm.full_duplex.internal_models.personaplex.models import loaders
+
+    mimi_file = hf_hub_download("nvidia/personaplex-7b-v1", loaders.MIMI_NAME)
+    mimi = loaders.get_mimi(mimi_file, DEVICE)  # the worker's device: the same encode, so the codes match exactly
+    # voice prompts: the worker encodes them on CPU (one model is enough here: nothing streams concurrently)
+    mimi_cpu = mimi if DEVICE == "cpu" else loaders.get_mimi(mimi_file, "cpu")
+    voice_dir = job.voice_dir.get_path()
+    # While the worker runs: the source side of the rows it converts (its selection at per_cell 1), from the SOURCE row
+    # (roles from the speaker labels, independently of the worker).
+    source, want_codes, want_voice = {}, {}, {}
+    for name, _ in job.cells:
+        if worker.poll():  # failed already: no need to wait for the source side
+            break
+        t = tables[name]
+        (i,) = select_rows(t, name, per_cell=1, prompt_lang=job.prompt_lang, heldout_every=job.heldout_every,
+                           seed=job.seed)  # fmt: skip
+        rid = f"{name}/{ids_of[name][i]}"
+        src = {k: t.column(k)[i].as_py() for k in ("speaker_audio", "words", "system_prompt", "voices", "prompt_lang")}
+        source[rid] = src
+        track = {}
+        for spk, a in zip(src["speaker_audio"]["speaker"], src["speaker_audio"]["audio"]):
+            x, sr = sf.read(io.BytesIO(a["bytes"]), dtype="float32", always_2d=True)
+            assert sr == 24000, sr
+            track[spk] = x.mean(axis=1)
+        n = max(len(x) for x in track.values())
+        a_w, u_w = (np.pad(track[k], (0, n - len(track[k]))) for k in ("assistant", "user"))
+        a_w, u_w, _ = normalize_per_track(a_w, u_w, job.loudness_norm)  # Open Yap's ingest (the production dict)
+        cut = round(MAX_SEC * 24000)
+        want_codes[rid] = encode_pair(mimi, a_w[:cut], u_w[:cut], device=DEVICE, chunk_sec=0.0, mode="offline")
+        vs = dict(zip(src["voices"]["speaker"], src["voices"]["voice"]))
+        want_voice[rid] = {}
+        for spk in ("assistant", "user"):
+            pcm, vsr = sf.read(os.path.join(voice_dir, vs[spk]), dtype="float32", always_2d=True)
+            want_voice[rid][spk] = (vs[spk], encode_voice_prompt(mimi_cpu, pcm.T, vsr, job.voice_sec))
+    return source, want_codes, want_voice
+
+
+source, want_codes, want_voice = alongside(worker, prepare_source)
+
+if worker.wait() != 0:
+    raise RuntimeError(f"worker exited {worker.returncode}: {' '.join(cmd)}")
 rows = load_from_disk(out).data.table
 with open(os.path.join(tmp, "summary.json")) as fh:
     summary = json.load(fh)
 ck(rows.num_rows == len(job.cells) and summary["failed"] == 0, f"{rows.num_rows} rows, none failed")
-
-from huggingface_hub import hf_hub_download  # noqa: E402
-
-from speech_llm.full_duplex.data.corpora.persona_voice_codes import encode_voice_prompt  # noqa: E402
-from speech_llm.full_duplex.internal_models.personaplex.models import loaders  # noqa: E402
-from speech_llm.full_duplex.data.ingest.podcast_ingest_main import encode_pair  # noqa: E402
-from speech_llm.full_duplex.data.ingest.openyap_ingest_main import normalize_per_track  # noqa: E402
-
-MIMI_FILE = hf_hub_download("nvidia/personaplex-7b-v1", loaders.MIMI_NAME)
-mimi = loaders.get_mimi(MIMI_FILE, DEVICE)  # the worker's device: the same encode, so the codes match exactly
-mimi_cpu = loaders.get_mimi(MIMI_FILE, "cpu")  # voice prompts: the worker encodes them on CPU
-voice_dir = job.voice_dir.get_path()
-source = {}
+ck(sorted(rows.column("id").to_pylist()) == sorted(source), "the rows are the selection's (1 per cell)")
 for r in range(rows.num_rows):
     rid = rows.column("id")[r].as_py()
-    cell, sid = rid.split("/", 1)
-    t = tables[cell]
-    i = t.column("id").to_pylist().index(sid)
-    src = {k: t.column(k)[i].as_py() for k in ("speaker_audio", "words", "system_prompt", "voices", "prompt_lang")}
-    source[rid] = src
-    track = {}
-    for spk, a in zip(src["speaker_audio"]["speaker"], src["speaker_audio"]["audio"]):
-        x, sr = sf.read(io.BytesIO(a["bytes"]), dtype="float32", always_2d=True)
-        assert sr == 24000, sr
-        track[spk] = x.mean(axis=1)
-    n = max(len(x) for x in track.values())
-    a_w, u_w = (np.pad(track[k], (0, n - len(track[k]))) for k in ("assistant", "user"))
-    a_w, u_w, _ = normalize_per_track(a_w, u_w, job.loudness_norm)  # Open Yap's ingest (the production dict)
-    cut = round(MAX_SEC * 24000)
-    enc = encode_pair(mimi, a_w[:cut], u_w[:cut], device=DEVICE, chunk_sec=0.0, mode="offline")
+    if rid not in source:
+        continue
+    src, enc = source[rid], want_codes[rid]
     ca, cu, _fr, _al = decode_codes_row(rows, r)
     same_a = float((ca == enc[0]).mean()) if ca.shape == enc[0].shape else 0.0
     same_u = float((ca == enc[1]).mean()) if ca.shape == enc[1].shape else 0.0
@@ -157,14 +204,10 @@ for r in range(rows.num_rows):
     got_u = [w["text"] for w in rows.column("alignments_other")[r].as_py()]
     ck(got_a == want["assistant"] and got_u == want["user"] and rows.column("other_ok")[r].as_py(),
        f"{rid}: words = the source assistant's / user's before 60 s", f"({len(got_a)} / {len(got_u)})")  # fmt: skip
-    vs = dict(zip(src["voices"]["speaker"], src["voices"]["voice"]))
-    venc = {}
-    for spk in ("assistant", "user"):
-        pcm, vsr = sf.read(os.path.join(voice_dir, vs[spk]), dtype="float32", always_2d=True)
-        venc[spk] = encode_voice_prompt(mimi_cpu, pcm.T, vsr, job.voice_sec)
+    (a_clip, a_codes), (_u_clip, u_codes) = want_voice[rid]["assistant"], want_voice[rid]["user"]
     vc = np.asarray(rows.column("voice_codes")[r].as_py()).reshape(8, -1)
-    ck(np.array_equal(vc, venc["assistant"]) and not np.array_equal(vc, venc["user"]),
-       f"{rid}: voice prompt = the assistant's clip {vs['assistant']}")  # fmt: skip
+    ck(np.array_equal(vc, a_codes) and not np.array_equal(vc, u_codes),
+       f"{rid}: voice prompt = the assistant's clip {a_clip}")  # fmt: skip
     ck(rows.column("context")[r].as_py() == src["system_prompt"] and src["prompt_lang"] == "en",
        f"{rid}: context = the English source system prompt")  # fmt: skip
     var = np.asarray(rows.column("codes_user_aug")[r].as_py()).reshape(-1, *cu.shape)
