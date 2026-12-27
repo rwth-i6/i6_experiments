@@ -3676,5 +3676,29 @@
   "recipe/speech_llm/full_duplex/internal_models/haru/tests/sft/check_haru_user_text_channel.py": {
     "env": "venv:moshi_family_venv_v1",
     "timeout": 900
-  }
+  },
+  "recipe/speech_llm/full_duplex/internal_models/personaplex/tests/check_ppx_lm_parity.py": [
+    {
+      "env": "setup",
+      "mutants": [
+        "any_schedule",
+        "causal_default",
+        "depformer_follows_causal",
+        "kyutai_init",
+        "no_bmm",
+        "no_padding_slot",
+        "padding_id",
+        "empty_depformer_emb_refused"
+      ],
+      "timeout": 600
+    },
+    {
+      "args": [
+        "--cuda"
+      ],
+      "env": "setup",
+      "gpu": true,
+      "timeout": 1500
+    }
+  ]
 }
