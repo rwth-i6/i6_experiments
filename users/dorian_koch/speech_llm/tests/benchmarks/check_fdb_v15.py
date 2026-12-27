@@ -132,11 +132,12 @@ def check_inference(tmp: Path) -> list[str]:
             offline_module=None, offline_extra_args=(), venv_python_path=FakePath(sys.executable), retrieval_llm=None,
             lora_weights=None, lora_config=None, seed=None, asr_venv_python=FakePath(asr),
         )  # fmt: skip
+        cwd = os.getcwd()
         os.chdir(work)
         try:
             job._run_fdb()
         finally:
-            os.chdir(SETUP)
+            os.chdir(cwd)
 
         tree = materialise_tree(out, tmp / "tree" / task)
         for item in ("1", "2"):
@@ -598,13 +599,18 @@ def main():
         tmp = Path(d)
         (tmp / "node").mkdir()
         os.environ["TMPDIR"] = str(tmp / "node")  # node_local_scratch: never the /tmp of a parallel run
-        runner = runner_copy(tmp, args.mutant)
-        code = upstream_code(tmp)
-        fails = check_inference(tmp)
-        fails += check_upstream_asr(tmp, code, runner)
-        fails += check_upstream_judge(tmp, code, runner)
-        fails += check_upstream_score(tmp, code, runner)
-        fails += check_our_timing(tmp)
+        (tmp / "job").mkdir()
+        os.chdir(tmp / "job")  # a job's cwd: node_local_scratch's fallback lands here, never in the setup root
+        try:
+            runner = runner_copy(tmp, args.mutant)
+            code = upstream_code(tmp)
+            fails = check_inference(tmp)
+            fails += check_upstream_asr(tmp, code, runner)
+            fails += check_upstream_judge(tmp, code, runner)
+            fails += check_upstream_score(tmp, code, runner)
+            fails += check_our_timing(tmp)
+        finally:
+            os.chdir(SETUP)
     if fails:
         sys.exit("FAILED:\n  " + "\n  ".join(fails))
     print("check_fdb_v15: OK")
