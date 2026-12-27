@@ -4,7 +4,7 @@ WHY. Until 2026-09-22 the ingest encoded in STREAMING mode in 30 s chunks. Mimi'
 keeps a ring buffer of exactly ``context`` = 250 steps, so a multi-step call overwrites keys its own
 earlier steps still need: those codes matched frame-by-frame inference encoding on only ~22% of
 codebook-0 tokens (and turned digital silence into token 1263). ``mode="offline"`` fixes it.
-Checked on a 150 s real-speech clip (several windows, so the lead-in is exercised):
+Checked on a 90 s real-speech clip (windows of 60 s, then 30 s with 30 s of lead-in; 3 chunks of 30 s):
   1. offline mode vs ONE offline encode of the whole clip: >= 99.9% of all tokens (30 s lead-in;
      the reference trainer encodes each window with no lead-in at all).
   2. offline mode vs frame-by-frame streaming (what inference does): >= 99% codebook-0 agreement.
@@ -39,7 +39,7 @@ from speech_llm.full_duplex.data.ingest.podcast_ingest_main import MIMI_FRAME, e
 K = ml.CheckpointInfo.from_hf_repo("kyutai/moshiko-pytorch-bf16").get_mimi(device="cpu")
 K.set_num_codebooks(8)
 
-# 150 s of real speech: decoded JRE training rows, concatenated.
+# 90 s of real speech: decoded JRE training rows, concatenated.
 ds = load_from_disk("output/persona/p0_data")
 pieces, total = [], 0
 for i in range(200):
@@ -50,9 +50,9 @@ for i in range(200):
             K.decode(torch.from_numpy(np.asarray(r["codes_assistant"], np.int64).reshape(k, f))[None])[0, 0].numpy()
         )
     total += pieces[-1].shape[0]
-    if total >= 150 * 24000:
+    if total >= 90 * 24000:
         break
-x = np.concatenate(pieces)[: 150 * 24000].astype(np.float32)
+x = np.concatenate(pieces)[: 90 * 24000].astype(np.float32)
 y = np.roll(x, 24000 * 7)  # a different second channel
 n = (x.shape[0] // MIMI_FRAME) * MIMI_FRAME
 
@@ -105,7 +105,8 @@ def _old_silence_tail_codes(self, state):
     return state.mimi.encode(sil)[0].detach()
 
 
-def _tail_vs_pcm_path(tail_fn, g=4, capture_s=12.0):
+def _tails_vs_pcm_path(g=4, capture_s=12.0):
+    """``(today's tail, the old tail, the PCM path's codes)`` on one streaming_forever(g) mimi, each from a reset."""
     from types import SimpleNamespace
 
     from speech_llm.full_duplex.common.rl.rollouts.generator import RolloutGenerator
@@ -116,16 +117,17 @@ def _tail_vs_pcm_path(tail_fn, g=4, capture_s=12.0):
     state = SimpleNamespace(mimi=mimi, frame_size=MIMI_FRAME)
     gen = RolloutGenerator(SimpleNamespace(device="cpu", state=state), None, num_samples=g, capture_s=capture_s)
     with torch.no_grad():
-        tail = (tail_fn(gen, state) if tail_fn else gen._silence_tail_codes(state)).cpu()
+        tail = gen._silence_tail_codes(state).cpu()  # first, on the fresh state
+        old_tail = _old_silence_tail_codes(gen, state).cpu()
         # The PCM path of RolloutGenerator.generate: reset, zeros split into whole frames, one encode per frame.
         z = torch.zeros(round(capture_s * 24000))[None, None].expand(g, 1, -1).contiguous()
         mimi.reset_streaming()
         ref = torch.cat([mimi.encode(c) for c in z.split(MIMI_FRAME, dim=2) if c.shape[-1] == MIMI_FRAME], -1)
     assert torch.equal(ref, ref[:1].expand_as(ref)), "rows of the batch-G silence encode differ"
-    return tail, ref[0]
+    return tail, old_tail, ref[0]
 
 
-tail, ref = _tail_vs_pcm_path(None)
+tail, old_tail, ref = _tails_vs_pcm_path()
 assert tail.shape == ref.shape and torch.equal(tail, ref), (
     tail.shape,
     ref.shape,
@@ -135,7 +137,6 @@ print(
     f"[6] RolloutGenerator._silence_tail_codes == the PCM path's per-frame encode of the same silence ({ref.shape[1]} "
     "frames, bit-identical)"
 )
-old_tail, ref = _tail_vs_pcm_path(_old_silence_tail_codes)
 n_bad = int((old_tail[:, : ref.shape[1]] != ref).any(0).sum())
 assert n_bad > ref.shape[1] // 2, n_bad
 print(
@@ -157,9 +158,10 @@ for _root in framework_roots(os.getcwd()):
         for _f in _fs:
             if _f.endswith(".py") and "/models" not in _d:
                 _p = os.path.join(_d, _f)
+                _src = Path(_p).read_text()
                 _bare.extend(
                     f"{os.path.relpath(_p, _root.parent)}:{_n.lineno}"
-                    for _n in ast.walk(ast.parse(Path(_p).read_text()))
+                    for _n in (ast.walk(ast.parse(_src)) if "encode_pair" in _src else ())  # parse only the callers
                     if (
                         isinstance(_n, ast.Call)
                         and getattr(_n.func, "id", getattr(_n.func, "attr", None)) == "encode_pair"

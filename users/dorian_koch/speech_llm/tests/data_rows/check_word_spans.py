@@ -579,14 +579,17 @@ for (row, side), _i in list(store.index.items())[:12]:
         f1 = int(np.ceil(max(b for _, b in h) * 12.5))
         inside[f0:f1] = True
     n_ok += bool(np.array_equal(cen[:, ~inside], orig[:, ~inside])) and bool((cen[:, inside] != orig[:, inside]).any())
-    with torch.no_grad():
-        pc = mimi.decode(torch.from_numpy(cen.astype(np.int64))[None])[0, 0].numpy()
-        po = mimi.decode(torch.from_numpy(orig.astype(np.int64))[None])[0, 0].numpy()
     h = hits[0]
     a, b = int(min(x for x, _ in h) * sr), int(max(y for _, y in h) * sr)
     if b - a < sr // 10:
         continue
     n_chk += 1
+    # decode the hit's frames with 2 s of lead-in, not the whole row (2/3 of the run): same peaks, level within 0.8 dB
+    hop = int(sr / 12.5)
+    f0, f1 = max(0, a // hop - 25), min(orig.shape[1], -(-b // hop) + 2)
+    with torch.no_grad():
+        pc, po = (mimi.decode(torch.from_numpy(c[:, f0:f1].astype(np.int64))[None])[0, 0].numpy() for c in (cen, orig))
+    a, b = a - f0 * hop, b - f0 * hop
     seg = pc[a + (b - a) // 4 : b - (b - a) // 4]
     spec = np.abs(np.fft.rfft(seg * np.hanning(len(seg))))
     peak_hz = float(np.fft.rfftfreq(len(seg), 1 / sr)[spec.argmax()])

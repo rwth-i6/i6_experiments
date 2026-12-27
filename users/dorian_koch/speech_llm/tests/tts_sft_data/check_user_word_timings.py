@@ -632,6 +632,14 @@ def run_stage(stage, mutant, tmp, base):
     return r.returncode
 
 
+def graph_here(tmp):
+    """The graph stage in this process (the setup .venv, as its own run): a run_guards graph server's loaded config is
+    reused here, a subprocess would build the graph again (~100 s at one thread)."""
+    stage_graph(None, tmp)
+    print(f"graph: {len(FAILS)} failed {FAILS}", flush=True)
+    return 1 if FAILS else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--stage", choices=sorted(STAGE_PY), default=None)
@@ -646,7 +654,7 @@ def main():
         print(f"{args.stage}{'/' + args.mutant if args.mutant else ''}: {len(FAILS)} failed {FAILS}", flush=True)
         sys.exit(1 if FAILS else 0)
     with tempfile.TemporaryDirectory(prefix="check_user_word_timings_") as tmp:
-        rc = [run_stage(s, None, tmp, tmp) for s in ("graph", "annotate", "codes")]
+        rc = [graph_here(tmp)] + [run_stage(s, None, tmp, tmp) for s in ("annotate", "codes")]
         ok = all(c == 0 for c in rc)
         print(f"{'ALL PASS' if ok else 'FAILED'} (stages graph/annotate/codes exit {rc})", flush=True)
         if not args.selftest:

@@ -190,11 +190,12 @@ def atomic_json(tmp):
 
 def main():
     tmp = tempfile.mkdtemp(prefix="oy_guard_", dir="/tmp")
-    # conv 1: 120 s, A has ~62 s of exclusive speech (gets a reference clip), B ~53 s; conv 2: 40 s, nobody >= 60 s
+    # conv 1: 90 s, A has ~62 s of exclusive speech (gets a reference clip), B ~25 s; conv 2: 20 s, nobody >= 60 s
+    # (as short as the 60 s reference rule allows: the worker's Mimi encodes are most of the run)
     c1, wa1, _wb1 = conversation(
-        "conv_one", 120.0, [(0.5, 35.0), (45.0, 75.0)], [(34.0, 46.0), (74.5, 118.0)], spk=("spk_a1", "spk_b1")
+        "conv_one", 90.0, [(0.5, 35.0), (45.0, 75.0)], [(34.0, 46.0), (74.5, 88.0)], spk=("spk_a1", "spk_b1")
     )
-    c2, wa2, _wb2 = conversation("conv_two", 40.0, [(0.5, 18.0)], [(19.0, 39.0)], spk=("spk_x", "spk_x"))
+    c2, wa2, _wb2 = conversation("conv_two", 20.0, [(0.5, 9.0)], [(10.0, 19.0)], spk=("spk_x", "spk_x"))
     arch = os.path.join(tmp, "oy.tar.gz")
     write_archive(arch, [("conv_one", c1), ("conv_two", c2)])
 
@@ -306,7 +307,7 @@ def main():
         return
     shard = os.path.join(tmp, "shard.jsonl")
     with open(shard, "w") as f:
-        for cid, d in (("conv_one", 120.0), ("conv_two", 40.0)):
+        for cid, d in (("conv_one", 90.0), ("conv_two", 20.0)):
             f.write(json.dumps({"id": cid, "duration_sec": d}) + "\n")
     out_dir = os.path.join(tmp, "codes")
     os.makedirs(os.path.join(out_dir, "parts", "part_00000.tmp"))  # a killed run's half-written part
@@ -346,8 +347,8 @@ def main():
     check("[4] columns == part_features('episode')", set(ds.column_names) == set(part_features("episode")))
     rows = {r["item_id"]: r for r in ds}
     for cid, dur, wa, spk in (
-        ("conv_one", 120.0, wa1, ["spk_a1", "spk_b1"]),
-        ("conv_two", 40.0, wa2, ["spk_x_a", "spk_x_b"]),
+        ("conv_one", 90.0, wa1, ["spk_a1", "spk_b1"]),
+        ("conv_two", 20.0, wa2, ["spk_x_a", "spk_x_b"]),
     ):
         r = rows[cid]
         check(f"[4] {cid} frames = 12.5 Hz x duration", abs(r["n_frames"] - dur * 12.5) <= 1, f"{r['n_frames']}")

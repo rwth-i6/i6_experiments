@@ -25,6 +25,7 @@ assistant channel, its words ``alignments``). Also:
     augmentation, user_text_delay 6), ``build_knowledge_mix_loader`` without the knob yields batches bit-identical to
     the pre-change ``train_data.py`` + ``knowledge_concat.py`` (full_duplex ``6c2a1dca``, loaded from git), concat and
     not.
+``--diagnose`` also prints the reference on the concat and swapped items (not a check).
 ``--selftest``: three mutants must fail the alignment checks -- an off-by-lead-in shift (targets 25 frames = 2 s late),
 a concat splice that ignores the gap (the piece offset without ``gap_frames``), a swap that keeps the old column
 (``alignments_other`` on a swapped read).
@@ -495,6 +496,7 @@ def run_mutant(m, tmp):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--diagnose", action="store_true", help="also print the reference on the concat / swapped items")
     args = ap.parse_args()
     with tempfile.TemporaryDirectory(prefix="check_user_text_alignment_") as tmp:
         ps = paths(tmp)
@@ -511,7 +513,7 @@ def main():
         st, out_tok, _e = score(ps["plain"], ref=True)
         REF.update(st, tokens_in_silence_share=round(out_tok / max(1, st["word_tokens"]), 4))
         print(f"REFERENCE (assistant text row vs assistant audio, plain path): {REF}", flush=True)
-        for name in ("concat", "swapped"):
+        for name in ("concat", "swapped") if args.diagnose else ():  # printed only: 16 more long decodes
             st, _o, _e = score(ps[name], ref=True)
             print(f"  reference on the {name} items: {st}", flush=True)
         for name in ("plain", "concat", "windowed", "swapped", "swap_unswapped"):

@@ -173,7 +173,8 @@
       "fork_lost_reruns_cold",
       "server_error_aborts",
       "close_leaves_forks",
-      "server_failure_silent"
+      "server_failure_silent",
+      "shared_venv_mount"
     ]
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_channel_collisions.py": {

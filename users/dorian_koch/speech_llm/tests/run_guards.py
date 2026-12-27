@@ -352,6 +352,9 @@ def cluster_paths(root: str) -> dict:
 def command(path: str, spec: dict, root: str):
     """(argv, env) of one guard."""
     env = dict(cluster_paths(root), **os.environ)  # a value already in the environment wins, as in settings.py
+    job = os.environ.get("SLURM_JOB_ID")
+    if job:  # without SLURM_JOB_ID the squashfs venv mounts node-wide: another job ending kills it (ENOTCONN, SIGBUS)
+        env.setdefault("SQSH_VENV_MOUNT_BASE", os.path.join(os.environ.get("TMPDIR") or "/tmp", f"sqsh-venv-job{job}"))
     env = {k: v for k, v in env.items() if not k.startswith(("SLURM_", "SBATCH_"))}
     env["PATH"] = slurm_stub_dir() + os.pathsep + env.get("PATH", "")
     env.update(CUDA_HOME="/usr", HF_HUB_OFFLINE="1")

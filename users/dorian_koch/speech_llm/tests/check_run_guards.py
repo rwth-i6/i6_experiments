@@ -7,7 +7,8 @@ job: offline ``hf_hub_download`` then looked in ``~/.cache`` and every real-mode
 ``--mutant no_hf_home`` drops it again. And: concurrent GPU guards each see only their own card (``CardPool``: 3 fake
 GPU guards on a 2-card pool, one needing 2 cards), never a card another one holds; ``--mutant shared_cards`` hands
 every guard all cards again (the 2026-12-19 JSC OOMs). And a guard never reaches SLURM: no ``SLURM_*`` variable, and
-a SLURM command it runs fails it (``--mutant slurm_allowed``: the real commands run).
+a SLURM command it runs fails it (``--mutant slurm_allowed``: the real commands run); inside a SLURM job its squashfs
+venvs still mount per job (``SQSH_VENV_MOUNT_BASE``; ``--mutant shared_venv_mount``: node-wide, killed by another job).
 
     python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_run_guards.py [--mutant M]
     (M: old_rule, no_hf_home, shared_cards, allow_dup_manifest, slurm_allowed, ...)
@@ -48,6 +49,7 @@ ap.add_argument(
         "server_error_aborts",
         "close_leaves_forks",
         "server_failure_silent",
+        "shared_venv_mount",
     ],
 )
 MUTANT = ap.parse_args().mutant
@@ -106,6 +108,16 @@ if MUTANT == "slurm_allowed":  # no stubs: the real commands run, also when run_
     _path = os.environ["PATH"].split(os.pathsep)
     os.environ["PATH"] = os.pathsep.join(d for d in _path if "guard_slurm_stubs_" not in d)
 
+if MUTANT == "shared_venv_mount":
+    _command_svm = run_guards.command
+
+    def _shared_mount(path, spec, root):
+        argv, env = _command_svm(path, spec, root)
+        env.pop("SQSH_VENV_MOUNT_BASE", None)
+        return argv, env
+
+    run_guards.command = _shared_mount
+
 #: fake guard body when run with ``--mutant m``, and the verdict ``run_one`` must give
 CASES = {
     "typeerror": ("def f(a):\n    pass\nf(1, 2)\n", "crashed"),
@@ -155,8 +167,9 @@ with tempfile.TemporaryDirectory() as tmp:
         f.write("import os, subprocess\nassert 'SLURM_JOB_ID' not in os.environ, 'a SLURM job id reached the guard'\n"
                 "subprocess.run(['squeue', '--version'], capture_output=True)\n")
     with open(quiet, "w") as f:
-        f.write("print('ok')\n")
+        f.write("import os\nprint('ok', os.environ.get('SQSH_VENV_MOUNT_BASE'))\n")
     saved_job = os.environ.get("SLURM_JOB_ID")
+    saved_mount = os.environ.pop("SQSH_VENV_MOUNT_BASE", None)  # set when run_guards started this check
     os.environ["SLURM_JOB_ID"] = "1"
     try:
         r = run_guards.run_one(calls, {"env": "login"}, root)
@@ -166,9 +179,13 @@ with tempfile.TemporaryDirectory() as tmp:
             os.environ.pop("SLURM_JOB_ID")
         else:
             os.environ["SLURM_JOB_ID"] = saved_job
+        if saved_mount is not None:
+            os.environ["SQSH_VENV_MOUNT_BASE"] = saved_mount
     check(r["status"] == "fail" and "never contact the controller" in r["tail"] and "squeue" in r["tail"],
           f"a guard running squeue fails, named: {r['status']} {r['tail'][:120]!r}")  # fmt: skip
     check(q["status"] == "pass", f"a guard without SLURM calls passes: {q['status']}")
+    check("/sqsh-venv-job1" in q["tail"],
+          f"in a SLURM job the guard's squashfs venvs mount per job: {q['tail'].strip()!r}")  # fmt: skip
 
 # HF_HOME: from settings.py's SPEECH_LLM_HF_HOME when the shell has none; a shell value wins
 want_hf = run_guards.cluster_paths(root).get("SPEECH_LLM_HF_HOME")
