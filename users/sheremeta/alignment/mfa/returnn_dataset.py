@@ -38,13 +38,10 @@ def _sample_rates(options: Union[Dict[str, Any], list, tuple]) -> Set[int]:
     return rates
 
 
-def _read_utterances(
-    dataset_options: Dict[str, Any], audio_key: str, transcript_key: str
-) -> Iterator[Tuple[str, np.ndarray, str]]:
+def _read_utterances(dataset_options: Dict[str, Any], audio_key: str) -> Iterator[Tuple[str, np.ndarray, str]]:
     """
     :param dataset_options: RETURNN options of a dataset
     :param audio_key: the data key of the waveform
-    :param transcript_key: the data key of the transcript as one string
     :return: the seq tag, the waveform and the transcript of every utterance
     """
     from returnn.config import Config, set_global_config
@@ -58,18 +55,18 @@ def _read_utterances(
     dataset.init_seq_order(epoch=1)
 
     keys = list(dataset.get_data_keys())
-    if transcript_key not in keys:
-        raise ValueError(f"no transcript {transcript_key!r} among the data keys {keys} of the dataset")
+    if TRANSCRIPT_KEY not in keys:
+        raise ValueError(f"no transcript {TRANSCRIPT_KEY!r} among the data keys {keys} of the dataset")
 
     index = 0
     while dataset.is_less_than_num_seqs(index):
         dataset.load_seqs(index, index + 1)
         seq_tag = dataset.get_tag(index)
-        audio, transcript = dataset.get_data(index, audio_key), dataset.get_data(index, transcript_key)
+        audio, transcript = dataset.get_data(index, audio_key), dataset.get_data(index, TRANSCRIPT_KEY)
         if audio.size != len(audio) or transcript.ndim > 0:
             raise ValueError(
                 f"{seq_tag}: MFA takes a waveform and one string, {audio_key!r} has the shape {audio.shape} and "
-                f"{transcript_key!r} the shape {transcript.shape}"
+                f"{TRANSCRIPT_KEY!r} the shape {transcript.shape}"
             )
         yield seq_tag, audio.reshape(-1), str(transcript)
         index += 1
@@ -90,13 +87,13 @@ class RunMfaAlignReturnnDatasetJob(_MfaAlignBase):
         dictionary: str = "english_us_arpa",
         acoustic_model: str = "english_us_arpa",
         audio_key: str = AUDIO_KEY,
-        transcript_key: str = TRANSCRIPT_KEY,
         sample_rate: int = 16000,
         aligner_options: Optional[Dict[str, Any]] = None,
         mfa_config_overrides: Optional[Dict[str, Any]] = None,
     ):
         """
-        :param dataset: RETURNN options of the dataset
+        :param dataset: RETURNN options of a dataset that returns the waveform of each utterance, and its transcript as
+            one string under the data key ``raw``
         :param mfa_python_exe: path to the Python executable of the environment in which MFA is installed (see
             :func:`get_mfa_python_exe`)
         :param mfa_model_root: folder with the acoustic model in ``pretrained_models/acoustic`` and the pronunciation
@@ -104,7 +101,6 @@ class RunMfaAlignReturnnDatasetJob(_MfaAlignBase):
         :param dictionary: name of the pronunciation dictionary
         :param acoustic_model: name of the acoustic model
         :param audio_key: the data key of the waveform
-        :param transcript_key: the data key of the transcript as one string
         :param sample_rate: sample rate of the waveform. The job fails if the options of the dataset have another one.
         :param aligner_options: arguments of MFA's ``PretrainedAligner``, for example its beams. The job fails if MFA
             does not have one of them.
@@ -125,7 +121,6 @@ class RunMfaAlignReturnnDatasetJob(_MfaAlignBase):
         )
         self.dataset = dataset
         self.audio_key = audio_key
-        self.transcript_key = transcript_key
         self.sample_rate = sample_rate
 
         self.out_transcripts = self.output_path("transcripts.py.gz")
@@ -146,7 +141,7 @@ class RunMfaAlignReturnnDatasetJob(_MfaAlignBase):
         used: Set[str] = set()
         with gzip.open(self.out_transcripts.get_path(), "wt", encoding="utf-8") as f:
             f.write("{\n")
-            for seq_tag, audio, transcript in _read_utterances(self.dataset, self.audio_key, self.transcript_key):
+            for seq_tag, audio, transcript in _read_utterances(self.dataset, self.audio_key):
                 f.write(f"{seq_tag!r}: {transcript!r},\n")
                 text = _normalize_orth(transcript)
                 # mfa can't align empty transcripts
@@ -170,7 +165,6 @@ def mfa_align_dataset(
     mfa_model_root: Optional[tk.Path] = None,
     dictionary: str = "english_us_arpa",
     acoustic_model: str = "english_us_arpa",
-    transcript_key: str = TRANSCRIPT_KEY,
     sample_rate: int = 16000,
     aligner_options: Optional[Dict[str, Any]] = None,
     mfa_config_overrides: Optional[Dict[str, Any]] = None,
@@ -181,8 +175,8 @@ def mfa_align_dataset(
     cannot align and utterances whose aligned words do not match the transcript are left out. The summary file has the
     number of both.
 
-    :param dataset: dataset that returns the waveform and the transcript of each utterance. For a training dataset, pass
-        the result of its ``copy_train_as_static()``.
+    :param dataset: dataset that returns the waveform of each utterance as its default input, and the transcript as one
+        string under the data key ``raw``. For a training dataset, pass the result of its ``copy_train_as_static()``.
     :param num_shards: number of alignment jobs. Each job writes the audio of its utterances to the folder for temporary
         files.
     :param mfa_python_exe: path to the Python executable of the environment in which MFA is installed. If None, an
@@ -192,7 +186,6 @@ def mfa_align_dataset(
         :class:`i6_experiments.users.sheremeta.alignment.mfa.core.DownloadMfaModelsJob`).
     :param dictionary: name of the pronunciation dictionary
     :param acoustic_model: name of the acoustic model
-    :param transcript_key: the data key of the transcript as one string
     :param sample_rate: sample rate of the waveform. It has to be the one in the options of the dataset, if they have
         one.
     :param aligner_options: arguments of MFA's ``PretrainedAligner``, for example its beams. ``retry_beam`` is 400 if it
@@ -221,7 +214,6 @@ def mfa_align_dataset(
             dictionary=dictionary,
             acoustic_model=acoustic_model,
             audio_key=audio_key,
-            transcript_key=transcript_key,
             sample_rate=sample_rate,
             aligner_options={"retry_beam": 400, **(aligner_options or {})},
             mfa_config_overrides=mfa_config_overrides,

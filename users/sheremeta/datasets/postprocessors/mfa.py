@@ -5,12 +5,7 @@ import numpy as np
 from returnn.tensor import Dim, Tensor, TensorDict
 
 from i6_experiments.users.sheremeta.datasets.alignment_store import MmapAlignmentStore, load_alignment_store
-from i6_experiments.users.sheremeta.datasets.fixed_alignment import (
-    ALIGNMENT_KEY,
-    SPM_WORD_PREFIX,
-    TRANSCRIPT_KEY,
-    WORD_PACKED,
-)
+from i6_experiments.users.sheremeta.datasets.fixed_alignment import ALIGNMENT_KEY, SPM_WORD_PREFIX, TRANSCRIPT_KEY
 from i6_experiments.users.sheremeta.datasets.postprocessors.transcript import TranscriptPostprocessorV1
 
 # the words and the sample rate of the times of every word-time HDF, read once per process
@@ -147,23 +142,21 @@ class MfaWordTimesPostprocessorBase(TranscriptPostprocessorV1):
 
 class MfaAlignmentPostprocessorV1(MfaWordTimesPostprocessorBase):
     """
-    The transcript type plus the fixed alignment the MFA word times give. The labels of every word go on consecutive
-    frames from its onset frame, behind the delay and after the word token when there is one, a word whose onset frame
-    is taken on the next free one. An utterance MFA did not align is dropped, word times of other words than the
-    transcript fail.
+    The transcript type plus the fixed alignment the MFA word times give, in the word-packed layout. The labels of every
+    word go on consecutive frames from its onset frame, behind the delay and after the word token when there is one, a
+    word whose onset frame is taken on the next free one. An utterance MFA did not align is dropped, word times of other
+    words than the transcript fail.
     """
 
     def __init__(
         self,
         *,
-        layout: str,
         alignment_dim: int,
         blank_id: int,
         word_token_id: Optional[int],
         **kwargs: Any,
     ):
         """
-        :param layout: the layout of the fixed alignment, word-packed, the one layout word times give
         :param alignment_dim: size of the vocabulary of the fixed alignment
         :param blank_id: id of the blank, on the frames without a label
         :param word_token_id: id of the word token before the labels of every word, None for none
@@ -171,9 +164,6 @@ class MfaAlignmentPostprocessorV1(MfaWordTimesPostprocessorBase):
         """
         super().__init__(**kwargs)
 
-        assert layout == WORD_PACKED, f"word times place words, the layout is word-packed and not {layout}"
-
-        self.layout = layout
         self.alignment_dim = alignment_dim
         self.blank_id = blank_id
         self.word_token_id = word_token_id

@@ -8,7 +8,6 @@ from sisyphus import tk
 from returnn_common.datasets_old_2022_10.interface import DatasetConfig
 
 from i6_experiments.users.sheremeta.alignment.shards import split_dataset
-from i6_experiments.users.zeyer.forward_batched import batched_forward_to_hdf
 from i6_experiments.users.zeyer.forward_to_hdf import forward_to_hdf
 from i6_experiments.users.zeyer.model_interfaces import ModelDefWithCfg, ModelWithCheckpoint
 from i6_experiments.users.zeyer.nn_rf.fsa import best_path_ctc
@@ -110,7 +109,6 @@ def ctc_align_dataset(
     aux_ctc_layer: Optional[int] = None,
     ctc_log_probs_def: Callable[..., Tuple[Tensor, Dim]] = model_ctc_log_probs,
     num_shards: int = 1,
-    whole_node: bool = False,
     config: Optional[Dict[str, Any]] = None,
     alias: Optional[str] = None,
 ) -> List[tk.Path]:
@@ -123,8 +121,7 @@ def ctc_align_dataset(
     :param aux_ctc_layer: the encoder layer of an auxiliary CTC head, counted from 1, by default a CTC model takes the
         head on its last encoder layer and an AED model its last auxiliary head
     :param ctc_log_probs_def: function that computes the log probabilities (see :func:`model_ctc_log_probs`)
-    :param num_shards: number of HDFs, each with the alignments of its share of the utterances
-    :param whole_node: whether one job on a node with four GPUs writes all HDFs, by default each has a job with one GPU
+    :param num_shards: number of forward jobs, each writes an HDF with the alignments of its share of the utterances
     :param config: further RETURNN options of the forward jobs, for example the behavior version of the training run.
         The call fails if the model definition sets one of them to another value, which would replace the given one.
     :param alias: name of the outputs, by default they are not registered
@@ -154,26 +151,16 @@ def ctc_align_dataset(
     assert not replaced, f"the model definition sets options of config to other values: {replaced}"
     assert job_config.get("ctc_soft_collapse_threshold") is None, "ctc_soft_collapse_threshold merges frames"
 
-    if whole_node:
-        alignments = batched_forward_to_hdf(
-            dataset=dataset,
-            num_shards=num_shards,
+    alignments = [
+        forward_to_hdf(
+            dataset=shard,
             model=model,
             forward_step=ctc_alignment_forward_step,
             config=forward_config,
-            alias_name=f"{alias}/align" if alias else None,
+            forward_alias_name=f"{alias}/align/shard_{index:04d}_of_{num_shards:04d}" if alias else None,
         )
-    else:
-        alignments = [
-            forward_to_hdf(
-                dataset=shard,
-                model=model,
-                forward_step=ctc_alignment_forward_step,
-                config=forward_config,
-                forward_alias_name=f"{alias}/align/shard_{index:04d}_of_{num_shards:04d}" if alias else None,
-            )
-            for index, shard in enumerate(split_dataset(dataset, num_shards))
-        ]
+        for index, shard in enumerate(split_dataset(dataset, num_shards))
+    ]
     if alias:
         for index, alignment in enumerate(alignments):
             tk.register_output(f"{alias}/shard_{index:04d}_of_{num_shards:04d}.hdf", alignment)
