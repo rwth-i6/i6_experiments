@@ -570,6 +570,36 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_shared_helpers.py": {
     "env": "setup"
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_sis_backfill.py": {
+    "env": "setup",
+    "mutants": [
+      "cancel_before_usage",
+      "continue_after_error",
+      "copy_gone_on_any_listing",
+      "drop_unresolved_lock",
+      "features_ignored",
+      "gpu_query_whole_node",
+      "hold_failure_unlocks",
+      "hold_unchecked",
+      "ignore_task_rc",
+      "kill_busy_wait",
+      "kill_leader_only",
+      "ledger_copy_fixed",
+      "never_cancel",
+      "no_deadline",
+      "options_ignored",
+      "other_setup_taken",
+      "outside_setup",
+      "range_rejected",
+      "rerun_finished_task",
+      "submitline_until_stderr",
+      "sweep_alive_slot",
+      "sweep_claim_ignored",
+      "sweep_stale_snapshot",
+      "unlock_unconfirmed_hold"
+    ],
+    "timeout": 300
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_tokenizer_overrides.py": {
     "env": "setup"
   },
