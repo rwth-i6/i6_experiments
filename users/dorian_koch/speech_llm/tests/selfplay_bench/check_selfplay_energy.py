@@ -125,6 +125,9 @@ class FakeASR:
     def close(self):
         pass
 
+    def terminate(self):
+        pass
+
     def wait(self):
         return 0
 

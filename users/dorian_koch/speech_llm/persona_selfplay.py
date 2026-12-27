@@ -10,9 +10,11 @@ per conversation (PersonaPlex: codes, in the podcast codes schema).
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import Callable, ClassVar
+import contextlib
 import os
 import subprocess
+import threading
 
 from sisyphus import Job, Task, tk
 
@@ -239,30 +241,16 @@ class SelfPlayTranscribe(MarkerProgress, Job):
         ]
         print(" ".join(cmd), flush=True)
         ds = load_from_disk(self.selfplay_data.get_path())
-        words = {}
-        write_progress(0, len(ds))
-        # One long-lived ASR process (model loaded once); requests one per line on stdin, one JSON
-        # response per line on stdout, logging on stderr (see podcast_asr.py).
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
-        try:
-            for i in range(len(ds)):
-                for side in ("a", "b"):
-                    req = {
-                        "wav": os.path.join(wav_dir, f"{i}_{side}.wav"),
-                        "out": os.path.join(wav_dir, f"{i}_{side}.json"),
-                    }
-                    proc.stdin.write(json.dumps(req) + "\n")
-                    proc.stdin.flush()
-                    resp = json.loads(proc.stdout.readline())
-                    if not resp.get("ok"):
-                        raise RuntimeError(f"ASR failed on row {i} side {side}: {resp}")
-                    with open(req["out"]) as f:
-                        words[(i, side)] = json.load(f)["words"]
-                write_progress(i + 1, len(ds))
-                print(f"[selfplay-asr] {i + 1}/{len(ds)}", flush=True)
-        finally:
-            proc.stdin.close()
-            proc.wait()
+        n_rows = len(ds)
+        write_progress(0, n_rows)
+        n_workers = _asr_worker_count(n_rows, self.asr_backend)
+        print(f"[selfplay-asr] {n_workers} worker(s) for {n_rows} conversations", flush=True)
+
+        def _on_done(done_convs):
+            write_progress(done_convs, n_rows)
+            print(f"[selfplay-asr] {done_convs}/{n_rows}", flush=True)
+
+        words = _run_asr_pool(cmd, wav_dir, n_rows, env, n_workers, _on_done)
         out = ds.add_column("words_a", [json.dumps(words[(i, "a")]) for i in range(len(ds))])
         out = out.add_column("words_b", [json.dumps(words[(i, "b")]) for i in range(len(ds))])
         energy = energy_columns(wav_dir, len(ds))
@@ -278,6 +266,171 @@ class SelfPlayTranscribe(MarkerProgress, Job):
         )
         shutil.rmtree(wav_dir)  # scratch audio; the dataset keeps the codes
 
+
+
+
+
+
+def _terminate_procs(procs: list) -> None:
+    """Terminate every live ASR worker process so peer threads blocked in readline() unblock at once."""
+    for proc in procs:
+        with contextlib.suppress(OSError):
+            proc.terminate()
+
+
+def _close_worker_proc(proc, active_procs: list, lock: threading.Lock, terminate: bool) -> None:
+    """Detach, close stdin, optionally terminate, and wait for a worker subprocess."""
+    if proc is None:
+        return
+    with lock:
+        if proc in active_procs:
+            active_procs.remove(proc)
+    with contextlib.suppress(OSError):
+        proc.stdin.close()
+    if terminate:
+        _terminate_procs([proc])
+    proc.wait()
+
+
+def _transcribe_one(proc, wav_dir: str, i: int, side: str) -> list:
+    """Send one channel WAV to a running ``podcast_asr.py --serve`` worker and read its word list."""
+    import json
+
+    req = {
+        "wav": os.path.join(wav_dir, f"{i}_{side}.wav"),
+        "out": os.path.join(wav_dir, f"{i}_{side}.json"),
+    }
+    proc.stdin.write(json.dumps(req) + "\n")
+    proc.stdin.flush()
+    line = proc.stdout.readline()
+    if not line:
+        raise RuntimeError(f"ASR worker exited early on row {i} side {side}")
+    resp = json.loads(line)
+    if not resp.get("ok"):
+        raise RuntimeError(f"ASR failed on row {i} side {side}: {resp}")
+    with open(req["out"]) as f:
+        return json.load(f)["words"]
+
+
+def _join_pool_threads(threads: list[threading.Thread], cancel: threading.Event, active_procs: list, lock) -> None:
+    """Start and join worker threads; on main-thread interrupt, cancel and terminate active workers before reaping."""
+    try:
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    except BaseException:
+        cancel.set()
+        with lock:
+            peers = list(active_procs)
+        _terminate_procs(peers)
+        for t in threads:
+            if t.is_alive():
+                t.join()
+        raise
+
+
+def _run_asr_pool(
+    cmd: list[str],
+    wav_dir: str,
+    n_rows: int,
+    env: dict[str, str],
+    n_workers: int,
+    on_conv_done: Callable[[int], None],
+) -> dict[tuple[int, str], list]:
+    """Dispatch independent ``(i, side)`` channels across ``n_workers`` ``podcast_asr.py --serve`` processes.
+
+    :param cmd: Full command line for ``podcast_asr.py --serve``.
+    :param wav_dir: Directory holding ``{i}_{side}.wav`` inputs and scratch JSON outputs.
+    :param n_rows: Number of conversations in the self-play dataset.
+    :param env: Base environment dictionary for the ASR subprocesses.
+    :param n_workers: Number of concurrent worker processes (>= 1).
+    :param on_conv_done: Callback invoked under lock with the completed conversation count (1..n_rows).
+    :return: Mapping ``(row_idx, side) -> words`` for every conversation channel.
+    """
+    asr_env = env
+    if n_workers > 1:
+        asr_env = dict(env)
+        for k in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+            asr_env[k] = "1"
+    work = iter((i, side) for i in range(n_rows) for side in ("a", "b"))
+    lock = threading.Lock()
+    cancel = threading.Event()
+    active_procs: list = []
+    words: dict[tuple[int, str], list] = {}
+    conv_done = [0] * n_rows
+    done_convs = 0
+    errors: list[BaseException] = []
+
+    def _worker() -> None:
+        nonlocal done_convs
+        proc = None
+        try:
+            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=asr_env)
+            with lock:
+                if cancel.is_set():
+                    _terminate_procs([proc])
+                    return
+                active_procs.append(proc)
+            while not cancel.is_set():
+                with lock:
+                    item = next(work, None)
+                if item is None:
+                    break
+                i, side = item
+                row_words = _transcribe_one(proc, wav_dir, i, side)
+                with lock:
+                    words[(i, side)] = row_words
+                    conv_done[i] += 1
+                    if conv_done[i] == 2:
+                        done_convs += 1
+                        on_conv_done(done_convs)
+        except BaseException as exc:
+            cancel.set()
+            with lock:
+                errors.append(exc)
+                peers = list(active_procs)
+            _terminate_procs(peers)
+        finally:
+            _close_worker_proc(proc, active_procs, lock, cancel.is_set())
+
+    if n_workers == 1:
+        _worker()
+    else:
+        threads = [threading.Thread(target=_worker, daemon=True) for _ in range(n_workers)]
+        _join_pool_threads(threads, cancel, active_procs, lock)
+    if errors:
+        raise errors[0]
+    return words
+
+
+def _asr_worker_count(n_convs: int, backend: str) -> int:
+    """Number of parallel ``podcast_asr.py --serve`` workers to run on one GPU.
+
+    Uses up to 4 workers for ``faster_whisper`` when enough conversations, CPUs, and GPU VRAM are
+    available (~4.5 GiB/worker + 3 GiB headroom). Each worker transcribes independent mono WAVs.
+
+    :param n_convs: Number of conversations in the dataset.
+    :param backend: ASR backend name (e.g. ``faster_whisper``).
+    :return: Worker process count (>= 1).
+    """
+    max_workers = 4
+    if backend != "faster_whisper" or n_convs < 8:
+        return 1
+    try:
+        cpus = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        cpus = os.cpu_count() or 1
+    try:
+        import torch
+
+        if not torch.cuda.is_available():
+            return 1
+        vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3)
+    except Exception:
+        return 1
+    by_vram = max(1, int((vram_gb - 3.0) // 4.5))
+    return max(1, min(max_workers, cpus, by_vram, 2 * n_convs))
 
 def energy_columns(wav_dir: str, n_rows: int) -> dict:
     """``{"a": [..], "b": [..]}``: per row the ``energy.jsonl`` entry ``selfplay_decode`` wrote for
