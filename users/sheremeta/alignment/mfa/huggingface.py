@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional, Set
 from sisyphus import tk
 
 from i6_experiments.users.sheremeta.alignment.mfa.core import (
+    DownloadMfaModelsJob,
     EnsureMfaModelsJob,
     MergeWordAlignmentStoresJob,
     _MfaAlignBase,
@@ -154,6 +155,9 @@ def align_huggingface_dataset(
     ensure_models_done = None
     if mfa_python_exe is None:
         ensure_models_done = EnsureMfaModelsJob(acoustic_model=acoustic_model, dictionary=dictionary).out_done
+    elif mfa_model_root is None:
+        download = DownloadMfaModelsJob(mfa_python_exe, acoustic_model=acoustic_model, dictionary=dictionary)
+        mfa_model_root = download.out_model_root
 
     shard_outs: List[tk.Path] = []
     for split, num_shards in shards_per_split.items():

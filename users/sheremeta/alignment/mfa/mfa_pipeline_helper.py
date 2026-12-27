@@ -62,7 +62,7 @@ def main() -> None:
     acoustic_model_path = validate_model_arg(args.acoustic_model, "acoustic")
     dictionary_path = validate_model_arg(args.dictionary, "dictionary")
 
-    # the programs of this python's environment, the postgres server among them
+    # add the programs that are installed together with MFA to PATH, for example the postgres server
     os.environ["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}"
     subprocess.check_call(["mfa", "server", "init"])
 

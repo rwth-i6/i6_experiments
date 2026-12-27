@@ -44,8 +44,9 @@ class BuildApptainerImageJob(Job):
 
 def get_mfa_python_exe(image: Optional[tk.Path] = None) -> tk.Path:
     """
-    :param image: an Apptainer image with MFA, by default the one of ``mfa.def`` is built
-    :return: an executable that runs the python of the image, which sees the folder of temporary files
+    :param image: Apptainer image in which MFA is installed. If None, the image is built from ``mfa.def``.
+    :return: path to an executable that runs Python in the image. The container has access to the folder for temporary
+        files (``TMPDIR``, or ``/tmp`` if it is not set).
     """
     if image is None:
         image = BuildApptainerImageJob(_MFA_DEFINITION.read_text(encoding="utf-8")).out_image

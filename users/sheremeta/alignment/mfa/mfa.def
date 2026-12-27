@@ -24,9 +24,6 @@ From: mambaorg/micromamba:1.5-bookworm
 
     mkdir -p "$MFA_ROOT_DIR"
 
-    /opt/conda/bin/mfa model download acoustic english_us_arpa
-    /opt/conda/bin/mfa model download dictionary english_us_arpa
-
     ln -sf /opt/conda/bin/mfa /usr/local/bin/mfa
 
     /usr/local/bin/mfa version
@@ -42,4 +39,4 @@ From: mambaorg/micromamba:1.5-bookworm
     exec "$@"
 
 %labels
-    Description "Montreal Forced Aligner 3.3.9 with its English models, ffmpeg and sox"
+    Description "Montreal Forced Aligner 3.3.9 with ffmpeg and sox, without models"

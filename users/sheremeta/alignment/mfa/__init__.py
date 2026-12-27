@@ -1,5 +1,6 @@
 from i6_experiments.users.sheremeta.alignment.mfa.core import (
     ConvertWordAlignmentStoreToSqliteJob,
+    DownloadMfaModelsJob,
     EnsureMfaModelsJob,
     MergeWordAlignmentStoresJob,
     MfaStoreToTextDictJob,
@@ -21,6 +22,7 @@ __all__ = [
     "PrepareMfaCorpusFromBlissJob",
     "RunMfaAlignJob",
     "ConvertWordAlignmentStoreToSqliteJob",
+    "DownloadMfaModelsJob",
     "EnsureMfaModelsJob",
     "MergeWordAlignmentStoresJob",
     "MfaStoreToTextDictJob",

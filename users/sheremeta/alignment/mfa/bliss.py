@@ -8,7 +8,12 @@ from typing import Any, Dict, Optional
 from sisyphus import Job, Task, tk
 from i6_core.lib import corpus
 
-from i6_experiments.users.sheremeta.alignment.mfa.core import EnsureMfaModelsJob, _MfaAlignBase, _normalize_orth
+from i6_experiments.users.sheremeta.alignment.mfa.core import (
+    DownloadMfaModelsJob,
+    EnsureMfaModelsJob,
+    _MfaAlignBase,
+    _normalize_orth,
+)
 
 
 class PrepareMfaCorpusFromBlissJob(Job):
@@ -91,7 +96,7 @@ class RunMfaAlignJob(_MfaAlignBase):
         self.bliss_corpus = bliss_corpus
         self.corpus_manifest = corpus_manifest
         self.ensure_models_done = ensure_models_done
-        # a python beside this job sees no audio outside the scratch folder
+        # with mfa_python_exe the audio is copied, the Apptainer container may not have access to the original files
         self.use_symlinks = use_symlinks and mfa_python_exe is None
 
     def _materialize_corpus(self, corpus_dir: SysPath) -> None:
@@ -156,6 +161,9 @@ def align_bliss_corpus(
     ensure_models_done = None
     if mfa_python_exe is None:
         ensure_models_done = EnsureMfaModelsJob(acoustic_model=acoustic_model, dictionary=dictionary).out_done
+    elif mfa_model_root is None:
+        download = DownloadMfaModelsJob(mfa_python_exe, acoustic_model=acoustic_model, dictionary=dictionary)
+        mfa_model_root = download.out_model_root
     prep = PrepareMfaCorpusFromBlissJob(bliss_corpus=bliss, max_utts=max_utts)
     align = RunMfaAlignJob(
         bliss_corpus=bliss,

@@ -24,7 +24,7 @@ _WORD_PARTS = re.compile(r"[^\W_]+")
 _UNK = "<unk>"
 
 _HELPER_SCRIPT = SysPath(__file__).parent / "mfa_pipeline_helper.py"
-# the folder with the models in the image of mfa.def
+# the value of MFA_ROOT_DIR in the Apptainer image
 _IMAGE_MFA_ROOT = SysPath("/opt/mfa")
 
 _DEFAULT_MFA_OVERRIDES: Dict[str, Any] = {
@@ -139,6 +139,61 @@ class EnsureMfaModelsJob(Job):
                 )
 
         self.out_done.set(True)
+
+
+def _mfa_environment(scratch: SysPath) -> Dict[str, str]:
+    """
+    :param scratch: temporary folder of the job
+    :return: environment variables for running MFA, with ``mfa_root`` in the temporary folder as ``MFA_ROOT_DIR``
+    """
+    mfa_root = str(scratch / "mfa_root")
+    # MFA must not import the Python packages of the job
+    env = {name: value for name, value in os.environ.items() if name not in ("PYTHONPATH", "PYTHONHOME")}
+    # the postgres server of MFA needs a locale that is installed in the image
+    env.update(PYTHONNOUSERSITE="1", LC_ALL="C.UTF-8", TMPDIR=str(scratch))
+    # the image sets MFA_ROOT_DIR, only a variable with the prefix APPTAINERENV_ replaces that value
+    env.update(MFA_ROOT_DIR=mfa_root, APPTAINERENV_MFA_ROOT_DIR=mfa_root)
+
+    return env
+
+
+class DownloadMfaModelsJob(Job):
+    """
+    Downloads the newest version of an acoustic model and of a pronunciation dictionary from MFA's repository. The job
+    runs on the machine of the sisyphus manager, which needs internet access.
+    """
+
+    def __init__(self, mfa_python_exe: tk.Path, *, acoustic_model: str, dictionary: str):
+        """
+        :param mfa_python_exe: path to the Python executable of the environment in which MFA is installed (see
+            :func:`i6_experiments.users.sheremeta.alignment.mfa.container.get_mfa_python_exe`)
+        :param acoustic_model: name of the acoustic model
+        :param dictionary: name of the pronunciation dictionary
+        """
+        self.mfa_python_exe = mfa_python_exe
+        self.acoustic_model = acoustic_model
+        self.dictionary = dictionary
+        self.out_model_root = self.output_path("mfa_root", directory=True)
+
+    def tasks(self) -> Iterator[Task]:
+        """
+        :return: the download task
+        """
+        yield Task("run", mini_task=True)
+
+    def run(self) -> None:
+        """
+        Downloads the acoustic model and the pronunciation dictionary to a temporary folder and copies them to the
+        output, since the Apptainer container may not have access to the output folder.
+        """
+        with tempfile.TemporaryDirectory(prefix="mfa_models_") as folder:
+            scratch = SysPath(folder).resolve()
+            download = [self.mfa_python_exe.get_path(), "-m", "montreal_forced_aligner", "model", "download"]
+            for model in (["acoustic", self.acoustic_model], ["dictionary", self.dictionary]):
+                subprocess.check_call(download + model, cwd=scratch, env=_mfa_environment(scratch))
+
+            models = SysPath(self.out_model_root.get_path()) / "pretrained_models"
+            shutil.copytree(scratch / "mfa_root" / "pretrained_models", models, dirs_exist_ok=True)
 
 
 class MergeWordAlignmentStoresJob(Job):
@@ -617,17 +672,19 @@ class _MfaAlignBase(Job):
         """
         :param dictionary: name of the pronunciation dictionary
         :param acoustic_model: name of the acoustic model
-        :param mfa_config_overrides: settings of MFA in place of their defaults
-        :param skip_missing: whether an utterance MFA does not align is listed, else it fails the job
+        :param mfa_config_overrides: MFA settings that replace the defaults
+        :param skip_missing: whether utterances that MFA cannot align are listed in ``missing.txt``. If False, the job
+            fails.
         :param debug: whether the temporary files are kept
-        :param mfa_python_exe: python of an image or an environment with MFA (see
-            :func:`i6_experiments.users.sheremeta.alignment.mfa.container.get_mfa_python_exe`), by default the job
-            itself runs in the image
-        :param mfa_model_root: folder with the models for that python, as ``MfaDownloadModelJob`` writes it, by default
-            the models in the image
+        :param mfa_python_exe: path to the Python executable of the environment in which MFA is installed (see
+            :func:`i6_experiments.users.sheremeta.alignment.mfa.container.get_mfa_python_exe`). If None, the job itself
+            must run in the Apptainer image with MFA.
+        :param mfa_model_root: folder with the acoustic model in ``pretrained_models/acoustic`` and the pronunciation
+            dictionary in ``pretrained_models/dictionary`` (see :class:`DownloadMfaModelsJob`). If ``mfa_python_exe``
+            is None, it must be None too, and the folder in the environment variable ``MFA_ROOT_DIR`` is used.
         :param aligner_options: arguments of MFA's ``PretrainedAligner``, for example its beams
         """
-        assert mfa_model_root is None or mfa_python_exe is not None, "a job in the image reads MFA_ROOT_DIR"
+        assert (mfa_model_root is None) == (mfa_python_exe is None), "mfa_python_exe and mfa_model_root go together"
 
         self.dictionary = dictionary
         self.acoustic_model = acoustic_model
@@ -696,35 +753,26 @@ class _MfaAlignBase(Job):
         env["MFA_ROOT_DIR"] = str(shim)
         return env
 
-    def _setup_mfa_root_beside_image(self, scratch: SysPath) -> Dict[str, str]:
+    def _setup_mfa_root_in_scratch(self, scratch: SysPath) -> Dict[str, str]:
         """
-        Sets up the folder MFA works in for a python that sees only the scratch folder of this job.
+        Copies the acoustic model and the pronunciation dictionary to the temporary folder of the job, since the
+        Apptainer container may not have access to ``mfa_model_root``.
 
-        :param scratch: the scratch folder
-        :return: the environment of the python
+        :param scratch: temporary folder of the job
+        :return: environment variables for running MFA
         """
-        mfa_root = scratch / "mfa_root"
-        mfa_root.mkdir()
-        if self.mfa_model_root is None:
-            (mfa_root / "pretrained_models").symlink_to(_IMAGE_MFA_ROOT / "pretrained_models")
-        else:
-            models = SysPath(self.mfa_model_root.get_path()) / "pretrained_models"
-            shutil.copytree(models, mfa_root / "pretrained_models")
+        assert self.mfa_model_root is not None
+        models = SysPath(self.mfa_model_root.get_path()) / "pretrained_models"
+        shutil.copytree(models, scratch / "mfa_root" / "pretrained_models")
 
-        # python packages of this job stay out of the image, the postgres server needs a locale the image has
-        env = {name: value for name, value in os.environ.items() if name not in ("PYTHONPATH", "PYTHONHOME")}
-        env.update(PYTHONNOUSERSITE="1", LC_ALL="C.UTF-8", TMPDIR=str(scratch))
-        # the image sets MFA_ROOT_DIR itself, only the name with the prefix gets past that
-        env.update(MFA_ROOT_DIR=str(mfa_root), APPTAINERENV_MFA_ROOT_DIR=str(mfa_root))
-
-        return env
+        return _mfa_environment(scratch)
 
     def _materialize(self, corpus_dir: SysPath) -> Dict[str, str]:
         """Stage the dataset into ``corpus_dir`` and return the {audio_stem: seq_tag} mapping."""
         raise NotImplementedError
 
     def _run_helper(self, scratch: SysPath, env: Dict[str, str]) -> None:
-        # mfa runs in a python of its own that may see only the scratch folder, so all of its files are there
+        # all files for MFA are in scratch, since the Apptainer container may not have access to other folders
         python = _resolve_container_python() if self.mfa_python_exe is None else self.mfa_python_exe.get_path()
         alignments_path, missing_path = scratch / "word_alignments.jsonl.gz", scratch / "missing.txt"
         helper_cmd = [
@@ -768,7 +816,7 @@ class _MfaAlignBase(Job):
             mfa_env = self._setup_per_job_mfa_root(scratch / "mfa_root")
         else:
             scratch = SysPath(tempfile.mkdtemp(prefix=f"{self._scratch_name()}_")).resolve()
-            mfa_env = self._setup_mfa_root_beside_image(scratch)
+            mfa_env = self._setup_mfa_root_in_scratch(scratch)
         # mfa's clean=True rmtree's MFA_ROOT_DIR/<corpus basename> on startup, so the staged corpus
         # must live next to the per-job mfa root, never inside it, else mfa wipes the corpus first
         corpus_dir = scratch / "corpus"

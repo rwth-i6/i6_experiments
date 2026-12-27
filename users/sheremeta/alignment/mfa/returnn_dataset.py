@@ -10,6 +10,7 @@ from returnn_common.datasets_old_2022_10.interface import DatasetConfig
 
 from i6_experiments.users.sheremeta.alignment.mfa.container import get_mfa_python_exe
 from i6_experiments.users.sheremeta.alignment.mfa.core import (
+    DownloadMfaModelsJob,
     MergeWordAlignmentStoresJob,
     MfaWordStoreToTranscriptWordTimeHdfJob,
     _add_returnn_to_path,
@@ -61,8 +62,8 @@ def _read_utterances(
 
 class RunMfaAlignReturnnDatasetJob(_MfaAlignBase):
     """
-    Aligns the utterances of a RETURNN dataset with MFA, emitting word alignments as JSONL and the transcripts beside
-    them.
+    Aligns the utterances of a RETURNN dataset with MFA. The outputs are the word alignments as JSONL and the
+    transcripts as a TextDict.
     """
 
     def __init__(
@@ -70,7 +71,7 @@ class RunMfaAlignReturnnDatasetJob(_MfaAlignBase):
         *,
         dataset: Dict[str, Any],
         mfa_python_exe: tk.Path,
-        mfa_model_root: Optional[tk.Path] = None,
+        mfa_model_root: tk.Path,
         dictionary: str = "english_us_arpa",
         acoustic_model: str = "english_us_arpa",
         audio_key: str = AUDIO_KEY,
@@ -81,16 +82,17 @@ class RunMfaAlignReturnnDatasetJob(_MfaAlignBase):
     ):
         """
         :param dataset: RETURNN options of the dataset
-        :param mfa_python_exe: python of an image or an environment with MFA (see :func:`get_mfa_python_exe`)
-        :param mfa_model_root: folder with the models for that python, as ``MfaDownloadModelJob`` writes it, by default
-            the models in the image
+        :param mfa_python_exe: path to the Python executable of the environment in which MFA is installed (see
+            :func:`get_mfa_python_exe`)
+        :param mfa_model_root: folder with the acoustic model in ``pretrained_models/acoustic`` and the pronunciation
+            dictionary in ``pretrained_models/dictionary`` (see :class:`DownloadMfaModelsJob`)
         :param dictionary: name of the pronunciation dictionary
         :param acoustic_model: name of the acoustic model
         :param audio_key: the data key of the waveform
         :param transcript_key: the data key of the transcript as one string
         :param sample_rate: sample rate of the waveform
         :param aligner_options: arguments of MFA's ``PretrainedAligner``, for example its beams
-        :param mfa_config_overrides: settings of MFA in place of their defaults
+        :param mfa_config_overrides: MFA settings that replace the defaults
         """
         super().__init__(
             dictionary=dictionary,
@@ -111,10 +113,11 @@ class RunMfaAlignReturnnDatasetJob(_MfaAlignBase):
 
     def _materialize(self, corpus_dir: SysPath) -> Dict[str, str]:
         """
-        Writes the audio and the transcript of every utterance as MFA reads them, and all transcripts as a TextDict.
+        Writes the audio and the transcript of every utterance in the format that MFA reads, and all transcripts to a
+        TextDict.
 
-        :param corpus_dir: the folder for MFA
-        :return: the seq tag of every utterance by the name of its files
+        :param corpus_dir: folder from which MFA reads the audio and the transcripts
+        :return: mapping from the file name of each utterance (without extension) to its seq tag
         """
         import soundfile
 
@@ -155,22 +158,26 @@ def mfa_align_dataset(
     alias: Optional[str] = None,
 ) -> tk.Path:
     """
-    Aligns the main dataset with MFA and writes the times of the transcript words. An utterance MFA does not align or
-    whose words do not match its transcript is left out, the summary beside the HDF counts both.
+    Aligns the main dataset with MFA and writes the start and end time of every transcript word. Utterances that MFA
+    cannot align and utterances whose aligned words do not match the transcript are left out. The summary file has the
+    number of both.
 
-    :param dataset: a dataset with the waveform and the transcript, a training dataset as its ``copy_train_as_static()``
-    :param num_shards: number of align jobs, each with the audio of its share in the folder of temporary files
-    :param mfa_python_exe: python of an image or an environment with MFA, by default its image is built (see
-        :func:`get_mfa_python_exe`)
-    :param mfa_model_root: folder with the models for that python, as ``MfaDownloadModelJob`` writes it, by default the
-        models in the image
+    :param dataset: dataset that returns the waveform and the transcript of each utterance. For a training dataset, pass
+        the result of its ``copy_train_as_static()``.
+    :param num_shards: number of alignment jobs. Each job writes the audio of its utterances to the folder for temporary
+        files.
+    :param mfa_python_exe: path to the Python executable of the environment in which MFA is installed. If None, an
+        Apptainer image with MFA is built (see :func:`get_mfa_python_exe`).
+    :param mfa_model_root: folder with the acoustic model in ``pretrained_models/acoustic`` and the pronunciation
+        dictionary in ``pretrained_models/dictionary``. If None, both are downloaded (see
+        :class:`i6_experiments.users.sheremeta.alignment.mfa.core.DownloadMfaModelsJob`).
     :param dictionary: name of the pronunciation dictionary
     :param acoustic_model: name of the acoustic model
     :param transcript_key: the data key of the transcript as one string
     :param sample_rate: sample rate of the waveform
-    :param aligner_options: arguments of MFA's ``PretrainedAligner``, by default a retry beam of 400
-    :param mfa_config_overrides: settings of MFA in place of their defaults
-    :param alias: name of the outputs, by default they are not registered
+    :param aligner_options: arguments of MFA's ``PretrainedAligner``. If None, ``retry_beam`` is set to 400.
+    :param mfa_config_overrides: MFA settings that replace the defaults
+    :param alias: prefix for the names of the sisyphus aliases and outputs. If None, none are registered.
     :return: the word-time HDF (see
         :func:`i6_experiments.users.sheremeta.alignment.mfa.core.transcript_word_times_hdf`), the input of
         :class:`i6_experiments.users.sheremeta.datasets.postprocessors.mfa.MfaAlignmentPostprocessorV1`
@@ -180,6 +187,9 @@ def mfa_align_dataset(
 
     if mfa_python_exe is None:
         mfa_python_exe = get_mfa_python_exe()
+    if mfa_model_root is None:
+        download = DownloadMfaModelsJob(mfa_python_exe, acoustic_model=acoustic_model, dictionary=dictionary)
+        mfa_model_root = download.out_model_root
 
     shards = []
     for index, shard in enumerate(split_dataset(dataset, num_shards)):
