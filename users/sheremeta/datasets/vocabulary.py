@@ -5,8 +5,7 @@ from typing import Any, Dict, Optional, Union
 from sisyphus import tk
 
 from i6_experiments.common.setups.returnn.datastreams.vocabulary import SentencePieceDatastream
-
-SPM_WORD_PREFIX = chr(0x2581)  # the symbol SentencePiece puts in front of a piece that starts a word
+from i6_experiments.users.sheremeta.datasets.fixed_alignment import SPM_WORD_PREFIX
 
 
 class SentencePieceDatastreamV2(SentencePieceDatastream):
