@@ -144,7 +144,10 @@
       "check_ignores_format",
       "no_validate",
       "dup_ok",
-      "rename_copies"
+      "rename_copies",
+      "by_name_ok",
+      "check_skips_shared",
+      "any_load_configs"
     ]
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_run_guards.py": {

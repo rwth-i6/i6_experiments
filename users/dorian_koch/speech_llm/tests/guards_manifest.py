@@ -15,7 +15,10 @@ newline), so a diff is only the lines you changed. Never edit the file by hand o
 GUARD is the setup-root path as in the manifest. An entry is a spec dict, or a list of them (one guard run several
 ways, e.g. plain and ``--graph``): ``--spec I`` picks the list item (default 0; required to be 0 for a dict)."""
 
+from __future__ import annotations
+
 import argparse
+import ast
 import json
 import os
 import sys
@@ -83,13 +86,38 @@ def validate(m: dict) -> list:
     return bad
 
 
-def problems(path: str = MANIFEST) -> list:
-    """Why ``check`` fails for the file at ``path`` (empty = fine)."""
+def shared_problems(m: dict, root: str) -> list:
+    """``shared_graph`` guards whose source (under ``root``) takes ``load_configs`` by name (an import, or an alias of
+    the attribute) instead of calling ``config_manager.load_configs``: in a graph-server fork only that attribute is
+    replaced, a by-name one is the original and loads the config again."""
+
+    def by_name(node) -> bool:
+        if isinstance(node, ast.ImportFrom):  # Sisyphus's: another module's load_configs is no business of the server
+            sis = (node.module or "").split(".")[0] == "sisyphus"
+            return sis and any(a.name == "load_configs" for a in node.names)
+        if not (isinstance(node, ast.Assign) and isinstance(node.value, ast.Attribute)):
+            return False
+        owner = node.value.value  # config_manager.load_configs or <...>.config_manager.load_configs
+        name = owner.attr if isinstance(owner, ast.Attribute) else getattr(owner, "id", "")
+        return node.value.attr == "load_configs" and name == "config_manager"
+
+    bad = []
+    for path, entry in m.items():
+        f = os.path.join(root, path)
+        if any(isinstance(s, dict) and s.get("shared_graph") for s in specs(entry)) and os.path.isfile(f):
+            with open(f, encoding="utf-8") as fh:
+                if any(by_name(n) for n in ast.walk(ast.parse(fh.read()))):
+                    bad.append(f"{path}: shared_graph, but takes load_configs by name (call config_manager's)")
+    return bad
+
+
+def problems(path: str = MANIFEST, root: str | None = None) -> list:
+    """Why ``check`` fails for the file at ``path`` (empty = fine); guard paths are under ``root`` (the setup's)."""
     try:
         m = run_guards._load_json_no_dup_keys(path)  # refuses duplicate keys
     except ValueError as e:
         return [str(e)]
-    out = validate(m)
+    out = validate(m) + shared_problems(m, root or run_guards.setup_root())
     with open(path, encoding="utf-8") as f:
         if f.read() != render(m):
             out.append(f"{path} is not canonical: run guards_manifest.py fmt")

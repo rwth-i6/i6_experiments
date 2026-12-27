@@ -1,12 +1,15 @@
 """``guards_manifest.py``: each subcommand on a real file in a temp dir, and the real manifest is canonical.
 ``--mutant M`` breaks the tool one way and the check must fail: ``unsorted_write`` (writer keeps insertion order),
 ``check_ignores_format`` (``check`` accepts a hand-indented file), ``no_validate`` (a bad entry is written),
-``dup_ok`` (``check`` accepts duplicate keys), ``rename_copies`` (rename keeps the old key).
+``dup_ok`` (``check`` accepts duplicate keys), ``rename_copies`` (rename keeps the old key), ``by_name_ok`` (a
+shared_graph guard may take ``load_configs`` by name), ``check_skips_shared`` (``check`` skips that test),
+``any_load_configs`` (another module's ``load_configs`` is refused too).
 
     python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_guards_manifest.py [--mutant M]
 """
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -16,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import guards_manifest as gm  # noqa: E402
 import run_guards  # noqa: E402
+from _guardlib import source_mutant  # noqa: E402
 
 def read(path):
     with open(path) as fh:
@@ -24,7 +28,11 @@ def read(path):
 
 ap = argparse.ArgumentParser()
 ap.add_argument(
-    "--mutant", choices=["unsorted_write", "check_ignores_format", "no_validate", "dup_ok", "rename_copies"]
+    "--mutant",
+    choices=[
+        *("unsorted_write", "check_ignores_format", "no_validate", "dup_ok", "rename_copies"),
+        *("by_name_ok", "check_skips_shared", "any_load_configs"),
+    ],
 )
 MUTANT = ap.parse_args().mutant
 
@@ -32,7 +40,9 @@ if MUTANT == "unsorted_write":
     gm.render = lambda m: json.dumps(m, indent=2, ensure_ascii=False) + "\n"
 if MUTANT == "check_ignores_format":
     _orig_problems = gm.problems
-    gm.problems = lambda path=gm.MANIFEST: [p for p in _orig_problems(path) if "not canonical" not in p]
+    gm.problems = lambda path=gm.MANIFEST, root=None: [
+        p for p in _orig_problems(path, root) if "not canonical" not in p
+    ]
 if MUTANT == "no_validate":
     gm.validate = lambda m: []
 if MUTANT == "dup_ok":
@@ -50,6 +60,14 @@ if MUTANT == "rename_copies":
         return _orig_main(argv)
 
     gm.main = _main
+if MUTANT == "by_name_ok":
+    gm.shared_problems = lambda m, root: []
+MUTATED = contextlib.ExitStack()  # source mutants stay in place for the whole run, as the patches above
+if MUTANT == "any_load_configs":
+    MUTATED.enter_context(source_mutant(gm, "shared_problems", '== "sisyphus"', '== "sisyphus" or True'))
+if MUTANT == "check_skips_shared":
+    term = " + shared_problems(m, root or run_guards.setup_root())"
+    MUTATED.enter_context(source_mutant(gm, "problems", term, ""))
 
 FAILS = []
 
@@ -146,6 +164,26 @@ with tempfile.TemporaryDirectory() as tmp:
     with open(f, "w") as fh:
         fh.write('{"a.py": {"env": "login"}, "a.py": {"env": "setup"}}\n')
     check(run("check") == 1 and any("duplicate" in p for p in gm.problems(f)), "check refuses duplicate keys")
+
+# a shared_graph guard must call config_manager.load_configs (the one a graph-server fork replaces)
+with tempfile.TemporaryDirectory() as tmp:
+    srcs = {"by_name.py": "from sisyphus.loader import config_manager, load_configs\n",
+            "parens.py": "from sisyphus.loader import (\n    config_manager,\n    load_configs as lc,\n)\n",
+            "alias.py": "load = config_manager.load_configs\n",
+            "fine.py": "from sisyphus.loader import config_manager\nconfig_manager.load_configs([])\n",
+            "other.py": "from mytool.cfg import load_configs\nload = cfg.load_configs\n"}  # fmt: skip
+    for name, src in srcs.items():
+        with open(os.path.join(tmp, name), "w") as fh:
+            fh.write(src)
+    shared = {"env": "setup", "graph": True, "shared_graph": "c.py"}
+    flagged = gm.shared_problems({name: shared for name in srcs}, tmp)
+    names = sorted(p.split(":")[0] for p in flagged)
+    check(names == ["alias.py", "by_name.py", "parens.py"], f"a by-name load_configs is refused: {flagged}")
+    # ... by the check command itself
+    f = os.path.join(tmp, "m.json")
+    gm.write_manifest({os.path.join(tmp, "by_name.py"): shared}, f)
+    via_check = gm.problems(f, root=tmp)
+    check(any("by name" in p for p in via_check), f"check reports it: {via_check}")
 
 real = gm.problems()
 check(not real, f"the real guards_manifest.json is canonical and valid ({real[:2]})")

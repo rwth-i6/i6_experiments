@@ -456,6 +456,13 @@ def recent_reports(out: str) -> list[str]:
     return sorted(glob.glob(os.path.join(out, "guards_*.json")), key=os.path.getmtime)
 
 
+def run_alone(argv: list, root: str, env: dict, timeout: float) -> tuple[int, str]:
+    """``argv`` in its own process: ``(returncode, output)``, as ``GraphServer.run`` gives them for a fork."""
+    p = subprocess.run(argv, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                       timeout=timeout, errors="replace", check=False)  # fmt: skip
+    return p.returncode, p.stdout
+
+
 def run_one(path: str, spec: dict, root: str, servers: dict | None = None) -> dict:
     """One guard run's result row; a ``shared_graph`` guard in a fork of ``servers[<its config>]`` when there is one."""
     guard = label(path, spec)
@@ -477,12 +484,8 @@ def run_one(path: str, spec: dict, root: str, servers: dict | None = None) -> di
     timeout = spec.get("timeout", DEFAULT_TIMEOUT)
     try:
         server = (servers or {}).get(shared_config(spec))
-        res = server.run(argv, env, timeout) if server is not None else None
-        if res is None:
-            p = subprocess.run(argv, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                               timeout=timeout, errors="replace", check=False)  # fmt: skip
-            res = p.returncode, p.stdout
-        code, out = res
+        res = server.run(argv, env, timeout) if server is not None else None  # both raise TimeoutExpired
+        code, out = res if res is not None else run_alone(argv, root, env, timeout)
         status = mutant_verdict(code, out) if spec.get("must_fail") else "pass" if code == 0 else "fail"
         tail = out[-3000:]
     except subprocess.TimeoutExpired as e:
