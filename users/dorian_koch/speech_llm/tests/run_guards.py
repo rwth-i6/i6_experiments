@@ -11,8 +11,10 @@ this file) says for each guard how it runs:
 * ``sisyphus``: (any non-login env) also put ``recipe/sisyphus`` on ``PYTHONPATH``, for a guard that imports recipe
   modules (``from sisyphus import tk``) without inserting the path itself.
 * ``args``: extra argv (e.g. ``["--graph"]``); ``graph``: loads the recipe config (at most ``MAX_GRAPH_PARALLEL`` at
-  once); ``gpu``: needs a GPU (skipped unless ``--gpu``); ``gpus``: how many (default 1; skipped unless ``--gpu N`` with
-  N at least that, the run's own cards are what the guard sees); ``timeout`` (s).
+  once); ``shared_graph``: the config a ``setup`` graph guard loads, when it changes nothing before the load: it
+  runs in a fork of one process that loaded it (``graph_server.py``), ~35 s less; ``gpu``: needs a GPU (skipped
+  unless ``--gpu``); ``gpus``: how many (default 1; skipped unless ``--gpu N`` with N at least that, the run's own
+  cards are what the guard sees); ``timeout`` (s).
 * ``mutants``: the names the guard's ``--mutant <name>`` accepts (its argparse choices or ``MUTANTS`` table, copied
   from there, not invented); ``all_mutants``: it has a ``--mutants`` mode that runs all of them itself and passes when
   each is caught. Ignored by a normal run; ``--mutants`` runs only these: each ``--mutant <name>`` run must FAIL
@@ -63,6 +65,8 @@ import os
 import re
 import shlex
 import shutil
+import signal
+import socket
 import subprocess
 import tempfile
 import threading
@@ -89,7 +93,7 @@ OUT_ROOT = os.path.join(HPCWORK, "guard_runs")
 TEST_NODES = ("login23-g-1.hpc.itc.rwth-aachen.de", "login25-g-1.hpc.itc.rwth-aachen.de")
 VENV_GLOB = "work/i6_experiments/users/dorian_koch/jobs/venv/CreateVenv.{name}/output/venv/bin/python"
 DEFAULT_TIMEOUT = 900
-#: Graph guards load the whole config (~9 s, a few GB each): at most this many at once.
+#: Graph guards load the whole config (~35 s, a few GB each): at most this many at once.
 MAX_GRAPH_PARALLEL = 4
 #: Set by ``run`` from the CPUs this process may use and ``--jobs``.
 THREADS_PER_GUARD = 1
@@ -157,6 +161,131 @@ class CardPool:
 
 #: set by ``run`` with ``--gpu`` and a known ``CUDA_VISIBLE_DEVICES``; None: GPU guards see every card (old behaviour)
 CARDS = None
+
+
+def shared_config(spec: dict) -> str | None:
+    """The config whose graph server runs this guard (``shared_graph``); None for a mutant run (it may patch the code
+    before the load) and the ``--mutants`` mode."""
+    if spec.get("must_fail") or "--mutants" in spec.get("args", []):
+        return None
+    return spec.get("shared_graph")
+
+
+class GraphServer:
+    """``graph_server.py`` (in the guards' interpreter) loading ``configs`` in the background; ``run`` waits until it is
+    ready. If it never got ready, a guard runs on its own (``run`` returns None). The server lives only as long as this
+    process: it exits, killing its forks, when its stdin (a pipe from here) closes; ``close`` also kills the forks."""
+
+    #: how long (s) a guard waits for the load (~35 s) before the server is given up
+    LOAD_TIMEOUT = 600
+
+    def __init__(self, argv: list, env: dict, root: str, configs: list):
+        self.dir = tempfile.mkdtemp(prefix="guard_graph_")
+        self.sock, self.ready, self.ok, self.log = os.path.join(self.dir, "s"), threading.Event(), False, []
+        self.closed, self.was_ready, self.forks, self.lock = False, False, set(), threading.Lock()
+        server = [argv[0], os.path.join(HERE, "graph_server.py"), self.sock, *configs]
+        try:
+            self.p = subprocess.Popen(server, cwd=root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT, text=True, errors="replace")  # fmt: skip
+        except OSError:
+            shutil.rmtree(self.dir, ignore_errors=True)
+            raise
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self) -> None:
+        for line in self.p.stdout:
+            if line.strip() == "ready":
+                self.ok = self.was_ready = True
+                self.ready.set()
+            else:
+                self.log = [*self.log, line][-50:]
+        self.ok = False
+        self.ready.set()
+        if not self.closed:
+            print("run_guards: the graph server ended:\n" + "".join(self.log))
+
+    def run(self, argv: list, env: dict, timeout: float) -> tuple[int, str] | None:
+        """Run a guard in a fork of the server. A server lost after its load (killed, interrupted) fails the guard:
+        no rerun.
+
+        :param argv: ``[python, path, *args]`` as for the guard's own process
+        :param env: the guard's environment
+        :param timeout: seconds before the fork (and every process it started) is killed
+        :return: ``(returncode, output)``; None: the server never got ready, the guard runs on its own
+        """
+        if not self.ready.wait(self.LOAD_TIMEOUT):  # a stalled load: give up on the server
+            self.p.kill()
+            self.ready.wait()
+        if not self.ok:
+            return (1, "run_guards: the graph server ended before this guard ran\n") if self.was_ready else None
+        fd, out = tempfile.mkstemp(prefix="out_", dir=self.dir)
+        os.close(fd)
+        pid = None
+        try:
+            with socket.socket(socket.AF_UNIX) as s:
+                s.settimeout(timeout)
+                s.connect(self.sock)
+                f = s.makefile("rw")
+                f.write(json.dumps({"argv": argv[1:], "env": env, "out": out}) + "\n")
+                f.flush()
+                pid = json.loads(f.readline())["pid"]
+                with self.lock:
+                    self.forks.add(pid)
+                code = json.loads(f.readline())["code"]
+        except (OSError, ValueError, KeyError) as e:  # socket.timeout is an OSError
+            if pid is not None:
+                with contextlib.suppress(OSError):
+                    os.killpg(pid, signal.SIGKILL)
+            if isinstance(e, socket.timeout):
+                raise subprocess.TimeoutExpired(argv, timeout, output=_read_rm(out)) from None
+            return 1, f"run_guards: the graph server ended while this guard ran ({e!r})\n" + _read_rm(out)
+        finally:
+            with self.lock:
+                self.forks.discard(pid)
+        return code, _read_rm(out)
+
+    def close(self) -> None:
+        """Stop the server and every fork still running (Ctrl-C included: a fork is in its own session)."""
+        self.closed = True
+        with contextlib.suppress(OSError):
+            self.p.stdin.close()  # the server's signal to kill its forks and exit
+        try:
+            self.p.wait(5)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+        with self.lock:
+            for pid in self.forks:
+                with contextlib.suppress(OSError):
+                    os.killpg(pid, signal.SIGKILL)
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+@contextlib.contextmanager
+def graph_servers(todo: list[tuple[str, dict]], root: str):
+    """``({config: server}, {config: why it failed})`` for the shared configs of ``todo``, one started server each; all
+    closed on exit. A server that cannot start, or never gets ready by the end, is a failure: its guards ran on their
+    own, and ``run`` reports it as an error (a silently cold suite would hide a broken server)."""
+    servers, failed = {}, {}
+    try:
+        for p, s in todo:
+            cfg = shared_config(s)
+            if cfg and cfg not in servers and cfg not in failed:
+                try:
+                    servers[cfg] = GraphServer(*command(p, s, root), root, [cfg])
+                except OSError as e:
+                    failed[cfg] = repr(e)
+        yield servers, failed
+        failed.update({c: "".join(s.log) or "(no output)" for c, s in servers.items() if not s.was_ready})
+    finally:
+        for server in servers.values():
+            server.close()
+
+
+def _read_rm(path: str) -> str:
+    with open(path, errors="replace") as f:
+        text = f.read()
+    os.unlink(path)
+    return text
 
 
 @functools.lru_cache(maxsize=None)
@@ -322,12 +451,13 @@ def label(path: str, spec: dict) -> str:
     return " ".join([path, *spec.get("args", [])])
 
 
-def recent_reports(out: str) -> list:
+def recent_reports(out: str) -> list[str]:
     """The run reports in ``out``, oldest first (by mtime: the pid in the name does not sort)."""
     return sorted(glob.glob(os.path.join(out, "guards_*.json")), key=os.path.getmtime)
 
 
-def run_one(path: str, spec: dict, root: str) -> dict:
+def run_one(path: str, spec: dict, root: str, servers: dict | None = None) -> dict:
+    """One guard run's result row; a ``shared_graph`` guard in a fork of ``servers[<its config>]`` when there is one."""
     guard = label(path, spec)
     venv = unbuilt_venv(spec, root)
     if venv:
@@ -344,14 +474,17 @@ def run_one(path: str, spec: dict, root: str) -> dict:
     os.close(fd)
     env["GUARD_SLURM_LOG"] = log
     t0 = time.time()
+    timeout = spec.get("timeout", DEFAULT_TIMEOUT)
     try:
-        p = subprocess.run(argv, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                           timeout=spec.get("timeout", DEFAULT_TIMEOUT), errors="replace", check=False)  # fmt: skip
-        if spec.get("must_fail"):
-            status = mutant_verdict(p.returncode, p.stdout)
-        else:
-            status = "pass" if p.returncode == 0 else "fail"
-        tail = p.stdout[-3000:]
+        server = (servers or {}).get(shared_config(spec))
+        res = server.run(argv, env, timeout) if server is not None else None
+        if res is None:
+            p = subprocess.run(argv, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                               timeout=timeout, errors="replace", check=False)  # fmt: skip
+            res = p.returncode, p.stdout
+        code, out = res
+        status = mutant_verdict(code, out) if spec.get("must_fail") else "pass" if code == 0 else "fail"
+        tail = out[-3000:]
     except subprocess.TimeoutExpired as e:
         status = "timeout"
         # TimeoutExpired carries bytes even under text=True: decode, or a timed-out guard's output is lost
@@ -397,7 +530,7 @@ def select(root: str, manifest: dict, only, gpu: int):
     return todo, skipped, unlisted, missing
 
 
-def longest_first(todo: list, out: str) -> list:
+def longest_first(todo: list[tuple[str, dict]], out: str) -> list[tuple[str, dict]]:
     """``todo`` by the guards' last measured seconds (the newest of the recent reports in ``out``), longest first;
     a guard with no time yet first of all: the wall is the slowest guard's, so it must not start last."""
     secs = {}
@@ -436,14 +569,17 @@ def run(root: str, args) -> int:
           f"CUDA_VISIBLE_DEVICES={os.environ.get('CUDA_VISIBLE_DEVICES', '')}", flush=True)  # fmt: skip
     results = []
     t0 = time.time()
-    with cf.ThreadPoolExecutor(args.jobs) as pool, cf.ThreadPoolExecutor(MAX_GRAPH_PARALLEL) as gpool:
-        futs = [pool.submit(run_one, p, s, root) for p, s in rest] + [
-            gpool.submit(run_one, p, s, root) for p, s in graph
-        ]
-        for f in cf.as_completed(futs):
-            r = f.result()
-            results.append(r)
-            print(f"  {r['status']:7s} {r['seconds']:7.1f}s  {r['guard']}", flush=True)
+    with graph_servers(todo, root) as (servers, failed):  # noqa: SIM117 (one with: parenthesized needs 3.10, not 3.9)
+        with cf.ThreadPoolExecutor(args.jobs) as pool, cf.ThreadPoolExecutor(MAX_GRAPH_PARALLEL) as gpool:
+            futs = [pool.submit(run_one, p, s, root, servers) for p, s in rest] + [
+                gpool.submit(run_one, p, s, root, servers) for p, s in graph
+            ]
+            for f in cf.as_completed(futs):
+                r = f.result()
+                results.append(r)
+                print(f"  {r['status']:7s} {r['seconds']:7.1f}s  {r['guard']}", flush=True)
+    results += [{"guard": f"graph_server {c}", "status": "error", "seconds": 0.0, "env": "setup", "tail": why[-3000:]}
+                for c, why in failed.items()]  # fmt: skip
     results.sort(key=lambda r: r["guard"])
     report = {
         "at": dt.datetime.now().isoformat(timespec="seconds"),

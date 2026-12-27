@@ -115,6 +115,8 @@ with tempfile.TemporaryDirectory() as tmp:
     check(refused(["--manifest", f, "add", "x.txt"]), "add refuses a non-.py path")
     check(refused(["--manifest", f, "set", A, "env", '"nope"']), "set refuses an invalid env")
     check(refused(["--manifest", f, "set", A, "bogus", "1"]), "set refuses an unknown field")
+    check(refused(["--manifest", f, "set", A, "shared_graph", '"recipe/c.py"']), "set refuses shared_graph, no graph")
+    check(refused(["--manifest", f, "set", A, "shared_graph", "true"]), "set refuses a shared_graph that is no config")
     check(load()[A]["env"] == "setup", "a refused edit writes nothing")
 
     run("set", A, "timeout", "600")

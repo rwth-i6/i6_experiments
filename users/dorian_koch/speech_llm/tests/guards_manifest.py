@@ -4,8 +4,8 @@ newline), so a diff is only the lines you changed. Never edit the file by hand o
     python3 guards_manifest.py [--manifest FILE] <command>
       fmt                                    rewrite canonically
       check                                  exit 1 if not canonical, has duplicate keys or an invalid entry
-      add GUARD [--env setup|module|login] [--venv NAME] [--gpu] [--gpus N] [--timeout S] [--graph] [--pythonpath]
-          [--sisyphus] [--arg A]... [--mutant M]...
+      add GUARD [--env setup|module|login] [--venv NAME] [--gpu] [--gpus N] [--timeout S] [--graph]
+          [--shared-graph CONFIG] [--pythonpath] [--sisyphus] [--arg A]... [--mutant M]...
       remove GUARD
       rename OLD NEW
       set GUARD FIELD JSON [--spec I]        FIELD=JSON; JSON ``null`` deletes the field
@@ -35,6 +35,7 @@ FIELDS = {
     "gpus": int,
     "timeout": int,
     "graph": bool,
+    "shared_graph": str,
     "pythonpath": bool,
     "sisyphus": bool,
 }
@@ -75,6 +76,8 @@ def validate(m: dict) -> list:
                     bad.append(f"{path}: unknown field {k!r}")
                 elif not isinstance(v, t) or (t is int and isinstance(v, bool)):
                     bad.append(f"{path}: field {k!r} must be {t.__name__}, got {v!r}")
+            if s.get("shared_graph") and (env != "setup" or not s.get("graph") or s.get("all_mutants")):
+                bad.append(f"{path}: shared_graph needs env setup and graph, and no all_mutants (its own mutants)")
             if len(set(s.get("mutants", []))) != len(s.get("mutants", [])):
                 bad.append(f"{path}: duplicate mutant names")
     return bad
@@ -120,6 +123,7 @@ def main(argv=None) -> int:
     p.add_argument("--gpus", type=int)
     p.add_argument("--timeout", type=int)
     p.add_argument("--graph", action="store_true")
+    p.add_argument("--shared-graph", metavar="CONFIG", dest="shared_graph", help="the config the guard loads")
     p.add_argument("--pythonpath", action="store_true")
     p.add_argument("--sisyphus", action="store_true")
     p.add_argument("--arg", action="append", default=[], dest="args")
@@ -150,7 +154,7 @@ def main(argv=None) -> int:
         if a.guard in m:
             raise SystemExit(f"already in the manifest: {a.guard}")
         s = {"env": f"venv:{a.venv}" if a.venv else a.env}
-        for k in ("gpus", "timeout", "args", "mutants"):
+        for k in ("gpus", "timeout", "args", "mutants", "shared_graph"):
             if getattr(a, k):
                 s[k] = getattr(a, k)
         for k in ("gpu", "graph", "pythonpath", "sisyphus"):

@@ -18,8 +18,11 @@ import concurrent.futures as cf
 import contextlib
 import json
 import os
+import socket
 import sys
 import tempfile
+import time
+from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -35,6 +38,16 @@ ap.add_argument(
         "slurm_allowed",
         "pytest_mutant_run",
         "no_longest_first",
+        "fork_unused",
+        "fork_drops_env",
+        "fork_timeout_no_kill",
+        "run_unordered",
+        "run_no_server",
+        "fork_loads_other_config",
+        "fork_lost_reruns_cold",
+        "server_error_aborts",
+        "close_leaves_forks",
+        "server_failure_silent",
     ],
 )
 MUTANT = ap.parse_args().mutant
@@ -266,6 +279,23 @@ finally:
     run_guards.command = _cmd
 check(pm["status"] == "error", f"a mutant run of a pytest-run guard is 'error' ({pm['status']!r}: {pm['tail'][:80]})")
 
+# run() itself starts the guards longest first (one worker; select and run_one faked)
+call = "    todo = longest_first(todo, args.out)\n"
+order_off = source_mutant(run_guards, "run", call, "") if MUTANT == "run_unordered" else None
+started = []
+real = run_guards.select, run_guards.run_one
+run_guards.select = lambda root, m, only, gpu: ([(g, {"env": "login"}) for g in ("c.py", "a.py", "b.py")], [], [], [])
+run_guards.run_one = lambda p, s, r, srv=None: started.append(p) or {"guard": p, "status": "pass", "seconds": 0}
+try:
+    with tempfile.TemporaryDirectory() as tmp, order_off or contextlib.nullcontext():
+        with open(os.path.join(tmp, "guards_a.json"), "w") as f:
+            measured = [{"guard": g, "seconds": t, "status": "pass"} for g, t in (("a.py", 5), ("b.py", 9))]
+            json.dump({"results": measured}, f)
+        run_guards.run(root, SimpleNamespace(jobs=1, gpu=0, only=None, mutants=False, strict=False, out=tmp))
+finally:
+    run_guards.select, run_guards.run_one = real
+check(started == ["c.py", "b.py", "a.py"], f"run() starts the unmeasured guard, then the longest: {started}")
+
 # --testnode forwards --strict to the run it starts on the node
 sent = []
 real_sub_run = run_guards.subprocess.run
@@ -285,6 +315,186 @@ finally:
     run_guards.os.makedirs = real_makedirs
 launch = [c for c in sent if "run_guards.py" in c]
 check(bool(launch) and "--strict" in launch[0], f"testnode forwards --strict ({launch})")
+
+# shared_graph guards run in forks of their config's graph server (here one loading nothing): exit code, output, the
+# SLURM stubs and the timeout as in a guard's own process. A server lost after its load fails the guard (no silent
+# rerun: an interrupt must not restart it); one that never got ready leaves the guard to run on its own.
+if MUTANT == "fork_unused":
+    run_guards.GraphServer.run = lambda self, argv, env, timeout: None
+if MUTANT == "fork_drops_env":
+    _fork_run = run_guards.GraphServer.run
+    run_guards.GraphServer.run = lambda self, a, env, t: _fork_run(self, a, dict(env, GUARD_SLURM_LOG="/dev/null"), t)
+if MUTANT == "fork_timeout_no_kill":
+    run_guards.os.killpg = lambda pid, sig: None
+if MUTANT == "fork_lost_reruns_cold":
+    _fork_run2 = run_guards.GraphServer.run
+    run_guards.GraphServer.run = lambda self, a, e, t: None if not self.ok else _fork_run2(self, a, e, t)
+with tempfile.TemporaryDirectory() as tmp:
+    pidfile = os.path.join(tmp, "sleep.pid")
+    bodies = {
+        "ok": "import os\nprint('parent', os.getppid())\n",
+        "bad": "import sys\nprint('nope')\nsys.exit(3)\n",
+        "slurm": "import subprocess\nsubprocess.run(['squeue'])\n",
+        "hang": f"import subprocess, time\nopen({pidfile!r}, 'w').write(str(subprocess.Popen(['sleep', '60']).pid))\n"
+        "time.sleep(60)\n",
+    }
+    paths = {}
+    for name, body in bodies.items():
+        paths[name] = os.path.join(tmp, f"fake_{name}.py")
+        with open(paths[name], "w") as f:
+            f.write(body)
+    spec = {"env": "login", "shared_graph": "cfg.py"}
+    servers = {"cfg.py": run_guards.GraphServer(*run_guards.command(paths["ok"], spec, root), root, [])}
+    try:
+        ok, bad, slurm = (run_guards.run_one(paths[k], spec, root, servers) for k in ("ok", "bad", "slurm"))
+        hang = run_guards.run_one(paths["hang"], dict(spec, timeout=3), root, servers)
+        server = servers["cfg.py"].p.pid
+        servers["cfg.py"].p.kill()
+        servers["cfg.py"].p.wait()
+        for _ in range(100):  # until its reader saw it end
+            if not servers["cfg.py"].ok:
+                break
+            time.sleep(0.02)
+        lost = run_guards.run_one(paths["ok"], spec, root, servers)
+    finally:
+        servers["cfg.py"].close()
+    # a server that never gets ready (its config cannot load here): the guard runs on its own
+    servers = {"cfg.py": run_guards.GraphServer(*run_guards.command(paths["ok"], spec, root), root, ["no/such.py"])}
+    try:
+        cold = run_guards.run_one(paths["ok"], spec, root, servers)
+    finally:
+        servers["cfg.py"].close()
+    check(ok["status"] == "pass" and f"parent {server}" in ok["tail"], f"a shared_graph guard runs in a fork: {ok}")
+    check(bad["status"] == "fail" and "nope" in bad["tail"], f"its exit code and output come back: {bad}")
+    check(slurm["status"] == "fail" and "ran SLURM commands" in slurm["tail"], f"the SLURM stubs see it: {slurm}")
+    with open(pidfile) as f:
+        sleeper = int(f.read())
+
+    def running(pid):  # a zombie is dead
+        with contextlib.suppress(OSError), open(f"/proc/{pid}/stat") as f:
+            return f.read().split()[2] != "Z"
+        return False
+
+    for _ in range(40):
+        if not running(sleeper):
+            break
+        time.sleep(0.05)
+    alive = running(sleeper)
+    if alive:
+        os.kill(sleeper, 9)
+    check(
+        hang["status"] == "timeout" and not alive,
+        f"a timeout kills the fork and its children: {hang['status']}, {alive=}",
+    )
+    check(lost["status"] == "fail" and "graph server ended" in lost["tail"], f"lost server: fail, no rerun: {lost}")
+    check(cold["status"] == "pass" and "parent" in cold["tail"], f"server never ready: it runs alone: {cold}")
+
+# a fork never outlives run_guards: close() (also on Ctrl-C) kills a running one, and so does the server itself when
+# its stdin closes (run_guards killed, its finally skipped)
+if MUTANT == "close_leaves_forks":
+    run_guards.GraphServer.close = lambda self: self.p.kill()
+
+
+def fork_ends(stop) -> bool:
+    """A fork of a fresh server running a 60 s guard: is it gone within 5 s of ``stop(server)``?"""
+    with tempfile.TemporaryDirectory() as tmp:
+        pidf, path = os.path.join(tmp, "pid"), os.path.join(tmp, "fake_long.py")
+        with open(path, "w") as f:
+            f.write(f"import os, time\nopen({pidf!r}, 'w').write(str(os.getpid()))\ntime.sleep(60)\n")
+        argv, env = run_guards.command(path, {"env": "login"}, root)
+        srv = run_guards.GraphServer(argv, env, root, [])
+        srv.ready.wait(30)
+        with socket.socket(socket.AF_UNIX) as s:  # straight to the server: only its own cleanup can end the fork
+            s.connect(srv.sock)
+            f = s.makefile("rw")
+            f.write(json.dumps({"argv": [path], "env": env, "out": os.path.join(tmp, "out")}) + "\n")
+            f.flush()
+            pid = json.loads(f.readline())["pid"]
+            for _ in range(200):
+                if os.path.exists(pidf) and os.path.getsize(pidf):
+                    break
+                time.sleep(0.05)
+            stop(srv)
+            for _ in range(100):
+                if not running(pid):
+                    break
+                time.sleep(0.05)
+        gone = not running(pid)
+        if not gone:
+            os.kill(pid, 9)
+        srv.close()
+        return gone
+
+
+check(fork_ends(lambda s: s.close()), "close() kills a running fork")
+check(fork_ends(lambda s: s.p.stdin.close()), "the server kills its forks and exits when its stdin closes")
+
+# run() starts one graph server per shared config (from the spec) and stops it; one that cannot start (no interpreter)
+# or never gets ready leaves its guards to run on their own, the run goes on, and the report has it as an error
+import graph_server  # noqa: E402
+
+no_server = aborts = contextlib.nullcontext()
+if MUTANT == "run_no_server":
+    no_server = source_mutant(run_guards, "graph_servers", "if cfg and cfg not in servers and", "if 0 and")
+if MUTANT == "server_error_aborts":
+    err = "                except OSError as e:\n"
+    aborts = source_mutant(run_guards, "graph_servers", err, err.replace("OSError", "KeyError"))
+quiet_failure = contextlib.nullcontext()
+if MUTANT == "server_failure_silent":
+    quiet_failure = source_mutant(run_guards, "run", "for c, why in failed.items()]", "for c, why in {}.items()]")
+made, seen = [], []
+
+
+class FakeServer:
+    def __init__(self, argv, env, root, configs):
+        if configs == ["broken.py"]:
+            raise FileNotFoundError(argv[0])
+        made.append(configs)
+        self.was_ready, self.log = configs != ["c/never.py"], ["ModuleNotFoundError: no c\n"]
+
+    def close(self):
+        made.append("closed")
+
+
+real = run_guards.select, run_guards.run_one, run_guards.GraphServer
+specs = [("g.py", {"env": "setup", "graph": True, "shared_graph": "a/cfg.py"}),
+         ("h.py", {"env": "setup", "graph": True, "shared_graph": "broken.py"}),
+         ("k.py", {"env": "setup", "graph": True, "shared_graph": "c/never.py"})]  # fmt: skip
+run_guards.select = lambda root, m, only, gpu: (specs, [], [], [])
+
+
+def fake_run_one(path, spec, root, servers=None):
+    seen.append((path, sorted(servers or {})))
+    return {"guard": path, "status": "pass", "seconds": 0}
+
+
+run_guards.run_one = fake_run_one
+run_guards.GraphServer = FakeServer
+try:
+    with tempfile.TemporaryDirectory() as tmp, no_server, aborts, quiet_failure:
+        code = run_guards.run(root, SimpleNamespace(jobs=1, gpu=0, only=None, mutants=False, strict=False, out=tmp))
+        with open(run_guards.recent_reports(tmp)[-1]) as f:
+            rows = {r["guard"]: r for r in json.load(f)["results"]}
+except FileNotFoundError:
+    code, rows = None, {}
+finally:
+    run_guards.select, run_guards.run_one, run_guards.GraphServer = real
+served = sorted(seen) == [("g.py", ["a/cfg.py", "c/never.py"]), ("h.py", ["a/cfg.py", "c/never.py"]),
+                          ("k.py", ["a/cfg.py", "c/never.py"])]  # fmt: skip
+check(made == [["a/cfg.py"], ["c/never.py"], "closed", "closed"] and served, f"one server per shared config: {made}")
+errs = {g: r["status"] for g, r in rows.items() if g.startswith("graph_server")}
+check(code == 1 and errs == {"graph_server broken.py": "error", "graph_server c/never.py": "error"},
+      f"a server that cannot start or never gets ready is an error of the run: {code}, {errs}")  # fmt: skip
+# in the fork the server's config loads as a no-op, any other is refused
+if MUTANT == "fork_loads_other_config":
+    graph_server.shared_load = lambda configs: lambda filenames=None: None
+load = graph_server.shared_load(["recipe/a/cfg.py"])
+try:
+    load(["recipe/b/other.py"])
+    refused_other = False
+except RuntimeError:
+    refused_other = True
+check(load("recipe/a/cfg.py") is None and refused_other, "a fork loads the server's config as a no-op, refuses another")
 
 # --gpu N exceeding CUDA_VISIBLE_DEVICES must fail fast instead of deadlocking CardPool.take
 saved_cvd = os.environ.get("CUDA_VISIBLE_DEVICES")
