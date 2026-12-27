@@ -273,7 +273,7 @@ def check_rl_v2_walltime_not_hashed():
     to the constructor (excluded only at None) and are frozen that way: set ``job.rqmt`` after construction there."""
     sys.path.insert(0, "recipe")
     from speech_llm.full_duplex.common.rl_spec.job import RLFinetuneV2
-    from speech_llm.full_duplex.common.rl_spec.tests import refs
+    from speech_llm.full_duplex.tests.common.rl_spec import refs
 
     import sisyphus.job
 

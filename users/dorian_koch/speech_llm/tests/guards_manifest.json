@@ -89,12 +89,6 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_speech_text_norm.py": {
     "env": "venv:speech_annotate_venv_v1"
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_text_metrics.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_text_scoring.py": {
-    "env": "login"
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_transcript_util.py": {
     "env": "venv:moshi_family_venv_v1"
   },
@@ -186,9 +180,6 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_channel_collisions.py": {
     "env": "venv:moshi_family_venv_v1"
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_codes_loader.py": {
-    "env": "setup"
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_content_prompts.py": {
     "env": "setup"
   },
@@ -201,19 +192,6 @@
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_hf_merge_no_cache.py": {
     "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_holdout.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_io_prefetch.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_mix_rank_partition.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_noise_pool_lazy.py": {
-    "env": "setup",
-    "timeout": 900
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_own_reply_codes.py": {
     "env": "venv:moshi_family_venv_v1",
@@ -255,26 +233,7 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_window_select.py": {
     "env": "setup"
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_windowed_loader.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_word_spans.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/distributed/check_ddp_grad_sync.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/distributed/check_fp32_master_ddp.py": {
-    "env": "setup",
-    "timeout": 1800
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/distributed/check_fsdp_full_ft.py": {
-    "env": "setup"
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/distributed/check_ppx_fsdp.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/distributed/check_rank_rng.py": {
     "env": "setup"
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/graph_hashing/check_checkpoint_early_eval.py": {
@@ -408,48 +367,7 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_inference_progress.py": {
     "env": "setup"
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_lora_export_bias.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "mutants": [
-      "export_no_bias",
-      "decode_no_bias",
-      "meta_assert",
-      "export_no_init",
-      "decode_ignores_scaling",
-      "hook_weight_only",
-      "decode_plain_attr",
-      "decode_key_versions_only",
-      "decode_key_no_storage",
-      "decode_scope_global",
-      "decode_scope_no_restore",
-      "invalidate_noop",
-      "row_gate_stays"
-    ],
-    "timeout": 300
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_lora_overlay.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "mutants": [
-      "nonatomic_save",
-      "handle_config",
-      "direct_write_text",
-      "own_copy",
-      "override_no_super",
-      "probe_no_stop",
-      "probe_cut_persona"
-    ],
-    "timeout": 600
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_lora_scaling.py": {
-    "env": "setup"
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_offline_addon_python.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_offline_cli_materialise.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_offline_driver_cli.py": {
     "env": "setup"
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_offline_scratch_node_local.py": {
@@ -528,9 +446,6 @@
     "pythonpath": true,
     "sisyphus": true
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_metric_registry.py": {
-    "env": "login"
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_moshi_family_aliases.py": {
     "env": "setup",
     "timeout": 900
@@ -601,9 +516,6 @@
     ],
     "timeout": 300
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_tokenizer_overrides.py": {
-    "env": "setup"
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_train_metrics_plot.py": {
     "env": "setup"
   },
@@ -644,18 +556,8 @@
     "env": "venv:moshi_family_venv_v1",
     "timeout": 1800
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_mimi_silence_tail.py": {
-    "env": "setup",
-    "pythonpath": true,
-    "timeout": 900
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_openyap_ingest.py": {
     "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_parakeet_worker_cache.py": {
-    "env": "venv:fdb_asr_venv_v1",
-    "gpu": true,
-    "timeout": 1200
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_perm_repair.py": {
     "env": "setup"
@@ -665,10 +567,6 @@
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_podcast_sharding.py": {
     "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_seamless_empty_audio.py": {
-    "env": "setup",
-    "timeout": 900
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/ingest/check_seamless_merge_layout.py": {
     "env": "setup",
@@ -690,51 +588,6 @@
       "qe_wiring",
       "no_torchcodec"
     ]
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/iwslt/check_iwslt_sft.py": {
-    "env": "setup",
-    "mutants": [
-      "qe_template",
-      "probe_seed",
-      "no_exclude",
-      "pair_letter",
-      "words_unshifted",
-      "probe_by_question",
-      "id_split",
-      "cycle",
-      "zh_free_insert",
-      "no_titles",
-      "no_respell",
-      "qe_letter",
-      "unk_dropped",
-      "empty_bare",
-      "resume_stats_only",
-      "llm_none",
-      "judge_off",
-      "qa_combined",
-      "zh_empty_name",
-      "percent",
-      "untranslated",
-      "voice_abort",
-      "resume_no_arrow",
-      "probe_lang_index",
-      "groups_all"
-    ]
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/iwslt/check_iwslt_sft_speak_fast.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "mutants": [
-      "dur_ceil",
-      "generate",
-      "no_cer",
-      "one_try",
-      "same_voice",
-      "spans_reversed",
-      "user_text",
-      "vocoder_lang"
-    ],
-    "timeout": 900
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_arch_venvs.py": {
     "env": "setup"
@@ -877,9 +730,6 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_pairing.py": {
     "env": "setup"
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_probe_inmemory.py": {
-    "env": "setup"
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_knowledge_v7.py": {
     "env": "venv:moshi_family_venv_v1",
     "timeout": 1800
@@ -892,40 +742,8 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_mrqa_faithful.py": {
     "env": "setup"
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_probe_rank_parallel.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_probe_teardown.py": {
-    "env": "setup"
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/knowledge/check_quick_knowledge_eval.py": {
     "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_doerg_record.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_jitter_buffer.py": {
-    "env": "setup",
-    "pythonpath": true
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_live_cores.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_live_input_noise.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_live_server_faults.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "mutants": [
-      "c2_old",
-      "c7_no_transport",
-      "c8a_no_nat",
-      "c8b_nat_default",
-      "dropcap_unchecked",
-      "manifest_bare",
-      "manifest_no_flush",
-      "out_uncapped"
-    ]
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_live_server_reset.py": {
     "env": "venv:moshi_family_venv_v1",
@@ -934,30 +752,11 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_live_voice_audio.py": {
     "env": "venv:moshi_family_venv_v1"
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_live_voice_draw.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/live/check_mic_health.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_family_row_read.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "mutants": [
-      "voice_early",
-      "voice_unswapped",
-      "coin_always",
-      "aug_side",
-      "split_fork"
-    ]
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_heldout_loss.py": {
     "env": "venv:moshi_family_venv_v1"
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_loader_item_meta.py": {
     "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_loader_resume.py": {
-    "env": "setup"
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_mix_full_period.py": {
     "env": "setup"
@@ -965,19 +764,10 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_mix_word_weights.py": {
     "env": "venv:moshi_family_venv_v1"
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_mixed_loader.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_packing.py": {
-    "env": "setup"
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_pipeline_retry_and_none.py": {
     "env": "setup"
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_ppx_heldout_eval.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_resume_failed_rows.py": {
     "env": "setup"
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_review_fixes.py": {
@@ -1020,41 +810,10 @@
     ],
     "timeout": 900
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_review_train_knobs.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_row_loader.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_row_weights.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_scale_diagnostics.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "timeout": 1800
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_shared_train_loader.py": {
     "env": "login"
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_state_invariants.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loaders/check_target_stats.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_adaptive_pad.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_floor_weight.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_loss_nonfinite_prefetch.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_loss_parity.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_monologue_decode.py": {
     "env": "venv:moshi_family_venv_v1"
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_ppx_loss_half_weights.py": {
@@ -1064,64 +823,11 @@
       "render"
     ]
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_salad_distill.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "timeout": 900
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_text_epad_weight.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_text_loss_weight.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_text_stream.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_token_corrupt.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_train_data_common.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_turn_tail.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_two_stage_sampler.py": {
     "env": "setup"
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_user_augment.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_user_text_alignment.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "timeout": 1800
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_user_text_head.py": {
     "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_user_text_stream.py": {
-    "env": "setup",
-    "timeout": 1800
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/loss_targets/check_word_overlap.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_decode_attention.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "mutants": [
-      "num_warps_4",
-      "paged_num_warps_4"
-    ],
-    "timeout": 900
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_episode_skip_done_ab.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "mutants": [
-      "skip_waiting",
-      "skip_waiting_overlap"
-    ],
-    "timeout": 900
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_fzj_german_xling.py": {
     "env": "setup"
@@ -1135,108 +841,6 @@
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_moshi_full_ft_sharded.py": {
     "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_no_cudnn_sdpa.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "timeout": 600
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_prompt_cache.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "mutants": [
-      "angle_f32",
-      "no_shift",
-      "per_row_unpinned",
-      "prompt_no_sine",
-      "provided_kept",
-      "ring_evicts_prefix",
-      "shift_off_by_one"
-    ],
-    "timeout": 600
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_prompt_cache_real.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "mutants": [
-      "no_shift",
-      "provided_kept"
-    ],
-    "timeout": 1500
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_rollout_host_syncs_real.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "mutants": [
-      "old_force_rows",
-      "no_provided",
-      "heard_all_rows"
-    ],
-    "timeout": 1500
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_speech_branch.py": [
-    {
-      "env": "venv:moshi_family_venv_v1",
-      "mutants": [
-        "no_overlay_attach",
-        "shared_layers",
-        "tap_shift",
-        "trunk_hidden",
-        "nan_stream"
-      ]
-    },
-    {
-      "args": [
-        "--real"
-      ],
-      "env": "venv:moshi_family_venv_v1",
-      "gpu": true,
-      "timeout": 900
-    }
-  ],
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_speech_branch_rl.py": [
-    {
-      "env": "venv:moshi_family_venv_v1",
-      "mutants": [
-        "branch_frozen",
-        "context_trunk_only",
-        "double_add",
-        "merge",
-        "no_branch",
-        "save_drops_branch",
-        "trunk_hidden"
-      ],
-      "timeout": 900
-    },
-    {
-      "args": [
-        "--real"
-      ],
-      "env": "venv:moshi_family_venv_v1",
-      "gpu": true,
-      "mutants": [
-        "compile_fused",
-        "double_add",
-        "stale_b1"
-      ],
-      "timeout": 1500
-    }
-  ],
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_stable_softmax.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_streaming_kv_parity.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/model_parity/check_unique_prefill_real.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "mutants": [
-      "default_on",
-      "nan_blind",
-      "no_sibling_offsets",
-      "no_tail_copy"
-    ],
-    "timeout": 1700
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/mtr/check_mtr_batched_driver.py": {
     "env": "setup"
@@ -1313,9 +917,6 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_launcher_fix_policy.py": {
     "env": "setup"
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_lead_in_default.py": {
-    "env": "setup"
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_new_arm_policy.py": [
     {
       "env": "setup",
@@ -1357,13 +958,6 @@
     "graph": true,
     "shared_graph": "recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy/check_sft_item_rng.py": {
-    "args": [
-      "--mutants"
-    ],
-    "env": "setup",
-    "timeout": 900
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy_dated/check_policy_2026_09_25c.py": {
     "env": "setup",
     "graph": true,
@@ -1402,86 +996,6 @@
     "env": "setup",
     "timeout": 600
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy_dated/check_policy_2026_12_20.py": {
-    "env": "setup",
-    "mutants": [
-      "rl2_drops_12_20",
-      "rl2_leaks_to_12_18",
-      "sft_drops_rule",
-      "sft_leaks_to_12_14",
-      "renderer_drops_key",
-      "launcher_guard_skips_bmm",
-      "knobs_drop_triton"
-    ]
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy_dated/check_policy_rl2_2026_11_02.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy_dated/check_policy_rl2_2026_12_14.py": {
-    "env": "setup",
-    "timeout": 600
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/policy_dated/check_policy_rl2_2026_12_14b.py": {
-    "env": "setup",
-    "timeout": 600
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/iwslt/check_iwslt_anchored_reward.py": {
-    "env": "setup",
-    "mutants": [
-      "keep_failed_batch",
-      "mean_fuse",
-      "no_cache",
-      "no_check",
-      "no_floor",
-      "no_newline",
-      "no_redraw",
-      "no_tts_share",
-      "old_policy_anchored"
-    ],
-    "timeout": 300
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/iwslt/check_iwslt_clean_references.py": {
-    "env": "setup",
-    "mutants": [
-      "anchor_raw",
-      "donor_stripped",
-      "empty_drawn",
-      "no_clean",
-      "old_policy_on",
-      "qe_donor_raw",
-      "sqa_cleaned"
-    ],
-    "timeout": 300
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/iwslt/check_iwslt_hedge_judge.py": {
-    "env": "setup",
-    "mutants": [
-      "anchors_copied_settings",
-      "hedge_keeps_chrf",
-      "near_single_call",
-      "no_cap",
-      "no_check",
-      "no_contribute",
-      "no_hedge_selftest",
-      "no_sqa_cap",
-      "old_policy_strict",
-      "sqa_list_trips",
-      "v1_hedges"
-    ],
-    "timeout": 300
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/iwslt/check_iwslt_s2tt_lang_gate.py": {
-    "env": "setup",
-    "mutants": [
-      "any_elision",
-      "fixed_accum",
-      "no_check",
-      "no_gate",
-      "no_gate_policy",
-      "tie_passes"
-    ],
-    "timeout": 300
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/iwslt/check_mt_v9_en_sft_anchor.py": {
     "env": "setup",
     "graph": true
@@ -1499,23 +1013,6 @@
     "env": "setup"
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/knowledge/check_rl_shared_judge.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/knowledge/check_rlv2_judge_share.py": {
-    "env": "setup",
-    "mutants": [
-      "no_share",
-      "no_detect",
-      "static_share",
-      "duplicate_probe",
-      "stale_worker_reserve"
-    ],
-    "timeout": 300
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/knowledge/check_spoke_words.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/policy/check_anchor_regularizers.py": {
     "env": "setup"
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/policy/check_rl_init_evals.py": [
@@ -1536,60 +1033,8 @@
       "timeout": 900
     }
   ],
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/policy/check_rl_policy_fixes.py": {
-    "env": "setup",
-    "mutants": [
-      "no_check",
-      "probe_rows",
-      "qe_bracket",
-      "qe_order",
-      "timing_unclipped"
-    ],
-    "timeout": 300
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/rollouts/check_duplex_rl_parity.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "timeout": 900
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/rollouts/check_moshi_rl_logprob.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/rollouts/check_ppx_rl_logprob.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "timeout": 1800
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/rollouts/check_ppx_selfplay_aligned.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "timeout": 900
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/rollouts/check_ppx_selfplay_rl.py": [
-    {
-      "env": "venv:moshi_family_venv_v1",
-      "timeout": 1800
-    },
-    {
-      "args": [
-        "--prompt-prefill"
-      ],
-      "env": "venv:moshi_family_venv_v1",
-      "timeout": 1800
-    }
-  ],
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/rollouts/check_rollout_prompt_prefill_real.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "mutants": [
-      "no_discard",
-      "discard_short",
-      "no_kv"
-    ],
-    "timeout": 1500
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_comprehension_vocab.py": {
     "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_dialogue_text.py": {
-    "env": "venv:moshi_family_venv_v1"
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_if_scenes_resume.py": {
     "env": "setup"
@@ -1666,9 +1111,6 @@
       "timeout": 600
     }
   ],
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_checkpoint_resume.py": {
-    "env": "setup"
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_crash_hold.py": {
     "env": "setup",
     "mutants": [
@@ -1684,19 +1126,10 @@
     ],
     "timeout": 300
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_cuda_rng_resume.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_eval_schedule.py": {
-    "env": "setup"
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_eval_steps.py": {
     "env": "setup"
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_finetune_configs.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_finetune_core.py": {
     "env": "setup"
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_finetune_hparams_read.py": {
@@ -1704,66 +1137,16 @@
     "graph": true,
     "shared_graph": "recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_fp32_master_weights.py": {
-    "env": "setup",
-    "timeout": 1800
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_launcher_config_reads.py": {
-    "env": "setup"
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_launcher_entries.py": {
     "env": "setup"
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_launcher_setup.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_perf_engaged.py": [
-    {
-      "env": "venv:moshi_family_venv_v1",
-      "gpu": true,
-      "mutants": [
-        "merge_off",
-        "pool_leak",
-        "finalizer_locked"
-      ],
-      "timeout": 1200
-    },
-    {
-      "args": [
-        "--real"
-      ],
-      "env": "venv:moshi_family_venv_v1",
-      "gpu": true,
-      "timeout": 1500
-    }
-  ],
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_run_dir_redo.py": {
     "env": "setup"
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_save_schedule.py": {
     "env": "setup"
   },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_sft_anchor_prefetch_real.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "mutants": [
-      "gpu_tok",
-      "no_skip"
-    ],
-    "sisyphus": true,
-    "timeout": 900
-  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_train_config.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_train_loop_metrics.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_train_perf.py": {
-    "env": "setup",
-    "timeout": 1800
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/training/check_training_robustness.py": {
     "env": "setup"
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_audio_flac_writers.py": {
@@ -1838,9 +1221,6 @@
     "env": "setup"
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_sft_writer_rules.py": {
-    "env": "setup"
-  },
-  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_synthetic_alignment.py": {
     "env": "setup"
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_tts_bounded.py": {
@@ -1939,72 +1319,6 @@
       "cleanup_refires"
     ]
   },
-  "recipe/speech_llm/full_duplex/common/duplex/tests/check_duplex_edge_cases.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "mutants": [
-      "kame_overlay",
-      "lychee_array",
-      "lychee_wav",
-      "ppx_array_voice",
-      "ppx_stale_info",
-      "reply_anon_key",
-      "reply_no_file",
-      "reply_run_order",
-      "trace_neg"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/duplex/tests/check_duplex_resample.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/speech_llm/full_duplex/common/duplex/tests/check_eval_perf_transfer.py": [
-    {
-      "env": "module",
-      "mutants": [
-        "backend_spec_emits_default_eval_perf",
-        "moshi_no_compile_backbone",
-        "moshi_no_compile_depformer",
-        "moshi_run_frames_wrong_slice",
-        "ppx_no_compile_backbone",
-        "ppx_no_fused_frame_graph",
-        "reply_sort_drops_per_lane_seed",
-        "no_eval_perf_collect",
-        "auto_context_stale_prompt_cache_attr",
-        "auto_context_crash_on_fileless",
-        "haru_driver_presorts"
-      ],
-      "sisyphus": true
-    },
-    {
-      "args": [
-        "--device",
-        "cuda"
-      ],
-      "env": "venv:moshi_family_venv_v1",
-      "gpu": true,
-      "mutants": [
-        "gpu_merge_drops_scaling",
-        "gpu_auto_context_too_short",
-        "gpu_mimi_graph_no_reset",
-        "gpu_decode_kernel_unset",
-        "gpu_wav_voice_lmgen_encode",
-        "gpu_wav_voice_always_reencode",
-        "gpu_wav_voice_b1_keeps_override",
-        "gpu_wav_voice_forget_strips_override",
-        "gpu_wav_voice_kept_unconverted",
-        "gpu_moshi_graphed_decode_flipped",
-        "gpu_moshi_mimi_graph_dropped",
-        "gpu_moshi_eval_perf_not_applied",
-        "gpu_moshi_merge_drops_scaling"
-      ],
-      "sisyphus": true,
-      "timeout": 1800
-    }
-  ],
-  "recipe/speech_llm/full_duplex/common/duplex/tests/check_haru_benchmarks.py": {
-    "all_mutants": true,
-    "env": "venv:moshi_family_venv_v1",
-    "timeout": 1500
-  },
   "recipe/speech_llm/full_duplex/common/duplex/tests/check_kb_inference_speed.py": {
     "env": "module",
     "mutants": [
@@ -2039,512 +1353,6 @@
     "all_mutants": true,
     "env": "venv:moshi_family_venv_v1"
   },
-  "recipe/speech_llm/full_duplex/common/duplex/tests/check_selfplay_bench_driver.py": {
-    "all_mutants": true,
-    "env": "venv:moshi_family_venv_v1",
-    "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/common/moshi_lib/modules/tests/check_bi_linear_empty.py": [
-    {
-      "env": "module"
-    },
-    {
-      "args": [
-        "--require-cuda"
-      ],
-      "env": "venv:moshi_family_venv_v1",
-      "gpu": true,
-      "timeout": 900
-    }
-  ],
-  "recipe/speech_llm/full_duplex/common/moshi_lib/modules/tests/check_cublas_workspace_fallback.py": [
-    {
-      "env": "module"
-    },
-    {
-      "args": [
-        "--require-cuda",
-        "--require-fallback"
-      ],
-      "env": "module",
-      "gpu": true,
-      "timeout": 900
-    },
-    {
-      "args": [
-        "--require-cuda"
-      ],
-      "env": "venv:moshi_family_venv_v1",
-      "gpu": true,
-      "timeout": 900
-    }
-  ],
-  "recipe/speech_llm/full_duplex/common/moshi_lib/modules/tests/check_rms_norm_compile.py": {
-    "env": "module",
-    "mutants": [
-      "shared_grad_cache",
-      "wrong_norm",
-      "shared_code_object"
-    ],
-    "timeout": 300
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/parakeet/test_parakeet_fast.py": {
-    "env": "module",
-    "mutants": [
-      "drop_unsort",
-      "no_apply_empty_cache",
-      "no_idle_cache_trim",
-      "no_isolated_restore",
-      "no_reset_cg_on_oom",
-      "no_set_device",
-      "no_word_conf_guard",
-      "pool_serializes",
-      "restore_tmp_before_lock",
-      "skip_force_partial_cg",
-      "toggle_timestamps_false",
-      "pin_bare_cuda"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/test_asr_device.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/test_asr_num_beams.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/test_asr_oom.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/test_asr_pop_nonblock.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/test_asr_prelock.py": {
-    "env": "module",
-    "mutants": [
-      "default_batch_8",
-      "record_tempo",
-      "skip_prelock_prep"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/test_asr_shared.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/test_asr_worker.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "gpus": 2,
-    "timeout": 1800
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/test_asr_worker_protocol.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/test_asr_worker_timeout.py": {
-    "env": "module",
-    "timeout": 600
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/test_audio_quality.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "timeout": 1800
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/test_fw_asr.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "gpus": 2,
-    "timeout": 1800
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/test_garble_v2.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/test_input_clip.py": [
-    {
-      "env": "venv:moshi_family_venv_v1"
-    },
-    {
-      "args": [
-        "--graph"
-      ],
-      "env": "setup",
-      "graph": true,
-      "pythonpath": true,
-      "sisyphus": true,
-      "timeout": 900
-    }
-  ],
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/test_legibility.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/test_parakeet_batch_policy.py": {
-    "env": "module",
-    "mutants": [
-      "always_8",
-      "policy_off",
-      "rt_ignores_perf",
-      "shared_default"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/test_parakeet_confidence.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/test_speech_rate.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/asr/test_speedup_cer.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/combos/test_all_knobs.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "mutants": [
-      "pool_cycle",
-      "merge_unless_gated_off",
-      "old_gate_skip",
-      "shared_timings"
-    ],
-    "timeout": 1800
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/judge/check_episode_reward.py": {
-    "env": "module",
-    "mutants": [
-      "neighbour_audio",
-      "no_lead_in",
-      "meta_times",
-      "unweighted_q",
-      "own_gate",
-      "mean_reward",
-      "asr_per_question",
-      "reply_credit",
-      "lost_mean_reward",
-      "spans_always",
-      "all_lost_info"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/judge/check_judge_selftest_trace.py": {
-    "env": "module",
-    "sisyphus": true
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/judge/check_scoring_watchdog.py": {
-    "env": "module",
-    "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/judge/test_answer_only_credit.py": {
-    "env": "module",
-    "mutants": [
-      "check_token_segment"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/judge/test_judge_failures.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/judge/test_judge_outage.py": {
-    "env": "module",
-    "mutants": [
-      "no_outage",
-      "transport_only",
-      "strict"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/judge/test_judge_reasoning_tokens.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/judge/test_judge_sampling.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/judge/test_judge_stats.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/judge/test_judge_tokens.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/judge/test_restate_reward.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/judge/test_scorer_threads.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/check_forced_choice.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/check_text_sampler.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_aux_tasks.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_broad_knowledge.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_channel_copy.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_episode_channel_skip_done.py": {
-    "env": "module",
-    "mutants": [
-      "hear_steps_done",
-      "overlap_steps_done"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_instruct_reward.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_instruct_threads.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_iwslt_tasks.py": {
-    "env": "module",
-    "sisyphus": true
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_knowledge_online.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_knowledge_overlap.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_knowledge_quality.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_knowledge_rate_subsample.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_knowledge_reward_parallel.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_knowledge_truthful.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_probe_metrics.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_qctx_traj.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_ref_first.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_system_prompts.py": {
-    "env": "module",
-    "mutants": [
-      "probe_stamped",
-      "question_keyed",
-      "no_empty",
-      "forbidding_kept",
-      "aug_after_duration",
-      "aug_on_probe",
-      "generic_list",
-      "no_row_fn",
-      "no_strip",
-      "empty_bare_always",
-      "duration_always",
-      "duration_sides_tied",
-      "duration_scenario_unkeyed",
-      "duration_recorded_untied"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_text_teacher.py": {
-    "all_mutants": true,
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/roles/check_lane_refill.py": [
-    {
-      "env": "module",
-      "mutants": [
-        "global_t_prompt",
-        "no_kv_reset",
-        "no_row_init",
-        "unreset_mimi",
-        "web_by_call",
-        "web_shallow",
-        "web_stats_replaced"
-      ]
-    },
-    {
-      "args": [
-        "--real"
-      ],
-      "env": "venv:moshi_family_venv_v1",
-      "gpu": true,
-      "timeout": 1500
-    }
-  ],
-  "recipe/speech_llm/full_duplex/common/rl/tests/roles/check_row_assembly.py": {
-    "env": "module",
-    "mutants": [
-      "join_unscored",
-      "join_reversed",
-      "unpacked",
-      "unit_split",
-      "whole_split",
-      "join_prepad",
-      "partial_take",
-      "slot_unmarked",
-      "mix_episode_calls"
-    ],
-    "timeout": 600
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/roles/test_async_demand.py": {
-    "env": "module",
-    "mutants": [
-      "no_lead",
-      "rows_early",
-      "screens_early",
-      "fifo_lanes",
-      "verdict_last"
-    ],
-    "timeout": 600
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/roles/test_async_never_idle.py": {
-    "env": "module",
-    "mutants": [
-      "old_max_lag",
-      "drop_without_backlog",
-      "ignore_threshold",
-      "drop_high_signal",
-      "per_comp_max_only"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/roles/test_async_rows.py": {
-    "env": "module",
-    "mutants": [
-      "unbounded_admission",
-      "issue_past_bound",
-      "duplicate_group",
-      "lost_row",
-      "prox_version",
-      "ess_linear",
-      "lag_bypass",
-      "publish_every_step",
-      "ess_frozen"
-    ],
-    "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/roles/test_async_screens.py": {
-    "env": "module",
-    "mutants": [
-      "stage1_early",
-      "update_order",
-      "screen_scored",
-      "shared_seed",
-      "fifo_rows",
-      "learner_rolls",
-      "no_release",
-      "lean_colocated",
-      "rewind_screens",
-      "records_now",
-      "mix_episode_and_screen_calls",
-      "unphased_issue",
-      "unphased_rollout_wait",
-      "nested_twice",
-      "diluted_mean"
-    ],
-    "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/roles/test_demand_slots.py": {
-    "env": "module",
-    "mutants": [
-      "ignore_lead_cap",
-      "reverse_axis_priority",
-      "proactive_screen_last",
-      "no_proactive_refill",
-      "ignore_remaining_clamp",
-      "cross_step_pack",
-      "refill_while_blocked"
-    ],
-    "timeout": 600
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/roles/test_full_ft.py": {
-    "env": "module",
-    "mutants": [
-      "bf16_masters",
-      "stale_copy",
-      "skip_group",
-      "colocated_rolls",
-      "no_ref_check"
-    ],
-    "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/roles/test_multinode.py": {
-    "env": "module",
-    "mutants": [
-      "restart_ranks",
-      "judge_wrong_node",
-      "broadcast_skips_remote",
-      "rpc_via_learner",
-      "node_counts_dropped",
-      "hosts_untracked"
-    ],
-    "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/roles/test_pool.py": {
-    "env": "module",
-    "mutants": [
-      "worker_local_rng",
-      "version_agnostic_swap",
-      "keep_scorers",
-      "split_pairs",
-      "inflight_after_send",
-      "stat_to_latest",
-      "local_speaker_sim"
-    ],
-    "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/roles/test_role_runtime.py": {
-    "env": "module",
-    "mutants": [
-      "swap_items",
-      "dropped_draw",
-      "no_role_keys",
-      "future_in_message",
-      "no_lag_check",
-      "keep_future"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/roles/test_worker_capture_mode.py": {
-    "env": "module",
-    "mutants": [
-      "drop_partner_init_thread_local",
-      "drop_partner_stream_wait",
-      "drop_remote_thread_local"
-    ],
-    "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollout_channels/test_channel_copy_graphed_mimi.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "mutants": [
-      "deepcopy_graphs",
-      "shared_cache"
-    ],
-    "timeout": 1800
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollout_channels/test_channel_overlap.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollout_channels/test_graphed_decode_frames.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "timeout": 1800
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollout_channels/test_group_voice_draw.py": {
-    "env": "module",
-    "mutants": [
-      "segment_tied",
-      "no_stamp",
-      "task_named",
-      "sp_row_tied",
-      "personaplex_ignores",
-      "haru_ignores",
-      "moshi_ignores"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollout_channels/test_partner_channel_graphed_mimi.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "timeout": 1800
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollout_channels/test_rl_speed_concurrency.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "timeout": 1800
-  },
   "recipe/speech_llm/full_duplex/common/rl/tests/rollout_channels/test_rl_voice_pool.py": {
     "env": "module",
     "mutants": [
@@ -2563,443 +1371,8 @@
       "gpu_only"
     ]
   },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollout_channels/test_web_channel_main_parity.py": {
-    "env": "module",
-    "mutants": [
-      "band_zi",
-      "gain_f32",
-      "reverb_echo_hist"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollout_channels/test_web_channel_proc_pool.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/check_partner_graph_workspace.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "mutants": [
-      "no_own_workspace",
-      "lock_global_only",
-      "process_wide_clear"
-    ],
-    "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/check_rollout_stable_logq.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/test_conversation_prefix.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/test_episode_count.py": {
-    "env": "module",
-    "mutants": [
-      "fixed_count",
-      "seek_fixed",
-      "count_by_call",
-      "ragged_old",
-      "pad_share_end",
-      "probe_k",
-      "capped_dropped",
-      "asked_len"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/test_episode_needs_observe.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/test_episode_screening.py": {
-    "env": "module",
-    "mutants": [
-      "queued_fresh",
-      "queue_lifo",
-      "screen_episodes",
-      "seek_nominal",
-      "per_call_floor",
-      "no_refusal",
-      "drop_screen_queue"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/test_episode_stamps.py": {
-    "env": "module",
-    "mutants": [
-      "undrawn",
-      "offset_assert",
-      "pool_ignored",
-      "overlap_refused",
-      "pool_single_only"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/test_episodes.py": {
-    "env": "module"
-  },
   "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/test_fisher_twosided.py": {
     "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/test_merged_rows.py": {
-    "env": "module",
-    "mutants": [
-      "one_window",
-      "no_restore",
-      "no_fallback"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/test_mix_match.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/test_multitask.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/test_pool_passes.py": {
-    "env": "module",
-    "mutants": [
-      "same_seed",
-      "old_assert"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/test_prefix_handover.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/test_probe_trace.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/test_segment_resume.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/test_select.py": {
-    "env": "module",
-    "mutants": [
-      "no_observe",
-      "no_floor",
-      "no_requeue"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/test_task_balance.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/test_turn_early.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/rollouts/test_two_stage.py": {
-    "env": "module",
-    "mutants": [
-      "merge_window_at_flush",
-      "merge_drop_sinks",
-      "router_drops_task",
-      "queue_take_one_more",
-      "queue_lifo",
-      "no_fill",
-      "fill_first",
-      "continue_all",
-      "draw_zero",
-      "train_screen_rows",
-      "continue_ahead",
-      "pass_after_screen"
-    ],
-    "timeout": 1800
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_cascaded_partner.py": [
-    {
-      "env": "venv:moshi_family_venv_v1",
-      "mutants": [
-        "cascaded_side_b_trains",
-        "cascaded_validator_allows_missing_spec",
-        "full_history_on_barge_in",
-        "park_drops_kv_blocks",
-        "parked_never_parks",
-        "skip_barge_in_yield",
-        "slot_load_skips_ring_roll",
-        "vad_always_silent",
-        "reply_delay_ignored",
-        "barge_in_rerolls_per_burst",
-        "turn_buffer_unbounded",
-        "failed_reply_drops_user_words",
-        "failures_not_budgeted",
-        "turn_error_swallowed",
-        "llm_refused_not_transport",
-        "selftest_skips_tts",
-        "parked_blocks_in_place",
-        "partner_audio_dropped",
-        "b_words_unmarked",
-        "parked_scope_before_reopen",
-        "final_turn_outage_dropped",
-        "http_cut_off_uncaught",
-        "http_fault_counts_as_outage",
-        "turn_buffer_keeps_silence",
-        "evicted_speech_still_counted",
-        "pure_mixed_skips_reopen",
-        "recorder_nan_logq"
-      ]
-    },
-    {
-      "args": [
-        "--cuda"
-      ],
-      "env": "venv:moshi_family_venv_v1",
-      "gpu": true,
-      "mutants": [
-        "parked_scope_before_reopen_cuda"
-      ],
-      "timeout": 1200
-    }
-  ],
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_one_side_adherence.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_own_channel.py": [
-    {
-      "env": "setup",
-      "pythonpath": true,
-      "sisyphus": true
-    },
-    {
-      "args": [
-        "--graph"
-      ],
-      "env": "setup",
-      "graph": true,
-      "pythonpath": true,
-      "sisyphus": true,
-      "timeout": 900
-    }
-  ],
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_pacing_credit.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_partner_channel.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_partner_mix.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_probe_merge_context.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_selfplay_call_resume.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_selfplay_full_length.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_selfplay_long.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_selfplay_loss_norm.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_selfplay_probe_base.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_selfplay_probe_eval.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_selfplay_reward_spec.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_selfplay_timing.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_selfplay_uptake.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_selfplay_word_budget.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_sp_rate_mask.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_timed_turns.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay/test_web_channel.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay_reward/check_simple_sp_drgrpo.py": {
-    "env": "setup"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay_reward/test_selfplay_grader_budget.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay_reward/test_selfplay_reward_parallel.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay_reward/test_selfplay_shared_reward.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/selfplay_reward/test_trivia_task.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "mutants": [
-      "asker_words",
-      "plain_prompt",
-      "no_gate",
-      "answerer_only",
-      "fixed_roles",
-      "no_impute",
-      "question_forms",
-      "no_leak_call",
-      "raw_alias_gate",
-      "grade_fail_uncounted",
-      "own_timeout",
-      "broad_cutoff",
-      "said_ignored",
-      "score_no_said",
-      "extracted_only",
-      "every_fragment"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/speaker_sim/check_speaker_sim_device.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "gpus": 2,
-    "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/speaker_sim/check_speaker_sim_tf32.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/speaker_sim/test_shared_speaker_sim.py": {
-    "env": "module",
-    "mutants": [
-      "attach_ignores_share",
-      "instance_per_reward",
-      "no_warn",
-      "proxy_raises",
-      "proxy_uncounted",
-      "score_uncounted"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/speaker_sim/test_speaker_sim.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/test_testlib.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/check_grpo_clip_high_and_weight.py": {
-    "env": "setup",
-    "mutants": [
-      "no_clip_high",
-      "no_correct_weight"
-    ],
-    "pythonpath": true
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/check_grpo_logratio_clamp.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "mutants": [
-      "no_clamp",
-      "no_kld_clamp",
-      "unsafe_ok"
-    ],
-    "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/check_ppx_rollout_parity.py": [
-    {
-      "env": "module"
-    },
-    {
-      "args": [
-        "--prompt-prefill"
-      ],
-      "env": "module"
-    }
-  ],
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/checkpoint/test_append_retry.py": {
-    "env": "module",
-    "mutants": [
-      "no_retry",
-      "no_truncate"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/checkpoint/test_checkpoint_commit.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/checkpoint/test_deadline_save.py": {
-    "env": "module",
-    "mutants": [
-      "no_step_factor",
-      "no_probe_time",
-      "no_deadline_save",
-      "no_end_job",
-      "no_scontrol_catch"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/test_decode_merged_lora.py": [
-    {
-      "env": "module",
-      "mutants": [
-        "no_refresh",
-        "no_scope",
-        "ignore_flag",
-        "inplace_default",
-        "version_guard",
-        "flat_mem",
-        "stale_key",
-        "inplace_alone",
-        "mem_no_workers",
-        "stale_backup",
-        "invalidate_keeps_backup",
-        "wide_row_gate"
-      ],
-      "sisyphus": true
-    },
-    {
-      "env": "venv:moshi_family_venv_v1",
-      "gpu": true,
-      "mutants": [
-        "keep_pinned"
-      ],
-      "sisyphus": true,
-      "timeout": 900
-    }
-  ],
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/test_exact_resume.py": {
-    "env": "module",
-    "mutants": [
-      "no_step_scale_save",
-      "no_step_scale_load",
-      "old_ckpt_keyerror",
-      "no_final_probe",
-      "no_probe_draws",
-      "written_ignored",
-      "pausing_drops_written",
-      "multi_reruns_all",
-      "no_missing"
-    ],
-    "sisyphus": true
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/test_grpo_oom.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/test_grpo_overlap.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/test_grpo_pad_weight.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/test_init_lora.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/test_metric_names.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/test_module_edge_cases.py": {
-    "env": "module",
-    "mutants": [
-      "inverse_ratio",
-      "reset_vector",
-      "sin_zero_div",
-      "partial_reset",
-      "text_linear_device",
-      "schedule_ignored",
-      "cross_kept",
-      "fw_cuda"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/test_sft_anchor.py": {
-    "env": "module",
-    "mutants": [
-      "cpu_tok_always",
-      "no_prefetch",
-      "prefetch_waveforms"
-    ]
   },
   "recipe/speech_llm/full_duplex/common/rl/tests/trainer/test_skip_user_depformer.py": {
     "env": "module",
@@ -3013,12 +1386,6 @@
     ],
     "timeout": 1200
   },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/test_staleness.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/test_step_scale.py": {
-    "env": "module"
-  },
   "recipe/speech_llm/full_duplex/common/rl/tests/trainer/test_teacher_forced_text_slice.py": {
     "env": "module",
     "mutants": [
@@ -3026,57 +1393,6 @@
       "no_slice_outputs",
       "shifted"
     ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/test_timeline.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer/test_train_cycle.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer_perf/test_batch_invariant.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "mutants": [
-      "skip_validate_fp16",
-      "skip_temporal_wire",
-      "wire_depformer",
-      "wrong_da_scale",
-      "wrong_init_merge",
-      "wrong_rmsnorm_bwd",
-      "enable_compile_split",
-      "wrong_silu_bwd",
-      "skip_exec_mask_prefill",
-      "enable_compile_backbone",
-      "policy_not_default",
-      "bi_gated_unmerged",
-      "dep_gated_unmerged",
-      "train_merge_unmerged",
-      "ref_cadence_all_epochs",
-      "fallback_uncounted",
-      "masked_attn_uncounted",
-      "plain_linear_allowed",
-      "bmm_ignores_bi",
-      "bi_compile_allowed",
-      "bi_rollout_parity_unchecked",
-      "bi_learner_parity_unchecked",
-      "bi_same_version_wrong"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer_perf/test_batch_invariant_gpu.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "gpu": true,
-    "mutants": [
-      "decode_gemm_cublas",
-      "gemm_kernel_small_tile_fp32",
-      "merged_lora_unfused",
-      "rmsnorm_eager_decode",
-      "rope_eager_decode",
-      "decode_attn_bn32",
-      "decode_kernel_p_fp32",
-      "prefill_masked",
-      "fallback_uncounted",
-      "bi_off_base_grad"
-    ],
-    "timeout": 900
   },
   "recipe/speech_llm/full_duplex/common/rl/tests/trainer_perf/test_compile_backbone.py": {
     "env": "module",
@@ -3112,90 +1428,6 @@
     ],
     "timeout": 1200
   },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer_perf/test_compile_train_transformer.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer_perf/test_fp16_lm.py": {
-    "env": "module",
-    "mutants": [
-      "skip_cast"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer_perf/test_lean_memory.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer_perf/test_mem_snapshot.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer_perf/test_paged_kv.py": [
-    {
-      "env": "module",
-      "mutants": [
-        "skip_cow",
-        "t1_outside_step",
-        "keep_manager",
-        "pool_cycle",
-        "abs_blocks",
-        "block_64",
-        "episode_cap_blocks",
-        "selfplay_slot_blocks",
-        "wrap_chunk"
-      ]
-    },
-    {
-      "env": "venv:moshi_family_venv_v1",
-      "gpu": true,
-      "mutants": [
-        "corrupt_bt",
-        "skip_cow",
-        "t1_outside_step",
-        "keep_manager",
-        "pool_cycle",
-        "abs_blocks",
-        "block_64",
-        "wrap_chunk"
-      ],
-      "timeout": 1800
-    }
-  ],
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer_perf/test_ring_kv_wrap.py": {
-    "env": "module",
-    "gpu": true,
-    "mutants": [
-      "allow_wrap",
-      "mimi_checked",
-      "capture_skip",
-      "pinned_unchecked",
-      "refuse_mimi_capture"
-    ],
-    "timeout": 600
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer_perf/test_static_depformer.py": {
-    "env": "module",
-    "mutants": [
-      "wrong_slot",
-      "not_applied"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/trainer_perf/test_unique_prefill.py": {
-    "env": "module",
-    "mutants": [
-      "default_on",
-      "full_batch",
-      "gates_bypassed",
-      "no_tail_copy"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/check_latent_rl_review.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/check_rl_review_fixes.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/check_rl_trainer_review.py": {
-    "env": "module"
-  },
   "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/test_fused_frame_graph.py": [
     {
       "env": "module",
@@ -3218,249 +1450,13 @@
       "timeout": 900
     }
   ],
-  "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/test_learner_speed.py": {
-    "env": "module",
-    "mutants": [
-      "lora_skip_zero",
-      "fast_not_pad_bypass",
-      "masked_text_skip",
-      "sft_per_row_mean_off",
-      "sft_adaptive_off",
-      "split_compile_bypass",
-      "ref_cadence_allow_kl",
-      "token_ce_empty_detached",
-      "empty_slice_logp_detached"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/test_paged_kv_restart_rows.py": {
-    "env": "module",
-    "mutants": [
-      "refuse_paged",
-      "no_prepare_restart",
-      "no_free_blocks",
-      "keep_seq_len",
-      "reallocate_table"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/test_per_call_merged_lora.py": {
-    "env": "module",
-    "mutants": [
-      "ignore_per_call",
-      "always_ungated",
-      "no_gate_assert",
-      "keep_row_gate_when_ungated",
-      "single_graph_slot",
-      "per_call_without_merge"
-    ],
-    "sisyphus": true
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/test_probe_flush.py": {
-    "env": "module",
-    "mutants": [
-      "items_on_none",
-      "no_combined_flush",
-      "pausing_drops_flush",
-      "deadline_no_flush",
-      "run_end_no_flush"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/test_probe_speed.py": {
-    "env": "module",
-    "mutants": [
-      "drop_precomputed_words",
-      "ignore_priority",
-      "ignore_fast_probe",
-      "wrong_probe_order"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/test_probe_timings.py": {
-    "env": "module",
-    "mutants": [
-      "shared_timings",
-      "episode_pool_leak"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/test_probes_batched.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/test_rollout_pipeline_speed.py": {
-    "env": "module",
-    "mutants": [
-      "ignore_verdict",
-      "always_pad64",
-      "no_fx_guard",
-      "process_dummy_rows",
-      "no_length_bucket",
-      "no_per_row_lens_skip",
-      "wrong_delay_run",
-      "overlap_no_dec_stream",
-      "overlap_no_enc_stream",
-      "overlap_realloc_bufs",
-      "overlap_drop_first_masks",
-      "overlap_skip_side_reset"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/test_selftest_mix_overlap.py": {
-    "env": "module",
-    "mutants": [
-      "always_run_probe_selftest",
-      "skip_different_probe_selftest",
-      "serial_one_side_selftest",
-      "drop_trace_context",
-      "serial_asr_mix",
-      "drop_mix_priority"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/test_sft_bmm_triton.py": [
-    {
-      "env": "module",
-      "mutants": [
-        "bmm_disabled",
-        "bmm_drop_lora",
-        "bmm_wrong_step_order",
-        "ce_drop_ignore",
-        "ce_host_sync_all_valid",
-        "ce_ignore_nan_grad",
-        "triton_always_off",
-        "lower_drops_bmm",
-        "recorder_stats_bad_temp",
-        "recorder_fused_ignores_top_k",
-        "context_recompiles",
-        "ref_lse_absolute",
-        "ref_bwd_subnormal_flush",
-        "shared_context_flag",
-        "entropy_masked_nan"
-      ]
-    },
-    {
-      "env": "venv:moshi_family_venv_v1",
-      "gpu": true,
-      "mutants": [
-        "ce_bwd_subnormal_flush",
-        "ce_target_unbounded",
-        "ce_lse_absolute",
-        "recorder_kernel_masked_nan"
-      ],
-      "timeout": 900
-    },
-    {
-      "args": [
-        "--gpu"
-      ],
-      "env": "module",
-      "gpu": true,
-      "mutants": [
-        "context_recompiles",
-        "shared_context_flag",
-        "context_fits_ignored"
-      ],
-      "timeout": 1200
-    }
-  ],
-  "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/test_startup_speed.py": {
-    "env": "module",
-    "mutants": [
-      "worker_runs_selftest",
-      "multinode_skips_selftest",
-      "serial_selftest",
-      "swallow_selftest_fail",
-      "async_asr_ignores_crash",
-      "inductor_env_missing",
-      "asr_before_vllm_ready",
-      "serial_vllm_wait",
-      "hang_on_dead_vllm",
-      "early_worker_no_bind"
-    ],
-    "sisyphus": true
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/test_v2_rewards.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/test_v2_runtime.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/test_v2_selfplay.py": {
-    "env": "module"
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/v2_reviews/test_v9_knobs.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/window_likelihood/check_window_likelihood.py": {
-    "env": "module",
-    "mutants": [
-      "mean_block",
-      "no_cap",
-      "past_stop",
-      "fp32_softmax",
-      "swapped"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl/tests/window_likelihood/check_wl_training.py": {
-    "env": "module",
-    "mutants": [
-      "clip_at_onset",
-      "no_talking_check",
-      "silence_times_out",
-      "sum_not_mean",
-      "trains_no_window",
-      "stop_anywhere",
-      "rows_unscaled",
-      "plan_by_draw",
-      "switch_late",
-      "epad_is_speech",
-      "other_delays",
-      "block_not_passed",
-      "feed_window_dropped",
-      "info_window_dropped",
-      "batch_windows_dropped"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl_spec/tests/check_rlv2_cutover.py": {
-    "env": "setup",
-    "graph": true,
-    "shared_graph": "recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"
-  },
   "recipe/speech_llm/full_duplex/common/rl_spec/tests/check_rlv2_disabled_arms.py": {
     "env": "setup",
     "graph": true
   },
-  "recipe/speech_llm/full_duplex/common/rl_spec/tests/check_rlv2_frozen_configs.py": {
-    "env": "setup"
-  },
-  "recipe/speech_llm/full_duplex/common/rl_spec/tests/check_rlv2_hash_stability.py": {
-    "env": "setup"
-  },
   "recipe/speech_llm/full_duplex/common/rl_spec/tests/check_rlv2_judge_context.py": {
     "env": "setup",
     "graph": true
-  },
-  "recipe/speech_llm/full_duplex/common/rl_spec/tests/check_rlv2_native_intent.py": {
-    "env": "setup"
-  },
-  "recipe/speech_llm/full_duplex/common/rl_spec/tests/check_rlv2_perf_integrity.py": {
-    "env": "setup"
-  },
-  "recipe/speech_llm/full_duplex/common/rl_spec/tests/check_rlv2_placement.py": {
-    "env": "setup"
-  },
-  "recipe/speech_llm/full_duplex/common/rl_spec/tests/check_rlv2_rollout_workers.py": {
-    "env": "setup",
-    "mutants": [
-      "rqmt_layout",
-      "hashed_at_0",
-      "nodes_hashed",
-      "full_ft_hashed_off",
-      "full_ft_unchecked",
-      "async_lean_2gpu",
-      "async_lean_unhashed"
-    ]
-  },
-  "recipe/speech_llm/full_duplex/common/rl_spec/tests/check_rlv2_spec_roundtrip.py": {
-    "env": "setup"
-  },
-  "recipe/speech_llm/full_duplex/common/rl_spec/tests/check_rlv2_v1_parity.py": {
-    "env": "setup"
   },
   "recipe/speech_llm/full_duplex/evaluations/humdial/tests/check_stop_window.py": {
     "env": "module",
@@ -3629,20 +1625,6 @@
     "env": "venv:moshi_family_venv_v1",
     "timeout": 1200
   },
-  "recipe/speech_llm/full_duplex/internal_models/haru/tests/rl/check_haru_episodes.py": {
-    "env": "venv:moshi_family_venv_v1"
-  },
-  "recipe/speech_llm/full_duplex/internal_models/haru/tests/rl/check_haru_init_stacked.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "mutants": [
-      "merge"
-    ],
-    "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/internal_models/haru/tests/rl/check_haru_item_pool.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "timeout": 900
-  },
   "recipe/speech_llm/full_duplex/internal_models/haru/tests/rl/check_haru_lane_prompts.py": {
     "env": "venv:moshi_family_venv_v1",
     "timeout": 1200
@@ -3659,10 +1641,6 @@
     "env": "venv:moshi_family_venv_v1",
     "timeout": 900
   },
-  "recipe/speech_llm/full_duplex/internal_models/haru/tests/rl/check_haru_rl_trainer.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "timeout": 900
-  },
   "recipe/speech_llm/full_duplex/internal_models/haru/tests/rl/check_haru_sft_anchor.py": {
     "env": "venv:moshi_family_venv_v1",
     "timeout": 900
@@ -3670,27 +1648,6 @@
   "recipe/speech_llm/full_duplex/internal_models/haru/tests/rl/check_haru_two_stage_rows.py": {
     "env": "venv:moshi_family_venv_v1",
     "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/internal_models/haru/tests/rl/check_item_rng_rank.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/internal_models/haru/tests/rl/check_prefetch_shutdown.py": {
-    "env": "setup",
-    "mutants": [
-      "no_stop_check"
-    ],
-    "pythonpath": true
-  },
-  "recipe/speech_llm/full_duplex/internal_models/haru/tests/rl/check_resume_failed_rows.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/internal_models/haru/tests/rl/check_voice_resolve.py": {
-    "env": "module",
-    "mutants": [
-      "haru_copy"
-    ]
   },
   "recipe/speech_llm/full_duplex/internal_models/haru/tests/sft/check_haru_sft_ddp.py": {
     "env": "venv:moshi_family_venv_v1",
@@ -3705,10 +1662,6 @@
     "timeout": 900
   },
   "recipe/speech_llm/full_duplex/internal_models/haru/tests/sft/check_haru_sft_resume_save.py": {
-    "env": "venv:moshi_family_venv_v1",
-    "timeout": 900
-  },
-  "recipe/speech_llm/full_duplex/internal_models/haru/tests/sft/check_haru_user_text_channel.py": {
     "env": "venv:moshi_family_venv_v1",
     "timeout": 900
   },
@@ -3735,5 +1688,2052 @@
       "gpu": true,
       "timeout": 1500
     }
-  ]
+  ],
+  "recipe/speech_llm/full_duplex/tests/common/check_lead_in_default.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/check_metric_registry.py": {
+    "env": "login"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/check_monologue_decode.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/check_offline_cli_materialise.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/check_offline_driver_cli.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/check_stable_softmax.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/duplex/check_duplex_edge_cases.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "mutants": [
+      "kame_overlay",
+      "lychee_array",
+      "lychee_wav",
+      "ppx_array_voice",
+      "ppx_stale_info",
+      "reply_anon_key",
+      "reply_no_file",
+      "reply_run_order",
+      "trace_neg"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/duplex/check_duplex_resample.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/duplex/check_duplex_rl_parity.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/duplex/check_haru_benchmarks.py": {
+    "all_mutants": true,
+    "env": "venv:moshi_family_venv_v1",
+    "timeout": 1500
+  },
+  "recipe/speech_llm/full_duplex/tests/common/duplex/check_haru_rl_trainer.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/duplex/check_lora_overlay.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "mutants": [
+      "nonatomic_save",
+      "handle_config",
+      "direct_write_text",
+      "own_copy",
+      "override_no_super",
+      "probe_no_stop",
+      "probe_cut_persona"
+    ],
+    "timeout": 600
+  },
+  "recipe/speech_llm/full_duplex/tests/common/duplex/check_selfplay_bench_driver.py": {
+    "all_mutants": true,
+    "env": "venv:moshi_family_venv_v1",
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/live/check_doerg_record.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/live/check_jitter_buffer.py": {
+    "env": "setup",
+    "pythonpath": true
+  },
+  "recipe/speech_llm/full_duplex/tests/common/live/check_live_cores.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/live/check_live_input_noise.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/live/check_live_server_faults.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "mutants": [
+      "c2_old",
+      "c7_no_transport",
+      "c8a_no_nat",
+      "c8b_nat_default",
+      "dropcap_unchecked",
+      "manifest_bare",
+      "manifest_no_flush",
+      "out_uncapped"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/live/check_live_voice_draw.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/live/check_mic_health.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/live/check_voice_resolve.py": {
+    "env": "module",
+    "mutants": [
+      "haru_copy"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/check_lora_scaling.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/check_no_cudnn_sdpa.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "timeout": 600
+  },
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/models/check_prompt_cache.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "mutants": [
+      "angle_f32",
+      "no_shift",
+      "per_row_unpinned",
+      "prompt_no_sine",
+      "provided_kept",
+      "ring_evicts_prefix",
+      "shift_off_by_one"
+    ],
+    "timeout": 600
+  },
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/models/check_prompt_cache_real.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "mutants": [
+      "no_shift",
+      "provided_kept"
+    ],
+    "timeout": 1500
+  },
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/modules/check_anchor_regularizers.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/modules/check_bi_linear_empty.py": [
+    {
+      "env": "module"
+    },
+    {
+      "args": [
+        "--require-cuda"
+      ],
+      "env": "venv:moshi_family_venv_v1",
+      "gpu": true,
+      "timeout": 900
+    }
+  ],
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/modules/check_decode_attention.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "mutants": [
+      "num_warps_4",
+      "paged_num_warps_4"
+    ],
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/modules/check_lora_export_bias.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "mutants": [
+      "export_no_bias",
+      "decode_no_bias",
+      "meta_assert",
+      "export_no_init",
+      "decode_ignores_scaling",
+      "hook_weight_only",
+      "decode_plain_attr",
+      "decode_key_versions_only",
+      "decode_key_no_storage",
+      "decode_scope_global",
+      "decode_scope_no_restore",
+      "invalidate_noop",
+      "row_gate_stays"
+    ],
+    "timeout": 300
+  },
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/modules/check_rms_norm_compile.py": {
+    "env": "module",
+    "mutants": [
+      "shared_grad_cache",
+      "wrong_norm",
+      "shared_code_object"
+    ],
+    "timeout": 300
+  },
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/modules/check_speech_branch.py": [
+    {
+      "env": "venv:moshi_family_venv_v1",
+      "mutants": [
+        "no_overlay_attach",
+        "shared_layers",
+        "tap_shift",
+        "trunk_hidden",
+        "nan_stream"
+      ]
+    },
+    {
+      "args": [
+        "--real"
+      ],
+      "env": "venv:moshi_family_venv_v1",
+      "gpu": true,
+      "timeout": 900
+    }
+  ],
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/modules/check_streaming_kv_parity.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/modules/test_batch_invariant.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "mutants": [
+      "skip_validate_fp16",
+      "skip_temporal_wire",
+      "wire_depformer",
+      "wrong_da_scale",
+      "wrong_init_merge",
+      "wrong_rmsnorm_bwd",
+      "enable_compile_split",
+      "wrong_silu_bwd",
+      "skip_exec_mask_prefill",
+      "enable_compile_backbone",
+      "policy_not_default",
+      "bi_gated_unmerged",
+      "dep_gated_unmerged",
+      "train_merge_unmerged",
+      "ref_cadence_all_epochs",
+      "fallback_uncounted",
+      "masked_attn_uncounted",
+      "plain_linear_allowed",
+      "bmm_ignores_bi",
+      "bi_compile_allowed",
+      "bi_rollout_parity_unchecked",
+      "bi_learner_parity_unchecked",
+      "bi_same_version_wrong"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/modules/test_batch_invariant_gpu.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "mutants": [
+      "decode_gemm_cublas",
+      "gemm_kernel_small_tile_fp32",
+      "merged_lora_unfused",
+      "rmsnorm_eager_decode",
+      "rope_eager_decode",
+      "decode_attn_bn32",
+      "decode_kernel_p_fp32",
+      "prefill_masked",
+      "fallback_uncounted",
+      "bi_off_base_grad"
+    ],
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/modules/test_decode_merged_lora.py": [
+    {
+      "env": "module",
+      "mutants": [
+        "no_refresh",
+        "no_scope",
+        "ignore_flag",
+        "inplace_default",
+        "version_guard",
+        "flat_mem",
+        "stale_key",
+        "inplace_alone",
+        "mem_no_workers",
+        "stale_backup",
+        "invalidate_keeps_backup",
+        "wide_row_gate"
+      ],
+      "sisyphus": true
+    },
+    {
+      "env": "venv:moshi_family_venv_v1",
+      "gpu": true,
+      "mutants": [
+        "keep_pinned"
+      ],
+      "sisyphus": true,
+      "timeout": 900
+    }
+  ],
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/modules/test_paged_kv.py": [
+    {
+      "env": "module",
+      "mutants": [
+        "skip_cow",
+        "t1_outside_step",
+        "keep_manager",
+        "pool_cycle",
+        "abs_blocks",
+        "block_64",
+        "episode_cap_blocks",
+        "selfplay_slot_blocks",
+        "wrap_chunk"
+      ]
+    },
+    {
+      "env": "venv:moshi_family_venv_v1",
+      "gpu": true,
+      "mutants": [
+        "corrupt_bt",
+        "skip_cow",
+        "t1_outside_step",
+        "keep_manager",
+        "pool_cycle",
+        "abs_blocks",
+        "block_64",
+        "wrap_chunk"
+      ],
+      "timeout": 1800
+    }
+  ],
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/modules/test_paged_kv_restart_rows.py": {
+    "env": "module",
+    "mutants": [
+      "refuse_paged",
+      "no_prepare_restart",
+      "no_free_blocks",
+      "keep_seq_len",
+      "reallocate_table"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/modules/test_per_call_merged_lora.py": {
+    "env": "module",
+    "mutants": [
+      "ignore_per_call",
+      "always_ungated",
+      "no_gate_assert",
+      "keep_row_gate_when_ungated",
+      "single_graph_slot",
+      "per_call_without_merge"
+    ],
+    "sisyphus": true
+  },
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/modules/test_ring_kv_wrap.py": {
+    "env": "module",
+    "gpu": true,
+    "mutants": [
+      "allow_wrap",
+      "mimi_checked",
+      "capture_skip",
+      "pinned_unchecked",
+      "refuse_mimi_capture"
+    ],
+    "timeout": 600
+  },
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/modules/test_static_depformer.py": {
+    "env": "module",
+    "mutants": [
+      "wrong_slot",
+      "not_applied"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/test_module_edge_cases.py": {
+    "env": "module",
+    "mutants": [
+      "inverse_ratio",
+      "reset_vector",
+      "sin_zero_div",
+      "partial_reset",
+      "text_linear_device",
+      "schedule_ignored",
+      "cross_kept",
+      "fw_cuda"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/utils/check_cublas_workspace_fallback.py": [
+    {
+      "env": "module"
+    },
+    {
+      "args": [
+        "--require-cuda",
+        "--require-fallback"
+      ],
+      "env": "module",
+      "gpu": true,
+      "timeout": 900
+    },
+    {
+      "args": [
+        "--require-cuda"
+      ],
+      "env": "venv:moshi_family_venv_v1",
+      "gpu": true,
+      "timeout": 900
+    }
+  ],
+  "recipe/speech_llm/full_duplex/tests/common/moshi_lib/utils/check_partner_graph_workspace.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "mutants": [
+      "no_own_workspace",
+      "lock_global_only",
+      "process_wide_clear"
+    ],
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/append_retry/test_append_retry.py": {
+    "env": "module",
+    "mutants": [
+      "no_retry",
+      "no_truncate"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/asr/check_parakeet_worker_cache.py": {
+    "env": "venv:fdb_asr_venv_v1",
+    "gpu": true,
+    "timeout": 1200
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/asr/check_speaker_sim_device.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "gpus": 2,
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/asr/check_speaker_sim_tf32.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/asr/test_asr_pop_nonblock.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/asr/test_asr_prelock.py": {
+    "env": "module",
+    "mutants": [
+      "default_batch_8",
+      "record_tempo",
+      "skip_prelock_prep"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/asr/test_asr_worker.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "gpus": 2,
+    "timeout": 1800
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/asr/test_asr_worker_protocol.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/asr/test_asr_worker_timeout.py": {
+    "env": "module",
+    "timeout": 600
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/asr/test_audio_quality.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "timeout": 1800
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/asr/test_fw_asr.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "gpus": 2,
+    "timeout": 1800
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/asr/test_garble_v2.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/asr/test_legibility.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/asr/test_parakeet_confidence.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/asr/test_parakeet_fast.py": {
+    "env": "module",
+    "mutants": [
+      "drop_unsort",
+      "no_apply_empty_cache",
+      "no_idle_cache_trim",
+      "no_isolated_restore",
+      "no_reset_cg_on_oom",
+      "no_set_device",
+      "no_word_conf_guard",
+      "pool_serializes",
+      "restore_tmp_before_lock",
+      "skip_force_partial_cg",
+      "toggle_timestamps_false",
+      "pin_bare_cuda"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/asr/test_shared_speaker_sim.py": {
+    "env": "module",
+    "mutants": [
+      "attach_ignores_share",
+      "instance_per_reward",
+      "no_warn",
+      "proxy_raises",
+      "proxy_uncounted",
+      "score_uncounted"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/asr/test_speaker_sim.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/asr/test_speech_rate.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/check_latent_rl_review.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/check_rl_review_fixes.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/data/check_iwslt_clean_references.py": {
+    "env": "setup",
+    "mutants": [
+      "anchor_raw",
+      "donor_stripped",
+      "empty_drawn",
+      "no_clean",
+      "old_policy_on",
+      "qe_donor_raw",
+      "sqa_cleaned"
+    ],
+    "timeout": 300
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/data/test_aux_tasks.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/data/test_broad_knowledge.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/data/test_pool_passes.py": {
+    "env": "module",
+    "mutants": [
+      "same_seed",
+      "old_assert"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/data/test_segment_resume.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/data/test_select.py": {
+    "env": "module",
+    "mutants": [
+      "no_observe",
+      "no_floor",
+      "no_requeue"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/data/test_system_prompts.py": {
+    "env": "module",
+    "mutants": [
+      "probe_stamped",
+      "question_keyed",
+      "no_empty",
+      "forbidding_kept",
+      "aug_after_duration",
+      "aug_on_probe",
+      "generic_list",
+      "no_row_fn",
+      "no_strip",
+      "empty_bare_always",
+      "duration_always",
+      "duration_sides_tied",
+      "duration_scenario_unkeyed",
+      "duration_recorded_untied"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/data/test_train_cycle.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/deadline/test_deadline_save.py": {
+    "env": "module",
+    "mutants": [
+      "no_step_factor",
+      "no_probe_time",
+      "no_deadline_save",
+      "no_end_job",
+      "no_scontrol_catch"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/forced_choice/check_forced_choice.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/grpo/check_grpo_clip_high_and_weight.py": {
+    "env": "setup",
+    "mutants": [
+      "no_clip_high",
+      "no_correct_weight"
+    ],
+    "pythonpath": true
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/grpo/check_grpo_logratio_clamp.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "mutants": [
+      "no_clamp",
+      "no_kld_clamp",
+      "unsafe_ok"
+    ],
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/grpo/test_answer_only_credit.py": {
+    "env": "module",
+    "mutants": [
+      "check_token_segment"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/grpo/test_grpo_pad_weight.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/grpo/test_pacing_credit.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/grpo/test_step_scale.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/legacy/data/check_mimi_silence_tail.py": {
+    "env": "setup",
+    "pythonpath": true,
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/legacy/data/check_seamless_empty_audio.py": {
+    "env": "setup",
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/legacy/test_selfplay_loss_norm.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/lora_utils/test_init_lora.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/mem_snapshot/test_mem_snapshot.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/multitask/test_multitask.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/probe_metrics/test_probe_metrics.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/instruct_reward/test_instruct_reward.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/instruct_reward/test_instruct_threads.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/iwslt_reward/check_iwslt_anchored_reward.py": {
+    "env": "setup",
+    "mutants": [
+      "keep_failed_batch",
+      "mean_fuse",
+      "no_cache",
+      "no_check",
+      "no_floor",
+      "no_newline",
+      "no_redraw",
+      "no_tts_share",
+      "old_policy_anchored"
+    ],
+    "timeout": 300
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/iwslt_reward/check_iwslt_s2tt_lang_gate.py": {
+    "env": "setup",
+    "mutants": [
+      "any_elision",
+      "fixed_accum",
+      "no_check",
+      "no_gate",
+      "no_gate_policy",
+      "tie_passes"
+    ],
+    "timeout": 300
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/judge_call/test_judge_failures.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/judge_call/test_judge_outage.py": {
+    "env": "module",
+    "mutants": [
+      "no_outage",
+      "transport_only",
+      "strict"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/judge_call/test_judge_reasoning_tokens.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/judge_call/test_judge_sampling.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/judge_call/test_judge_tokens.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/judge_stats/test_judge_stats.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/judge_trace/check_judge_selftest_trace.py": {
+    "env": "module",
+    "sisyphus": true
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/knowledge_reward/check_episode_reward.py": {
+    "env": "module",
+    "mutants": [
+      "neighbour_audio",
+      "no_lead_in",
+      "meta_times",
+      "unweighted_q",
+      "own_gate",
+      "mean_reward",
+      "asr_per_question",
+      "reply_credit",
+      "lost_mean_reward",
+      "spans_always",
+      "all_lost_info"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/knowledge_reward/test_knowledge_overlap.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/knowledge_reward/test_knowledge_quality.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/knowledge_reward/test_knowledge_rate_subsample.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/knowledge_reward/test_knowledge_reward_parallel.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/knowledge_reward/test_knowledge_truthful.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/knowledge_reward/test_restate_reward.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/quality/test_asr_device.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/quality/test_asr_num_beams.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/quality/test_asr_oom.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/quality/test_asr_shared.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/selfplay/test_mix_match.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/selfplay/test_one_side_adherence.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/selfplay/test_selfplay_reward_parallel.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/selfplay/test_selfplay_reward_spec.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/selfplay/test_selfplay_shared_reward.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/selfplay/test_selfplay_timing.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/selfplay/test_selfplay_uptake.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/selfplay/test_selfplay_word_budget.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/selfplay/test_selftest_mix_overlap.py": {
+    "env": "module",
+    "mutants": [
+      "always_run_probe_selftest",
+      "skip_different_probe_selftest",
+      "serial_one_side_selftest",
+      "drop_trace_context",
+      "serial_asr_mix",
+      "drop_mix_priority"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/selfplay/test_sp_rate_mask.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/selfplay/test_speedup_cer.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/selfplay/test_timed_turns.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/test_turn_early.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/text_teacher/test_qctx_traj.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/text_teacher/test_text_teacher.py": {
+    "all_mutants": true,
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/roles/test_async_demand.py": {
+    "env": "module",
+    "mutants": [
+      "no_lead",
+      "rows_early",
+      "screens_early",
+      "fifo_lanes",
+      "verdict_last"
+    ],
+    "timeout": 600
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/roles/test_async_never_idle.py": {
+    "env": "module",
+    "mutants": [
+      "old_max_lag",
+      "drop_without_backlog",
+      "ignore_threshold",
+      "drop_high_signal",
+      "per_comp_max_only"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/roles/test_async_rows.py": {
+    "env": "module",
+    "mutants": [
+      "unbounded_admission",
+      "issue_past_bound",
+      "duplicate_group",
+      "lost_row",
+      "prox_version",
+      "ess_linear",
+      "lag_bypass",
+      "publish_every_step",
+      "ess_frozen"
+    ],
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/roles/test_async_screens.py": {
+    "env": "module",
+    "mutants": [
+      "stage1_early",
+      "update_order",
+      "screen_scored",
+      "shared_seed",
+      "fifo_rows",
+      "learner_rolls",
+      "no_release",
+      "lean_colocated",
+      "rewind_screens",
+      "records_now",
+      "mix_episode_and_screen_calls",
+      "unphased_issue",
+      "unphased_rollout_wait",
+      "nested_twice",
+      "diluted_mean"
+    ],
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/roles/test_demand_slots.py": {
+    "env": "module",
+    "mutants": [
+      "ignore_lead_cap",
+      "reverse_axis_priority",
+      "proactive_screen_last",
+      "no_proactive_refill",
+      "ignore_remaining_clamp",
+      "cross_step_pack",
+      "refill_while_blocked"
+    ],
+    "timeout": 600
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/roles/test_full_ft.py": {
+    "env": "module",
+    "mutants": [
+      "bf16_masters",
+      "stale_copy",
+      "skip_group",
+      "colocated_rolls",
+      "no_ref_check"
+    ],
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/roles/test_multinode.py": {
+    "env": "module",
+    "mutants": [
+      "restart_ranks",
+      "judge_wrong_node",
+      "broadcast_skips_remote",
+      "rpc_via_learner",
+      "node_counts_dropped",
+      "hosts_untracked"
+    ],
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/roles/test_pool.py": {
+    "env": "module",
+    "mutants": [
+      "worker_local_rng",
+      "version_agnostic_swap",
+      "keep_scorers",
+      "split_pairs",
+      "inflight_after_send",
+      "stat_to_latest",
+      "local_speaker_sim"
+    ],
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/roles/test_role_runtime.py": {
+    "env": "module",
+    "mutants": [
+      "swap_items",
+      "dropped_draw",
+      "no_role_keys",
+      "future_in_message",
+      "no_lag_check",
+      "keep_future"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/roles/test_worker_capture_mode.py": {
+    "env": "module",
+    "mutants": [
+      "drop_partner_init_thread_local",
+      "drop_partner_stream_wait",
+      "drop_remote_thread_local"
+    ],
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/aligned_exchange/check_ppx_selfplay_aligned.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/cascaded_partner/test_cascaded_partner.py": [
+    {
+      "env": "venv:moshi_family_venv_v1",
+      "mutants": [
+        "cascaded_side_b_trains",
+        "cascaded_validator_allows_missing_spec",
+        "full_history_on_barge_in",
+        "park_drops_kv_blocks",
+        "parked_never_parks",
+        "skip_barge_in_yield",
+        "slot_load_skips_ring_roll",
+        "vad_always_silent",
+        "reply_delay_ignored",
+        "barge_in_rerolls_per_burst",
+        "turn_buffer_unbounded",
+        "failed_reply_drops_user_words",
+        "failures_not_budgeted",
+        "turn_error_swallowed",
+        "llm_refused_not_transport",
+        "selftest_skips_tts",
+        "parked_blocks_in_place",
+        "partner_audio_dropped",
+        "b_words_unmarked",
+        "parked_scope_before_reopen",
+        "final_turn_outage_dropped",
+        "http_cut_off_uncaught",
+        "http_fault_counts_as_outage",
+        "turn_buffer_keeps_silence",
+        "evicted_speech_still_counted",
+        "pure_mixed_skips_reopen",
+        "recorder_nan_logq"
+      ]
+    },
+    {
+      "args": [
+        "--cuda"
+      ],
+      "env": "venv:moshi_family_venv_v1",
+      "gpu": true,
+      "mutants": [
+        "parked_scope_before_reopen_cuda"
+      ],
+      "timeout": 1200
+    }
+  ],
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/conversation_prefix/test_conversation_prefix.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/conversation_prefix/test_prefix_handover.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/generator/check_row_assembly.py": {
+    "env": "module",
+    "mutants": [
+      "join_unscored",
+      "join_reversed",
+      "unpacked",
+      "unit_split",
+      "whole_split",
+      "join_prepad",
+      "partial_take",
+      "slot_unmarked",
+      "mix_episode_calls"
+    ],
+    "timeout": 600
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/input_clip/test_input_clip.py": [
+    {
+      "env": "venv:moshi_family_venv_v1"
+    },
+    {
+      "args": [
+        "--graph"
+      ],
+      "env": "setup",
+      "graph": true,
+      "pythonpath": true,
+      "sisyphus": true,
+      "timeout": 900
+    }
+  ],
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/knowledge_rollouts/check_haru_episodes.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/knowledge_rollouts/test_episode_count.py": {
+    "env": "module",
+    "mutants": [
+      "fixed_count",
+      "seek_fixed",
+      "count_by_call",
+      "ragged_old",
+      "pad_share_end",
+      "probe_k",
+      "capped_dropped",
+      "asked_len"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/knowledge_rollouts/test_episode_needs_observe.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/knowledge_rollouts/test_knowledge_online.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/moshi_policy/check_moshi_rl_logprob.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/partner_channel/test_partner_channel.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/partner_channel/test_partner_channel_graphed_mimi.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "timeout": 1800
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/partner_channel/test_rl_speed_concurrency.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "timeout": 1800
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_policy/check_episode_skip_done_ab.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "mutants": [
+      "skip_waiting",
+      "skip_waiting_overlap"
+    ],
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_policy/check_ppx_rl_logprob.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "timeout": 1800
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_policy/test_channel_copy.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_policy/test_channel_copy_graphed_mimi.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "mutants": [
+      "deepcopy_graphs",
+      "shared_cache"
+    ],
+    "timeout": 1800
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_policy/test_episode_channel_skip_done.py": {
+    "env": "module",
+    "mutants": [
+      "hear_steps_done",
+      "overlap_steps_done"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_policy/test_merged_rows.py": {
+    "env": "module",
+    "mutants": [
+      "one_window",
+      "no_restore",
+      "no_fallback"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_rollout/check_lane_refill.py": [
+    {
+      "env": "module",
+      "mutants": [
+        "global_t_prompt",
+        "no_kv_reset",
+        "no_row_init",
+        "unreset_mimi",
+        "web_by_call",
+        "web_shallow",
+        "web_stats_replaced"
+      ]
+    },
+    {
+      "args": [
+        "--real"
+      ],
+      "env": "venv:moshi_family_venv_v1",
+      "gpu": true,
+      "timeout": 1500
+    }
+  ],
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_rollout/check_ppx_rollout_parity.py": [
+    {
+      "env": "module"
+    },
+    {
+      "args": [
+        "--prompt-prefill"
+      ],
+      "env": "module"
+    }
+  ],
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_rollout/check_rollout_host_syncs_real.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "mutants": [
+      "old_force_rows",
+      "no_provided",
+      "heard_all_rows"
+    ],
+    "timeout": 1500
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_rollout/check_rollout_prompt_prefill_real.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "mutants": [
+      "no_discard",
+      "discard_short",
+      "no_kv"
+    ],
+    "timeout": 1500
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_rollout/check_rollout_stable_logq.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_rollout/check_text_sampler.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_rollout/check_unique_prefill_real.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "mutants": [
+      "default_on",
+      "nan_blind",
+      "no_sibling_offsets",
+      "no_tail_copy"
+    ],
+    "timeout": 1700
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_rollout/test_graphed_decode_frames.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "timeout": 1800
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_rollout/test_unique_prefill.py": {
+    "env": "module",
+    "mutants": [
+      "default_on",
+      "full_batch",
+      "gates_bypassed",
+      "no_tail_copy"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_selfplay/check_ppx_selfplay_rl.py": [
+    {
+      "env": "venv:moshi_family_venv_v1",
+      "timeout": 1800
+    },
+    {
+      "args": [
+        "--prompt-prefill"
+      ],
+      "env": "venv:moshi_family_venv_v1",
+      "timeout": 1800
+    }
+  ],
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_selfplay/test_probe_merge_context.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_selfplay/test_selfplay_call_resume.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_selfplay/test_selfplay_long.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_selfplay/test_selfplay_probe_base.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/ppx_selfplay/test_v9_knobs.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/selfplay_rollouts/test_partner_mix.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/test_rollout_pipeline_speed.py": {
+    "env": "module",
+    "mutants": [
+      "ignore_verdict",
+      "always_pad64",
+      "no_fx_guard",
+      "process_dummy_rows",
+      "no_length_bucket",
+      "no_per_row_lens_skip",
+      "wrong_delay_run",
+      "overlap_no_dec_stream",
+      "overlap_no_enc_stream",
+      "overlap_realloc_bufs",
+      "overlap_drop_first_masks",
+      "overlap_skip_side_reset"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/voice_draw/test_group_voice_draw.py": {
+    "env": "module",
+    "mutants": [
+      "segment_tied",
+      "no_stamp",
+      "task_named",
+      "sp_row_tied",
+      "personaplex_ignores",
+      "haru_ignores",
+      "moshi_ignores"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/web_channel/test_channel_overlap.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/web_channel/test_web_channel.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/web_channel/test_web_channel_main_parity.py": {
+    "env": "module",
+    "mutants": [
+      "band_zi",
+      "gain_f32",
+      "reverb_echo_hist"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/web_channel/test_web_channel_proc_pool.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/sft_anchor/check_sft_anchor_prefetch_real.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "mutants": [
+      "gpu_tok",
+      "no_skip"
+    ],
+    "sisyphus": true,
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/sft_anchor/test_sft_anchor.py": {
+    "env": "module",
+    "mutants": [
+      "cpu_tok_always",
+      "no_prefetch",
+      "prefetch_waveforms"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/stall_watchdog/check_scoring_watchdog.py": {
+    "env": "module",
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/task_balance/test_task_balance.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/test_testlib.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/timeline/test_timeline.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/trainer/check_rl_trainer_review.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/trainer/test_all_knobs.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "mutants": [
+      "pool_cycle",
+      "merge_unless_gated_off",
+      "old_gate_skip",
+      "shared_timings"
+    ],
+    "timeout": 1800
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/trainer/test_episode_screening.py": {
+    "env": "module",
+    "mutants": [
+      "queued_fresh",
+      "queue_lifo",
+      "screen_episodes",
+      "seek_nominal",
+      "per_call_floor",
+      "no_refusal",
+      "drop_screen_queue"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/trainer/test_episodes.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/trainer/test_exact_resume.py": {
+    "env": "module",
+    "mutants": [
+      "no_step_scale_save",
+      "no_step_scale_load",
+      "old_ckpt_keyerror",
+      "no_final_probe",
+      "no_probe_draws",
+      "written_ignored",
+      "pausing_drops_written",
+      "multi_reruns_all",
+      "no_missing"
+    ],
+    "sisyphus": true
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/trainer/test_grpo_oom.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/trainer/test_grpo_overlap.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/trainer/test_lean_memory.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/trainer/test_learner_speed.py": {
+    "env": "module",
+    "mutants": [
+      "lora_skip_zero",
+      "fast_not_pad_bypass",
+      "masked_text_skip",
+      "sft_per_row_mean_off",
+      "sft_adaptive_off",
+      "split_compile_bypass",
+      "ref_cadence_allow_kl",
+      "token_ce_empty_detached",
+      "empty_slice_logp_detached"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/trainer/test_ref_first.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/trainer/test_scorer_threads.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/trainer/test_selfplay_full_length.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/trainer/test_staleness.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/trainer/test_two_stage.py": {
+    "env": "module",
+    "mutants": [
+      "merge_window_at_flush",
+      "merge_drop_sinks",
+      "router_drops_task",
+      "queue_take_one_more",
+      "queue_lifo",
+      "no_fill",
+      "fill_first",
+      "continue_all",
+      "draw_zero",
+      "train_screen_rows",
+      "continue_ahead",
+      "pass_after_screen"
+    ],
+    "timeout": 1800
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/v2/check_haru_init_stacked.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "mutants": [
+      "merge"
+    ],
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/v2/check_simple_sp_drgrpo.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/v2/check_speech_branch_rl.py": [
+    {
+      "env": "venv:moshi_family_venv_v1",
+      "mutants": [
+        "branch_frozen",
+        "context_trunk_only",
+        "double_add",
+        "merge",
+        "no_branch",
+        "save_drops_branch",
+        "trunk_hidden"
+      ],
+      "timeout": 900
+    },
+    {
+      "args": [
+        "--real"
+      ],
+      "env": "venv:moshi_family_venv_v1",
+      "gpu": true,
+      "mutants": [
+        "compile_fused",
+        "double_add",
+        "stale_b1"
+      ],
+      "timeout": 1500
+    }
+  ],
+  "recipe/speech_llm/full_duplex/tests/common/rl/v2/test_checkpoint_commit.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/v2/test_episode_stamps.py": {
+    "env": "module",
+    "mutants": [
+      "undrawn",
+      "offset_assert",
+      "pool_ignored",
+      "overlap_refused",
+      "pool_single_only"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/v2/test_parakeet_batch_policy.py": {
+    "env": "module",
+    "mutants": [
+      "always_8",
+      "policy_off",
+      "rt_ignores_perf",
+      "shared_default"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/v2/test_probe_flush.py": {
+    "env": "module",
+    "mutants": [
+      "items_on_none",
+      "no_combined_flush",
+      "pausing_drops_flush",
+      "deadline_no_flush",
+      "run_end_no_flush"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/v2/test_probe_speed.py": {
+    "env": "module",
+    "mutants": [
+      "drop_precomputed_words",
+      "ignore_priority",
+      "ignore_fast_probe",
+      "wrong_probe_order"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/v2/test_probe_timings.py": {
+    "env": "module",
+    "mutants": [
+      "shared_timings",
+      "episode_pool_leak"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/v2/test_probe_trace.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/v2/test_probes_batched.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/v2/test_selfplay_grader_budget.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/v2/test_selfplay_probe_eval.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/v2/test_startup_speed.py": {
+    "env": "module",
+    "mutants": [
+      "worker_runs_selftest",
+      "multinode_skips_selftest",
+      "serial_selftest",
+      "swallow_selftest_fail",
+      "async_asr_ignores_crash",
+      "inductor_env_missing",
+      "asr_before_vllm_ready",
+      "serial_vllm_wait",
+      "hang_on_dead_vllm",
+      "early_worker_no_bind"
+    ],
+    "sisyphus": true
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/v2/test_v2_rewards.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/v2/test_v2_runtime.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/v2/test_v2_selfplay.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/window_likelihood/check_window_likelihood.py": {
+    "env": "module",
+    "mutants": [
+      "mean_block",
+      "no_cap",
+      "past_stop",
+      "fp32_softmax",
+      "swapped"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/window_likelihood/check_wl_training.py": {
+    "env": "module",
+    "mutants": [
+      "clip_at_onset",
+      "no_talking_check",
+      "silence_times_out",
+      "sum_not_mean",
+      "trains_no_window",
+      "stop_anywhere",
+      "rows_unscaled",
+      "plan_by_draw",
+      "switch_late",
+      "epad_is_speech",
+      "other_delays",
+      "block_not_passed",
+      "feed_window_dropped",
+      "info_window_dropped",
+      "batch_windows_dropped"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl_spec/check_policy_2026_12_20.py": {
+    "env": "setup",
+    "mutants": [
+      "rl2_drops_12_20",
+      "rl2_leaks_to_12_18",
+      "sft_drops_rule",
+      "sft_leaks_to_12_14",
+      "renderer_drops_key",
+      "launcher_guard_skips_bmm",
+      "knobs_drop_triton"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl_spec/check_policy_rl2_2026_11_02.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl_spec/check_policy_rl2_2026_12_14.py": {
+    "env": "setup",
+    "timeout": 600
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl_spec/check_policy_rl2_2026_12_14b.py": {
+    "env": "setup",
+    "timeout": 600
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl_spec/check_rl_policy_fixes.py": {
+    "env": "setup",
+    "mutants": [
+      "no_check",
+      "probe_rows",
+      "qe_bracket",
+      "qe_order",
+      "timing_unclipped"
+    ],
+    "timeout": 300
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl_spec/check_rlv2_cutover.py": {
+    "env": "setup",
+    "graph": true,
+    "shared_graph": "recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl_spec/check_rlv2_frozen_configs.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl_spec/check_rlv2_hash_stability.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl_spec/check_rlv2_judge_share.py": {
+    "env": "setup",
+    "mutants": [
+      "no_share",
+      "no_detect",
+      "static_share",
+      "duplicate_probe",
+      "stale_worker_reserve"
+    ],
+    "timeout": 300
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl_spec/check_rlv2_native_intent.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl_spec/check_rlv2_perf_integrity.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl_spec/check_rlv2_placement.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl_spec/check_rlv2_rollout_workers.py": {
+    "env": "setup",
+    "mutants": [
+      "rqmt_layout",
+      "hashed_at_0",
+      "nodes_hashed",
+      "full_ft_hashed_off",
+      "full_ft_unchecked",
+      "async_lean_2gpu",
+      "async_lean_unhashed"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl_spec/check_rlv2_spec_roundtrip.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl_spec/check_rlv2_v1_parity.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl_spec/test_own_channel.py": [
+    {
+      "env": "setup",
+      "pythonpath": true,
+      "sisyphus": true
+    },
+    {
+      "args": [
+        "--graph"
+      ],
+      "env": "setup",
+      "graph": true,
+      "pythonpath": true,
+      "sisyphus": true,
+      "timeout": 900
+    }
+  ],
+  "recipe/speech_llm/full_duplex/tests/common/scoring/check_dialogue_text.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/scoring/check_spoke_words.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/scoring/check_text_metrics.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/scoring/check_text_scoring.py": {
+    "env": "login"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/tasks/iwslt/check_iwslt_hedge_judge.py": {
+    "env": "setup",
+    "mutants": [
+      "anchors_copied_settings",
+      "hedge_keeps_chrf",
+      "near_single_call",
+      "no_cap",
+      "no_check",
+      "no_contribute",
+      "no_hedge_selftest",
+      "no_sqa_cap",
+      "old_policy_strict",
+      "sqa_list_trips",
+      "v1_hedges"
+    ],
+    "timeout": 300
+  },
+  "recipe/speech_llm/full_duplex/tests/common/tasks/iwslt/check_iwslt_sft.py": {
+    "env": "setup",
+    "mutants": [
+      "qe_template",
+      "probe_seed",
+      "no_exclude",
+      "pair_letter",
+      "words_unshifted",
+      "probe_by_question",
+      "id_split",
+      "cycle",
+      "zh_free_insert",
+      "no_titles",
+      "no_respell",
+      "qe_letter",
+      "unk_dropped",
+      "empty_bare",
+      "resume_stats_only",
+      "llm_none",
+      "judge_off",
+      "qa_combined",
+      "zh_empty_name",
+      "percent",
+      "untranslated",
+      "voice_abort",
+      "resume_no_arrow",
+      "probe_lang_index",
+      "groups_all"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/tasks/iwslt/check_iwslt_sft_speak_fast.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "gpu": true,
+    "mutants": [
+      "dur_ceil",
+      "generate",
+      "no_cer",
+      "one_try",
+      "same_voice",
+      "spans_reversed",
+      "user_text",
+      "vocoder_lang"
+    ],
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/tasks/iwslt/test_iwslt_tasks.py": {
+    "env": "module",
+    "sisyphus": true
+  },
+  "recipe/speech_llm/full_duplex/tests/common/tasks/test_trivia_task.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "mutants": [
+      "asker_words",
+      "plain_prompt",
+      "no_gate",
+      "answerer_only",
+      "fixed_roles",
+      "no_impute",
+      "question_forms",
+      "no_leak_call",
+      "raw_alias_gate",
+      "grade_fail_uncounted",
+      "own_timeout",
+      "broad_cutoff",
+      "said_ignored",
+      "score_no_said",
+      "extracted_only",
+      "every_fragment"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/test_metric_names.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/check_training_robustness.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/engaged/check_perf_engaged.py": [
+    {
+      "env": "venv:moshi_family_venv_v1",
+      "gpu": true,
+      "mutants": [
+        "merge_off",
+        "pool_leak",
+        "finalizer_locked"
+      ],
+      "timeout": 1200
+    },
+    {
+      "args": [
+        "--real"
+      ],
+      "env": "venv:moshi_family_venv_v1",
+      "gpu": true,
+      "timeout": 1500
+    }
+  ],
+  "recipe/speech_llm/full_duplex/tests/common/training/finetune_core/check_finetune_core.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/finetune_core/check_rank_rng.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/fsdp_full_ft/check_fsdp_full_ft.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/io_prefetch/check_io_prefetch.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/knowledge_probe/check_knowledge_probe_inmemory.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/knowledge_probe/check_probe_rank_parallel.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/knowledge_probe/check_probe_teardown.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/moshi_train_data/check_codes_loader.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/moshi_train_data/check_mix_rank_partition.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/moshi_train_data/check_mixed_loader.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/moshi_train_data/check_packing.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/salad_teacher/check_salad_distill.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/test_sft_bmm_triton.py": [
+    {
+      "env": "module",
+      "mutants": [
+        "bmm_disabled",
+        "bmm_drop_lora",
+        "bmm_wrong_step_order",
+        "ce_drop_ignore",
+        "ce_host_sync_all_valid",
+        "ce_ignore_nan_grad",
+        "triton_always_off",
+        "lower_drops_bmm",
+        "recorder_stats_bad_temp",
+        "recorder_fused_ignores_top_k",
+        "context_recompiles",
+        "ref_lse_absolute",
+        "ref_bwd_subnormal_flush",
+        "shared_context_flag",
+        "entropy_masked_nan"
+      ]
+    },
+    {
+      "env": "venv:moshi_family_venv_v1",
+      "gpu": true,
+      "mutants": [
+        "ce_bwd_subnormal_flush",
+        "ce_target_unbounded",
+        "ce_lse_absolute",
+        "recorder_kernel_masked_nan"
+      ],
+      "timeout": 900
+    },
+    {
+      "args": [
+        "--gpu"
+      ],
+      "env": "module",
+      "gpu": true,
+      "mutants": [
+        "context_recompiles",
+        "shared_context_flag",
+        "context_fits_ignored"
+      ],
+      "timeout": 1200
+    }
+  ],
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/loss/check_adaptive_pad.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/loss/check_floor_weight.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/loss/check_loss_nonfinite_prefetch.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/loss/check_loss_parity.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/loss/check_row_weights.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/loss/check_scale_diagnostics.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "timeout": 1800
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/loss/check_target_stats.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/loss/check_text_epad_weight.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/loss/check_text_loss_weight.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/loss/check_turn_tail.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/loss/check_word_spans.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/streams/check_failed_row_ledger_batches.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/streams/check_failed_row_ledger_readahead.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/streams/check_family_row_read.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "mutants": [
+      "voice_early",
+      "voice_unswapped",
+      "coin_always",
+      "aug_side",
+      "split_fork"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/streams/check_haru_item_pool.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/streams/check_holdout.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/streams/check_item_rng_rank.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/streams/check_loader_resume.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/streams/check_prefetch_shutdown.py": {
+    "env": "setup",
+    "mutants": [
+      "no_stop_check"
+    ],
+    "pythonpath": true
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/streams/check_row_loader.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/streams/check_sft_item_rng.py": {
+    "args": [
+      "--mutants"
+    ],
+    "env": "setup",
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/streams/check_windowed_loader.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/targets/check_noise_pool_lazy.py": {
+    "env": "setup",
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/targets/check_synthetic_alignment.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/targets/check_text_stream.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/targets/check_token_corrupt.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/targets/check_tokenizer_overrides.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/targets/check_train_data_common.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/targets/check_user_augment.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/targets/check_user_text_alignment.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "timeout": 1800
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/targets/check_word_overlap.py": {
+    "env": "venv:moshi_family_venv_v1"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_loop/check_checkpoint_resume.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_loop/check_cuda_rng_resume.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_loop/check_ddp_grad_sync.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_loop/check_eval_schedule.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_loop/check_fp32_master_ddp.py": {
+    "env": "setup",
+    "timeout": 1800
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_loop/check_fp32_master_weights.py": {
+    "env": "setup",
+    "timeout": 1800
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_loop/check_launcher_config_reads.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_loop/check_launcher_setup.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_loop/check_review_train_knobs.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_loop/check_train_loop_metrics.py": {
+    "env": "setup"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_perf/check_eval_perf_transfer.py": [
+    {
+      "env": "module",
+      "mutants": [
+        "backend_spec_emits_default_eval_perf",
+        "moshi_no_compile_backbone",
+        "moshi_no_compile_depformer",
+        "moshi_run_frames_wrong_slice",
+        "ppx_no_compile_backbone",
+        "ppx_no_fused_frame_graph",
+        "reply_sort_drops_per_lane_seed",
+        "no_eval_perf_collect",
+        "auto_context_stale_prompt_cache_attr",
+        "auto_context_crash_on_fileless",
+        "haru_driver_presorts"
+      ],
+      "sisyphus": true
+    },
+    {
+      "args": [
+        "--device",
+        "cuda"
+      ],
+      "env": "venv:moshi_family_venv_v1",
+      "gpu": true,
+      "mutants": [
+        "gpu_merge_drops_scaling",
+        "gpu_auto_context_too_short",
+        "gpu_mimi_graph_no_reset",
+        "gpu_decode_kernel_unset",
+        "gpu_wav_voice_lmgen_encode",
+        "gpu_wav_voice_always_reencode",
+        "gpu_wav_voice_b1_keeps_override",
+        "gpu_wav_voice_forget_strips_override",
+        "gpu_wav_voice_kept_unconverted",
+        "gpu_moshi_graphed_decode_flipped",
+        "gpu_moshi_mimi_graph_dropped",
+        "gpu_moshi_eval_perf_not_applied",
+        "gpu_moshi_merge_drops_scaling"
+      ],
+      "sisyphus": true,
+      "timeout": 1800
+    }
+  ],
+  "recipe/speech_llm/full_duplex/tests/common/training/train_perf/check_train_perf.py": {
+    "env": "setup",
+    "timeout": 1800
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_perf/test_compile_train_transformer.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_perf/test_fp16_lm.py": {
+    "env": "module",
+    "mutants": [
+      "skip_cast"
+    ]
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/user_text_channel/check_haru_user_text_channel.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "timeout": 900
+  },
+  "recipe/speech_llm/full_duplex/tests/common/training/user_text_stream/check_user_text_stream.py": {
+    "env": "setup",
+    "timeout": 1800
+  }
 }

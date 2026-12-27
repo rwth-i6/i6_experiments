@@ -51,11 +51,15 @@ import types
 from pathlib import Path
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import FakePath, moved_source  # noqa: E402
-from _launcher_readers import CFG_READERS, function_named, ppx_loss_names
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))
+from speech_llm.full_duplex.tests.common.training.train_loop._launcher_readers import (  # noqa: E402
+    CFG_READERS,
+    function_named,
+    ppx_loss_names,
+)
 
 import numpy as np
 import torch

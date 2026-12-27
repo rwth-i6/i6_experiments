@@ -77,12 +77,15 @@ MANIFEST = os.path.join(HERE, "guards_manifest.json")
 #: Guard directories, relative to the setup root.
 ROOTS = (
     "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/**/check_*.py",
+    # the tests tree mirroring full_duplex/
+    "recipe/speech_llm/full_duplex/tests/**/check_*.py",
+    "recipe/speech_llm/full_duplex/tests/**/test_*.py",
+    # package tests/ dirs not yet in the tree
     "recipe/speech_llm/full_duplex/common/rl_spec/tests/check_*.py",
     "recipe/speech_llm/full_duplex/common/rl/tests/**/test_*.py",
     "recipe/speech_llm/full_duplex/common/rl/tests/**/check_*.py",
     "recipe/speech_llm/full_duplex/common/duplex/tests/**/check_*.py",
-    # every architecture's own tests (haru, duplex, bayling, lychee, minicpm_o, rl's main() checks, ...)
-    "recipe/speech_llm/full_duplex/common/moshi_lib/*/tests/**/check_*.py",
+    # every architecture's own tests (haru, bayling, lychee, minicpm_o, ...)
     "recipe/speech_llm/full_duplex/external_models/*/tests/**/check_*.py",
     "recipe/speech_llm/full_duplex/internal_models/*/tests/**/check_*.py",
     "recipe/speech_llm/full_duplex/evaluations/interaction_bench/tests/test_*.py",

@@ -44,11 +44,11 @@ from pathlib import Path
 from types import SimpleNamespace
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import FakePath  # noqa: E402
-from _launcher_readers import reader_functions
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
 sys.path.insert(0, "recipe")
+from speech_llm.full_duplex.tests.common.training.train_loop._launcher_readers import reader_functions
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import torch

@@ -47,7 +47,7 @@ from speech_llm.full_duplex.internal_models.personaplex import engine
 from speech_llm.full_duplex.internal_models.personaplex import live as pl
 from speech_llm.full_duplex.internal_models.personaplex import selfplay as sp
 from speech_llm.full_duplex.internal_models.personaplex.duplex import PersonaPlexDuplex
-from speech_llm.full_duplex.common.rl.tests.trainer import check_ppx_rollout_parity as tiny
+from speech_llm.full_duplex.tests.common.rl.rollouts.ppx_rollout import check_ppx_rollout_parity as tiny
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import patched
 

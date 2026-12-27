@@ -53,7 +53,6 @@ from types import SimpleNamespace
 
 import numpy as np
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
-from _launcher_readers import function_named
 from _guardlib import FakePath, raises
 
 SETUP = os.path.abspath(__file__).rsplit("/recipe/", 1)[0]  # the setup or worktree view running this file
@@ -61,6 +60,9 @@ os.chdir(SETUP)
 PART = sys.argv[1] if len(sys.argv) > 1 else "job"
 assert PART in ("job", "graph"), PART
 sys.path[:0] = ["recipe", "recipe/sisyphus"]
+from speech_llm.full_duplex.tests.common.training.train_loop._launcher_readers import (  # noqa: E402
+    function_named,
+)
 os.environ.setdefault("CUDA_HOME", "/usr")
 W = f"{SETUP}/work/i6_experiments/users/dorian_koch/speech_llm"
 JRE = f"{W}/persona_prompts/AttachPersonaPrompts.DHvnX2ifpvad/output/dataset"

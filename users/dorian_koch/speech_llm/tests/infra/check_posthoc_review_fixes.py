@@ -71,7 +71,8 @@ def check_zero_tail(mutant: str | None) -> None:
     from speech_llm.full_duplex.internal_models.moshi import engine as moshi_engine
     from speech_llm.full_duplex.common.duplex import reply
 
-    path = TESTS / "knowledge" / "check_knowledge_probe_inmemory.py"
+    probe_dir = TESTS.parents[4] / "speech_llm/full_duplex/tests/common/training/knowledge_probe"
+    path = probe_dir / "check_knowledge_probe_inmemory.py"
     spec = importlib.util.spec_from_file_location("probe_guard", path)
     probe = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(probe)  # its fake Moshi model and input wavs

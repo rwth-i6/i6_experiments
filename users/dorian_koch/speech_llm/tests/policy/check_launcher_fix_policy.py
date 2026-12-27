@@ -35,11 +35,13 @@ import textwrap
 from pathlib import Path
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib, _launcher_readers, _loss_fixture
 from _guardlib import moved_source
-from _launcher_readers import reader_functions
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
 sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
+from speech_llm.full_duplex.tests.common.training.train_loop._launcher_readers import (  # noqa: E402
+    reader_functions,
+)
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import sisyphus.job  # noqa: E402
