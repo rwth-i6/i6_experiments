@@ -68,7 +68,11 @@ def check(ok, what):
 
 
 def creator(p):
-    return getattr(p, "creator", None)
+    """The job that writes ``p``; through a ``FusedJobs`` (fused evals), the job it absorbed."""
+    from i6_experiments.users.dorian_koch.misc.fused_jobs import FusedJobs
+
+    found = FusedJobs.source_job_for(p)
+    return found[0] if found else getattr(p, "creator", None)
 
 
 D, B = runs.POLICY_2026_09_28, runs.POLICY_2026_09_28B

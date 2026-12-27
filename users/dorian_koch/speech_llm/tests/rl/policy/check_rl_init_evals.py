@@ -13,10 +13,11 @@ Asserted with ``--graph`` (one config load, ~2 min), for every RL run registered
       fields (``lora_*``, ``overlay_*``, ``--lora_rank`` / ``--lora_scaling``), labels and ``TOLERATED`` / ``SKIP_ARGS``
       (each with why: no output change, or at most 1 of the 1,000 knowledge rows): knowledge per grader table
       and at T 1 (seed, lead-in, sampler, grader, ASR), spj2 (the self-play exchange: PersonaPlex aligned or 2 frames
-      late; scenarios, judge), MFDB per task (seed, batch);
+      late; scenarios, judge), MFDB per task (seed, batch); a fused eval (``FusedJobs``) as the jobs it absorbed;
   [4] the tags exist in the graph (knowledge n=1000, ``persona/spj2/judge/<tag>``, ``fdb/<tag>/<task>/eval``).
 
-CAN FAIL: ``--mutant base_for_aligned`` points the MT v9 knowledge-only ablation's spj2 init at ``base`` (2 frames late
+CAN FAIL: ``--mutant fused_as_is`` compares a fused eval as the ``FusedJobs``, not the job it absorbed ([3]);
+``--mutant base_for_aligned`` points the MT v9 knowledge-only ablation's spj2 init at ``base`` (2 frames late
 while the arm's self-play is aligned: [3]); ``--mutant released_for_sft`` points the user-text SFT RL run's init at
 released PersonaPlex ([2]: no adapter where the SFT's is expected); ``--mutant no_t1_baseline`` drops released
 PersonaPlex's T 1 rows ([1]: the runs evaluated at T 1 lose their baseline); ``--mutant missing_knowledge_tag`` gives a
@@ -45,7 +46,8 @@ logging.disable(logging.WARNING)
 from sisyphus import tk  # noqa: E402
 from sisyphus.job_path import Path as SisPath  # noqa: E402
 
-MUTANTS = ("base_for_aligned", "released_for_sft", "no_t1_baseline", "missing_knowledge_tag")
+MUTANTS = ("fused_as_is", "base_for_aligned", "released_for_sft", "no_t1_baseline", "missing_knowledge_tag")
+FUSED_AS_IS = False  # mutant fused_as_is
 #: the job classes that load a model (their adapter fields are the init model; everything else must match)
 MODEL_JOBS = ("SpeechInference", "PersonaSelfPlay")
 ADAPTER_KEYS = {"lora_config", "lora_weights", "overlay_a", "overlay_b", "lora_rank_a", "lora_rank_b"}
@@ -89,6 +91,13 @@ def strip_adapter_args(args) -> tuple:
     return tuple(out)
 
 
+def source(p) -> tuple:
+    """The job that writes ``p`` and the output's name; through a ``FusedJobs``, the job it absorbed."""
+    from i6_experiments.users.dorian_koch.misc.fused_jobs import FusedJobs
+
+    return (not FUSED_AS_IS and FusedJobs.source_job_for(p)) or (p.creator, p.path)
+
+
 def model_of(job) -> tuple:
     """The model a model job loads: ``("released",)`` or ``(run job id, step)`` of its adapter."""
     kw = job._sis_kwargs
@@ -97,7 +106,7 @@ def model_of(job) -> tuple:
         return ("released",)
     models = set()
     for p in paths:
-        resolve = p.creator
+        resolve = source(p)[0]
         src = getattr(resolve, "checkpoint", None) or resolve.run_dir
         models.add((src.creator.job_id(), resolve.step))
     assert len(models) == 1, f"{job.job_id()}: two models {models}"
@@ -108,8 +117,8 @@ def sig(v, models: list):
     """A comparable signature of ``v``: jobs by class and fields down to the model jobs (adapter fields and labels
     dropped there, the model they load appended to ``models``)."""
     if isinstance(v, SisPath):
-        c = v.creator
-        return ("path", str(v)) if c is None else (job_sig(c, models), v.path)
+        c, rel = source(v)
+        return ("path", str(v)) if c is None else (job_sig(c, models), rel)
     if isinstance(v, dict):
         return tuple(sorted((k, sig(x, models)) for k, x in v.items()))
     if isinstance(v, (list, tuple)):
@@ -240,7 +249,10 @@ def check_run(jid: str, reg, job, init, ctx: dict) -> list:
 
 
 def apply_mutant(name, inits: dict, rn, ctx: dict) -> None:
+    """Break ``inits`` / ``ctx`` (or the comparison) as mutant ``name`` says (``MUTANTS``)."""
+    global FUSED_AS_IS
     by_output = {r.output: jid for jid, r in rn._RUNS.items()}
+    FUSED_AS_IS = name == "fused_as_is"
     if name == "base_for_aligned":
         jid = by_output["rl_v2/ppx_rl_mt_v9_ablation_knowledge_task_only_no_selfplay_task_4_knowledge_groups_per_step"]
         inits[jid] = dataclasses.replace(inits[jid], spj2="base")

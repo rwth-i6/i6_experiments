@@ -14,10 +14,11 @@ Asserted:
       (the config's own ``run_names.check_graph`` and ``unnamed_runs`` agree), more than 100 named runs, every
       category used, and the report the manager writes is that map as JSON, each RL run with its ``init``
       (``rl_init.init_evals``; what the tags are: ``tests/rl/policy/check_rl_init_evals.py``), every other run with
-      None.
+      None; a category only another manager's config uses (``OTHER_CONFIGS``) counts if that graph registers one.
 
 CAN FAIL: ``--mutant long_name`` (the length check dropped: [1] fails), ``--mutant forgot_name`` (with ``--graph``: the
-MT v8 arm registered without its short name; the config load refuses it).
+MT v8 arm registered without its short name; the config load refuses it), ``--mutant turn_category_unused`` (with
+``--graph``: the other config's turn-taking ``register_run`` commented out; [3] fails).
 
 Run from the setup root:
     CUDA_HOME=/usr .venv/bin/python
@@ -25,9 +26,11 @@ Run from the setup root:
 """
 
 import argparse
+import contextlib
 import json
 import logging
 import os
+import subprocess
 import sys
 from pathlib import Path
 from typing import Callable
@@ -42,7 +45,10 @@ from sisyphus import Job, tk  # noqa: E402
 
 import speech_llm.full_duplex.sis_recipe.doriank.run_names as rn  # noqa: E402
 
-MUTANTS = ("long_name", "forgot_name")
+MUTANTS = ("long_name", "forgot_name", "turn_category_unused")
+MUTANT = None
+#: categories whose runs only another manager's config registers (category -> that config, loaded in a subprocess)
+OTHER_CONFIGS = {rn.PPX_RL_TURN: "recipe/speech_llm/full_duplex/sis_recipe/davydn/wl_arms.py"}
 
 
 class _Run(Job):
@@ -108,7 +114,34 @@ def check_unit() -> None:
     rn._RUNS.update(saved)
 
 
+def categories_of(config: str) -> set:
+    """The categories ``config``'s own graph registers runs in (its own process: one config load per process)."""
+    mutant = ["--mutant", MUTANT] if MUTANT == "turn_category_unused" else []
+    cmd = [sys.executable, __file__, "--categories-of", config, *mutant]
+    r = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    assert r.returncode == 0, f"{config} did not load: {r.stderr[-400:]}"
+    return set(json.loads(r.stdout.splitlines()[-1]))
+
+
+def print_categories(config: str, mutant: str | None) -> None:
+    """``--categories-of``: load ``config`` alone, print the categories of the runs it registers."""
+    from sisyphus.loader import config_manager
+
+    with contextlib.ExitStack() as stack:
+        if mutant == "turn_category_unused":  # the turn-taking registration commented out
+            sys.path.insert(0, str(Path(__file__).absolute().parent.parent))  # the tests/ root: _guardlib
+            from _guardlib import source_mutant
+
+            from speech_llm.full_duplex.sis_recipe.davydn import wl_arms
+
+            old = 'register_run(f"rl_v2/'
+            stack.enter_context(source_mutant(wl_arms, "register", old, "# " + old))
+        config_manager.load_configs([config])
+    print(json.dumps(sorted({r["category"] for r in rn.run_names().values()})))
+
+
 def check_graph() -> None:
+    """[3] on the real graph: every run named, every category used, the report is the registry."""
     from sisyphus.loader import config_manager
 
     config_manager.load_configs(["recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"])
@@ -119,6 +152,9 @@ def check_graph() -> None:
     shorts = [r["short"] for r in names.values()]
     assert len(set(shorts)) == len(shorts) and max(map(len, shorts)) <= rn.SHORT_MAX
     unused = set(rn.CATEGORIES) - {r["category"] for r in names.values()}
+    for cat, config in OTHER_CONFIGS.items():  # used there: that config's own registry
+        if cat in categories_of(config):
+            unused.discard(cat)
     assert not unused, f"categories no run uses: {sorted(unused)}"
     from speech_llm.full_duplex.sis_recipe.doriank import rl_init
 
@@ -137,7 +173,12 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--graph", action="store_true")
     ap.add_argument("--mutant", choices=MUTANTS)
+    ap.add_argument("--categories-of", metavar="CONFIG", help="internal: categories_of's subprocess")
     args = ap.parse_args()
+    if args.categories_of:
+        print_categories(args.categories_of, args.mutant)
+        sys.exit(0)
+    MUTANT = args.mutant
     apply_mutant(args.mutant)
     if args.graph:  # first: the unit checks add their throwaway outputs to the graph
         check_graph()

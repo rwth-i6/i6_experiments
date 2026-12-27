@@ -375,7 +375,8 @@
       "env": "setup",
       "graph": true,
       "mutants": [
-        "forgot_name"
+        "forgot_name",
+        "turn_category_unused"
       ],
       "timeout": 600
     }
@@ -1528,7 +1529,8 @@
         "base_for_aligned",
         "released_for_sft",
         "no_t1_baseline",
-        "missing_knowledge_tag"
+        "missing_knowledge_tag",
+        "fused_as_is"
       ],
       "shared_graph": "recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py",
       "timeout": 900
@@ -2279,7 +2281,8 @@
     "env": "module"
   },
   "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_iwslt_tasks.py": {
-    "env": "module"
+    "env": "module",
+    "sisyphus": true
   },
   "recipe/speech_llm/full_duplex/common/rl/tests/knowledge/test_knowledge_online.py": {
     "env": "venv:moshi_family_venv_v1"

@@ -519,6 +519,12 @@ class FusedJobs(Job):
         return (found[0].orig_sis_id, found[1]) if found is not None else None
 
     @classmethod
+    def source_job_for(cls, path: SisPath) -> tuple[Job, str] | None:
+        """Return ``(absorbed job, rel_path)`` if ``path`` belongs to a :class:`FusedJobs`, else ``None``."""
+        found = cls.source_id_for(path)
+        return (_sis_job.created_jobs[found[0]], found[1]) if found is not None else None
+
+    @classmethod
     def find_fused_consumer(cls, cls_name: str, in_paths: list[SisPath], out_rel: str) -> SisPath | None:
         """Find an already-fused ``cls_name`` slot consuming ``in_paths`` (supports mixed standalone + fused inputs).
 
