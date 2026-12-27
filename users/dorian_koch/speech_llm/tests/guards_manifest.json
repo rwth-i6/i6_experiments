@@ -3498,6 +3498,29 @@
     "gpu": true,
     "timeout": 1800
   },
+  "recipe/speech_llm/full_duplex/external_models/flmaudio/tests/check_flm_trunk_parity.py": [
+    {
+      "env": "venv:flm_audio_venv_v1",
+      "mutants": [
+        "greedy_default",
+        "no_repetition_penalty",
+        "no_token_penalty",
+        "other_codebook_count",
+        "reset_keeps_history",
+        "no_codebook_cap",
+        "partial_reset_allowed"
+      ],
+      "timeout": 600
+    },
+    {
+      "args": [
+        "--cuda"
+      ],
+      "env": "venv:flm_audio_venv_v1",
+      "gpu": true,
+      "timeout": 1500
+    }
+  ],
   "recipe/speech_llm/full_duplex/external_models/lychee/tests/check_lychee_duplex.py": {
     "env": "venv:moshi_family_venv_v1"
   },
