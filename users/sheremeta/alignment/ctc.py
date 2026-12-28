@@ -17,12 +17,12 @@ def ctc_viterbi_alignment(log_probs: Tensor, *, frames_dim: Dim, labels: Tensor,
     """
     Finds the most likely CTC alignment of every transcript.
 
-    :param log_probs: log probabilities of the output labels and the blank on every frame, the blank last
-    :param frames_dim: the frames
-    :param labels: the output labels of the transcripts
-    :param labels_dim: the positions of the output labels
-    :return: the output label or the blank of every frame, only blanks for an empty transcript and for one that needs
-        more frames than its utterance has
+    :param log_probs: log probabilities of the output labels and the blank on every frame. The blank is the last label.
+    :param frames_dim: dimension of the frames
+    :param labels: output labels of the transcripts
+    :param labels_dim: dimension of the output labels in a transcript
+    :return: the output label or the blank on every frame. An utterance has the blank on all frames if its transcript is
+        empty or needs more frames than the utterance has.
     """
     assert log_probs.feature_dim is not None and log_probs.feature_dim.dimension is not None
     assert labels.sparse_dim is not None
@@ -54,11 +54,13 @@ def model_ctc_log_probs(
     """
     Computes the log probabilities of a CTC head of an AED model or a CTC model.
 
-    :param model: the model, with ``encode_and_get_ctc_log_probs``
-    :param audio: the audio
-    :param in_spatial_dim: the time dim of the audio
-    :param aux_ctc_layer: the encoder layer of an auxiliary CTC head, None for the head the model takes itself
-    :return: the log probabilities of the output labels and the blank on every frame, the blank last, and the frames
+    :param model: AED model or CTC model with the method ``encode_and_get_ctc_log_probs``
+    :param audio: audio of the utterances
+    :param in_spatial_dim: time dimension of the audio
+    :param aux_ctc_layer: number of the encoder layer whose auxiliary CTC head is used, counted from 1. If None, a CTC
+        model uses the CTC head on its last encoder layer, and an AED model uses its last auxiliary CTC head.
+    :return: the log probabilities of the output labels and the blank on every frame, and the dimension of the frames.
+        The blank is the last label.
     """
     if aux_ctc_layer is not None and hasattr(model, "aux_logits_from_collected_outputs"):
         # a CTC model itself takes the head on its last encoder layer
@@ -80,10 +82,10 @@ def model_ctc_log_probs(
 
 def ctc_alignment_forward_step(*, model: Any, extern_data: TensorDict, **_kwargs_unused: Any) -> None:
     """
-    The forward step of :func:`ctc_align_dataset`, its output is the CTC alignment of every utterance.
+    Forward step of the jobs of :func:`ctc_align_dataset`. The default output is the CTC alignment of every utterance.
 
-    :param model: the model
-    :param extern_data: the audio and the output labels
+    :param model: trained model with a CTC head
+    :param extern_data: audio and output labels of the utterances in the batch
     """
     config = get_global_config()
     assert config is not None
@@ -115,20 +117,23 @@ def ctc_align_dataset(
     alias: Optional[str] = None,
 ) -> List[tk.Path]:
     """
-    Aligns the main dataset with a CTC head of a trained model.
+    Aligns the main dataset with a CTC head of a trained model and writes the CTC alignment of every utterance.
 
-    :param dataset: a dataset with the audio and the output labels of the model without an EOS label, a training dataset
-        as its ``copy_train_as_static()``
-    :param model: the model with its checkpoint
-    :param aux_ctc_layer: the encoder layer of an auxiliary CTC head, counted from 1, by default a CTC model takes the
-        head on its last encoder layer and an AED model its last auxiliary head
-    :param ctc_log_probs_def: function that computes the log probabilities (see :func:`model_ctc_log_probs`)
-    :param num_shards: number of forward jobs, each writes an HDF with the alignments of its share of the utterances
+    :param dataset: dataset that returns the audio of each utterance as its default input, and the output labels of the
+        transcript without an EOS label as its default target. For a training dataset, pass the result of its
+        ``copy_train_as_static()``.
+    :param model: trained model with its checkpoint. Its vocabulary is the one of the output labels in the dataset.
+    :param aux_ctc_layer: number of the encoder layer whose auxiliary CTC head is used, counted from 1. If None, a CTC
+        model uses the CTC head on its last encoder layer, and an AED model uses its last auxiliary CTC head.
+    :param ctc_log_probs_def: function that computes the log probabilities of the CTC head, with the arguments and the
+        return values of :func:`model_ctc_log_probs`. The default works for AED models and CTC models.
+    :param num_shards: number of forward jobs. Each job aligns its share of the utterances and writes one HDF.
     :param config: further RETURNN options of the forward jobs, for example the behavior version of the training run.
-        The call fails if the model definition sets one of them to another value, which would replace the given one.
-    :param alias: name of the outputs, by default they are not registered
-    :return: the HDFs with the output label or the blank of every frame, the blank at the vocabulary size, the input of
-        :class:`i6_experiments.users.sheremeta.datasets.postprocessors.ctc.CtcAlignmentPostprocessorV1`
+        The call fails if the model definition sets one of them to another value.
+    :param alias: prefix for the names of the sisyphus aliases and outputs. If None, none are registered.
+    :return: one HDF per forward job with the output label or the blank on every frame. The id of the blank is the
+        number of output labels. The HDFs are the input of
+        :class:`i6_experiments.users.sheremeta.datasets.postprocessors.ctc.CtcAlignmentPostprocessorV1`.
     """
     target_key = dataset.get_default_target()
     assert target_key, "the default target of the dataset are the output labels"
