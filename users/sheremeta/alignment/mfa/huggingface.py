@@ -1,5 +1,6 @@
 """Sharded MFA alignment for HuggingFace datasets, one scratch-staged shard per job."""
 
+from functools import partial
 from pathlib import Path as SysPath
 from typing import Any, Dict, List, Optional, Set
 
@@ -8,7 +9,8 @@ from sisyphus import tk
 from i6_experiments.users.sheremeta.alignment.mfa.core import (
     DownloadMfaModelsJob,
     EnsureMfaModelsJob,
-    MergeWordAlignmentStoresJob,
+    _align_shards,
+    _merge_shards,
     _MfaAlignBase,
     _normalize_orth,
     _unique_stem,
@@ -159,42 +161,30 @@ def align_huggingface_dataset(
         download = DownloadMfaModelsJob(mfa_python_exe, acoustic_model=acoustic_model, dictionary=dictionary)
         mfa_model_root = download.out_model_root
 
-    shard_outs: List[tk.Path] = []
-    for split, num_shards in shards_per_split.items():
-        split_outs: List[tk.Path] = []
-        for i in range(num_shards):
-            after = None
-            if max_concurrent is not None and i >= max_concurrent:
-                after = split_outs[i - max_concurrent]
-            job = RunMfaAlignHuggingFaceShardJob(
-                hf_dataset_dir=hf_dir,
-                ensure_models_done=ensure_models_done,
-                num_shards=num_shards,
-                shard_index=i,
-                split=split,
-                id_column=id_column,
-                audio_column=audio_column,
-                text_column=text_column,
-                sample_rate=sample_rate,
-                materialize_format=materialize_format,
-                dictionary=dictionary,
-                acoustic_model=acoustic_model,
-                mfa_config_overrides=mfa_config_overrides,
-                after=after,
-                mfa_python_exe=mfa_python_exe,
-                mfa_model_root=mfa_model_root,
-                aligner_options=aligner_options,
-            )
-            if alias:
-                job.add_alias(
-                    f"{alias}/align/{split}/shard_{i:04d}_of_{num_shards:04d}"
-                )
-            split_outs.append(job.out_alignments)
-        shard_outs.extend(split_outs)
+    alignments: List[tk.Path] = []
+    for split_name, num_split_shards in shards_per_split.items():
+        create_job = partial(
+            RunMfaAlignHuggingFaceShardJob,
+            hf_dataset_dir=hf_dir,
+            ensure_models_done=ensure_models_done,
+            split=split_name,
+            id_column=id_column,
+            audio_column=audio_column,
+            text_column=text_column,
+            sample_rate=sample_rate,
+            materialize_format=materialize_format,
+            dictionary=dictionary,
+            acoustic_model=acoustic_model,
+            mfa_config_overrides=mfa_config_overrides,
+            mfa_python_exe=mfa_python_exe,
+            mfa_model_root=mfa_model_root,
+            aligner_options=aligner_options,
+        )
+        alignments += _align_shards(
+            create_job,
+            num_shards=num_split_shards,
+            max_concurrent=max_concurrent,
+            alias=f"{alias}/align/{split_name}" if alias else None,
+        )
 
-    merge = MergeWordAlignmentStoresJob(shard_outs)
-    if alias:
-        merge.add_alias(f"{alias}/merge")
-        tk.register_output(f"{alias}/word_alignments.jsonl.gz", merge.out_store)
-        tk.register_output(f"{alias}/num_seqs", merge.out_num_seqs)
-    return merge.out_store
+    return _merge_shards(alignments, alias=alias)

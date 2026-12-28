@@ -8,7 +8,7 @@ import sys
 import tempfile
 from collections import Counter
 from pathlib import Path as SysPath
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
 from sisyphus import Job, Task, tk
 
@@ -845,3 +845,45 @@ class _MfaAlignBase(Job):
                 shutil.rmtree(scratch, ignore_errors=True)
                 if scratch_link.is_symlink():
                     scratch_link.unlink()
+
+
+def _align_shards(
+    create_job: Callable[..., _MfaAlignBase], *, num_shards: int, max_concurrent: Optional[int], alias: Optional[str]
+) -> List[tk.Path]:
+    """
+    Creates one alignment job per shard.
+
+    :param create_job: function that creates the alignment job of a shard from ``num_shards``, ``shard_index`` and
+        ``after``, the output of an earlier alignment job that has to finish first
+    :param num_shards: number of alignment jobs
+    :param max_concurrent: number of alignment jobs that run at the same time. If None, all of them can run at the same
+        time.
+    :param alias: prefix for the names of the sisyphus aliases. If None, none are registered.
+    :return: the word alignments of every shard
+    """
+    alignments: List[tk.Path] = []
+    for index in range(num_shards):
+        after = None
+        if max_concurrent is not None and index >= max_concurrent:
+            after = alignments[index - max_concurrent]
+        job = create_job(num_shards=num_shards, shard_index=index, after=after)
+        if alias:
+            job.add_alias(f"{alias}/shard_{index:04d}_of_{num_shards:04d}")
+        alignments.append(job.out_alignments)
+
+    return alignments
+
+
+def _merge_shards(alignments: List[tk.Path], *, alias: Optional[str]) -> tk.Path:
+    """
+    :param alignments: the word alignments of every shard
+    :param alias: prefix for the names of the sisyphus alias and outputs. If None, none are registered.
+    :return: the word alignments of all shards in one file
+    """
+    merge = MergeWordAlignmentStoresJob(alignments)
+    if alias:
+        merge.add_alias(f"{alias}/merge")
+        tk.register_output(f"{alias}/word_alignments.jsonl.gz", merge.out_store)
+        tk.register_output(f"{alias}/num_seqs", merge.out_num_seqs)
+
+    return merge.out_store
