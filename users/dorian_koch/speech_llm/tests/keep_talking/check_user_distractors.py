@@ -9,6 +9,7 @@ import io
 import json
 import os
 import random
+import re
 import sys
 from collections import Counter
 from dataclasses import asdict
@@ -33,7 +34,10 @@ PER_CELL, SEED, CELLS, SR = 6, 1, 3, sdc.MIMI_SR
 MUTANTS = {
     "blind_planner": "placement no longer looks at the user's words",
     "any_donor": "background speech may come from any row of the cell, held-out ones included",
+    "any_language": "a dialogue whose user speaks another language gets English distractors",
 }
+#: letters no English-speaking user's words hold (Cyrillic, CJK)
+OTHER_SCRIPT = re.compile(r"[\u0400-\u04ff\u3400-\u9fff]")
 ap = argparse.ArgumentParser()
 ap.add_argument("--mutant", choices=sorted(MUTANTS))
 mutant = ap.parse_args().mutant
@@ -42,6 +46,12 @@ if mutant == "blind_planner":
 if mutant == "any_donor":
     real_cell_rows = udp.cell_rows
     udp.cell_rows = lambda table, name, a: (real_cell_rows(table, name, a)[0], list(range(table.num_rows)))
+if mutant == "any_language":
+    udp.cell_rows = lambda table, name, a: tuple(
+        sdc.select_rows(table, name, per_cell=n, prompt_lang=a.prompt_lang, heldout_every=a.heldout_every,
+                        seed=a.seed, split=a.split)
+        for n in (a.per_cell, table.num_rows)
+    )  # fmt: skip
 fails = []
 
 
@@ -88,16 +98,21 @@ tables = {n: load_from_disk(p.get_path()).data.table for n, p in job.cells[:CELL
 
 # 1. the plan on real rows, by the worker's own two calls per cell: sites obey the rules, donors are of the split
 print("[1] plan")
-plans, n_d, faults = {}, 0, []
+plans, n_d, faults, foreign, n_mixed = {}, 0, [], [], 0
 args = argparse.Namespace(
     per_cell=PER_CELL, prompt_lang="en", heldout_every=job.heldout_every, seed=SEED, split="train"
 )
 for name, table in tables.items():
     rows, donors = udp.cell_rows(table, name, args)
-    ids, langs = table.column("id").to_pylist(), table.column("prompt_lang").to_pylist()
-    pool = [i for i in range(table.num_rows) if langs[i] == "en" and not heldout(ids[i], job.heldout_every)]
-    ck(donors == pool and len(pool) < table.num_rows, f"{name}: donors are the English train rows",
+    ids, langs, policy = (table.column(c).to_pylist() for c in ("id", "prompt_lang", "policy"))
+    pool = [i for i in range(table.num_rows)
+            if langs[i] == "en" and policy[i] == "same" and not heldout(ids[i], job.heldout_every)]  # fmt: skip
+    ck(donors == pool and len(pool) < table.num_rows, f"{name}: donors are the English-only train rows",
        f"({len(donors)} donor rows, {len(pool)} such rows of {table.num_rows})")  # fmt: skip
+    drawn = sdc.select_rows(table, name, per_cell=PER_CELL, prompt_lang="en", heldout_every=job.heldout_every,
+                            seed=SEED, split="train")  # fmt: skip
+    ck(set(rows) <= set(drawn), f"{name}: the planned rows are of the builder's own draw")
+    n_mixed += len(drawn) - len(rows)
     plan, tts = udp.plan_cell(name, table, rows, donors, SEED, job.max_sec, Counter())
     again, _ = udp.plan_cell(name, table, rows, donors, SEED, job.max_sec, Counter())
     ck(plan == again, f"{name}: the same plan on a second call", f"({len(plan)} of {len(rows)} rows)")
@@ -105,6 +120,9 @@ for name, table in tables.items():
     plans[name] = {r.row: r for r in plan}
     for r in plan:
         assistant, user, _ = udp.row_words(table, r.row, job.max_sec)
+        turns = json.loads(table.column("dialogue")[r.row].as_py())["turns"]
+        foreign += [r.id for t in turns if t["speaker"] == "user" and t["lang"] != "en"]
+        foreign += [r.id for w in user if OTHER_SCRIPT.search(w[0])]
         for d in r.distractors:
             n_d += 1
             faults += [(r.id, f) for f in site_faults(assistant, user, d)]
@@ -113,6 +131,8 @@ for name, table in tables.items():
                 ck(other and d.donor in pool, f"{r.id}: a train row in another voice")
     ck(len({(t["item"], t["part"]) for t in tts}) == len(tts), f"{name}: one utterance per (row, part)")
 ck(n_d >= 12 and not faults, "every planned site obeys the rules", f"({n_d} distractors, faults {faults[:3]})")
+ck(not foreign, "every planned row's user speaks English only", f"({sorted(set(foreign))[:3]})")
+ck(n_mixed > 0, "can fail: the draw holds mixed-language dialogues", f"({n_mixed} left out)")
 # CAN FAIL: the same recheck on a row whose user and assistant words are exchanged
 name, table = next(iter(tables.items()))
 r = next(iter(plans[name].values()))

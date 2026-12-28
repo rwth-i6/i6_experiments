@@ -26,7 +26,7 @@ class UserDistractorPlan(Job):
         prompt_lang: str = "en",
         heldout_every: int = 25,
         max_sec: float = 60.0,
-        code_version: int = 2,
+        code_version: int = 3,
     ):
         self.cells = [(str(n), p) for n, p in cells]
         self.venv_python_path = venv_python_path

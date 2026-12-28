@@ -429,7 +429,8 @@
     "env": "venv:moshi_family_venv_v1",
     "mutants": [
       "blind_planner",
-      "any_donor"
+      "any_donor",
+      "any_language"
     ],
     "timeout": 900
   },
