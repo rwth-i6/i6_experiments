@@ -23,7 +23,7 @@ def draw_index(seed: int, key: str, n: int) -> int:
 class PoolClipPrompts(Job):
     """Per clip (the ``index`` of each row of ``questions``) a prompt drawn uniformly from the ``split`` variants of
     ``prompts`` (``SystemPromptPool.out_prompts``), without the ones that forbid questions when ``exclude_forbidding``
-    (the filter of MT v10's knowledge task, ``rl_spec.components.PromptPool``; read by the same ``load_pool``).
+    (the filter of MT v10's knowledge task, ``common.rl_spec.components.PromptPool``; read by the same ``load_pool``).
 
     :param prompts: the pool file.
     :param questions: JSONL rows with an ``index`` (the clip key: the clip wav's stem).

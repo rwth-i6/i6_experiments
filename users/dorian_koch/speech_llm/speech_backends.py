@@ -190,8 +190,8 @@ def moshi_family_backend_spec(
 ) -> BackendSpec:
     """Base Moshi via the local ``moshi_family`` library (latest torch, owned code).
 
-    Runs the offline driver ``python -m moshi_family.offline_inference`` (no external moshi
-    fork). Used to validate base-Moshi fidelity through the unified library before retiring
+    Runs the offline driver ``python -m speech_llm.full_duplex.internal_models.moshi.offline_inference`` (no external
+    moshi fork). Used to validate base-Moshi fidelity through the unified library before retiring
     ``moshi_venv``. ``inference_venv`` is the one-venv
     ``moshi_family_venv`` (torch 2.12.1+cu130), resolved lazily to dodge an import cycle.
 
@@ -239,8 +239,9 @@ def moshi_family_backend_spec(
 
 def audex_duplex_backend_spec() -> BackendSpec:
     """AudexDuplex: Moshi full-duplex machinery grafted onto the Audex-2B knowledge backbone
-    (``internal_models.audex``). Runs the offline driver ``python -m moshi_family.audex.offline_inference``
-    through the same ``offline_module`` seam as base Moshi. The ``--overlay`` is a Stage-0/finetune
+    (``internal_models.audex``). Runs the offline driver
+    ``python -m speech_llm.full_duplex.internal_models.audex.offline_inference`` through the same
+    ``offline_module`` seam as base Moshi. The ``--overlay`` is a Stage-0/finetune
     checkpoint (partial state_dict of the trained Mimi audio emb + depformer) -- there is NO LoRA. Mimi +
     sampling config come from moshiko (``--hf_repo``); the Audex-2B trunk downloads lazily. ``inference_venv``
     is the shared ``moshi_family_venv`` (Audex loads via trust_remote_code; no dedicated venv).
@@ -273,8 +274,8 @@ def personaplex_family_backend_spec(
 ) -> BackendSpec:
     """PersonaPlex via the local ``internal_models.personaplex`` sub-package (latest torch, owned code).
 
-    Runs ``python -m moshi_family.personaplex.offline_inference`` through the same ``offline_module``
-    seam as base-Moshi (no external personaplex fork). Used to validate PersonaPlex fidelity
+    Runs ``python -m speech_llm.full_duplex.internal_models.personaplex.offline_inference`` through the same
+    ``offline_module`` seam as base-Moshi (no external personaplex fork). Used to validate PersonaPlex fidelity
     (21.2%/1.66 + FDB 4.42) through the unified library before retiring ``personaplex_venv``.
     ``inference_venv`` is the one-venv ``moshi_family_venv`` (torch 2.12.1+cu130),
     resolved lazily to dodge an import cycle.
@@ -336,8 +337,8 @@ def moshirag_family_backend_spec(
 ) -> BackendSpec:
     """MoshiRAG via the local ``external_models.moshirag`` sub-package (latest torch, owned code).
 
-    Runs ``python -m moshi_family.moshirag.offline_inference`` through the ``offline_module`` seam
-    (no external moshi-rag fork). The driver co-launches the ARC reference-encoder server; the job
+    Runs ``python -m speech_llm.full_duplex.external_models.moshirag.offline_inference`` through the ``offline_module``
+    seam (no external moshi-rag fork). The driver co-launches the ARC reference-encoder server; the job
     brings up our vLLM ``retrieval_llm`` (2 GPUs). Fidelity confirmed (50.5%/2.715 vs fork
     48.0%/2.645) and the moshirag fork venv is retired. ``inference_venv``
     is the one-venv ``moshi_family_venv`` (torch 2.12.1+cu130 + xformers), resolved lazily to dodge
@@ -369,10 +370,10 @@ def moshirag_family_backend_spec(
 
 
 def kame_family_backend_spec(hf_repo: str = "SakanaAI/kame", inject_at_s: float | None = None) -> BackendSpec:
-    """KAME via the local moshi_family lib (oracle text stream; see kame_engine.py).
+    """KAME via the local moshi_family lib (oracle text stream; see internal_models/kame/engine.py).
 
-    Runs ``python -m moshi_family.kame_offline_inference``; single-shard B=1 (oracle is per-clip). The
-    driver reads the sampled dataset (``--oracle_dataset``, threaded by the knowledge pipeline) for the
+    Runs ``python -m speech_llm.full_duplex.internal_models.kame.offline_inference``; single-shard B=1 (oracle is
+    per-clip). The driver reads the sampled dataset (``--oracle_dataset``, threaded by the knowledge pipeline) for the
     gt answer injected into the oracle stream -- the KAME oracle ceiling, no backend LLM."""
 
     def _venv():
@@ -415,7 +416,7 @@ def haru_family_backend_spec(
     eval_perf: str | None = None,
 ) -> BackendSpec:
     """Haru-4B (``higurashi-ai/Haru-4B``) via ``internal_models.haru`` and the architecture-neutral reply driver
-    (``common.duplex.reply``): ``python -m moshi_family.haru.offline_inference``.
+    (``common.duplex.reply``): ``python -m speech_llm.full_duplex.internal_models.haru.offline_inference``.
 
     ``system_prompt``: the persona of Haru's character card (``card:<preset>`` = an upstream preset card);
     ``voice``: the reference clip. Both are the same for every clip and both are hashed driver arguments.
@@ -458,7 +459,7 @@ def bayling_family_backend_spec(
     max_truncated_frac: float | None = None,
 ) -> BackendSpec:
     """BayLing-Duplex (``BayLing-Models/BayLing-Duplex``, GLM-4-Voice based) via ``external_models.bayling`` and the
-    architecture-neutral reply driver: ``python -m moshi_family.bayling.offline_inference``.
+    architecture-neutral reply driver: ``python -m speech_llm.full_duplex.external_models.bayling.offline_inference``.
 
     ``user_tokens``: ``stream`` = causal (each 0.8-s block tokenized from the audio heard so far); ``window`` =
     upstream's offline tokenisation of the whole input, which hears the future (label it; never rank it against a
@@ -494,10 +495,10 @@ def bayling_family_backend_spec(
 
 def lychee_family_backend_spec(greedy: bool = False, max_truncated_frac: float | None = None) -> BackendSpec:
     """Lychee-FD (``HIT-TMG/Lychee-FD``, StepAudio-2-mini based) via ``external_models.lychee`` and the
-    architecture-neutral reply driver: ``python -m moshi_family.lychee.offline_inference``. Decoding = the released
-    realtime app's (text and control argmax, speech tokens at temperature 0.7); ``greedy`` = speech tokens argmax too
-    (the paper's decoding). Fixed system prompt, Token2Wav speaker prompt = upstream's ``default_female.wav``.
-    Token2Wav's dependencies come from :func:`duplex_vocoder_addon_venv`."""
+    architecture-neutral reply driver: ``python -m speech_llm.full_duplex.external_models.lychee.offline_inference``.
+    Decoding = the released realtime app's (text and control argmax, speech tokens at temperature 0.7); ``greedy`` =
+    speech tokens argmax too (the paper's decoding). Fixed system prompt, Token2Wav speaker prompt = upstream's
+    ``default_female.wav``. Token2Wav's dependencies come from :func:`duplex_vocoder_addon_venv`."""
 
     def _venv():
         from speech_llm.full_duplex.sis_recipe.doriank.venvs import moshi_family_venv
@@ -524,7 +525,8 @@ def lychee_family_backend_spec(greedy: bool = False, max_truncated_frac: float |
 
 def minicpm_o_backend_spec() -> BackendSpec:
     """MiniCPM-o 4.5 (``openbmb/MiniCPM-o-4_5`` at ``minicpm_o.duplex.MINICPM_O_REVISION``) via
-    ``python -m moshi_family.minicpm_o.offline_inference``: upstream's ``MiniCPMODuplex`` unmodified behind the
+    ``python -m speech_llm.full_duplex.external_models.minicpm_o.offline_inference``: upstream's ``MiniCPMODuplex``
+    unmodified behind the
     architecture-neutral reply driver, one conversation at a time, upstream's duplex sampling defaults and its own
     benchmark configuration (prompt "Streaming Omni Conversation.", English reference voice). Runs in
     :func:`minicpm_o_venv` (upstream pins transformers 4.51). Truncation is recorded, never failed on."""
@@ -551,8 +553,8 @@ def flm_audio_backend_spec(hf_repo: str = "CofeAI/FLM-Audio") -> BackendSpec:
     backbone over the Mimi codec, vendored at ``speech_llm.full_duplex.external_models.flmaudio`` for *inference
     only*.
 
-    Runs ``python -m flmaudio.offline_inference`` through the ``offline_module`` seam -- a B=1
-    synchronous step loop (Mimi.encode -> LMGen.step -> Mimi.decode), like base Moshi. It is a
+    Runs ``python -m speech_llm.full_duplex.external_models.flmaudio.offline_inference`` through the ``offline_module``
+    seam -- a B=1 synchronous step loop (Mimi.encode -> LMGen.step -> Mimi.decode), like base Moshi. It is a
     FOREIGN backbone (NOT a moshi_family member): its modeling pins ``transformers==4.51.3``, so
     it runs in its own isolated ``flm_audio_venv`` instead of the moshi_family venv. End-to-end +
     causal -> offline driver, no websocket server. ``inference_venv`` is resolved lazily to dodge

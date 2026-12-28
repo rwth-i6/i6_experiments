@@ -96,7 +96,7 @@ JUDGE_SHORT = {
     "google/gemma-4-31B-it": "gemma4_31b",
     "gpt-4o-2024-08-06": "gpt4o_2024_08_06",
 }
-#: OpenAudioBench's own judge, over the OpenAI API (``openaudiobench.score``; never MRQAScore's local vLLM)
+#: OpenAudioBench's own judge, over the OpenAI API (``evaluations.openaudiobench.score``; never MRQAScore's local vLLM)
 OPENAI_JUDGE = "gpt-4o-2024-08-06"
 #: Base of the per-request judge seed (attempt k uses base + k): reproducible, and a retry still re-samples, as an
 #: unseeded upstream retry would.

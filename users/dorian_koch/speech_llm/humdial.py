@@ -2,7 +2,7 @@
 
 The official scorer (github ASLP-lab/Hum-Dial ``Full-Duplex_Interaction/evaluation`` at ``HUMDIAL_CODE_COMMIT``) runs
 unmodified; the models answer through their offline drivers (the duplex seam). Runtime code, design and the
-deviation list: ``speech_llm/full_duplex/humdial`` (``layout.PROTOCOL_NOTES``).
+deviation list: ``speech_llm/full_duplex/evaluations/humdial`` (``layout.PROTOCOL_NOTES``).
 
 Jobs:
   * ``HumDialData``       -- the test zip at ``HUMDIAL_DATA_REVISION`` (one file; jobs unpack what they need
@@ -33,8 +33,8 @@ from .lib.file_tree_store import materialise_tree, pack_tree
 from .lib.scratch import node_local_scratch
 from .lib.inference_harness import BackendInferenceMixin, write_pair_manifest
 
-#: the scorer (``humdial.layout.CODE_REPO`` / ``CODE_COMMIT``, which the guard clones too; 2026-05-28, head on
-#: 2026-11-30)
+#: the scorer (``evaluations.humdial.layout.CODE_REPO`` / ``CODE_COMMIT``, which the guard clones too; 2026-05-28, head
+#: on 2026-11-30)
 HUMDIAL_CODE_REPO = "https://github.com/ASLP-lab/Hum-Dial"
 HUMDIAL_CODE_COMMIT = "dbbd8adf86bbb459aad6d07f6c8cc1572e267803"
 HUMDIAL_DATA_REPO = "ASLP-lab/HumDial-FDBench"
@@ -112,8 +112,8 @@ def extract_lang(zip_path: str, lang: str, dst: Path, categories=()) -> Path:
 
 class HumDialInference(BackendInferenceMixin, Job):
     """Every input wav of one language (``categories`` / ``limit``: a subset) through the backend's offline driver in
-    manifest mode; each reply cut / zero-padded to its input (``humdial.layout.fit_to_input``). Output: a packed tree
-    (``file_tree_store``) of ``<category>/<stem>_output.wav`` + ``fit.json``.
+    manifest mode; each reply cut / zero-padded to its input (``evaluations.humdial.layout.fit_to_input``). Output: a
+    packed tree (``file_tree_store``) of ``<category>/<stem>_output.wav`` + ``fit.json``.
 
     Backend identity as hashable primitives, as ``SpeechInference``'s offline path takes them: the driver module and
     its arguments, the model venv's python, the overlay, the seed (the drivers seed batch n with seed + its first
@@ -321,8 +321,8 @@ class HumDialStopWindow(BackendInferenceMixin, Job):
 
 
 def transcribe_counts(work: Path, categories: list[str]) -> tuple[int, int] | None:
-    """``humdial.transcribe``'s ASR stage as (wavs with a ``<stem>.json`` beside them, wavs) over the category dirs of
-    ``work``, as its own ``missing`` test counts them; None until the dirs are laid out."""
+    """``evaluations.humdial.transcribe``'s ASR stage as (wavs with a ``<stem>.json`` beside them, wavs) over the
+    category dirs of ``work``, as its own ``missing`` test counts them; None until the dirs are laid out."""
     wavs = [w for c in categories for w in (work / c).glob("*.wav")]
     if not wavs:
         return None
@@ -330,10 +330,11 @@ def transcribe_counts(work: Path, categories: list[str]) -> tuple[int, int] | No
 
 
 class HumDialTranscribe(Job):
-    """``humdial.transcribe`` in the scoring venv (upstream's requirements.txt; models in its image, ``humdial.assets``)
-    on one inference job's replies. Outputs: ``summary.json`` (per category: first-response delay, rejection rate,
-    stop / response latency; L and its score without the judge), ``counts.json`` (per-item values, the judge-free
-    inputs of ``HumDialScore``), ``transcripts`` (every json the scorer wrote, packed: the judge reads it)."""
+    """``evaluations.humdial.transcribe`` in the scoring venv (upstream's requirements.txt; models in its image,
+    ``evaluations.humdial.assets``) on one inference job's replies. Outputs: ``summary.json`` (per category:
+    first-response delay, rejection rate, stop / response latency; L and its score without the judge), ``counts.json``
+    (per-item values, the judge-free inputs of ``HumDialScore``), ``transcripts`` (every json the scorer wrote, packed:
+    the judge reads it)."""
 
     __sis_hash_exclude__: ClassVar[dict] = {"categories": (), "limit": 0, "code_version": 1}
 
@@ -360,8 +361,8 @@ class HumDialTranscribe(Job):
         self.out_summary = self.output_path("summary.json")
         self.out_counts = self.output_path("counts.json")
         self.out_tree = self.output_path("transcripts", directory=True)
-        # 8 parallel ASR processes + 5 Silero workers (humdial.transcribe); the GPU mostly idles: upstream's ASR is
-        # one file per call (smoke 2026-11-30: 0.55 s a file with 4 processes)
+        # 8 parallel ASR processes + 5 Silero workers (evaluations.humdial.transcribe); the GPU mostly idles: upstream's
+        # ASR is one file per call (smoke 2026-11-30: 0.55 s a file with 4 processes)
         self.rqmt = {"gpu": 1, "cpu": 16, "mem": 64, "time": 4}
 
     def tasks(self):
@@ -383,7 +384,8 @@ class HumDialTranscribe(Job):
             shutil.rmtree(scratch, ignore_errors=True)
 
     def _run(self, scratch: Path, worker_env):
-        """``humdial.transcribe`` on the unpacked inputs and replies; every json it wrote is packed for the judge."""
+        """``evaluations.humdial.transcribe`` on the unpacked inputs and replies; every json it wrote is packed for the
+        judge."""
         from .common import progress_watcher
 
         data = extract_lang(self.data_zip.get_path(), self.lang, scratch / "data", self.categories)
@@ -412,8 +414,8 @@ class HumDialTranscribe(Job):
 
 
 class HumDialJudge(Job):
-    """``humdial.judge``: upstream ``eval.py`` on one ``HumDialTranscribe``'s transcripts. ``judge_model`` is served by
-    ``vllm_server`` on this job's GPU (``base_url`` None), or reached at ``base_url`` with the key in
+    """``evaluations.humdial.judge``: upstream ``eval.py`` on one ``HumDialTranscribe``'s transcripts. ``judge_model``
+    is served by ``vllm_server`` on this job's GPU (``base_url`` None), or reached at ``base_url`` with the key in
     ``$<api_key_env>`` (a mini_task: no GPU needed). ``seed``: per request (+1 per retry of an
     item; the MFDB fork's convention), None sends none (upstream). Output ``judge.json``: per category the tag counts,
     the passed count, judged vs present groups and every item's tags; ``judge.json.tags``: upstream's tag files."""
@@ -485,8 +487,8 @@ class HumDialJudge(Job):
 
 
 class HumDialScore(Job):
-    """The leaderboard's numbers (``humdial.aggregate.report``) per language and combined as the leaderboard does.
-    ``counts``: ``{lang: HumDialTranscribe.out_counts}``; ``judges``: ``{lang: HumDialJudge.out_judge}``.
+    """The leaderboard's numbers (``evaluations.humdial.aggregate.report``) per language and combined as the leaderboard
+    does. ``counts``: ``{lang: HumDialTranscribe.out_counts}``; ``judges``: ``{lang: HumDialJudge.out_judge}``.
     ``summary.json``: ``headline`` only for a full run (every category, no limit, every item judged); otherwise
     ``partial_headline`` and the reasons in ``partial``."""
 

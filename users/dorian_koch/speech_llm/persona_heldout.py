@@ -1,6 +1,6 @@
 """Held-out teacher-forced loss of PersonaPlex checkpoints (2026-09-25).
 
-  PersonaHeldoutSet      a FIXED window set in the training table's schema (``personaplex.heldout_set``):
+  PersonaHeldoutSet      a FIXED window set in the training table's schema (``personaplex.eval.heldout_set``):
                          ``heldout`` = JRE windows no PersonaPlex arm trained on, or ``train_sample`` = seeded rows of
                          a training table; both read with the minimal prompt, the row's voice clip, the clean user
                          stream and no channel swap

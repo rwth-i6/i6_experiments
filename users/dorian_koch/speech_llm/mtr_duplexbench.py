@@ -7,7 +7,7 @@ ASR+heuristics), Dialogue Quality (GPT-4o 0-5/turn), Instruction Following (bina
 
 Wired into Sisyphus mirroring ``fdb.py``. The coupling between our model code and the benchmark is a
 **file-based submission contract** (stereo audio L=user / R=model + a per-round ``round_start.json``)
-defined in ``mtr.conventions`` -- any backend plugs in unchanged and the benchmark's own ``Eval/*``
+defined in ``evaluations.mtr.conventions`` -- any backend plugs in unchanged and the benchmark's own ``Eval/*``
 scripts are reused as-is. Both the driver and the eval runner run as subprocess scripts under
 ``speech_llm.full_duplex.evaluations.mtr.*`` (the moshi_family seam). The stored submission is that
 file tree packed into one arrow dataset (``file_tree_store``, since 2026-12-06); the runners get it unpacked.
@@ -124,7 +124,7 @@ class MTRCodeDownload(Job):
 
 
 class MTRDuplexInference(Job):
-    """Run a backend's multi-round driver (``mtr.driver``) over one dimension+scenario shard ->
+    """Run a backend's multi-round driver (``evaluations.mtr.driver``) over one dimension+scenario shard ->
     stereo submission dir (L=user / R=model + ``round_start.json``).
 
     Since 2026-12-06 the driver writes the submission into node-local scratch and ``out_dir`` is that tree packed into
@@ -245,7 +245,7 @@ class MTRDuplexInference(Job):
         try:
             # retrieval_llm unset -> _drive((), None) runs the driver once (unchanged). MoshiRAG brings up
             # the vLLM retrieval server on GPU0 and pins the driver (+ its reference encoder) to GPU1,
-            # passing --llm_base_url/--llm_model_name through to mtr.driver.
+            # passing --llm_base_url/--llm_model_name through to evaluations.mtr.driver.
             run_with_optional_retrieval(self, _drive)
 
             out = self.out_dir.get_path()
@@ -258,11 +258,11 @@ class MTRDuplexInference(Job):
 
 #: The MTR scoring protocol the graph declares. 1 = what every published MTR number used (the original hashes): CF ASR
 #: greedy ``language="en", vad=False`` and the DQ judge fed the joined transcript lines -- two KNOWN deviations from the
-#: benchmark. 2 = upstream's config: CF ASR = ``mtr.upstream_asr.TRANSCRIBE_KW`` (beam 5, best_of 5, temperature
-#: fallback, as IF/Safety/DQ already were) and the DQ judge fed the repr of ``merge_stereo_segments``' ``(lines,
-#: texts)`` tuple (``_dq_upstream_transcript``). Setting 2 re-hashes 40 CF ``MTRDuplexEval`` + 10 DQ ``MTRJudge`` (ASR +
-#: judge over the saved submissions, ~27-47 GPU-h, no inference). HELD at 1 (2026-10-12): that much GPU-h is too
-#: much for a benchmark we rarely use.
+#: benchmark. 2 = upstream's config: CF ASR = ``evaluations.mtr.upstream_asr.TRANSCRIBE_KW`` (beam 5, best_of 5,
+#: temperature fallback, as IF/Safety/DQ already were) and the DQ judge fed the repr of ``merge_stereo_segments``'
+#: ``(lines, texts)`` tuple (``_dq_upstream_transcript``). Setting 2 re-hashes 40 CF ``MTRDuplexEval`` + 10 DQ
+#: ``MTRJudge`` (ASR + judge over the saved submissions, ~27-47 GPU-h, no inference). HELD at 1 (2026-10-12): that much
+#: GPU-h is too much for a benchmark we rarely use.
 MTR_PROTOCOL = 1
 #: ``code_version`` per job and dimension (run()-side; 1 = hash-excluded = the original hash) under ``MTR_PROTOCOL``.
 MTR_EVAL_CODE_VERSION = {"conv_features": 2} if MTR_PROTOCOL >= 2 else {}
@@ -274,7 +274,7 @@ _JUDGE_VERSIONS = {"dialogue_quality": (1, 2)}
 
 class MTRDuplexEval(MarkerProgress, Job):
     """Score a submission dir: ASR (whisper-timestamped) + the benchmark's own scoring functions
-    (``mtr.eval_runner``, run in ``mtr_eval_venv``) -> ``scores.json``. Judge-free for the
+    (``evaluations.mtr.eval_runner``, run in ``mtr_eval_venv``) -> ``scores.json``. Judge-free for the
     conv-features heuristic scenarios; the GPT-4o dimensions add ``--judge`` + a key later.
 
     ``code_version`` (excluded at 1) re-runs the ASR + scoring over the SAME submission (the inference job is
@@ -284,10 +284,11 @@ class MTRDuplexEval(MarkerProgress, Job):
     """
 
     #: ``redetect_pause`` (excluded at False): re-derive each pause round's window from the submission's user channel
-    #: with the fixed ``mtr.conventions._detect_pause``. The driver's detector rejected a whole turn whenever its edge
-    #: silence was longer than the pause (1403 of 2000 rounds had an empty window), so the talk-over check passed
-    #: trivially. Re-scores without re-inference. The pause cells evaluated before 2026-10-29 keep the empty windows
-    #: (legacy pins, not re-run: MTR is not in use); mtr_benchmark_py turns it on for every new pause cell.
+    #: with the fixed ``evaluations.mtr.conventions._detect_pause``. The driver's detector rejected a whole turn
+    #: whenever its edge silence was longer than the pause (1403 of 2000 rounds had an empty window), so the talk-over
+    #: check passed trivially. Re-scores without re-inference. The pause cells evaluated before 2026-10-29 keep the
+    #: empty windows (legacy pins, not re-run: MTR is not in use); mtr_benchmark_py turns it on for every new pause
+    #: cell.
     __sis_hash_exclude__: ClassVar[dict] = {"code_version": 1, "redetect_pause": False}
 
     def __init__(

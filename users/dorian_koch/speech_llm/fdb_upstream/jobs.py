@@ -66,7 +66,8 @@ def layout(
     ``input.wav``. Raises when the dataset has no item or an item lacks a file of ``need``.
 
     :param fit: the first tree's replies as copies cut / zero-padded to their input's length, as upstream's inference
-        client writes them (``humdial.layout.fit_to_input``; our batched drivers run on to a batch's longest clip)
+        client writes them (``evaluations.humdial.layout.fit_to_input``; our batched drivers run on to a batch's longest
+        clip)
     :return: the number of items
     """
     from ..humdial import _humdial_lib

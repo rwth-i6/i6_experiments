@@ -1,11 +1,11 @@
 """Sisyphus job: benchmark a speaker separator against dual-channel ground truth.
 
-Runs ``separation.benchmark_main`` in ``moshi_family_venv`` over the durable Seamless audio
+Runs ``evaluations.separation.benchmark_main`` in ``moshi_family_venv`` over the durable Seamless audio
 (``seamless_jobs.seamless_audio_dir`` -> ``audio/<fid>.flac`` + ``manifest.jsonl``): each interaction's two
 per-speaker channels are summed to a mono mixture, separated, and the recovered channels scored against the
 references with permutation-invariant SI-SDR / SI-SDRi (full-file + overlap-only).
 
-Model-agnostic: ``separator`` selects the approach (``separation.separators.build_separator``); to benchmark
+Model-agnostic: ``separator`` selects the approach (``evaluations.separation.separators.build_separator``); to benchmark
 a new method later, register it there and pass its name -- this job is unchanged. HF gating (PixIT needs an
 accepted token) is handled by the ``HF_TOKEN`` every job inherits from the manager's environment (not ``settings.py``),
 which ``run_worker_script`` forwards.

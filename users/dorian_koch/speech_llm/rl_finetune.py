@@ -1216,7 +1216,7 @@ class RLFinetune(Job):
     def tasks(self):
         yield Task("write_config", mini_task=True)
         # resume="run": a SLURM time-limit kill is rescheduled by the manager; the launcher resumes from the latest
-        # complete checkpoint (rl/launcher.py resume_from_checkpoint). Tasks are not hashed.
+        # complete checkpoint (rl/legacy/launcher.py resume_from_checkpoint). Tasks are not hashed.
         yield Task("run", resume="run", rqmt=self.rqmt)
 
     def completed_fraction(self):

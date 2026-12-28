@@ -117,7 +117,7 @@ def canonical_hyp(item: dict, hyp: str, source: str) -> str:
 
 def asr_backend(item: dict) -> str:
     """The reply ASR of an item: ``ASR_BY_LANG`` of its language, except QE (the reply is English whatever the target
-    language of the pair: ``iwslt.tasks.reply_lang``)."""
+    language of the pair: ``common.tasks.iwslt.tasks.reply_lang``)."""
     return ASR_BY_LANG["en" if str(item["task"]).upper() == "QE" else item["lang"]]
 
 

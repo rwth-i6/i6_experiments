@@ -5,19 +5,19 @@ Since 2026-12-06 (new runs only, no hash moves; new behaviour must exactly match
      ``storage="wav"`` too, where it wrote loose ``<i>.wav`` / ``<i>.txt``;
   2. the MFDB packed tree (``file_tree_store.pack_tree``) stores a PCM_16 ``.wav`` as FLAC + the WAV bytes around its
      samples, and every unpack rebuilds the file byte for byte;
-  3. MTR-DuplexBench submissions (``mtr.conventions.write_stereo``) are ``.flac``, not ``.wav``;
+  3. MTR-DuplexBench submissions (``evaluations.mtr.conventions.write_stereo``) are ``.flac``, not ``.wav``;
   4. (2026-12-06, later) ``MTRDuplexInference`` stores the submission dir packed (``file_tree_store.pack_tree``: the
      stereo files, ``round_start.json`` and DQ's ``turn<N>/*.mp3``), and ``MTRDuplexEval`` unpacks it for the runners.
-     ``check_mtr_jobs`` runs both real jobs (the real ``mtr.driver`` with a fake model, the real runners with a fake
-     whisper_timestamped whose segments depend on the exact samples) on real MTR data, CF pause / Safety / DQ, and
-     needs the same scores from the old loose-WAV, the loose-FLAC and the packed submission.
+     ``check_mtr_jobs`` runs both real jobs (the real ``evaluations.mtr.driver`` with a fake model, the real runners
+     with a fake whisper_timestamped whose segments depend on the exact samples) on real MTR data, CF pause / Safety /
+     DQ, and needs the same scores from the old loose-WAV, the loose-FLAC and the packed submission.
 Drives the real writers (``SpeechInference.run`` with a stub offline driver, ``_run_fdb`` on real FDB data with a stub
 driver and ASR, ``write_stereo`` at the driver's file names) and the real readers on the old and the new output:
 ``clip_store.open_clips``, ``worker_io.open_clips``, ``MonologueTranscription``, both VoiceBench readers (the response
 worker's ``main`` with a fake faster_whisper), ``MergeMoshiOutputsViaSymlinks`` (all-wav, mixed, all-arrow shards),
-``tree_root`` / ``iter_tree`` / ``python file_tree_store.py unpack``, ``mtr.asr_runner.main`` (a fake
-whisper_timestamped) and ``mtr.eval_runner``'s ASR and pause readers. Each checks the new output is FLAC, decodes to
-the int16 PCM the old output held, and that the reader returns the same thing on both.
+``tree_root`` / ``iter_tree`` / ``python file_tree_store.py unpack``, ``evaluations.mtr.asr_runner.main`` (a fake
+whisper_timestamped) and ``evaluations.mtr.eval_runner``'s ASR and pause readers. Each checks the new output is FLAC,
+decodes to the int16 PCM the old output held, and that the reader returns the same thing on both.
 ``--mutants``: source mutants that undo each writer or reader change; each must fail a check.
 
 From the setup root, no GPU (~2 min):
@@ -428,8 +428,9 @@ _MTR_WORK = f"{SETUP}/work/i6_experiments/users/dorian_koch/speech_llm/mtr_duple
 MTR_DATA = f"{_MTR_WORK}/MTRDownload.BHmhtm2is0eK/output/mtr_duplexbench"
 MTR_CODE = f"{_MTR_WORK}/MTRCodeDownload.YewWNMmZZq82/output/mtr_code"
 
-# ``python -m mtr.driver ...`` as MTRDuplexInference runs it: the real driver with a fake model (its reply is the
-# user channel delayed 0.5 s and halved). MTR_STUB_SUFFIX=.wav writes the pre-2026-12-06 submission.
+# ``python -m speech_llm.full_duplex.evaluations.mtr.driver ...`` as MTRDuplexInference runs it: the real driver with a
+# fake model (its reply is the user channel delayed 0.5 s and halved). MTR_STUB_SUFFIX=.wav writes the pre-2026-12-06
+# submission.
 STUB_MTR_DRIVER = r"""
 import os, sys
 import numpy as np

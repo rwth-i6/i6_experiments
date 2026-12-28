@@ -1137,12 +1137,12 @@ def _render_haru_lib_config(job: "SpeechFinetune", batch_size: int, max_steps: i
     ``sft_pipeline.mix_train_data``) and the Haru SFT anchor's loss. Upstream released no training recipe, so every
     knob comes from ``job.hparams`` and the required ones have no default here: ``voice_dir`` (the voice pool, a
     ``tk.Path``), ``lr``, ``warmup_steps``, ``grad_accum``, ``audio_weight``, ``text_pad_weight``, the text layout
-    (``text_segment_gap`` / ``text_at`` / ``text_offset``: ``rl_spec.components.HARU_TEXT_LAYOUT``), ``lead_in_frames``,
-    ``max_s``, ``save_every``; optional ``micro_batch``, ``lr_schedule``, ``weight_decay``, ``grad_clip``,
-    ``lora_scaling``, ``word_overlap``, ``eval_every``, ``heldout_every``, ``heldout_max``, ``heldout_seed``, the
-    user-stream augmentation (``aug_{gain,noise,echo_reverb,telephone,codec}_prob``, ``aug_clip_peak``,
-    ``aug_noise_dir`` a ``tk.Path``), ``item_rng`` (``"stream"`` / ``"per_item"`` / ``"per_item_rank"``:
-    ``row_item_stream``; absent = ``"stream"``,
+    (``text_segment_gap`` / ``text_at`` / ``text_offset``: ``common.rl_spec.components.HARU_TEXT_LAYOUT``),
+    ``lead_in_frames``, ``max_s``, ``save_every``; optional ``micro_batch``, ``lr_schedule``, ``weight_decay``,
+    ``grad_clip``, ``lora_scaling``, ``word_overlap``, ``eval_every``, ``heldout_every``, ``heldout_max``,
+    ``heldout_seed``, the user-stream augmentation (``aug_{gain,noise,echo_reverb,telephone,codec}_prob``,
+    ``aug_clip_peak``, ``aug_noise_dir`` a ``tk.Path``), ``item_rng`` (``"stream"`` / ``"per_item"`` /
+    ``"per_item_rank"``: ``row_item_stream``; absent = ``"stream"``,
     written only when set, so arms without it keep their hash), ``resume_failed_rows`` (``row_item_stream``'s
     ``failed_rows_log``; absent = off), ``ddp_no_sync`` (one gradient all-reduce per step: ``TrainConfig.ddp_no_sync``;
     absent = off), ``fp32_master_keep_dtype`` (the fp32 master step through separate master params, so DDP keeps

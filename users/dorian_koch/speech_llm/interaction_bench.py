@@ -2,16 +2,18 @@
 
 The benchmark's own graders and aggregation run unmodified from a pinned checkout; the model is driven offline with
 the user tracks upstream fed Moshi and PersonaPlex; Gemini 2.5 Flash is replaced by a local vLLM judge and MLX
-Parakeet by NeMo Parakeet (the same checkpoint). Code: ``speech_llm/full_duplex/interaction_bench`` (its package
-docstring has the design, ``protocol`` the deviations). Numbers are internal ("MIB"): not comparable with the paper's.
+Parakeet by NeMo Parakeet (the same checkpoint). Code: ``speech_llm/full_duplex/evaluations/interaction_bench`` (its
+package docstring has the design, ``protocol`` the deviations). Numbers are internal ("MIB"): not comparable with the
+paper's.
 
 Jobs:
   * ``InteractionBenchCode``      -- clone the harness at ``IB_CODE_COMMIT``.
   * ``InteractionBenchData``      -- download released files from the Drive folder: ``release_stimuli.json`` (user
     audio + benchmark.json, 534 files) and, on top, ``release_runs.json`` (the released Moshi / PersonaPlex runs for
     the judge-swap check, 2352 files). Both lists are a selection from the folder's listing of 2026-11-16.
-  * ``InteractionBenchInference`` -- ``interaction_bench.driver``: one run dir per item.
-  * ``InteractionBenchGrade``     -- ``interaction_bench.grade`` under a co-launched vLLM judge: ``summary.json``.
+  * ``InteractionBenchInference`` -- ``evaluations.interaction_bench.driver``: one run dir per item.
+  * ``InteractionBenchGrade``     -- ``evaluations.interaction_bench.grade`` under a co-launched vLLM judge:
+    ``summary.json``.
   * ``interaction_bench_py`` / ``interaction_bench_release_check_py`` -- wiring.
 """
 
@@ -179,7 +181,7 @@ class InteractionBenchData(Job):
 
 
 class InteractionBenchInference(MarkerProgress, Job):
-    """``interaction_bench.driver``: every item's run dir (``out_dir/<root>/<task>/<item>/live_<id>_sut``).
+    """``evaluations.interaction_bench.driver``: every item's run dir (``out_dir/<root>/<task>/<item>/live_<id>_sut``).
 
     Backend identity as hashable primitives (as ``MTRDuplexInference``): the inference venv's python, the driver's
     backend id, the HF repo, the finetune overlay (+ LoRA rank). ``task_names`` / ``limit`` restrict the items (smoke);
@@ -255,7 +257,8 @@ class InteractionBenchInference(MarkerProgress, Job):
 
 
 class InteractionBenchGrade(Job):
-    """``interaction_bench.grade`` with a co-launched vLLM judge and the NeMo Parakeet worker on the same GPU.
+    """``evaluations.interaction_bench.grade`` with a co-launched vLLM judge and the NeMo Parakeet worker on the same
+    GPU.
 
     ``runs`` = an inference job's ``out_dir``; or ``release_system`` (``moshi``, ``personaplex``) re-grades that
     system's released recordings from ``data_dir`` and compares every verdict with upstream's (the judge-swap check,
