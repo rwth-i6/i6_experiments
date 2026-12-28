@@ -2,7 +2,7 @@
 reproducibility-critical samplers.
 
 Migrated from the retired pytest suite `test_pipeline.py`, which was orphaned (referenced by
-nothing, absent from this README) though still passing. Two of its cases were re-implementations
+nothing) though still passing. Two of its cases were re-implementations
 rather than guards -- they defined a local copy of the function under test, so they would have
 passed no matter what the production code did. Both are now driven against the real code, which
 required hoisting `silence_length_sampler` (chatterbox_inference) and

@@ -1,5 +1,8 @@
 """Run every standalone guard (``check_*.py`` / ``test_*.py``) and report which pass, fail or time out.
 
+A guard drives the real code (import or exec of its source), never a copy; helpers sit here, guards in topic dirs;
+``full_duplex`` guards import ``i6_experiments.users.dorian_koch.speech_llm.tests._guardlib`` (``recipe`` on path).
+
 The guards live in seven places (``ROOTS``) and run in three kinds of interpreter; ``guards_manifest.json`` (next to
 this file) says for each guard how it runs:
 
