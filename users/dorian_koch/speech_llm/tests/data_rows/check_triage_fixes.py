@@ -33,7 +33,7 @@ import types
 from pathlib import Path
 
 TESTS = Path(__file__).absolute().parent.parent
-sys.path[:0] = ["recipe", "recipe/sisyphus", str(TESTS)]
+sys.path[:0] = [os.path.abspath("recipe"), os.path.abspath("recipe/sisyphus"), str(TESTS)]
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 from _guardlib import patched, source_mutant  # noqa: E402
@@ -94,7 +94,8 @@ def _run(cls, n: int, n_fail: int, pickled_before: bool = False, **kw) -> tuple[
         err = None
         with patched(common, "vllm_server", server), patched(openai, "OpenAI", _Client):
             try:
-                job.run()
+                with contextlib.chdir(d):  # run() writes progress.json into its cwd
+                    job.run()
             except RuntimeError as e:
                 err = str(e)
         stats = None

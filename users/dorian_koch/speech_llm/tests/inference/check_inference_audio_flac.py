@@ -25,6 +25,7 @@ From the setup root, no GPU (~2 min):
         recipe/i6_experiments/users/dorian_koch/speech_llm/tests/inference/check_inference_audio_flac.py [--mutants]
 """
 
+import contextlib
 import hashlib
 import io
 import json
@@ -405,7 +406,8 @@ def check_mtr(root: Path, fails: list) -> None:
         argv = sys.argv
         sys.argv = ["asr_runner", "--submission_dir", str(sub), "--out_file", str(out), "--device", "cpu"]
         try:
-            asr_runner.main()
+            with contextlib.chdir(root):  # main writes its progress.json into the cwd
+                asr_runner.main()
         finally:
             sys.argv = argv
         res[tag] = json.loads(out.read_text())

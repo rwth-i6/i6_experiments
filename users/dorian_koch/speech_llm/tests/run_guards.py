@@ -33,6 +33,8 @@ A guard with several modes (unit tests in a job venv, ``--graph`` in the setup v
 A guard missing from the manifest is reported as ``unlisted`` (add it); a manifest entry without a file as ``missing``;
 a ``venv:<name>`` guard whose venv is not built on this cluster as ``skip`` (with the reason; does not fail the run).
 A ``<name>`` that no recipe file has as a string is a manifest error (a typo): the run is refused.
+A run that leaves a new entry in the setup root fails (``STRAY``): a guard's cwd is the root, so it writes into its
+own temp dir (``--jobs 1`` names the guard exactly).
 Run from the setup root, never for long on the login node: ``--sbatch`` submits the same command as a CPU job.
 
     python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/run_guards.py --list
@@ -62,6 +64,7 @@ import atexit
 import contextlib
 import concurrent.futures as cf
 import datetime as dt
+import fnmatch
 import functools
 import glob
 import json
@@ -577,6 +580,18 @@ def longest_first(todo: list[tuple[str, dict]], out: str) -> list[tuple[str, dic
     return sorted(todo, key=lambda t: -secs.get(label(*t), float("inf")))
 
 
+#: setup-root names that may appear during a run: caches, and what the steward, manager and other sessions write
+ROOT_MAY_APPEAR = ("__pycache__", ".ruff_cache", ".pytest_cache", ".nfs*", ".history.*", "steward_*", "AWAITED.jsonl*",
+                   "RESULTS*", "WORKSYNC_ACTIVE", "worksync_*", "output", "alias", "log")  # fmt: skip
+
+
+def new_root_entries(root: str, seen: set) -> list[str]:
+    """The setup root's entries not in ``seen`` (and not ``ROOT_MAY_APPEAR``), which it then adds to ``seen``."""
+    new = sorted(n for n in set(os.listdir(root)) - seen if not any(fnmatch.fnmatch(n, p) for p in ROOT_MAY_APPEAR))
+    seen.update(new)
+    return new
+
+
 def run(root: str, args) -> int:
     """Run the selected guards, write and print the report; the exit code."""
     global THREADS_PER_GUARD, CARDS
@@ -607,7 +622,8 @@ def run(root: str, args) -> int:
     print(f"run_guards: {len(todo)} to run ({len(graph)} graph), {len(skipped)} GPU skipped, {len(unlisted)} unlisted, "
           f"{len(missing)} missing; {args.jobs} workers x {THREADS_PER_GUARD} threads ({cpus} cores), "
           f"CUDA_VISIBLE_DEVICES={os.environ.get('CUDA_VISIBLE_DEVICES', '')}", flush=True)  # fmt: skip
-    results = []
+    results, strays = [], []
+    seen = set(os.listdir(root))
     t0 = time.time()
     with graph_servers(todo, root) as (servers, failed):  # noqa: SIM117 (one with: parenthesized needs 3.10, not 3.9)
         with cf.ThreadPoolExecutor(args.jobs) as pool, cf.ThreadPoolExecutor(MAX_GRAPH_PARALLEL) as gpool:
@@ -618,9 +634,13 @@ def run(root: str, args) -> int:
                 r = f.result()
                 results.append(r)
                 print(f"  {r['status']:7s} {r['seconds']:7.1f}s  {r['guard']}", flush=True)
+                # first seen when this guard ended: it, or one still running, wrote it
+                strays += [{"name": n, "after": r["guard"]} for n in new_root_entries(root, seen)]
     results += [{"guard": f"graph_server {c}", "status": "error", "seconds": 0.0, "env": "setup", "tail": why[-3000:]}
                 for c, why in failed.items()]  # fmt: skip
     results.sort(key=lambda r: r["guard"])
+    # a running guard's own temp dir may have been seen and is gone again
+    strays = [s for s in strays if os.path.lexists(os.path.join(root, s["name"]))]
     report = {
         "at": dt.datetime.now().isoformat(timespec="seconds"),
         "host": os.uname().nodename,
@@ -629,21 +649,22 @@ def run(root: str, args) -> int:
         "skipped_gpu": skipped,
         "unlisted": unlisted,
         "missing": missing,
+        "strays": strays,
     }
     os.makedirs(args.out, exist_ok=True)
     path = os.path.join(args.out, f"guards_{report['at'].replace(':', '')}-{os.getpid()}.json")
     with open(path, "w") as f:
         json.dump(report, f, indent=1)
     print_report(report, path)
-    return exit_code(results, unlisted, missing, args.strict)
+    return exit_code(results, unlisted, missing, args.strict, strays)
 
 
-def exit_code(results: list, unlisted: list, missing: list, strict: bool = False) -> int:
+def exit_code(results: list, unlisted: list, missing: list, strict: bool = False, strays: tuple = ()) -> int:
     """0 when every guard passed (or was caught). A ``skip`` (venv not built here: normal on JSC, which builds fewer
     venvs) passes unless ``strict``; then it fails, so a cluster that must have every venv (RZ) cannot go green with
     unchecked guards: ``--strict``. The report always counts the skips."""
     ok = ("pass", "caught") if strict else ("pass", "caught", "skip")
-    return 0 if all(r["status"] in ok for r in results) and not unlisted and not missing else 1
+    return 0 if all(r["status"] in ok for r in results) and not unlisted and not missing and not strays else 1
 
 
 def print_report(report: dict, path: str = "") -> None:
@@ -666,6 +687,8 @@ def print_report(report: dict, path: str = "") -> None:
         print(f"  UNLISTED {p}: add it to guards_manifest.json")
     for p in report["missing"]:
         print(f"  MISSING  {p}: in the manifest, no such file")
+    for s in report.get("strays", []):
+        print(f"  STRAY    {s['name']}: written into the setup root (first seen after {s['after']})")
     slow = sorted(res, key=lambda r: -r["seconds"])[:5]
     print("  slowest: " + ", ".join(f"{os.path.basename(r['guard'].split()[0])} {r['seconds']:.0f}s" for r in slow))
 

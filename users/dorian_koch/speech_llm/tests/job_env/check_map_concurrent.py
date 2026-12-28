@@ -27,14 +27,16 @@ import threading
 import time
 import types
 
-sys.path.insert(0, "recipe")
-sys.path.insert(0, "recipe/sisyphus")
+sys.path.insert(0, os.path.abspath("recipe"))
+sys.path.insert(0, os.path.abspath("recipe/sisyphus"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 from sisyphus import tk
 
 import i6_experiments.users.dorian_koch.speech_llm.common as common
 import i6_experiments.users.dorian_koch.speech_llm.mtr_duplexbench as mtr
+
+os.chdir(tempfile.mkdtemp(prefix="check_mapc_cwd_"))  # map_concurrent writes progress.json into the cwd
 
 
 class Probe:

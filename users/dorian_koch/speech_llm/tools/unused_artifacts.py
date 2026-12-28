@@ -10,7 +10,9 @@ Walks the loaded sisyphus graph and reports every FINISHED job whose output is c
 other job (registered or not) -- i.e. work that was paid for and leads nowhere -- and every finished
 corpus no training run of any trainer class reaches.
 
-Run from the setup root:  CUDA_HOME=/usr .venv/bin/python unused_artifacts.py
+Run from the setup root:
+
+    CUDA_HOME=/usr .venv/bin/python recipe/i6_experiments/users/dorian_koch/speech_llm/tools/unused_artifacts.py
 """
 
 import os
@@ -85,6 +87,14 @@ CORPUS_KINDS = (
     "AttachPersonaPrompts",
     "AttachContentPrompts",
     "EpisodeSplit",
+    # added 2026-12-03 (code review): the newer corpus builders
+    "ChatterboxInferenceV2",
+    "SftDialogueCodes",
+    "SftWriteDialogues",
+    "FisherTwoSidedCodes",
+    "OpenYapEpisodeIngest",
+    "PodcastEpisodeIngest",
+    "PodcastDialogueSlice",
 )
 unused_corpora = [j for j in jobs if type(j).__name__ in CORPUS_KINDS and finished(j) and id(j) not in train_reach]
 print(f"jobs in graph: {len(jobs)}")

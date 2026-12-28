@@ -10,6 +10,7 @@ every guard all cards again (the 2026-12-19 JSC OOMs). And a guard never reaches
 a SLURM command it runs fails it (``--mutant slurm_allowed``: the real commands run); inside a SLURM job its squashfs
 venvs still mount per job (``SQSH_VENV_MOUNT_BASE``; ``--mutant shared_venv_mount``: node-wide, killed by another job).
 A guard ``run()`` starts has a core limit of 0 (``--mutant core_dumps``: the shell's, an abort leaves a core file).
+A run that leaves a new entry in the setup root fails (``--mutant strays_ignored``).
 
     python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_run_guards.py [--mutant M]
     (M: old_rule, no_hf_home, shared_cards, allow_dup_manifest, slurm_allowed, ...)
@@ -54,6 +55,7 @@ ap.add_argument(
         "shared_venv_mount",
         "unknown_venv_allowed",
         "core_dumps",
+        "strays_ignored",
     ],
 )
 MUTANT = ap.parse_args().mutant
@@ -584,6 +586,32 @@ with tempfile.TemporaryDirectory() as tmp_out:
         else:
             os.environ["CUDA_VISIBLE_DEVICES"] = saved_cvd
 check(refused_pool, "run_guards --gpu 2 under CUDA_VISIBLE_DEVICES=0 fails fast (no CardPool deadlock)")
+
+# a run that leaves a new entry in the setup root fails and names it; caches and the steward's files do not count
+if MUTANT == "strays_ignored":
+    run_guards.new_root_entries = lambda root, seen: []
+
+
+def writing_run_one(path, spec, root, servers=None):
+    for name in (path, "__pycache__", "steward_log.jsonl"):
+        with open(os.path.join(root, name), "w") as f:
+            f.write("x")
+    return {"guard": "g.py", "status": "pass", "seconds": 0, "env": "login", "tail": ""}
+
+
+real = run_guards.select, run_guards.run_one
+run_guards.run_one = writing_run_one
+try:
+    for wrote, want in (("progress.json", 1), ("steward_state.json", 0)):
+        run_guards.select = lambda r, m, only, gpu, w=wrote: ([(w, {"env": "login"})], [], [], [])
+        with tempfile.TemporaryDirectory() as fake_root, tempfile.TemporaryDirectory() as tmp:
+            code = run_guards.run(fake_root, SimpleNamespace(jobs=1, gpu=0, only=None, mutants=False, strict=False,
+                                                             out=tmp))  # fmt: skip
+            with open(run_guards.recent_reports(tmp)[-1]) as f:
+                named = [s["name"] for s in json.load(f).get("strays", [])]
+        check(code == want and named == [wrote][:want], f"a guard writing {wrote} into the root: {code}, {named}")
+finally:
+    run_guards.select, run_guards.run_one = real
 
 print(f"\n{'ALL OK' if not FAILS else 'FAILED: ' + str(FAILS)}")
 sys.exit(1 if FAILS else 0)

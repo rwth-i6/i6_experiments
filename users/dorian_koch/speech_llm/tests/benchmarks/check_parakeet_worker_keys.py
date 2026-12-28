@@ -51,6 +51,7 @@ def run(mod, in_dir, ref_dir, out):
 
 
 tmp = tempfile.mkdtemp()
+os.chdir(tmp)  # the worker writes progress.json into its cwd
 ref_dir = os.path.join(tmp, "ref")
 Dataset.from_dict({"question": [f"q{i}" for i in range(4)], "answer": ["a"] * 4, "aliases": [["a"]] * 4,
                    "category": ["c"] * 4}).save_to_disk(ref_dir)  # fmt: skip

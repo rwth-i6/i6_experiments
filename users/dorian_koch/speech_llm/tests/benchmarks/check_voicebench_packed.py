@@ -797,7 +797,8 @@ def main() -> int:
     args = p.parse_args()
     if args.selftest:
         return run_selftest(str(Path(__file__).resolve()), MUTANTS)
-    with tempfile.TemporaryDirectory(prefix="vb_packed_guard_") as td:
+    # cwd too: the workers write progress.json there
+    with tempfile.TemporaryDirectory(prefix="vb_packed_guard_") as td, contextlib.chdir(td):
         root = Path(td)
         check_responses_and_monologue(root, args.mutant)
         check_packed_score(root, args.mutant)
