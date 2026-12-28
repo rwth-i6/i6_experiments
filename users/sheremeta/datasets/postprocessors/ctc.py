@@ -1,5 +1,5 @@
 from bisect import bisect_right
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -18,6 +18,10 @@ from i6_experiments.users.sheremeta.datasets.fixed_alignment import (
 )
 from i6_experiments.users.sheremeta.datasets.postprocessors.transcript import TranscriptPostprocessorV1
 
+# only the annotations need sisyphus
+if TYPE_CHECKING:
+    from sisyphus import tk
+
 
 class CtcAlignmentPostprocessorV1(TranscriptPostprocessorV1):
     """
@@ -32,7 +36,7 @@ class CtcAlignmentPostprocessorV1(TranscriptPostprocessorV1):
     def __init__(
         self,
         *,
-        viterbi_alignment: Union[str, Sequence[str]],
+        ctc_alignment_hdfs: Union["tk.Path", Sequence["tk.Path"]],
         layout: str,
         alignment_dim: int,
         blank_id: int,
@@ -41,7 +45,7 @@ class CtcAlignmentPostprocessorV1(TranscriptPostprocessorV1):
         **kwargs: Any,
     ):
         """
-        :param viterbi_alignment: the HDF of the Viterbi alignments or its shards, see :func:`load_alignment_store`
+        :param ctc_alignment_hdfs: the HDF with the CTC alignments or the list of its shards (sisyphus paths)
         :param layout: the layout of the fixed alignment, label-onset or word-packed
         :param alignment_dim: size of the vocabulary of the fixed alignment
         :param blank_id: id of the blank in the fixed alignment, on the frames without a label
@@ -58,7 +62,7 @@ class CtcAlignmentPostprocessorV1(TranscriptPostprocessorV1):
         assert self.vocab_options["class"] == "SentencePieces", (
             "an alignment is compared with the labels of its transcript"
         )
-        self.viterbi_alignment = viterbi_alignment
+        self.ctc_alignment_hdfs = ctc_alignment_hdfs
         self.layout = layout
         self.alignment_dim = alignment_dim
         self.blank_id = blank_id
@@ -78,9 +82,9 @@ class CtcAlignmentPostprocessorV1(TranscriptPostprocessorV1):
         :return: the CTC Viterbi alignment of the utterance, blank at the vocabulary size
         """
         if self._store is None:
-            self._store = load_alignment_store(self.viterbi_alignment)
+            self._store = load_alignment_store(self.ctc_alignment_hdfs)
         path = self._store.get(tag)
-        assert path is not None, f"no CTC alignment of {tag} in {self.viterbi_alignment}"
+        assert path is not None, f"no CTC alignment of {tag} in {self.ctc_alignment_hdfs}"
         return np.asarray(path, dtype=np.int64)
 
     def _sampled(self, reference: List[int]) -> List[int]:
