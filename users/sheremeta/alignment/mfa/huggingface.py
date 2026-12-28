@@ -134,7 +134,9 @@ class RunMfaAlignHuggingFaceShardJob(_MfaAlignBase):
 def align_huggingface_dataset(
     hf_dir: tk.Path,
     *,
-    shards_per_split: Dict[str, int],
+    split: Optional[str] = None,
+    num_shards: int = 1,
+    shards_per_split: Optional[Dict[str, int]] = None,
     id_column: str = "id",
     audio_column: str = "audio",
     text_column: str = "text",
@@ -149,11 +151,48 @@ def align_huggingface_dataset(
     mfa_model_root: Optional[tk.Path] = None,
     aligner_options: Optional[Dict[str, Any]] = None,
 ) -> tk.Path:
-    """Align a HuggingFace dataset, sharded and capped at ``max_concurrent`` in-flight shards.
-
-    The cap chains shard i onto shard i - max_concurrent so staged shards don't blow through
-    hpcwork's file-count quota.
     """
+    Aligns one or several splits of a HuggingFace dataset with MFA and writes the start and end time of every word. The
+    splits are given either with ``split`` and ``num_shards`` or with ``shards_per_split``.
+
+    :param hf_dir: folder of the dataset, written with ``save_to_disk``
+    :param split: name of the only split to align
+    :param num_shards: number of alignment jobs for ``split``. Each job aligns its share of the utterances.
+    :param shards_per_split: number of alignment jobs for each split to align, by the name of the split. The word times
+        of all these splits are written to one file.
+    :param id_column: name of the column with the seq tags
+    :param audio_column: name of the column with the audio
+    :param text_column: name of the column with the transcripts
+    :param sample_rate: sample rate to which the audio is converted. It has no effect if ``materialize_format`` is
+        ``ogg``, which is the default.
+    :param materialize_format: format of the audio files for MFA. For ``ogg``, the audio files in the dataset are copied
+        as they are, so they must be ogg files. For any other format, the audio is decoded, converted to ``sample_rate``
+        and written in that format.
+    :param dictionary: name of the pronunciation dictionary
+    :param acoustic_model: name of the acoustic model
+    :param mfa_config_overrides: MFA settings that replace the defaults
+    :param max_concurrent: number of alignment jobs of a split that run at the same time. It limits the number of
+        temporary files. If None, all of them can run at the same time. Another number changes the ids of the alignment
+        jobs.
+    :param alias: prefix for the names of the sisyphus aliases and outputs. If None, none are registered.
+    :param mfa_python_exe: path to the Python executable of the environment in which MFA is installed (see
+        :func:`i6_experiments.users.sheremeta.alignment.mfa.container.get_mfa_python_exe`). If None, no image is built,
+        and the jobs themselves must run in an Apptainer image with MFA.
+    :param mfa_model_root: folder with the acoustic model in ``pretrained_models/acoustic`` and the pronunciation
+        dictionary in ``pretrained_models/dictionary``. If None, both are downloaded (see
+        :class:`i6_experiments.users.sheremeta.alignment.mfa.core.DownloadMfaModelsJob`). If ``mfa_python_exe`` is None,
+        it must be None too, and the folder in the environment variable ``MFA_ROOT_DIR`` is used.
+    :param aligner_options: arguments of MFA's ``PretrainedAligner``, for example its beams. The jobs fail if MFA does
+        not have one of them.
+    :return: gzipped JSONL file with the seq tag of each aligned utterance and its words with their start and end times
+        in seconds
+    """
+    if shards_per_split is None:
+        assert split is not None, "split or shards_per_split is needed"
+        shards_per_split = {split: num_shards}
+    else:
+        assert split is None and num_shards == 1, "split and num_shards cannot be given together with shards_per_split"
+
     ensure_models_done = None
     if mfa_python_exe is None:
         ensure_models_done = EnsureMfaModelsJob(acoustic_model=acoustic_model, dictionary=dictionary).out_done
