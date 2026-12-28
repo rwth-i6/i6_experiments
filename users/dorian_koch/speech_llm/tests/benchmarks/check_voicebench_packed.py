@@ -322,9 +322,9 @@ def check_packed_score(root: Path, mutant: str | None) -> None:
                     vb.VoiceBenchPackedScore,
                     "run",
                     "        with endpoint as url:\n"
-                    "            for subset in judged_subsets:\n"
+                    "            for k, subset in enumerate(judged_subsets, len(rule_subsets) + 1):\n"
                     "                self._score_subset(subset, url)",
-                    "        for subset in judged_subsets:\n"
+                    "        for k, subset in enumerate(judged_subsets, len(rule_subsets) + 1):\n"
                     "            with _judge_endpoint(\n"
                     "                self.judge_base_url, self.local_judge_model, self.judge_model\n"
                     "            ) as url:\n"

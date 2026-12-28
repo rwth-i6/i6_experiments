@@ -6,7 +6,8 @@ limits are the reviewer's call. Tests, ``main()`` of a CLI driver and Sisyphus `
 
     python docstring_audit.py PATH... [--min_complexity 10] [--min_statements 40] [--fail]
 
-Prints ``complexity statements path:line name``, worst first; ``--fail`` exits 1 if any is found.
+Prints ``complexity statements path:line name``, worst first; ``--fail`` exits 1 if any is found
+or a file cannot be parsed.
 """
 
 from __future__ import annotations
@@ -43,7 +44,10 @@ def complexity(fn: ast.AST) -> int:
     """McCabe complexity as ruff's C901 counts it, approximately: 1 + decision points."""
     n = 1
     for node in _own_nodes(fn):
-        if isinstance(node, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.IfExp, ast.ExceptHandler, ast.match_case)):
+        if isinstance(
+            node,
+            (ast.If, ast.For, ast.AsyncFor, ast.While, ast.IfExp, ast.ExceptHandler, getattr(ast, "match_case", ())),
+        ):
             n += 1
         elif isinstance(node, ast.BoolOp):
             n += len(node.values) - 1
@@ -78,12 +82,13 @@ def staged_lines(paths: list[str]) -> dict[str, set[int]]:
     return lines
 
 
-def audit(path: str, min_cx: int, min_st: int, touched: set[int] | None = None) -> list[tuple[int, int, str, int, str]]:
-    """Undocumented functions of path over a limit; touched: only those spanning one of these lines."""
+def audit(path: str, min_cx: int, min_st: int, touched: set[int] | None = None) -> list | None:
+    """Undocumented functions of path over a limit (touched: only spanning these lines); None if unparsable."""
     try:
         tree = ast.parse(Path(path).read_text(encoding="utf-8"))
     except (SyntaxError, UnicodeDecodeError):
-        return []
+        print(f"{path}: not audited, Python {sys.version.split()[0]} cannot parse it", file=sys.stderr)
+        return None
     out = []
     for node in ast.walk(tree):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or node.name in SKIP_NAMES:
@@ -133,11 +138,11 @@ def main():
             found = list(ex.map(_audit_job, jobs, chunksize=16))
     else:
         found = [_audit_job(j) for j in jobs]
-    rows = sorted((r for rs in found for r in rs), reverse=True)
+    rows = sorted((r for rs in found for r in rs or ()), reverse=True)
     for cx, st, path, line, name in rows:
         print(f"{cx:4d} {st:4d}  {path}:{line}  {name}")
     print(f"{len(rows)} function(s) need a docstring", file=sys.stderr)
-    sys.exit(1 if a.fail and rows else 0)
+    sys.exit(1 if a.fail and (rows or None in found) else 0)
 
 
 if __name__ == "__main__":
