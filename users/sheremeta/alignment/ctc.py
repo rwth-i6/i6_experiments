@@ -1,4 +1,4 @@
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Literal, Optional, Tuple, Union, overload
 
 import returnn.frontend as rf
 from returnn.config import get_global_config
@@ -7,7 +7,7 @@ from sisyphus import tk
 
 from returnn_common.datasets_old_2022_10.interface import DatasetConfig
 
-from i6_experiments.users.sheremeta.alignment.shards import split_dataset
+from i6_experiments.users.sheremeta.alignment.shards import MergeHdfShardsJob, split_dataset
 from i6_experiments.users.zeyer.forward_to_hdf import forward_to_hdf
 from i6_experiments.users.zeyer.model_interfaces import ModelDefWithCfg, ModelWithCheckpoint
 from i6_experiments.users.zeyer.nn_rf.fsa import best_path_ctc
@@ -106,6 +106,37 @@ def ctc_alignment_forward_step(*, model: Any, extern_data: TensorDict, **_kwargs
     rf.set_sparse_dim(alignment, output.sparse_dim).mark_as_default_output(shape=[batch_dim, frames_dim])
 
 
+# the result is one HDF if merge_shards is True and a list of HDFs if it is False
+@overload
+def ctc_align_dataset(
+    dataset: DatasetConfig,
+    model: ModelWithCheckpoint,
+    *,
+    aux_ctc_layer: Optional[int] = ...,
+    ctc_log_probs_def: Callable[..., Tuple[Tensor, Dim]] = ...,
+    num_shards: int = ...,
+    merge_shards: Literal[True] = ...,
+    config: Optional[Dict[str, Any]] = ...,
+    alias: Optional[str] = ...,
+) -> tk.Path:
+    ...
+
+
+@overload
+def ctc_align_dataset(
+    dataset: DatasetConfig,
+    model: ModelWithCheckpoint,
+    *,
+    aux_ctc_layer: Optional[int] = ...,
+    ctc_log_probs_def: Callable[..., Tuple[Tensor, Dim]] = ...,
+    num_shards: int = ...,
+    merge_shards: Literal[False],
+    config: Optional[Dict[str, Any]] = ...,
+    alias: Optional[str] = ...,
+) -> List[tk.Path]:
+    ...
+
+
 def ctc_align_dataset(
     dataset: DatasetConfig,
     model: ModelWithCheckpoint,
@@ -113,9 +144,10 @@ def ctc_align_dataset(
     aux_ctc_layer: Optional[int] = None,
     ctc_log_probs_def: Callable[..., Tuple[Tensor, Dim]] = model_ctc_log_probs,
     num_shards: int = 1,
+    merge_shards: bool = True,
     config: Optional[Dict[str, Any]] = None,
     alias: Optional[str] = None,
-) -> List[tk.Path]:
+) -> Union[tk.Path, List[tk.Path]]:
     """
     Aligns the main dataset with a CTC head of a trained model and writes the CTC alignment of every utterance.
 
@@ -128,12 +160,14 @@ def ctc_align_dataset(
     :param ctc_log_probs_def: function that computes the log probabilities of the CTC head, with the arguments and the
         return values of :func:`model_ctc_log_probs`. The default works for AED models and CTC models.
     :param num_shards: number of forward jobs. Each job aligns its share of the utterances and writes one HDF.
+    :param merge_shards: whether one more job writes the HDFs of all forward jobs into a single HDF. If False, the
+        function returns the HDFs of the forward jobs.
     :param config: further RETURNN options of the forward jobs, for example the behavior version of the training run.
         The call fails if the model definition sets one of them to another value.
     :param alias: prefix for the names of the sisyphus aliases and outputs. If None, none are registered.
-    :return: one HDF per forward job with the output label or the blank on every frame. The id of the blank is the
-        number of output labels. The HDFs are the input of
-        :class:`i6_experiments.users.sheremeta.datasets.postprocessors.ctc.CtcAlignmentPostprocessorV1`.
+    :return: one HDF with the output label or the blank on every frame. If ``merge_shards`` is False, the result is a
+        list with the HDF of every forward job. The id of the blank is the number of output labels. Both forms are the
+        input of :class:`i6_experiments.users.sheremeta.datasets.postprocessors.ctc.CtcAlignmentPostprocessorV1`.
     """
     target_key = dataset.get_default_target()
     assert target_key, "the default target of the dataset are the output labels"
@@ -168,8 +202,21 @@ def ctc_align_dataset(
         )
         for index, shard in enumerate(split_dataset(dataset, num_shards))
     ]
-    if alias:
-        for index, alignment in enumerate(alignments):
-            tk.register_output(f"{alias}/shard_{index:04d}_of_{num_shards:04d}.hdf", alignment)
+    if not merge_shards:
+        if alias:
+            for index, alignment in enumerate(alignments):
+                tk.register_output(f"{alias}/shard_{index:04d}_of_{num_shards:04d}.hdf", alignment)
 
-    return alignments
+        return alignments
+
+    # a single forward job needs no merge job
+    merged = alignments[0]
+    if num_shards > 1:
+        merge = MergeHdfShardsJob(alignments)
+        if alias:
+            merge.add_alias(f"{alias}/merge")
+        merged = merge.out_hdf
+    if alias:
+        tk.register_output(f"{alias}/ctc_alignments.hdf", merged)
+
+    return merged
