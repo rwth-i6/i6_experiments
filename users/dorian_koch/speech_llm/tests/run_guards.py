@@ -80,11 +80,6 @@ ROOTS = (
     # the tests tree mirroring full_duplex/
     "recipe/speech_llm/full_duplex/tests/**/check_*.py",
     "recipe/speech_llm/full_duplex/tests/**/test_*.py",
-    # package tests/ dirs not yet in the tree
-    "recipe/speech_llm/full_duplex/common/rl_spec/tests/check_*.py",
-    "recipe/speech_llm/full_duplex/common/rl/tests/**/test_*.py",
-    "recipe/speech_llm/full_duplex/common/rl/tests/**/check_*.py",
-    "recipe/speech_llm/full_duplex/common/duplex/tests/**/check_*.py",
 )
 #: the user's $HPCWORK: reports, compile cache, sbatch logs
 HPCWORK = os.path.join("/hpcwork", os.environ.get("USER", "tt201262"))
