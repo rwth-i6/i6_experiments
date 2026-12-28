@@ -16,6 +16,7 @@ from i6_experiments.users.dorian_koch.jobs.venv import CreateVenv, arch_packages
 from functools import lru_cache
 
 from .speech_backends import MOSHI_BACKEND
+from .workers.eval.fdb_upstream_run import Tee
 
 # `moshified_fdb_v1_v15` lives at recipe/moshified_fdb_v1_v15 (a sibling of i6_experiments).
 # Sisyphus's RecipeFinder resolves recipe imports relative to the cwd, but a worker's cwd can
@@ -180,20 +181,6 @@ def fdb_eval_venv():
     )
     tk.register_output("venv/fdb_eval", venv.out_env_path)
     return venv.out_python_path
-
-
-class Tee:
-    def __init__(self, *files):
-        self.files = files
-
-    def write(self, data):
-        for file in self.files:
-            file.write(data)
-            file.flush()
-
-    def flush(self):
-        for file in self.files:
-            file.flush()
 
 
 class FullDuplexBenchEval_Evaluation(Job):
@@ -686,6 +673,7 @@ class FDBLatencyHistogram(Job):
         return "·", False, ""
 
     def run(self):
+        """Each run's latencies from its log -> ``out_stats`` and one plot (overlay up to 3 runs, else ridgeline)."""
         import numpy as np
         import matplotlib
 
@@ -773,6 +761,7 @@ class FDBLatencyHistogram(Job):
         plt.close(fig)
 
     def _plot_ridgeline(self, series, stats, plt, np):
+        """One KDE ridge per model, sorted by median latency."""
         # Stacked per-model KDE densities, sorted by median (eager/interrupting at top -> patient at
         # bottom); each ridge scaled to its own peak so the SHAPE compares regardless of how many
         # turns the model took. Fill colour is diverging on the median (red=eager, blue=patient).

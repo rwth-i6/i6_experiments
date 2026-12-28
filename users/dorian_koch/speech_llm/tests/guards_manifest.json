@@ -15,6 +15,12 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_corpus_wer.py": {
     "env": "setup"
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_fdb_asr_tempfile.py": {
+    "env": "setup",
+    "mutants": [
+      "no_cleanup"
+    ]
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/benchmarks/check_fdb_turn_taking_v2.py": {
     "env": "venv:fdb_eval_venv_v1"
   },

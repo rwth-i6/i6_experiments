@@ -55,11 +55,6 @@ from speech_llm.full_duplex.common.scoring.text_scoring import count_words, wils
 
 from .common import full_name, vllm_gpu_mem_gb
 
-OAB_REPO = "baichuan-inc/OpenAudioBench"
-OAB_REVISION = "98f8fa0d5fa7e530ec8e6f097b55f10b003d111b"
-HALU_REPO = "kyutai/HaluEvalAudio_1000"
-HALU_REVISION = "82a88135fbda632d5739ffeacfc794365f10e6bf"
-
 #: Benchmark order = clip-index order in the combined container.
 SUBSETS = ("llama_questions", "web_questions", "trivia_qa", "halueval")
 OAB_SUBSETS = SUBSETS[:3]
@@ -87,14 +82,6 @@ ANSWER_FIELDS = {
     "alpaca_eval": None,  # open-ended: upstream's judge sees no reference
     "reasoning_qa": "参考答案",
 }
-QUESTION_FIELDS = {
-    "llama_questions": "Questions",
-    "web_questions": "question",
-    "trivia_qa": "question",
-    "halueval": "text",
-    "alpaca_eval": "instruction",
-    "reasoning_qa": "Prompt",
-}
 
 #: Mimi: 24 kHz, 1920 samples per 12.5 Hz frame.
 MIMI_SR = 24000
@@ -111,18 +98,12 @@ JUDGE_SHORT = {
 }
 #: OpenAudioBench's own judge, over the OpenAI API (``openaudiobench.score``; never MRQAScore's local vLLM)
 OPENAI_JUDGE = "gpt-4o-2024-08-06"
-#: ``SpeechInference.code_version`` of OpenAudioBench inference: today's decode path (eval_perf "fast" default since
-#: 2026-12-21), so no round reuses an older engine's job (as ``track_model_table.VB_CURRENT_ENGINE``)
-OAB_CODE_VERSION = 4
 #: Base of the per-request judge seed (attempt k uses base + k): reproducible, and a retry still re-samples, as an
 #: unseeded upstream retry would.
 JUDGE_SEED = 1234
 
 DEFAULT_MAX_TAIL_SILENCE = 25
 DEFAULT_CAPTURE_S = 20.0
-#: Open-ended answers run longer than the factual window; 45 s holds the longest turn a backend can give (Lychee-FD:
-#: 1000 speech tokens = 40 s, from ~2.5 s after the question).
-SCORED_CAPTURE_S = 45.0
 
 
 class Driver(NamedTuple):
@@ -146,10 +127,6 @@ DRIVERS = {
     "speech_llm.full_duplex.external_models.lychee.offline_inference": Driver("text_audio", ceiling=True),
     "speech_llm.full_duplex.external_models.minicpm_o.offline_inference": Driver("text_audio", ceiling=True),
 }
-#: Frame peak above this is speech (``common.duplex.reply.SPEECH_THRESHOLD``).
-SPEECH_PEAK = 0.02
-#: A cut that removes at least this much speech is counted (summary ``cut_speech_rate``).
-CUT_SPEECH_S = 0.5
 
 SOURCES = ("monologue", "asr", "reference")
 
@@ -187,8 +164,8 @@ class MRQADownload(Job):
     def __init__(
         self,
         *,
-        oab_revision: str = OAB_REVISION,
-        halu_revision: str = HALU_REVISION,
+        oab_revision: str = "98f8fa0d5fa7e530ec8e6f097b55f10b003d111b",
+        halu_revision: str = "82a88135fbda632d5739ffeacfc794365f10e6bf",
         oab_subsets: tuple | None = None,
     ):
         assert oab_subsets is None or set(oab_subsets) <= set(OAB_ALL), oab_subsets
@@ -207,7 +184,7 @@ class MRQADownload(Job):
         only = getattr(self, "oab_subsets", None)  # a job pickled before the field existed
         subsets = only or OAB_SUBSETS
         snapshot_download(
-            repo_id=OAB_REPO,
+            repo_id="baichuan-inc/OpenAudioBench",
             repo_type="dataset",
             revision=self.oab_revision,
             local_dir=os.path.join(out, "OpenAudioBench"),
@@ -216,7 +193,7 @@ class MRQADownload(Job):
         if only:
             return
         snapshot_download(
-            repo_id=HALU_REPO,
+            repo_id="kyutai/HaluEvalAudio_1000",
             repo_type="dataset",
             revision=self.halu_revision,
             local_dir=os.path.join(out, "HaluEvalAudio_1000"),
@@ -305,6 +282,14 @@ class MRQAData(Job):
         from .lib.clip_store import write_clips
         from .lib.mrqa_upstream import extract_answer_variants
 
+        question_field = {
+            "llama_questions": "Questions",
+            "web_questions": "question",
+            "trivia_qa": "question",
+            "halueval": "text",
+            "alpaca_eval": "instruction",
+            "reasoning_qa": "Prompt",
+        }
         ref = []
 
         def clips():
@@ -322,7 +307,7 @@ class MRQAData(Job):
                         "index": i,
                         "subset": subset,
                         "category": subset,
-                        "question": row[QUESTION_FIELDS[subset]],
+                        "question": row[question_field[subset]],
                         "answer": gold if isinstance(answer, str) else answer["normalized_value"],
                         "aliases": variants,
                         "answer_json": json.dumps(answer),
@@ -352,14 +337,16 @@ def question_end_step(
 
 
 def voiced_frames(audio, sr: int, frame_rate: float, n_steps: int):
-    """Per model step, whether the reply audio of that frame is speech (peak > :data:`SPEECH_PEAK`)."""
+    """Per model step, whether that frame's reply audio is speech (peak > ``reply.SPEECH_THRESHOLD``)."""
     import numpy as np
+
+    from speech_llm.full_duplex.common.duplex.reply import SPEECH_THRESHOLD
 
     fs = round(sr / frame_rate)
     padded = np.zeros(n_steps * fs, dtype=np.float32)
     n = min(len(audio), len(padded))
     padded[:n] = audio[:n]
-    return np.abs(padded).reshape(n_steps, fs).max(axis=1) > SPEECH_PEAK
+    return np.abs(padded).reshape(n_steps, fs).max(axis=1) > SPEECH_THRESHOLD
 
 
 def reply_stop_length(model_text: list[str], voiced, question_end: int, max_tail_steps: int) -> int | None:
@@ -565,12 +552,13 @@ def summarize(rows: list[dict], sources=SOURCES) -> dict:
 
 
 def _stop_stats(sub: list[dict]) -> dict:
-    """Stop-rule statistics of one set; ``cut_speech_rate``: replies whose cut removed >= CUT_SPEECH_S of speech,
+    """Stop-rule statistics of one set; ``cut_speech_rate``: replies whose cut removed >= 0.5 s of speech,
     normally a model that speaks again after the pause that ended its reply."""
+    cut_speech_s = 0.5
     n = len(sub)
     stats = {"stop_rule_not_fired": round(sum(r["stop_len"] is None for r in sub) / n, 4)}
     if all("cut_speech_s" in r for r in sub):
-        stats["cut_speech_rate"] = round(sum(r["cut_speech_s"] >= CUT_SPEECH_S for r in sub) / n, 4)
+        stats["cut_speech_rate"] = round(sum(r["cut_speech_s"] >= cut_speech_s for r in sub) / n, 4)
     return stats
 
 
@@ -1020,7 +1008,8 @@ def openaudiobench_py(
     replies: dict[str, list] = {s: [] for s in OAB_ALL}
     data_dirs = {}
     for k in range(1, max(eval_rounds(s) for s in OAB_ALL) + 1):
-        for group, capture_s in ((OAB_SUBSETS, DEFAULT_CAPTURE_S), (OAB_SCORED, SCORED_CAPTURE_S)):
+        # open-ended answers: 45 s holds the longest turn (Lychee-FD 1000 speech tokens = 40 s, from ~2.5 s in)
+        for group, capture_s in ((OAB_SUBSETS, DEFAULT_CAPTURE_S), (OAB_SCORED, 45.0)):
             subsets = tuple(s for s in group if eval_rounds(s) >= k)
             if not subsets:
                 continue
@@ -1035,7 +1024,8 @@ def openaudiobench_py(
                 num_shards=1 if group == OAB_SCORED else (num_shards if k == 1 else None),
                 lora_weights=lora_weights,
                 lora_config=lora_config,
-                code_version=OAB_CODE_VERSION,
+                # today's decode path (eval_perf "fast", 2026-12-21; as track_model_table.VB_CURRENT_ENGINE)
+                code_version=4,
             )
             for s in subsets:
                 replies[s].append(OABReplies(run.data.out_reference, run.responses.out_responses, run.asr))

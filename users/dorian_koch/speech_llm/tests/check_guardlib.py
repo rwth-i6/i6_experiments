@@ -12,7 +12,7 @@ import tempfile
 import types
 
 sys.path[:0] = ["recipe", "recipe/sisyphus"]
-from _guardlib import expect_fail, family_sources, patched, raises, run_job, source_mutant  # noqa: E402
+from _guardlib import expect_fail, family_sources, patched, raises, run_job, run_selftest, source_mutant  # noqa: E402
 
 FAILS = []
 
@@ -221,6 +221,18 @@ with tempfile.TemporaryDirectory() as tmp:
         fails(lambda: run_job(job, "sub2", tmp), RuntimeError) and os.getcwd() == cwd,
         "run_job: a failing job propagates and cwd is restored",
     )
+
+# ---- run_selftest: a guard script that passes plain, fails under mutant "caught", passes under "missed"
+with tempfile.TemporaryDirectory() as tmp:
+    script = os.path.join(tmp, "toy_guard.py")
+    with open(script, "w") as f:
+        f.write("import sys\nsys.exit(1 if sys.argv[1:] == ['--mutant', 'caught'] else 0)\n")
+    check(run_selftest(script, ["caught"]) == 0, "run_selftest: baseline passes, the mutant is caught -> 0")
+    check(run_selftest(script, ["caught", "missed"]) == 1, "run_selftest: a mutant that passes -> 1")
+    check(run_selftest(script, []) == 0, "run_selftest: no mutants, a passing baseline -> 0")
+    with open(script, "w") as f:
+        f.write("import sys\nsys.exit(1)\n")
+    check(run_selftest(script, ["caught"]) == 1, "run_selftest: a failing baseline -> 1")
 
 with tempfile.TemporaryDirectory() as setup:
     fd = os.path.join(setup, "recipe", "speech_llm", "full_duplex")

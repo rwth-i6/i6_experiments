@@ -12,6 +12,8 @@ import inspect
 import os
 import pathlib
 import re
+import subprocess
+import sys
 import textwrap
 import types
 
@@ -129,6 +131,18 @@ def expect_fail(fn, text):
         assert any(text in m for m in chain), chain
         return
     raise AssertionError(f"expected a failure containing {text!r}")
+
+
+def run_selftest(script: str, mutants, tail: int = 800) -> int:
+    """0 iff ``script`` passes plain and fails with each ``--mutant m`` of ``mutants`` (exit codes), else 1 + output."""
+    for label, extra in [("baseline", []), *[(f"mutant:{m}", ["--mutant", m]) for m in mutants]]:
+        r = subprocess.run([sys.executable, script, *extra], capture_output=True, text=True, check=False)
+        ok = (r.returncode == 0) == (label == "baseline")
+        print(f"{'PASS' if ok else 'FAIL'} selftest {label} (rc={r.returncode})", flush=True)
+        if not ok:
+            print(r.stdout[-tail:], r.stderr[-tail:], flush=True)
+            return 1
+    return 0
 
 
 def run_job(job, sub, tmp):

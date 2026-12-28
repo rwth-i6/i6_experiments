@@ -87,12 +87,15 @@ def parse_results(text: str, task: str) -> dict:
 
 
 class Tee:
+    """Writes to every one of ``files``, flushed per write; ``fdb.py``'s too (this module imports only stdlib)."""
+
     def __init__(self, *files):
         self.files = files
 
     def write(self, data):
         for f in self.files:
             f.write(data)
+            f.flush()
 
     def flush(self):
         for f in self.files:

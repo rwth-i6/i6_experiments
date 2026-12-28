@@ -768,7 +768,7 @@ class VoiceBenchPackedScore(MarkerProgress, Job):
                     write_progress(k, n)
 
 
-def _score_venv(subsets):
+def _score_venv(subsets: tuple[str, ...]) -> tk.Path:
     """The scorers' venv: the qa evaluator (PEDANT) needs its classifier baked in (``voicebench_qa_venv``)."""
     from speech_llm.full_duplex.sis_recipe.doriank.venvs import voicebench_qa_venv, voicebench_venv
 

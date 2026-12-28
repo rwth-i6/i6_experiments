@@ -113,6 +113,7 @@ def segments(ev: Path):
 
 
 def check(port_text: str, ev: Path, up) -> list[str]:
+    """Every upstream segment and judge prompt verbatim in ``port_text``; the errors."""
     errs = []
     segs, prompts = segments(ev)
     assert len(segs) == 13, [label for label, _ in segs]
@@ -164,6 +165,7 @@ def check(port_text: str, ev: Path, up) -> list[str]:
 
 
 def behaviour(up) -> list[str]:
+    """The port's first-line, empty-answer, verdict and stop-rule behaviour on fixed inputs; the errors."""
     errs = []
     if up.first_line('```json\n{"judgment": "correct"}\n```') != "```json":
         errs.append("first_line must keep only the first line")
@@ -374,6 +376,13 @@ OAB_EXPECTED = {
 }
 
 
+def _tag_file(path: Path, key: str, mark: str) -> None:
+    """Append `` <mark>`` to the non-empty ``key`` of every row of the JSONL ``path``."""
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    rows = [{**row, key: f"{row[key]} {mark}" if row[key] else ""} for row in rows]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+
 def check_oab_score(mutant: str = "") -> list[str]:
     """The real ``OABScore.run`` on :func:`oab_fixture` with :func:`judge_fake`: upstream's rounds, retries, filters
     and aggregation give :data:`OAB_EXPECTED`; an API judge refuses to start without ``OPENAI_API_KEY``."""
@@ -388,18 +397,8 @@ def check_oab_score(mutant: str = "") -> list[str]:
         # make each set's prompt findable by the fake (web and trivia share a template)
         for s in ("web_questions", "trivia_qa"):
             for r in replies[s]:
-                rows = [json.loads(line) for line in Path(r.responses.get()).read_text().splitlines()]
-                rows = [
-                    {**row, "monologue": f"{row['monologue']} {OAB_MARK[s]}" if row["monologue"] else ""}
-                    for row in rows
-                ]
-                Path(r.responses.get()).write_text("".join(json.dumps(row) + "\n" for row in rows))
-                arows = [json.loads(line) for line in Path(r.asr.get()).read_text().splitlines()]
-                arows = [
-                    {**row, "transcription": f"{row['transcription']} {OAB_MARK[s]}" if row["transcription"] else ""}
-                    for row in arows
-                ]
-                Path(r.asr.get()).write_text("".join(json.dumps(row) + "\n" for row in arows))
+                _tag_file(Path(r.responses.get()), "monologue", OAB_MARK[s])
+                _tag_file(Path(r.asr.get()), "transcription", OAB_MARK[s])
         job = object.__new__(score.OABScore)  # Job.__new__ needs a graph; run() reads only these
         job.data_dirs, job.replies, job.concurrency = data_dirs, replies, 4
         job.out_eval = types.SimpleNamespace(get=lambda: str(d / "eval.jsonl"))

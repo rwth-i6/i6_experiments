@@ -26,7 +26,6 @@ import contextlib
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import types
@@ -40,7 +39,7 @@ import numpy as np  # noqa: E402
 from datasets import Dataset  # noqa: E402
 from sisyphus import tk  # noqa: E402
 
-from _guardlib import patched, source_mutant  # noqa: E402
+from _guardlib import patched, run_selftest, source_mutant  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm import voicebench as vb  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.lib.clip_store import write_clips  # noqa: E402
 
@@ -342,26 +341,13 @@ def check_model_table(mutant: str | None) -> None:
     )
 
 
-def run_selftest() -> int:
-    """Verify the baseline passes and every mutant fails."""
-    script = str(Path(__file__).resolve())
-    for label, extra in [("baseline", []), *[(f"mutant:{m}", ["--mutant", m]) for m in MUTANTS]]:
-        r = subprocess.run([sys.executable, script, *extra], capture_output=True, text=True, check=False)
-        ok = (r.returncode == 0) == (label == "baseline")
-        print(f"{'PASS' if ok else 'FAIL'} selftest {label} (rc={r.returncode})", flush=True)
-        if not ok:
-            print(r.stdout[-800:], r.stderr[-800:], flush=True)
-            return 1
-    return 0
-
-
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--mutant", choices=MUTANTS, default=None)
     p.add_argument("--selftest", action="store_true")
     args = p.parse_args()
     if args.selftest:
-        return run_selftest()
+        return run_selftest(str(Path(__file__).resolve()), MUTANTS)
     with tempfile.TemporaryDirectory(prefix="vb_upstream_guard_") as td:
         root = Path(td)
         check_real_upstream_judge(root, args.mutant)
