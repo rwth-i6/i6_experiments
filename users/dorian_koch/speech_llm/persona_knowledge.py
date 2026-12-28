@@ -219,10 +219,10 @@ class SftDialogueCodes(Job):
     corpus's voice pool (``SftCorpus.pool.out_dir``); each row's voice prompt is its assistant voice clip, ``voice_sec``
     long. ``loudness_norm`` / ``user_augment`` (+ ``noise_pool``): the ingest's dicts. Each dialogue is cut at
     ``max_sec``. Rows carry both sides' words and no other side's prompt: never swapped. Output ``out_dir`` (dataset) +
-    ``out_summary``."""
+    ``out_summary``. ``distractors`` + ``distractor_speech``: ``keep_talking.plan``'s rows, mixed into the user side."""
 
-    #: ``split`` (2026-12-05) hashes only when it is not the train split every earlier build used
-    __sis_hash_exclude__: ClassVar[dict] = {"split": "train"}
+    #: ``split`` (2026-12-05) and the distractor inputs hash only when they differ from every earlier build
+    __sis_hash_exclude__: ClassVar[dict] = {"split": "train", "distractors": None, "distractor_speech": None}
 
     def __init__(
         self,
@@ -240,8 +240,13 @@ class SftDialogueCodes(Job):
         voice_sec: float = 4.0,
         max_sec: float = 60.0,
         split: str = "train",
+        distractors: tk.Path | None = None,
+        distractor_speech: tk.Path | None = None,
     ):
         assert split in ("train", "heldout"), split
+        assert (distractors is None) == (distractor_speech is None), "a distractor plan goes with its speech"
+        self.distractors = distractors
+        self.distractor_speech = distractor_speech
         names = [n for n, _ in cells]
         assert len(set(names)) == len(names), f"cell names must be unique: {names}"
         self.cells = [(str(n), p) for n, p in cells]
@@ -281,6 +286,9 @@ class SftDialogueCodes(Job):
         aug = dict(self.user_augment)
         if self.noise_pool is not None:
             aug["noise_pool"] = self.noise_pool.get_path()
+        plan = getattr(self, "distractors", None)  # a job pickled before the distractor inputs existed
+        mix = [] if plan is None else ["--distractors", plan.get_path(),
+                                       "--distractor_speech", self.distractor_speech.get_path()]  # fmt: skip
         return [
             self.venv_python_path.get(), "-m", "speech_llm.full_duplex.data.corpora.sft_dialogue_codes",
             "--out", out,
@@ -296,7 +304,7 @@ class SftDialogueCodes(Job):
             "--max_sec", str(self.max_sec),
             "--device", device,
             "--progress", "progress.json",
-        ] + [f"{n}={p.get_path()}" for n, p in self.cells]  # fmt: skip
+        ] + mix + [f"{n}={p.get_path()}" for n, p in self.cells]  # fmt: skip
 
     def run(self):
         cmd = self.worker_cmd(out=self.out_dir.get_path())

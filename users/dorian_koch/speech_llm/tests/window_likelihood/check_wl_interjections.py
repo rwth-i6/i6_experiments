@@ -28,6 +28,7 @@ from sisyphus import tk  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm.tests._guardlib import FakePath, expect_fail, source_mutant  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.window_likelihood import interjections as wi  # noqa: E402
+from speech_llm.full_duplex.data.corpora.tts_turn_clips import EDGE_S  # noqa: E402
 from speech_llm.full_duplex.data.sft_row_schema import sft_row_columns  # noqa: E402
 
 MUTANTS = {
@@ -122,6 +123,7 @@ def _texts_job(tmp: str, name: str, **kw):
 
 
 def check_texts(tmp: str) -> str:
+    """``WlInterjectionTexts`` against a stub LLM: the written texts, the splits and the drops -> its output."""
     Dataset.from_list(_requests()).save_to_disk(os.path.join(tmp, "requests"))
     wi.vllm_server = lambda _name, **_kw: contextlib.nullcontext("http://stub")
     openai.OpenAI = _Client
@@ -186,6 +188,7 @@ def _pool(path: str, tag: str, n: int) -> None:
 
 
 def check_cast(tmp: str, texts: str) -> str:
+    """``WlCastUtterances`` on those texts: each utterance and its voice -> the TTS rows."""
     _pool(os.path.join(tmp, "pool_train"), "tr", 6)
     _pool(os.path.join(tmp, "pool_dev"), "dv", 4)
     paths = {k: tk.Path(os.path.join(tmp, v)) for k, v in
@@ -236,6 +239,7 @@ def _utterance(c: dict, seconds: float, err: float) -> dict:
 
 
 def check_data(tmp: str, texts: str, cast: str) -> None:
+    """``WlInterjectionData`` on stub speech: the cuts, the drops and the kept items."""
     items = sorted({c["item"] for c in load_from_disk(cast)})
     missing, bad_request, long_interjection = items[:3]
     rows = []
@@ -270,9 +274,9 @@ def check_data(tmp: str, texts: str, cast: str) -> None:
         assert (d["label"], d["kind"], d["request"]) == tuple(text[d["id"]][k] for k in ("label", "kind", "request"))
         for part, seconds in (("request", 2.0), ("interjection", 1.0)):
             y, sr = sf.read(io.BytesIO(d[part + "_flac"]), dtype="int16")
-            assert sr == d["sr"] == SR and abs(len(y) / sr - (seconds + sum(wi.EDGE_S))) < 0.01, (part, len(y) / sr)
+            assert sr == d["sr"] == SR and abs(len(y) / sr - (seconds + sum(EDGE_S))) < 0.01, (part, len(y) / sr)
             assert abs(d[part + "_s"] - len(y) / sr) < 1e-6
-            lead = int(wi.EDGE_S[0] * sr)
+            lead = int(EDGE_S[0] * sr)
             assert not y[: lead - 2].any() and np.abs(y[lead + 50 : lead + 2000]).max() > 4000, f"{part}: cut misplaced"
     assert sum(sum(c.values()) for c in summary["by_split"].values()) == len(data), summary["by_split"]
     expect_fail(job("data_gate").run, "items dropped")

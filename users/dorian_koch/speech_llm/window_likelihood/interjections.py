@@ -89,8 +89,6 @@ statement, never a question).
 New request for "shift": {other}"""
 #: seconds of audio an utterance may have after the cut; outside it the item is dropped
 REQUEST_S, INTERJECTION_S = (1.0, 25.0), (0.15, 8.0)
-#: seconds kept before / after a turn's own span when it is cut out of the TTS track
-EDGE_S = (0.05, 0.1)
 
 
 def select_requests(rows: list[dict], n: int, min_answer_words: int, max_request_words: int, seed: int) -> list[dict]:
@@ -306,29 +304,13 @@ class WlCastUtterances(Job):
 
 
 def cut_utterances(speech) -> dict:
-    """``{item: {part: {...}}}`` of the TTS rows: each utterance cut to its turn plus ``EDGE_S``, as FLAC bytes."""
+    """``{item: {part: {...}}}`` of the TTS rows: each utterance cut to its turn plus a short edge, as FLAC bytes."""
     import sys
 
-    import soundfile as sf
-    from datasets import Features
-
     sys.path.insert(0, speech_llm_src())  # a worker has left the setup root: recipe/ no longer resolves
-    from speech_llm.full_duplex.data.sft_row_schema import sft_row_columns
+    from speech_llm.full_duplex.data.corpora.tts_turn_clips import cut_turn_clips
 
-    # the stored cells as bytes: the Audio feature would decode through torchcodec
-    speech = speech.cast_column("speaker_audio", Features(sft_row_columns(bytes_audio=True))["speaker_audio"])
-    parts: dict = {}
-    for u in speech:
-        y, sr = sf.read(io.BytesIO(u["speaker_audio"]["audio"][0]["bytes"]), dtype="int16")
-        a = max(int((u["turns"]["start_time"][0] - EDGE_S[0]) * sr), 0)
-        b = int((u["turns"]["end_time"][0] + EDGE_S[1]) * sr)
-        buf = io.BytesIO()
-        sf.write(buf, y[a:b], sr, format="FLAC", subtype="PCM_16")
-        parts.setdefault(u["item"], {})[u["part"]] = {
-            "flac": buf.getvalue(), "s": len(y[a:b]) / sr, "sr": sr, "err": max(u["segments"]["err"]),
-            "asr": " ".join(u["segments"]["asr_text"]), "voice": u["voices"]["voice"][0],
-        }  # fmt: skip
-    return parts
+    return cut_turn_clips(speech)
 
 
 def drop_reason(parts: dict, max_err: float) -> str | None:

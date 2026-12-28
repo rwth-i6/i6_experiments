@@ -265,6 +265,7 @@ NOT_SINK_KINDS = {
     "SftDialogueCodes": "data prep: SFT dialogues as a PersonaPlex codes corpus; its summary describes data, not a "
                         "result",
     "OwnReplyCodes": "data prep: a policy's own replies as a codes corpus; its summary describes data, not a result",
+    "UserDistractorPlan": "data prep: where the keep-talking rows get their distractors; its stats describe data",
     "KnowledgeKnownScore": "data prep / legacy training: its summary describes data, not a result",
     "KnowledgeVoiceConvert": "data prep / legacy training: its summary describes data, not a result",
     "KnowledgeVoicePool": "data prep / legacy training: its summary describes data, not a result",
