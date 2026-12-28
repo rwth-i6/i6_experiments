@@ -1524,7 +1524,7 @@ def fmt_label(s: dict) -> str:
 class SelfPlayJudgeV2Table(Job):
     """Models side by side from several ``SelfPlayJudgeV2`` row files (``judges``: ``{label: rows.jsonl}``; a file's
     rows of that label are used). Per model and metric: mean, nested-bootstrap CI, seed SD; and the PAIRED delta vs
-    ``reference`` over the scenarios both have (nested bootstrap). Outputs ``table.json`` and ``table.md``."""
+    ``reference`` over the shared scenarios (nested bootstrap; v1: of scenario means, not the ``mean`` difference)."""
 
     def __init__(
         self, *, judges: dict, reference: str | None = None, order: list | None = None, stats_version: int = 1
@@ -1589,6 +1589,7 @@ class SelfPlayJudgeV2Table(Job):
             entry = {"n_conv": s["n_conv"], "failed": s["failed"], "mute_conv_frac": s["mute_conv_frac"], "metrics": {}}
             for m in metrics:
                 e = dict(s["metrics"][m])
+                # entry "mean" pools all conversations: it differs from the v1 delta when replicate counts differ
                 if self.reference and label != self.reference:
                     d, ci = paired_nested_bootstrap(
                         by_prompt_scores(rows[label], m),
