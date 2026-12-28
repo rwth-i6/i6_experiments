@@ -2933,7 +2933,8 @@
       "offset0",
       "tail0",
       "user_late",
-      "keep_source_words"
+      "keep_source_words",
+      "views"
     ]
   },
   "recipe/speech_llm/full_duplex/tests/data/corpora/check_sft_dialogue_codes.py": {
