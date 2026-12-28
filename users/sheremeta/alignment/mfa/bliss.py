@@ -3,7 +3,7 @@
 import os
 import shutil
 from pathlib import Path as SysPath
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from sisyphus import Job, Task, tk
 from i6_core.lib import corpus
@@ -99,31 +99,42 @@ class RunMfaAlignJob(_MfaAlignBase):
         # with mfa_python_exe the audio is copied, the Apptainer container may not have access to the original files
         self.use_symlinks = use_symlinks and mfa_python_exe is None
 
+    def _utterances(self) -> List[Tuple[str, SysPath, str]]:
+        """
+        :return: the id, the audio file and the transcript of every utterance that this job aligns
+        """
+        with open(self.corpus_manifest.get_path(), encoding="utf-8") as f:
+            rows = [line.rstrip("\n").split("\t", 2) for line in f]
+
+        return [(utt_id, SysPath(path), text) for utt_id, path, text in rows]
+
     def _materialize_corpus(self, corpus_dir: SysPath) -> None:
         # mfa expects a flat corpus dir: one audio + one same-stem .lab per utt
         corpus_dir.mkdir(parents=True, exist_ok=True)
-        with open(self.corpus_manifest.get_path(), encoding="utf-8") as f:
-            for line in f:
-                utt_id, audio_path, text = line.rstrip("\n").split("\t", 2)
-                audio_src = SysPath(audio_path)
-                audio_dst = corpus_dir / audio_src.name
-                lab_dst = corpus_dir / f"{utt_id}.lab"
+        for utt_id, audio_src, text in self._utterances():
+            audio_dst = corpus_dir / audio_src.name
+            lab_dst = corpus_dir / f"{utt_id}.lab"
 
-                if not audio_dst.exists():
-                    if self.use_symlinks:
-                        os.symlink(audio_src, audio_dst)
-                    else:
-                        shutil.copy2(audio_src, audio_dst)
+            if not audio_dst.exists():
+                if self.use_symlinks:
+                    os.symlink(audio_src, audio_dst)
+                else:
+                    shutil.copy2(audio_src, audio_dst)
 
-                with open(lab_dst, "w", encoding="utf-8") as lf:
-                    lf.write(text + "\n")
+            with open(lab_dst, "w", encoding="utf-8") as lf:
+                lf.write(text + "\n")
 
-    def _build_seq_tag_map(self) -> dict:
-        """Map each audio stem to the bliss segment fullname (the RETURNN seq_tag the store is keyed by)."""
+    def _build_seq_tag_map(self) -> Dict[str, str]:
+        """
+        :return: the seq tag of every utterance that this job aligns, by the name of its audio file without the suffix
+        """
+        # the corpus also has the utterances beyond max_utts and those without a transcript
+        audio_paths = {audio_path for _utt_id, audio_path, _text in self._utterances()}
+
         c = corpus.Corpus()
         c.load(self.bliss_corpus.get_path())
 
-        seq_tag_map: dict = {}
+        seq_tag_map: Dict[str, str] = {}
         for recording in c.all_recordings():
             # one segment per recording, the invariant PrepareMfaCorpusFromBlissJob relies on
             if len(recording.segments) != 1:
@@ -134,11 +145,14 @@ class RunMfaAlignJob(_MfaAlignBase):
                 )
             segment = recording.segments[0]
             assert recording.audio is not None, recording.fullname()
-            audio_stem = SysPath(recording.audio).stem
-            seq_tag_map[audio_stem] = segment.fullname()
+            audio_path = SysPath(recording.audio)
+            if audio_path in audio_paths:
+                seq_tag_map[audio_path.stem] = segment.fullname()
+        assert len(seq_tag_map) == len(audio_paths), "the manifest has audio files that the corpus does not have"
+
         return seq_tag_map
 
-    def _materialize(self, corpus_dir: SysPath) -> dict:
+    def _materialize(self, corpus_dir: SysPath) -> Dict[str, str]:
         self._materialize_corpus(corpus_dir)
         return self._build_seq_tag_map()
 
