@@ -85,8 +85,7 @@ ROOTS = (
     "recipe/speech_llm/full_duplex/common/rl/tests/**/test_*.py",
     "recipe/speech_llm/full_duplex/common/rl/tests/**/check_*.py",
     "recipe/speech_llm/full_duplex/common/duplex/tests/**/check_*.py",
-    "recipe/speech_llm/full_duplex/evaluations/interaction_bench/tests/test_*.py",
-    "recipe/speech_llm/full_duplex/evaluations/humdial/tests/test_*.py",
+    # a teammate's guard, kept in their tree
     "recipe/speech_llm/full_duplex/evaluations/humdial/tests/check_*.py",
 )
 #: the user's $HPCWORK: reports, compile cache, sbatch logs

@@ -549,7 +549,8 @@ def humdial_benchmark_py(
                                  files_to_checkout=["Full-Duplex_Interaction/evaluation"]).out_repository  # fmt: skip
     data = HumDialData()
     tk.register_output("benchmark/humdial/data", data.out_zip)
-    tk.register_output("benchmark/humdial/code", code)  # also the guard's checkout (humdial/tests/test_humdial.py)
+    # also the guard's checkout (tests/evaluations/humdial/test_humdial.py)
+    tk.register_output("benchmark/humdial/code", code)
     eval_python = humdial_eval_venv()
     out = {}
     judges = {}
