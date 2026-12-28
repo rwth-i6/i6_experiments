@@ -18,7 +18,7 @@ import threading
 
 from sisyphus import Job, Task, tk
 
-from .common import MarkerProgress, full_duplex_dir, worker_env, write_progress
+from .common import MarkerProgress, full_duplex_dir, terminate_processes, worker_env, write_progress
 from .hashing.label_free_hash import label_free_hash
 from .persona_prompts import PERSONA_MINIMAL
 
@@ -267,17 +267,6 @@ class SelfPlayTranscribe(MarkerProgress, Job):
         shutil.rmtree(wav_dir)  # scratch audio; the dataset keeps the codes
 
 
-
-
-
-
-def _terminate_procs(procs: list) -> None:
-    """Terminate every live ASR worker process so peer threads blocked in readline() unblock at once."""
-    for proc in procs:
-        with contextlib.suppress(OSError):
-            proc.terminate()
-
-
 def _close_worker_proc(proc, active_procs: list, lock: threading.Lock, terminate: bool) -> None:
     """Detach, close stdin, optionally terminate, and wait for a worker subprocess."""
     if proc is None:
@@ -288,7 +277,7 @@ def _close_worker_proc(proc, active_procs: list, lock: threading.Lock, terminate
     with contextlib.suppress(OSError):
         proc.stdin.close()
     if terminate:
-        _terminate_procs([proc])
+        terminate_processes([proc])
     proc.wait()
 
 
@@ -321,9 +310,7 @@ def _join_pool_threads(threads: list[threading.Thread], cancel: threading.Event,
             t.join()
     except BaseException:
         cancel.set()
-        with lock:
-            peers = list(active_procs)
-        _terminate_procs(peers)
+        terminate_processes(active_procs, lock)  # unblocks threads waiting in readline()
         for t in threads:
             if t.is_alive():
                 t.join()
@@ -369,7 +356,7 @@ def _run_asr_pool(
             proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=asr_env)
             with lock:
                 if cancel.is_set():
-                    _terminate_procs([proc])
+                    terminate_processes([proc])
                     return
                 active_procs.append(proc)
             while not cancel.is_set():
@@ -389,8 +376,7 @@ def _run_asr_pool(
             cancel.set()
             with lock:
                 errors.append(exc)
-                peers = list(active_procs)
-            _terminate_procs(peers)
+            terminate_processes(active_procs, lock)  # unblocks peers waiting in readline()
         finally:
             _close_worker_proc(proc, active_procs, lock, cancel.is_set())
 
@@ -431,6 +417,7 @@ def _asr_worker_count(n_convs: int, backend: str) -> int:
         return 1
     by_vram = max(1, int((vram_gb - 3.0) // 4.5))
     return max(1, min(max_workers, cpus, by_vram, 2 * n_convs))
+
 
 def energy_columns(wav_dir: str, n_rows: int) -> dict:
     """``{"a": [..], "b": [..]}``: per row the ``energy.jsonl`` entry ``selfplay_decode`` wrote for

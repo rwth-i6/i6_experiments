@@ -59,6 +59,16 @@ def pick_free_port(base: int) -> int:
     return port
 
 
+def terminate_processes(procs: list, lock=None) -> None:
+    """``terminate()`` each of ``procs`` without waiting, copying the list under ``lock`` if given. For children in the
+    caller's own process group, which ``_terminate_process_group`` must not signal."""
+    with lock or contextlib.nullcontext():
+        procs = list(procs)
+    for proc in procs:
+        with contextlib.suppress(OSError):
+            proc.terminate()
+
+
 def _terminate_process_group(proc, log_prefix: str, kind: str = "server") -> None:
     """SIGTERM (then SIGKILL after 10 s) the whole process group of ``proc``, which must lead its own group
     (``start_new_session`` / ``setsid``): else this signals the caller's group too."""

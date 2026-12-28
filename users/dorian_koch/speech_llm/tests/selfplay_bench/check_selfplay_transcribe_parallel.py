@@ -59,9 +59,9 @@ if MUTANT == "swap_sides":
         )
     )
 elif MUTANT == "no_peer_terminate":
-    MUTATED.enter_context(source_mutant(ps, "_run_asr_pool", "_terminate_procs(peers)", "pass"))
+    MUTATED.enter_context(source_mutant(ps, "_run_asr_pool", "terminate_processes(active_procs, lock)", "pass"))
 elif MUTANT == "no_interrupt_cleanup":
-    MUTATED.enter_context(source_mutant(ps, "_join_pool_threads", "_terminate_procs(peers)", "pass"))
+    MUTATED.enter_context(source_mutant(ps, "_join_pool_threads", "terminate_processes(active_procs, lock)", "pass"))
 elif MUTANT == "popen_outside_try":
     _popen = "proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=asr_env)"
     MUTATED.enter_context(
