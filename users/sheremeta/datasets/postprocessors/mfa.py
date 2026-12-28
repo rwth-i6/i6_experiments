@@ -1,12 +1,16 @@
-from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, List, NamedTuple, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
 from returnn.tensor import Dim, Tensor, TensorDict
 
-from i6_experiments.users.sheremeta.datasets.alignment_store import MmapAlignmentStore, load_alignment_store
+from i6_experiments.users.sheremeta.datasets.alignment_store import MmapAlignmentStore, _path, load_alignment_store
 from i6_experiments.users.sheremeta.datasets.fixed_alignment import ALIGNMENT_KEY, SPM_WORD_PREFIX, TRANSCRIPT_KEY
 from i6_experiments.users.sheremeta.datasets.postprocessors.transcript import TranscriptPostprocessorV1
+
+# only the annotations need sisyphus
+if TYPE_CHECKING:
+    from sisyphus import tk
 
 # the words and the sample rate of the times of every word-time HDF, read once per process
 _WORD_TABLES: Dict[str, Tuple[List[str], int]] = {}
@@ -65,10 +69,10 @@ class MfaWordTimesPostprocessorBase(TranscriptPostprocessorV1):
 
     preserves_num_seqs = False
 
-    def __init__(self, *, word_times: str, **kwargs: Any):
+    def __init__(self, *, word_times: Union["tk.Path", Sequence["tk.Path"]], **kwargs: Any):
         """
-        :param word_times: the HDF of the start and the end of every transcript word (see
-            :func:`i6_experiments.users.sheremeta.alignment.mfa.core.transcript_word_times_hdf`)
+        :param word_times: the HDF with the start and the end of every transcript word or the list of its shards
+            (sisyphus paths, see :func:`i6_experiments.users.sheremeta.alignment.mfa.core.transcript_word_times_hdf`)
         :param kwargs: the options of :class:`TranscriptPostprocessorV1`
         """
         super().__init__(**kwargs)
@@ -77,32 +81,39 @@ class MfaWordTimesPostprocessorBase(TranscriptPostprocessorV1):
         assert vocab_class == "SentencePieces", f"no words of the labels of a {vocab_class}"
 
         self.word_times = word_times
-        self._store: Optional[MmapAlignmentStore] = None
+        # the path and the store of every word-time HDF
+        self._stores: Optional[List[Tuple[str, MmapAlignmentStore]]] = None
 
     def __getstate__(self) -> Dict[str, Any]:
         """
-        :return: the state without the store, every process opens its own
+        :return: the state without the stores, every process opens its own
         """
-        return {**self.__dict__, "_store": None}
+        return {**self.__dict__, "_stores": None}
 
     def _times(self, tag: str) -> Optional[Tuple[List[str], List[float], List[float]]]:
         """
         :param tag: the seq tag of the utterance
         :return: the words of the utterance and the start and the end of every word in seconds
         """
-        if self._store is None:
-            self._store = load_alignment_store(self.word_times, dtype=np.uint32)
-        record = self._store.get(tag)
-        if record is None:
-            return None
+        if self._stores is None:
+            hdfs = self.word_times if isinstance(self.word_times, (list, tuple)) else [self.word_times]
+            self._stores = [(_path(hdf), load_alignment_store(hdf, dtype=np.uint32)) for hdf in hdfs]
 
-        names, rate = _word_table(self.word_times)
-        values = np.asarray(record, dtype=np.int64).reshape(-1, 3).tolist()
-        words = [names[index] for _start, _end, index in values]
-        starts = [float(np.float32(start / rate)) for start, _end, _index in values]
-        ends = [float(np.float32(end / rate)) for _start, end, _index in values]
+        # every word-time HDF has its own words and its own sample rate
+        for path, store in self._stores:
+            record = store.get(tag)
+            if record is None:
+                continue
 
-        return words, starts, ends
+            names, rate = _word_table(path)
+            values = np.asarray(record, dtype=np.int64).reshape(-1, 3).tolist()
+            words = [names[index] for _start, _end, index in values]
+            starts = [float(np.float32(start / rate)) for start, _end, _index in values]
+            ends = [float(np.float32(end / rate)) for _start, end, _index in values]
+
+            return words, starts, ends
+
+        return None
 
     def _aligned_words(self, seq: TensorDict) -> Optional[_AlignedWords]:
         """
