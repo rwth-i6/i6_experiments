@@ -50,6 +50,7 @@ ap.add_argument(
         "close_leaves_forks",
         "server_failure_silent",
         "shared_venv_mount",
+        "unknown_venv_allowed",
     ],
 )
 MUTANT = ap.parse_args().mutant
@@ -282,8 +283,30 @@ check(skipped["status"] == "skip", f"a guard of an unbuilt venv is 'skip' ({skip
 check(run_guards.exit_code([skipped], [], []) == 0, "a skip alone: exit 0 by default")
 check(run_guards.exit_code([skipped], [], [], strict=True) == 1, "a skip under --strict: exit 1")
 
-# a mutant of a guard pytest runs is an error: pytest's exit 4 on the unknown --mutant read as caught
 from _guardlib import source_mutant  # noqa: E402
+
+# an unmentioned venv name is refused; the typo below is in a test file, which the scan must not read
+used = run_guards.manifest_venvs(real_m)
+literals = run_guards.recipe_literals(root)
+check(used <= literals, f"every venv of the manifest is mentioned, missing {sorted(used - literals)}")
+refusal_off = contextlib.nullcontext()
+if MUTANT == "unknown_venv_allowed":
+    refusal_off = source_mutant(run_guards, "select", "if unknown:", "if 0:")
+typo = {"gpu_guard.py": {"env": "venv:moshi_family_venv_v1x", "gpu": True}}
+refused = ""
+with refusal_off:
+    try:
+        run_guards.select(root, typo, None, 0)
+    except SystemExit as e:
+        refused = str(e)
+check("moshi_family_venv_v1x" in refused, f"a misspelled venv in the manifest is refused by name: {refused!r}")
+with tempfile.TemporaryDirectory() as tmp:  # nothing built there
+    unbuilt = run_guards.run_one("fake.py", {"env": "venv:moshi_family_venv_v1"}, tmp)
+real_todo = run_guards.select(root, real_m, None, 0)[0]
+check(bool(real_todo), f"select() accepts the real manifest's venvs ({len(real_todo)} guards to run)")
+check(unbuilt["status"] == "skip", f"a mentioned, unbuilt venv stays a skip: {unbuilt['status']!r}")
+
+# a mutant of a guard pytest runs is an error: pytest's exit 4 on the unknown --mutant read as caught
 
 refusal = 'if spec.get("must_fail") and argv[1:3] == ["-m", "pytest"]:'
 old_code = source_mutant(run_guards, "run_one", refusal, "if False:") if MUTANT == "pytest_mutant_run" else None

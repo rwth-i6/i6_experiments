@@ -148,7 +148,8 @@
       "server_error_aborts",
       "close_leaves_forks",
       "server_failure_silent",
-      "shared_venv_mount"
+      "shared_venv_mount",
+      "unknown_venv_allowed"
     ]
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/data_rows/check_content_prompts.py": {

@@ -32,6 +32,7 @@ A guard with several modes (unit tests in a job venv, ``--graph`` in the setup v
 
 A guard missing from the manifest is reported as ``unlisted`` (add it); a manifest entry without a file as ``missing``;
 a ``venv:<name>`` guard whose venv is not built on this cluster as ``skip`` (with the reason; does not fail the run).
+A ``<name>`` that no recipe file has as a string is a manifest error (a typo): the run is refused.
 Run from the setup root, never for long on the login node: ``--sbatch`` submits the same command as a CPU job.
 
     python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/run_guards.py --list
@@ -345,6 +346,12 @@ def cluster_paths(root: str) -> dict:
     raise SystemExit("run_guards: no CLUSTER_PATHS in settings.py")
 
 
+def venv_name(spec: dict) -> str | None:
+    """The job venv a ``venv:<name>`` guard runs in, else None."""
+    kind, sep, name = spec["env"].partition(":")
+    return name if kind == "venv" and sep else None
+
+
 def command(path: str, spec: dict, root: str):
     """(argv, env) of one guard."""
     env = dict(cluster_paths(root), **os.environ)  # a value already in the environment wins, as in settings.py
@@ -392,8 +399,8 @@ def command(path: str, spec: dict, root: str):
         rel = os.path.splitext(os.path.relpath(os.path.join(root, path), fd))[0]
         mod = "speech_llm.full_duplex." + rel.replace(os.sep, ".")
         return [setup_py, "-m", mod, *args], env
-    if kind.startswith("venv:"):
-        py = os.path.join(root, VENV_GLOB.format(name=kind.split(":", 1)[1]))
+    if venv_name(spec) is not None:
+        py = os.path.join(root, VENV_GLOB.format(name=venv_name(spec)))
         return [py, path, *args], env
     raise ValueError(f"{path}: unknown env {kind!r}")
 
@@ -412,9 +419,9 @@ def mutant_runs(todo: list) -> list:
 def unbuilt_venv(spec: dict, root: str):
     """The name of the job venv a ``venv:<name>`` guard needs when it is not built here (another cluster builds only
     the venvs its jobs need, e.g. JSC's aarch64 ones), else None."""
-    if not spec["env"].startswith("venv:"):
+    name = venv_name(spec)
+    if name is None:
         return None
-    name = spec["env"].split(":", 1)[1]
     py = os.path.join(root, VENV_GLOB.format(name=name))
     job = py.split("/output/")[0]  # a cleaned-up finished job keeps finished.tar.gz instead of finished
     done = any(os.path.exists(os.path.join(job, f)) for f in ("finished", "finished.tar.gz"))
@@ -508,12 +515,37 @@ def run_one(path: str, spec: dict, root: str, servers: dict | None = None) -> di
     return {"guard": guard, "status": status, "seconds": round(time.time() - t0, 1), "env": spec["env"], "tail": tail}
 
 
+def recipe_literals(root: str) -> set[str]:
+    """The quoted words of our non-test recipe files: every ``CreateVenv`` name is one, however it reaches the call."""
+    patterns = (
+        "recipe/i6_experiments/users/dorian_koch/**/*.py",
+        "recipe/speech_llm/full_duplex/sis_recipe/doriank/**/*.py",
+    )
+    words = set()
+    for path in (p for pattern in patterns for p in glob.glob(os.path.join(root, pattern), recursive=True)):
+        if "/tests/" not in path[len(root) :]:
+            with open(path) as f:
+                words.update(re.findall(r"""["']([\w.-]+)["']""", f.read()))
+    return words
+
+
+def manifest_venvs(manifest: dict) -> set[str]:
+    """The job venvs the manifest's guards run in."""
+    specs = (s for v in manifest.values() for s in (v if isinstance(v, list) else [v]))
+    return {venv_name(s) for s in specs} - {None}
+
+
 def select(root: str, manifest: dict, only, gpu: int):
+    """``(todo, gpu_skipped, unlisted, missing)`` for a run; raises ``SystemExit`` on a manifest error."""
     found = discover(root)
     specs = [(p, s) for p, v in manifest.items() for s in (v if isinstance(v, list) else [v])]
     bad = [p for p, s in specs if "--mutant" in s.get("args", [])]
     if bad:  # a mutant exits nonzero when caught: as a plain run it always FAILs; declare it under "mutants"
         raise SystemExit(f"run_guards: plain entries with --mutant in args (use the entry's \"mutants\" list): {bad}")
+    venvs = manifest_venvs(manifest)
+    unknown = sorted(venvs - recipe_literals(root)) if venvs else []
+    if unknown:  # would otherwise read as "not built here": a skip that stays green
+        raise SystemExit(f"run_guards: guards_manifest.json names venvs no recipe file mentions: {unknown}")
     unlisted = [p for p in found if p not in manifest]
     missing = [p for p in manifest if p not in found]
     todo = [
