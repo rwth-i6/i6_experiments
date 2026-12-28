@@ -8,7 +8,7 @@ from returnn.tensor import single_step_dim
 from i6_experiments.users.sheremeta.nn_rf.encoder.attention_zoneout import _last_updated_frame
 
 
-class CausalAttentionTimeZoneoutMixin:
+class CausalAttentionTimeZoneoutMixin(rf.CausalSelfAttention):
     """
     Attention time zoneout for a causal self-attention class whose call gives the attention output and its state. In
     training a frame gets the attention output of the frame before it with the keep probability. A run of kept frames
@@ -34,7 +34,9 @@ class CausalAttentionTimeZoneoutMixin:
         """
         return rf.random_uniform(dims, device=device) < self.zoneout_prob
 
-    def __call__(self, source: ReturnnTensor, axis: ReturnnDim, **kwargs) -> Tuple[ReturnnTensor, rf.State]:
+    def __call__(
+        self, source: ReturnnTensor, axis: ReturnnDim, **kwargs
+    ) -> Tuple[ReturnnTensor, rf.CausalSelfAttentionState]:
         """
         :param source: the layer input
         :param axis: the spatial dim. It is ``single_step_dim`` for one step.
