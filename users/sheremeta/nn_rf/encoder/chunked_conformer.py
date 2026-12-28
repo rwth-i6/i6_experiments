@@ -136,9 +136,12 @@ def kept_rows_conv_block_class():
                 end_chunk_size_dim=self.end_chunk_size_dim,
             )
             conv = self.depthwise_conv
-            width = conv.filter_size[0].dimension
+            width, center_rows = conv.filter_size[0].dimension, self.end_chunk_size_dim.dimension
+            assert width and center_rows, (
+                f"the conv needs static sizes, got {conv.filter_size[0]} and {self.end_chunk_size_dim}"
+            )
             pad_left = (width - 1) // 2
-            history = self.chunk_history * self.end_chunk_size_dim.dimension
+            history = self.chunk_history * center_rows
             if history > pad_left:
                 x_act, window_dim = rf.slice(x_act, axis=window_dim, start=history - pad_left)
             x_depthwise_conv, _ = rf.conv(
