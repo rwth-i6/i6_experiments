@@ -9,7 +9,7 @@ until done. CAN FAIL: the old path reads 0 of 3.
 
 The last section (B9, 2026-12-05) drives eleven more Job classes with fake work dirs; ``PROGRESS_MUTANT=<name>``
 (no_ticks, loops_unticked, top_level_only, watcher_noop, workers_silent, marker_elsewhere, stale_markers, grade_untick,
-unwired) reintroduces one defect and the guard must fail.
+unwired) reintroduces one defect and the guard must fail; section 7 runs LLMPreprocess's ticks (``preprocess_unread``).
 
 Section 8 (2026-12-23) adds fifteen more classes (``r2_unread``, ``r2_silent``, ``r2_shards_top``, ``r2_writer_dead``).
 """
@@ -117,7 +117,7 @@ SPEECH_LLM = Path("recipe/i6_experiments/users/dorian_koch/speech_llm")
 MUT = os.environ.get("PROGRESS_MUTANT", "")
 MUTANTS = ("no_ticks", "loops_unticked", "top_level_only", "watcher_noop", "workers_silent", "marker_elsewhere",
            "stale_markers", "grade_untick", "unwired", "row_jobs_unmarked", "write_rows_drops_path",
-           "stale_row_markers")  # fmt: skip
+           "stale_row_markers", "preprocess_unread")  # fmt: skip
 
 
 def _lost_tick(*a, **k):
@@ -439,6 +439,29 @@ with tempfile.TemporaryDirectory() as job_dir:  # TriviaAskerPrompts: write_rows
 
 assert _calls(LLMPreprocess.run, "start_ticks"), "LLMPreprocess.run never starts the ticks"
 assert _calls(LLMPreprocess.run, "ticked"), "LLMPreprocess rows never tick"
+if MUT == "preprocess_unread":  # a reader that misses the ticks beside progress.json
+    LLMPreprocess.completed_fraction = lambda self: C.job_progress_fraction(self, ("status.json",))
+with tempfile.TemporaryDirectory() as job_dir:  # its run(): start_ticks, then ticked rows in datasets.map's processes
+    work = os.path.join(job_dir, gs.JOB_WORK_DIR)
+    os.makedirs(work)
+    job = _job(LLMPreprocess, job_dir)
+    assert job.completed_fraction() is None, "LLMPreprocess: progress before any marker"
+    cwd = os.getcwd()
+    os.chdir(work)
+    try:
+        C.start_ticks(40)
+        row = C.ticked(lambda x: x, os.path.abspath("progress.ticks"))  # a closure: forked, not pickled
+        assert job.completed_fraction() == 0.0, job.completed_fraction()
+        fork = multiprocessing.get_context("fork")
+        for done, n in ((10, 10), (40, 30)):
+            procs = [fork.Process(target=lambda k=k, n=n: [row(i) for i in range(k, n, 4)]) for k in range(4)]
+            for p in procs:
+                p.start()
+            for p in procs:
+                p.join()
+            assert job.completed_fraction() == done / 40, f"LLMPreprocess: {job.completed_fraction()} after {done}/40"
+    finally:
+        os.chdir(cwd)
 print("check_inference_progress: VllmRowJob subclasses, TriviaAskerPrompts, LLMPreprocess report progress")
 
 

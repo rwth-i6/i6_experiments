@@ -2204,6 +2204,15 @@
       "empty_slice_logp_detached"
     ]
   },
+  "recipe/speech_llm/full_duplex/tests/common/rl/trainer/test_phase_check_short_run.py": {
+    "env": "module",
+    "mutants": [
+      "no_final_window",
+      "final_log_row",
+      "always_final",
+      "resumed_skipped"
+    ]
+  },
   "recipe/speech_llm/full_duplex/tests/common/rl/trainer/test_ref_first.py": {
     "env": "module"
   },
@@ -3737,6 +3746,9 @@
   "recipe/speech_llm/full_duplex/tests/sis_recipe/doriank/tracks/persona/check_policy_2026_09_29.py": {
     "env": "setup",
     "graph": true,
+    "mutants": [
+      "fused_as_is"
+    ],
     "shared_graph": "recipe/speech_llm/full_duplex/sis_recipe/doriank/synthetic_train_data.py"
   },
   "recipe/speech_llm/full_duplex/tests/sis_recipe/doriank/tracks/persona/check_policy_2026_10_29.py": {
