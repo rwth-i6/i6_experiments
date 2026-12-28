@@ -85,8 +85,6 @@ ROOTS = (
     "recipe/speech_llm/full_duplex/common/rl/tests/**/test_*.py",
     "recipe/speech_llm/full_duplex/common/rl/tests/**/check_*.py",
     "recipe/speech_llm/full_duplex/common/duplex/tests/**/check_*.py",
-    # a teammate's guard, kept in their tree
-    "recipe/speech_llm/full_duplex/evaluations/humdial/tests/check_*.py",
 )
 #: the user's $HPCWORK: reports, compile cache, sbatch logs
 HPCWORK = os.path.join("/hpcwork", os.environ.get("USER", "tt201262"))

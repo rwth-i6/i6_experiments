@@ -27,7 +27,7 @@ from i6_experiments.users.dorian_koch.speech_llm.lib.file_tree_store import iter
 from i6_experiments.users.dorian_koch.speech_llm.speech_backends import BackendSpec  # noqa: E402
 
 sw = hd._humdial_lib("stop_window").stop_window
-from speech_llm.full_duplex.evaluations.humdial.tests import check_stop_window as rt  # noqa: E402
+from speech_llm.full_duplex.tests.evaluations.humdial import check_stop_window as rt  # noqa: E402
 
 
 class _Voices(Job):
