@@ -16,7 +16,7 @@ from montreal_forced_aligner import config as mfa_config
 from montreal_forced_aligner.alignment import PretrainedAligner
 from montreal_forced_aligner.data import WordType
 from montreal_forced_aligner.db import File, Utterance, Word, WordInterval
-from montreal_forced_aligner.command_line.utils import validate_model_arg
+from montreal_forced_aligner.models import AcousticModel, DictionaryModel
 
 
 def parse_args() -> argparse.Namespace:
@@ -63,9 +63,8 @@ def main() -> None:
             f"clean=True would delete the corpus. Stage the corpus outside MFA_ROOT_DIR."
         )
 
-    # resolves a bare name to its on-disk path under MFA_ROOT_DIR
-    acoustic_model_path = validate_model_arg(args.acoustic_model, "acoustic")
-    dictionary_path = validate_model_arg(args.dictionary, "dictionary")
+    acoustic_model_path = _model_path(args.acoustic_model, AcousticModel)
+    dictionary_path = _model_path(args.dictionary, DictionaryModel)
 
     # add the programs that are installed together with MFA to PATH, for example the postgres server
     os.environ["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}"
@@ -101,6 +100,22 @@ def main() -> None:
             f"Missing alignments for {len(missing)} seq_tags "
             f"(first: {missing[0]!r}); drop --no-skip-missing to allow."
         )
+
+
+def _model_path(name: str, model_class: type[AcousticModel] | type[DictionaryModel]) -> Path:
+    """
+    :param name: path to a model, or the name of a model in the folder ``pretrained_models`` of ``MFA_ROOT_DIR``
+    :param model_class: MFA's class for the acoustic model or for the dictionary
+    :return: path to the model
+    """
+    given = Path(name)
+    if given.exists():
+        return given
+
+    downloaded = model_class.get_pretrained_path(name)
+    if downloaded is None:
+        raise SystemExit(f"{name!r} is neither a file nor a model in {model_class.pretrained_directory()}")
+    return downloaded
 
 
 def _emit(
