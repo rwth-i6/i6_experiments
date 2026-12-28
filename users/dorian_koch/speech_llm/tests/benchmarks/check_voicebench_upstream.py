@@ -303,8 +303,9 @@ def check_model_table(mutant: str | None) -> None:
                 source_mutant(
                     tmt,
                     "table_models",
-                    "rows[name] = TableModel(name, spec, run, voicebench=TEXT_VB, mfdb=mfdb)",
-                    "rows[name] = TableModel(name, spec, run, voicebench={}, mfdb=mfdb)",
+                    "rows[name] = TableModel(name, moshi.knowledge, run, voicebench=TEXT_VB, "
+                    'mfdb={"spec": moshi.mfdb})',
+                    'rows[name] = TableModel(name, moshi.knowledge, run, voicebench={}, mfdb={"spec": moshi.mfdb})',
                 )
             )
         rows = tmt.table_models({"ppx_ft_guard_arm": _run()}, know)

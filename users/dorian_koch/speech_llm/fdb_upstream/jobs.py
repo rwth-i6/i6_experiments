@@ -32,7 +32,7 @@ FDB_REPO = "https://github.com/DanielLin94144/Full-Duplex-Bench"
 #: upstream main on 2026-12-24 (v1_v1.5 last changed in 972762d, the v1.5 eval-pipeline fix)
 FDB_COMMIT = "35c6a95dfb0070341b148498d590b589e0f0ce55"
 #: Declare the judge jobs that call upstream's models over the OpenAI API (they refuse to start without
-#: ``OPENAI_API_KEY``). Off: only the local judge.
+#: ``OPENAI_API_KEY``), here and in the recipe's other upstream-judged benchmarks. Off: only the local judge.
 OPENAI_JUDGES = False
 LOCAL_JUDGE = "openai/gpt-oss-120b"
 #: the papers' judge per judged task: v1.5 eval_behavior.py asks gpt-4o-2024-08-06 (paper: GPT-4o); v1.0's paper reports
