@@ -9,6 +9,7 @@ GPU guards on a 2-card pool, one needing 2 cards), never a card another one hold
 every guard all cards again (the 2026-12-19 JSC OOMs). And a guard never reaches SLURM: no ``SLURM_*`` variable, and
 a SLURM command it runs fails it (``--mutant slurm_allowed``: the real commands run); inside a SLURM job its squashfs
 venvs still mount per job (``SQSH_VENV_MOUNT_BASE``; ``--mutant shared_venv_mount``: node-wide, killed by another job).
+A guard ``run()`` starts has a core limit of 0 (``--mutant core_dumps``: the shell's, an abort leaves a core file).
 
     python3 recipe/i6_experiments/users/dorian_koch/speech_llm/tests/check_run_guards.py [--mutant M]
     (M: old_rule, no_hf_home, shared_cards, allow_dup_manifest, slurm_allowed, ...)
@@ -19,6 +20,7 @@ import concurrent.futures as cf
 import contextlib
 import json
 import os
+import resource
 import socket
 import sys
 import tempfile
@@ -51,6 +53,7 @@ ap.add_argument(
         "server_failure_silent",
         "shared_venv_mount",
         "unknown_venv_allowed",
+        "core_dumps",
     ],
 )
 MUTANT = ap.parse_args().mutant
@@ -335,6 +338,31 @@ try:
 finally:
     run_guards.select, run_guards.run_one = real
 check(started == ["c.py", "b.py", "a.py"], f"run() starts the unmeasured guard, then the longest: {started}")
+
+# a guard run() starts dumps no core: the soft limit is raised first, as a login shell has it
+core_on = contextlib.nullcontext()
+if MUTANT == "core_dumps":
+    limit = "    resource.setrlimit(resource.RLIMIT_CORE, (0, resource.getrlimit(resource.RLIMIT_CORE)[1]))\n"
+    core_on = source_mutant(run_guards, "run", limit, "")
+saved_core = resource.getrlimit(resource.RLIMIT_CORE)
+real_select = run_guards.select
+with tempfile.TemporaryDirectory() as tmp:
+    path = os.path.join(tmp, "fake_core.py")
+    with open(path, "w") as f:
+        f.write("import resource\nprint('core limit', resource.getrlimit(resource.RLIMIT_CORE)[0])\n")
+    run_guards.select = lambda root, m, only, gpu: ([(path, {"env": "login"})], [], [], [])
+    try:
+        resource.setrlimit(resource.RLIMIT_CORE, (saved_core[1], saved_core[1]))
+        with core_on:
+            run_guards.run(root, SimpleNamespace(jobs=1, gpu=0, only=None, mutants=False, strict=False, out=tmp))
+        with open(run_guards.recent_reports(tmp)[-1]) as f:
+            seen_limit = json.load(f)["results"][0]["tail"].strip()
+    finally:
+        run_guards.select = real_select
+        resource.setrlimit(resource.RLIMIT_CORE, saved_core)
+# a hard limit of 0 could not be raised above: the check would see nothing
+check(saved_core[1] != 0 and seen_limit == "core limit 0",
+      f"a guard run() starts dumps no core: {seen_limit!r} (hard limit {saved_core[1]}, must not be 0)")  # fmt: skip
 
 # --testnode forwards --strict to the run it starts on the node
 sent = []

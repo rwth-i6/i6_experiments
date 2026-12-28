@@ -67,6 +67,7 @@ import glob
 import json
 import os
 import re
+import resource
 import shlex
 import shutil
 import signal
@@ -577,7 +578,10 @@ def longest_first(todo: list[tuple[str, dict]], out: str) -> list[tuple[str, dic
 
 
 def run(root: str, args) -> int:
+    """Run the selected guards, write and print the report; the exit code."""
     global THREADS_PER_GUARD, CARDS
+    # inherited by every guard: one that aborts (a mutant's catch) leaves no core file in the setup root
+    resource.setrlimit(resource.RLIMIT_CORE, (0, resource.getrlimit(resource.RLIMIT_CORE)[1]))
     cpus = usable_cpus()
     if args.jobs is None:
         args.jobs = min(16, cpus)
