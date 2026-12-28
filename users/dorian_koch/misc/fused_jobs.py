@@ -327,6 +327,27 @@ def _cuda_barrier() -> bool:
     return True
 
 
+def _ensure_import_paths() -> None:
+    """Anchor relative ``gs.IMPORT_PATHS`` entries to ``gs.BASE_DIR`` on ``sys.path``.
+
+    Sisyphus's ``RecipeFinder`` resolves relative ``IMPORT_PATHS`` (e.g. ``"recipe/"``) against
+    ``os.getcwd()``. Because ``Task.run`` chdirs into ``work/`` before ``FusedJobs.run()`` imports
+    sub-job modules, top-level packages under ``recipe/`` (such as ``speech_llm``) fail to import
+    unless the anchored directories are on ``sys.path``.
+    """
+    base = getattr(gs, "BASE_DIR", None)
+    if not base:
+        return
+    for load_path in getattr(gs, "IMPORT_PATHS", ()):
+        if load_path.endswith(os.sep):
+            target = os.path.normpath(os.path.join(base, load_path.rstrip(os.sep)))
+        else:
+            parent = os.path.dirname(load_path)
+            target = os.path.normpath(os.path.join(base, parent)) if parent else os.path.normpath(base)
+        if os.path.isdir(target) and target not in sys.path:
+            sys.path.append(target)
+
+
 def _reconstruct_subjob(
     spec: SubJobSpec,
     *,
@@ -335,6 +356,7 @@ def _reconstruct_subjob(
     resolver: Callable[[InternalRef], SisPath],
 ) -> Job:
     """Instantiate an isolated sub-job whose ``_sis_path`` points at ``sub_work`` / ``sub_out``."""
+    _ensure_import_paths()
     mod = importlib.import_module(spec.cls_module)
     cls = getattr(mod, spec.cls_name)
     obj = object.__new__(cls)

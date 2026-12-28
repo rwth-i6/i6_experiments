@@ -985,6 +985,70 @@ def test_slot_mutable_state_isolation() -> None:
     print("[ok] 16: deepcopy slot isolation (preserves intra-slot aliases & init=False dataclass state)")
 
 
+def test_reconstruct_subjob_imports_recipe_pkg_after_chdir() -> None:
+    """Verify sub-job module imports find ``recipe/`` top-level packages after ``Task.run`` chdirs into ``work/``."""
+    import importlib
+    import sys
+    import sisyphus.loader as _sis_loader
+    from i6_experiments.users.dorian_koch.misc.fused_jobs import SubJobSpec, _reconstruct_subjob
+
+    old_base = gs.BASE_DIR
+    old_cwd = os.getcwd()
+    old_sys_path = list(sys.path)
+    pkg_name = "_fused_chdir_test_pkg"
+    mod_name = "_fused_chdir_test_subjob"
+    with tempfile.TemporaryDirectory(prefix="fused_import_paths_") as base_tmp:
+        recipe_dir = os.path.join(base_tmp, "recipe")
+        work_dir = os.path.join(base_tmp, "work", "job")
+        sub_work = os.path.join(work_dir, "sub_work")
+        sub_out = os.path.join(work_dir, "sub_out")
+        os.makedirs(os.path.join(recipe_dir, pkg_name), exist_ok=True)
+        os.makedirs(sub_work, exist_ok=True)
+        os.makedirs(sub_out, exist_ok=True)
+        with open(os.path.join(recipe_dir, pkg_name, "__init__.py"), "w", encoding="utf-8") as f:
+            f.write("VALUE = 42\n")
+        with open(os.path.join(recipe_dir, f"{mod_name}.py"), "w", encoding="utf-8") as f:
+            f.write(
+                f"import {pkg_name}\n"
+                "class DummySubJob:\n"
+                f"    seen = {pkg_name}.VALUE\n"
+            )
+        try:
+            gs.BASE_DIR = base_tmp
+            # Simulate sis worker: RecipeFinder resolves relative IMPORT_PATHS against cwd, then Task.run chdirs.
+            if _sis_loader.RecipeFinder not in sys.meta_path:
+                sys.meta_path.append(_sis_loader.RecipeFinder)
+            os.chdir(work_dir)
+            importlib.invalidate_caches()
+            # Pre-check: without _ensure_import_paths(), RecipeFinder fails after chdir into work/.
+            try:
+                importlib.import_module(pkg_name)
+                raise AssertionError(f"Expected ModuleNotFoundError for {pkg_name} after chdir")
+            except ModuleNotFoundError:
+                pass
+            spec = SubJobSpec(
+                slot="00_DummySubJob_test",
+                cls_module=mod_name,
+                cls_name="DummySubJob",
+                orig_sis_id="test/DummySubJob.000000000000",
+                state={},
+                tasks=(),
+                outputs=(),
+                deps=(),
+                resource_key=("cpu", "DummySubJob"),
+            )
+            obj = _reconstruct_subjob(spec, sub_work=sub_work, sub_out=sub_out, resolver=lambda r: tk.Path("/tmp"))
+            assert obj.seen == 42
+        finally:
+            os.chdir(old_cwd)
+            gs.BASE_DIR = old_base
+            sys.path[:] = old_sys_path
+            sys.modules.pop(mod_name, None)
+            sys.modules.pop(pkg_name, None)
+            importlib.invalidate_caches()
+    print("[ok] 17: _reconstruct_subjob anchors relative IMPORT_PATHS to BASE_DIR after chdir into work/")
+
+
 def main() -> None:
     old_base = gs.BASE_DIR
     old_work = gs.WORK_DIR
@@ -1006,6 +1070,7 @@ def main() -> None:
             test_fused_sharded_merge_reuse_and_reply_key()
             test_real_class_leaf_batch_with_finished_sink()
             test_slot_mutable_state_isolation()
+            test_reconstruct_subjob_imports_recipe_pkg_after_chdir()
         finally:
             gs.BASE_DIR = old_base
             gs.WORK_DIR = old_work
