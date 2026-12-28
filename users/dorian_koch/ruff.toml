@@ -38,7 +38,7 @@ extend-exclude = [
     "**/full_duplex/evaluations/openaudiobench/upstream.py",
     "**/sis_recipe/train/**",
     # frozen pre-de-dup copy, the old side of a parity guard
-    "**/moshirag/tests/moshirag_reference/**",
+    "**/tests/external_models/moshirag/moshirag_reference/**",
 ]
 
 [lint]

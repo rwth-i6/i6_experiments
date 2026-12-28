@@ -4,7 +4,9 @@
 # directories excluded by it), then docstring_audit on the functions the commit touches. Well under a second.
 # Bypass once with `git commit --no-verify`. Installed by install.sh (a symlink, so edits here apply at once).
 SETUP=/home/tt201262/setups/2026-01-speech-llm
-D=$SETUP/recipe/i6_experiments/users/dorian_koch
+# the config of the checkout being committed (a worktree view lints with its own ruff.toml), else main's
+D=$(dirname "$(git rev-parse --show-toplevel)")/i6_experiments/users/dorian_koch
+[ -f "$D/ruff.toml" ] || D=$SETUP/recipe/i6_experiments/users/dorian_koch
 RUFF=$SETUP/.venv/bin/ruff
 PY=$SETUP/.venv/bin/python
 [ -x "$RUFF" ] && [ -x "$PY" ] || { echo "pre-commit: $RUFF or $PY missing, skipping the lint gate" >&2; exit 0; }

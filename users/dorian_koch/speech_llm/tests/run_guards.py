@@ -85,8 +85,6 @@ ROOTS = (
     "recipe/speech_llm/full_duplex/common/rl/tests/**/test_*.py",
     "recipe/speech_llm/full_duplex/common/rl/tests/**/check_*.py",
     "recipe/speech_llm/full_duplex/common/duplex/tests/**/check_*.py",
-    # external architectures' own tests (bayling, lychee, minicpm_o, ...) until their area moves
-    "recipe/speech_llm/full_duplex/external_models/*/tests/**/check_*.py",
     "recipe/speech_llm/full_duplex/evaluations/interaction_bench/tests/test_*.py",
     "recipe/speech_llm/full_duplex/evaluations/humdial/tests/test_*.py",
     "recipe/speech_llm/full_duplex/evaluations/humdial/tests/check_*.py",
