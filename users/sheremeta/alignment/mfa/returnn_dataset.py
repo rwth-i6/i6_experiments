@@ -1,6 +1,6 @@
 import gzip
 from pathlib import Path as SysPath
-from typing import Any, Dict, Iterator, Optional, Set, Tuple, Union
+from typing import Any, Dict, Iterator, List, Literal, Optional, Set, Tuple, Union, overload
 
 import numpy as np
 from sisyphus import tk
@@ -157,10 +157,66 @@ class RunMfaAlignReturnnDatasetJob(_MfaAlignBase):
         return seq_tags
 
 
+def _word_time_hdf(alignments: tk.Path, transcripts: tk.Path, *, sample_rate: int, alias: Optional[str]) -> tk.Path:
+    """
+    :param alignments: gzipped JSONL file with the words that MFA aligned and their start and end times
+    :param transcripts: TextDict with the transcript of every utterance
+    :param sample_rate: sample rate of the waveform
+    :param alias: prefix for the names of the sisyphus outputs. If None, none are registered.
+    :return: the word-time HDF of the utterances whose aligned words match the transcript
+    """
+    word_times = MfaWordStoreToTranscriptWordTimeHdfJob(
+        alignments, transcripts, sample_rate=sample_rate, skip_mismatches=True
+    )
+    if alias:
+        tk.register_output(f"{alias}/word_times.hdf", word_times.out_hdf)
+        tk.register_output(f"{alias}/summary.txt", word_times.out_summary)
+
+    return word_times.out_hdf
+
+
+# the result is one word-time HDF if merge_shards is True and a list of word-time HDFs if it is False
+@overload
+def mfa_align_dataset(
+    dataset: DatasetConfig,
+    *,
+    num_shards: int = ...,
+    merge_shards: Literal[True] = ...,
+    mfa_python_exe: Optional[tk.Path] = ...,
+    mfa_model_root: Optional[tk.Path] = ...,
+    dictionary: str = ...,
+    acoustic_model: str = ...,
+    sample_rate: int = ...,
+    aligner_options: Optional[Dict[str, Any]] = ...,
+    mfa_config_overrides: Optional[Dict[str, Any]] = ...,
+    alias: Optional[str] = ...,
+) -> tk.Path:
+    ...
+
+
+@overload
+def mfa_align_dataset(
+    dataset: DatasetConfig,
+    *,
+    num_shards: int = ...,
+    merge_shards: Literal[False],
+    mfa_python_exe: Optional[tk.Path] = ...,
+    mfa_model_root: Optional[tk.Path] = ...,
+    dictionary: str = ...,
+    acoustic_model: str = ...,
+    sample_rate: int = ...,
+    aligner_options: Optional[Dict[str, Any]] = ...,
+    mfa_config_overrides: Optional[Dict[str, Any]] = ...,
+    alias: Optional[str] = ...,
+) -> List[tk.Path]:
+    ...
+
+
 def mfa_align_dataset(
     dataset: DatasetConfig,
     *,
     num_shards: int = 1,
+    merge_shards: bool = True,
     mfa_python_exe: Optional[tk.Path] = None,
     mfa_model_root: Optional[tk.Path] = None,
     dictionary: str = "english_us_arpa",
@@ -169,7 +225,7 @@ def mfa_align_dataset(
     aligner_options: Optional[Dict[str, Any]] = None,
     mfa_config_overrides: Optional[Dict[str, Any]] = None,
     alias: Optional[str] = None,
-) -> tk.Path:
+) -> Union[tk.Path, List[tk.Path]]:
     """
     Aligns the main dataset with MFA and writes the start and end time of every transcript word. Utterances that MFA
     cannot align and utterances whose aligned words do not match the transcript are left out. The summary file has the
@@ -179,6 +235,8 @@ def mfa_align_dataset(
         string under the data key ``raw``. For a training dataset, pass the result of its ``copy_train_as_static()``.
     :param num_shards: number of alignment jobs. Each job writes the audio of its utterances to the folder for temporary
         files.
+    :param merge_shards: whether the word times of all alignment jobs are written into a single word-time HDF. If False,
+        the function returns one word-time HDF per alignment job, each with a summary file of its own.
     :param mfa_python_exe: path to the Python executable of the environment in which MFA is installed. If None, an
         Apptainer image with MFA is built (see :func:`get_mfa_python_exe`).
     :param mfa_model_root: folder with the acoustic model in ``pretrained_models/acoustic`` and the pronunciation
@@ -193,8 +251,9 @@ def mfa_align_dataset(
     :param mfa_config_overrides: MFA settings that replace the defaults
     :param alias: prefix for the names of the sisyphus aliases and outputs. If None, none are registered.
     :return: the word-time HDF (see
-        :func:`i6_experiments.users.sheremeta.alignment.mfa.core.transcript_word_times_hdf`), the input of
-        :class:`i6_experiments.users.sheremeta.datasets.postprocessors.mfa.MfaAlignmentPostprocessorV1`
+        :func:`i6_experiments.users.sheremeta.alignment.mfa.core.transcript_word_times_hdf`). If ``merge_shards`` is
+        False, the result is a list with one word-time HDF per alignment job. Both forms are the input of
+        :class:`i6_experiments.users.sheremeta.datasets.postprocessors.mfa.MfaAlignmentPostprocessorV1`.
     """
     audio_key = dataset.get_default_input()
     assert audio_key, "the default input of the dataset is the waveform"
@@ -222,14 +281,20 @@ def mfa_align_dataset(
             job.add_alias(f"{alias}/align/shard_{index:04d}_of_{num_shards:04d}")
         shards.append(job)
 
-    word_times = MfaWordStoreToTranscriptWordTimeHdfJob(
+    if not merge_shards:
+        return [
+            _word_time_hdf(
+                shard.out_alignments,
+                shard.out_transcripts,
+                sample_rate=sample_rate,
+                alias=f"{alias}/shard_{index:04d}_of_{num_shards:04d}" if alias else None,
+            )
+            for index, shard in enumerate(shards)
+        ]
+
+    return _word_time_hdf(
         MergeWordAlignmentStoresJob([shard.out_alignments for shard in shards]).out_store,
         MergeSearchOutputShardsJob([shard.out_transcripts for shard in shards]).out_search_results,
         sample_rate=sample_rate,
-        skip_mismatches=True,
+        alias=alias,
     )
-    if alias:
-        tk.register_output(f"{alias}/word_times.hdf", word_times.out_hdf)
-        tk.register_output(f"{alias}/summary.txt", word_times.out_summary)
-
-    return word_times.out_hdf

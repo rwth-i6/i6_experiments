@@ -4,7 +4,7 @@ import os
 import shutil
 from functools import partial
 from pathlib import Path as SysPath
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union, overload
 
 from sisyphus import Job, Task, tk
 from i6_core.lib import corpus
@@ -201,11 +201,55 @@ class RunMfaAlignJob(_MfaAlignBase):
         return self._build_seq_tag_map()
 
 
+# the result is one file if merge_shards is True and a list of files if it is False
+@overload
+def align_bliss_corpus(
+    bliss: tk.Path,
+    *,
+    max_utts: Optional[int] = ...,
+    num_shards: int = ...,
+    merge_shards: Literal[True] = ...,
+    max_concurrent: Optional[int] = ...,
+    dictionary: str = ...,
+    acoustic_model: str = ...,
+    mfa_config_overrides: Optional[Dict[str, Any]] = ...,
+    use_symlinks: bool = ...,
+    skip_missing: bool = ...,
+    alias: Optional[str] = ...,
+    mfa_python_exe: Optional[tk.Path] = ...,
+    mfa_model_root: Optional[tk.Path] = ...,
+    aligner_options: Optional[Dict[str, Any]] = ...,
+) -> tk.Path:
+    ...
+
+
+@overload
+def align_bliss_corpus(
+    bliss: tk.Path,
+    *,
+    max_utts: Optional[int] = ...,
+    num_shards: int = ...,
+    merge_shards: Literal[False],
+    max_concurrent: Optional[int] = ...,
+    dictionary: str = ...,
+    acoustic_model: str = ...,
+    mfa_config_overrides: Optional[Dict[str, Any]] = ...,
+    use_symlinks: bool = ...,
+    skip_missing: bool = ...,
+    alias: Optional[str] = ...,
+    mfa_python_exe: Optional[tk.Path] = ...,
+    mfa_model_root: Optional[tk.Path] = ...,
+    aligner_options: Optional[Dict[str, Any]] = ...,
+) -> List[tk.Path]:
+    ...
+
+
 def align_bliss_corpus(
     bliss: tk.Path,
     *,
     max_utts: Optional[int] = None,
     num_shards: int = 1,
+    merge_shards: bool = True,
     max_concurrent: Optional[int] = 4,
     dictionary: str = "english_us_arpa",
     acoustic_model: str = "english_us_arpa",
@@ -216,13 +260,15 @@ def align_bliss_corpus(
     mfa_python_exe: Optional[tk.Path] = None,
     mfa_model_root: Optional[tk.Path] = None,
     aligner_options: Optional[Dict[str, Any]] = None,
-) -> tk.Path:
+) -> Union[tk.Path, List[tk.Path]]:
     """
     Aligns a Bliss corpus with MFA and writes the start and end time of every word.
 
     :param bliss: Bliss corpus with one segment per recording, for example the corpus file of one split of LibriSpeech
     :param max_utts: number of utterances to align, counted from the start of the corpus. If None, all are aligned.
     :param num_shards: number of alignment jobs. With four jobs, each one aligns every fourth utterance.
+    :param merge_shards: whether one more job writes the word times of all alignment jobs into a single file. If False,
+        the function returns the files of the alignment jobs.
     :param max_concurrent: number of alignment jobs that run at the same time. It limits the number of temporary files.
         If None, all of them can run at the same time.
     :param dictionary: name of the pronunciation dictionary
@@ -243,7 +289,7 @@ def align_bliss_corpus(
     :param aligner_options: arguments of MFA's ``PretrainedAligner``, for example its beams. The job fails if MFA does
         not have one of them.
     :return: gzipped JSONL file with the seq tag of each aligned utterance and its words with their start and end times
-        in seconds
+        in seconds. If ``merge_shards`` is False, the result is a list with one such file per alignment job.
     """
     ensure_models_done = None
     if mfa_python_exe is None:
@@ -268,7 +314,7 @@ def align_bliss_corpus(
     )
 
     # a single alignment job needs no merge job
-    if num_shards == 1:
+    if num_shards == 1 and merge_shards:
         align = create_job()
         if alias:
             align.add_alias(alias)
@@ -276,7 +322,13 @@ def align_bliss_corpus(
         return align.out_alignments
 
     alignments = _align_shards(
-        create_job, num_shards=num_shards, max_concurrent=max_concurrent, alias=f"{alias}/align" if alias else None
+        create_job,
+        num_shards=num_shards,
+        max_concurrent=max_concurrent,
+        alias=f"{alias}/align" if alias else None,
+        output_alias=None if merge_shards else alias,
     )
+    if not merge_shards:
+        return alignments
 
     return _merge_shards(alignments, alias=alias)

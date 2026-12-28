@@ -848,7 +848,12 @@ class _MfaAlignBase(Job):
 
 
 def _align_shards(
-    create_job: Callable[..., _MfaAlignBase], *, num_shards: int, max_concurrent: Optional[int], alias: Optional[str]
+    create_job: Callable[..., _MfaAlignBase],
+    *,
+    num_shards: int,
+    max_concurrent: Optional[int],
+    alias: Optional[str],
+    output_alias: Optional[str],
 ) -> List[tk.Path]:
     """
     Creates one alignment job per shard.
@@ -859,6 +864,8 @@ def _align_shards(
     :param max_concurrent: number of alignment jobs that run at the same time. If None, all of them can run at the same
         time.
     :param alias: prefix for the names of the sisyphus aliases. If None, none are registered.
+    :param output_alias: prefix for the names of the sisyphus outputs with the word alignments of every shard. If None,
+        none are registered.
     :return: the word alignments of every shard
     """
     alignments: List[tk.Path] = []
@@ -867,8 +874,11 @@ def _align_shards(
         if max_concurrent is not None and index >= max_concurrent:
             after = alignments[index - max_concurrent]
         job = create_job(num_shards=num_shards, shard_index=index, after=after)
+        shard = f"shard_{index:04d}_of_{num_shards:04d}"
         if alias:
-            job.add_alias(f"{alias}/shard_{index:04d}_of_{num_shards:04d}")
+            job.add_alias(f"{alias}/{shard}")
+        if output_alias:
+            tk.register_output(f"{output_alias}/{shard}.jsonl.gz", job.out_alignments)
         alignments.append(job.out_alignments)
 
     return alignments

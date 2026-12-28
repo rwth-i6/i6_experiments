@@ -2,7 +2,7 @@
 
 from functools import partial
 from pathlib import Path as SysPath
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Literal, Optional, Set, Union, overload
 
 from sisyphus import tk
 
@@ -131,12 +131,64 @@ class RunMfaAlignHuggingFaceShardJob(_MfaAlignBase):
         return seq_tag_map
 
 
+# the result is one file if merge_shards is True and a list of files if it is False
+@overload
+def align_huggingface_dataset(
+    hf_dir: tk.Path,
+    *,
+    split: Optional[str] = ...,
+    num_shards: int = ...,
+    shards_per_split: Optional[Dict[str, int]] = ...,
+    merge_shards: Literal[True] = ...,
+    id_column: str = ...,
+    audio_column: str = ...,
+    text_column: str = ...,
+    sample_rate: int = ...,
+    materialize_format: str = ...,
+    dictionary: str = ...,
+    acoustic_model: str = ...,
+    mfa_config_overrides: Optional[Dict[str, Any]] = ...,
+    max_concurrent: Optional[int] = ...,
+    alias: Optional[str] = ...,
+    mfa_python_exe: Optional[tk.Path] = ...,
+    mfa_model_root: Optional[tk.Path] = ...,
+    aligner_options: Optional[Dict[str, Any]] = ...,
+) -> tk.Path:
+    ...
+
+
+@overload
+def align_huggingface_dataset(
+    hf_dir: tk.Path,
+    *,
+    split: Optional[str] = ...,
+    num_shards: int = ...,
+    shards_per_split: Optional[Dict[str, int]] = ...,
+    merge_shards: Literal[False],
+    id_column: str = ...,
+    audio_column: str = ...,
+    text_column: str = ...,
+    sample_rate: int = ...,
+    materialize_format: str = ...,
+    dictionary: str = ...,
+    acoustic_model: str = ...,
+    mfa_config_overrides: Optional[Dict[str, Any]] = ...,
+    max_concurrent: Optional[int] = ...,
+    alias: Optional[str] = ...,
+    mfa_python_exe: Optional[tk.Path] = ...,
+    mfa_model_root: Optional[tk.Path] = ...,
+    aligner_options: Optional[Dict[str, Any]] = ...,
+) -> List[tk.Path]:
+    ...
+
+
 def align_huggingface_dataset(
     hf_dir: tk.Path,
     *,
     split: Optional[str] = None,
     num_shards: int = 1,
     shards_per_split: Optional[Dict[str, int]] = None,
+    merge_shards: bool = True,
     id_column: str = "id",
     audio_column: str = "audio",
     text_column: str = "text",
@@ -150,7 +202,7 @@ def align_huggingface_dataset(
     mfa_python_exe: Optional[tk.Path] = None,
     mfa_model_root: Optional[tk.Path] = None,
     aligner_options: Optional[Dict[str, Any]] = None,
-) -> tk.Path:
+) -> Union[tk.Path, List[tk.Path]]:
     """
     Aligns one or several splits of a HuggingFace dataset with MFA and writes the start and end time of every word. The
     splits are given either with ``split`` and ``num_shards`` or with ``shards_per_split``.
@@ -158,8 +210,10 @@ def align_huggingface_dataset(
     :param hf_dir: folder of the dataset, written with ``save_to_disk``
     :param split: name of the only split to align
     :param num_shards: number of alignment jobs for ``split``. Each job aligns its share of the utterances.
-    :param shards_per_split: number of alignment jobs for each split to align, by the name of the split. The word times
-        of all these splits are written to one file.
+    :param shards_per_split: number of alignment jobs for each split to align, by the name of the split. With
+        ``merge_shards`` the word times of all these splits are written to one file.
+    :param merge_shards: whether one more job writes the word times of all alignment jobs into a single file. If False,
+        the function returns the files of the alignment jobs.
     :param id_column: name of the column with the seq tags
     :param audio_column: name of the column with the audio
     :param text_column: name of the column with the transcripts
@@ -185,7 +239,7 @@ def align_huggingface_dataset(
     :param aligner_options: arguments of MFA's ``PretrainedAligner``, for example its beams. The jobs fail if MFA does
         not have one of them.
     :return: gzipped JSONL file with the seq tag of each aligned utterance and its words with their start and end times
-        in seconds
+        in seconds. If ``merge_shards`` is False, the result is a list with one such file per alignment job.
     """
     if shards_per_split is None:
         assert split is not None, "split or shards_per_split is needed"
@@ -224,6 +278,9 @@ def align_huggingface_dataset(
             num_shards=num_split_shards,
             max_concurrent=max_concurrent,
             alias=f"{alias}/align/{split_name}" if alias else None,
+            output_alias=f"{alias}/{split_name}" if alias and not merge_shards else None,
         )
+    if not merge_shards:
+        return alignments
 
     return _merge_shards(alignments, alias=alias)
