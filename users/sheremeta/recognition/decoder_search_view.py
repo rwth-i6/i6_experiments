@@ -46,6 +46,7 @@ class DecoderSearchView(ABC):
         close_id: int,
         extends: Tensor,
         num_chunks: Tensor,
+        num_frames: int,
         start_id: int,
         modules: Sequence[torch.nn.Module],
         strictly_monotonic: bool = False,
@@ -58,6 +59,7 @@ class DecoderSearchView(ABC):
         :param close_id: the close symbol
         :param extends: [vocab] the symbols that are labels
         :param num_chunks: [batch...] the chunks of every sequence
+        :param num_frames: the encoder frames that the sequences are padded to
         :param start_id: the symbol of the vocab that the decoder reads first
         :param modules: the modules that run in a step and its scores. Their options must be the same in every search.
         :param strictly_monotonic: whether the model takes one symbol in every chunk
@@ -70,6 +72,7 @@ class DecoderSearchView(ABC):
         self.close_id = close_id
         self.extends = extends
         self.num_chunks = num_chunks
+        self.num_frames = num_frames
         self.strictly_monotonic = strictly_monotonic
         self.reads_every_symbol = reads_every_symbol
         self._modules = list(modules)
@@ -130,10 +133,11 @@ class DecoderSearchView(ABC):
 
         return found
 
-    def start(self, slots_dim: Dim, *, max_symbols: Optional[int] = None) -> DecoderViewState:
+    def start(self, slots_dim: Dim, *, num_symbols: Optional[int] = None) -> DecoderViewState:
         """
         :param slots_dim: the slots
-        :param max_symbols: the largest number of symbols of a hypothesis. With None the state grows.
+        :param num_symbols: the number of symbols per hypothesis that the state is allocated for. With None it starts
+            small.
         :return: the state after the start symbol
         """
         hyp_dims = [*self.batch_dims, slots_dim]
@@ -143,7 +147,7 @@ class DecoderSearchView(ABC):
         )
         first = rf.zeros(self.batch_dims, dtype=self.num_chunks.dtype, device=device)
         # the decoder reads the start symbol besides those of the search
-        num_steps = None if max_symbols is None else max_symbols + 1
+        num_steps = None if num_symbols is None else num_symbols + 1
         kept = self._decoder.with_room_rf(self._decoder.kept_state_rf(hyp_dims=hyp_dims, num_steps=num_steps))
         output, state = self._step(kept, start, first, None)
         self._decoder.assign_state_rf(kept, state)

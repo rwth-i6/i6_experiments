@@ -142,6 +142,13 @@ class SearchView(Protocol[StateT]):
         ...
 
     @property
+    def num_frames(self) -> int:
+        """
+        :return: the encoder frames that the sequences are padded to
+        """
+        ...
+
+    @property
     def strictly_monotonic(self) -> bool:
         """
         :return: whether the model takes one symbol in every chunk
@@ -168,11 +175,11 @@ class SearchView(Protocol[StateT]):
         """
         ...
 
-    def start(self, slots_dim: Dim, *, max_symbols: Optional[int] = None) -> StateT:
+    def start(self, slots_dim: Dim, *, num_symbols: Optional[int] = None) -> StateT:
         """
         :param slots_dim: the slots
-        :param max_symbols: the largest number of symbols of a hypothesis. The state gets room for all of them. With
-            None the state grows.
+        :param num_symbols: the number of symbols per hypothesis that the state is allocated for. With None it starts
+            small and is replaced by a larger one when a hypothesis gets more symbols (see :meth:`with_room`).
         :return: the state before the first chunk in storage of its own. All slots are equal.
         """
         ...
