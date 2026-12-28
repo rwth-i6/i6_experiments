@@ -13,7 +13,7 @@ the REAL ``RLFinetune.run`` with ``vllm_server`` and ``launch_training`` replace
   3. CAN FAIL: the judge card first in the trainer's CUDA_VISIBLE_DEVICES (training would land on the judge's card),
      the smaller max_model_len, or a leftover RL_ASR_DEVICE all fail [1] (each mutant re-runs [1] on a patched copy).
 
-Setup ``.venv``, CPU, seconds (the full_duplex half: ``common/rl/tests/asr/test_asr_device.py``):
+Setup ``.venv``, CPU, seconds (the full_duplex half: ``tests/common/rl/rewards/quality/test_asr_device.py``):
     CUDA_HOME=/usr .venv/bin/python \\
         recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/knowledge/check_rl_shared_judge.py
 """
