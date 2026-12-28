@@ -509,9 +509,8 @@ def attend(
     k_buffer, v_buffer = store.layer_buffers(state.name, k_raw, v_raw)
     if history.column_index is not None:
         # a state of fewer rows writes the first buffer rows
-        rows = k_raw.size(0)
-        k_buffer[:rows].index_copy_(2, history.column_index, k_raw.unsqueeze(2).to(k_buffer.dtype))
-        v_buffer[:rows].index_copy_(2, history.column_index, v_raw.unsqueeze(2).to(v_buffer.dtype))
+        k_buffer[history.rows, :, history.column_index] = k_raw.to(k_buffer.dtype)
+        v_buffer[history.rows, :, history.column_index] = v_raw.to(v_buffer.dtype)
     elif history.peeked is None:
         k_buffer[:, :, history.column] = k_raw
         v_buffer[:, :, history.column] = v_raw
