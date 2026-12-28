@@ -3100,7 +3100,8 @@
         "other_codebook_count",
         "reset_keeps_history",
         "no_codebook_cap",
-        "partial_reset_allowed"
+        "partial_reset_allowed",
+        "reset_keeps_kv"
       ],
       "timeout": 600
     },
