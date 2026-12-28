@@ -37,6 +37,14 @@ PERSONAPLEX_QA_ROLE = (
 MAX_BATCH_VARIANTS = 8  # the worker's limit (``knowledge_codes.MAX_BATCH_VARIANTS``)
 
 
+def _run_worker(cmd: list[str], env: dict, wrote: tk.Path) -> None:
+    """Run a corpus worker (its command line printed first); it must have written ``wrote`` (its summary)."""
+    print(" ".join(cmd), flush=True)
+    subprocess.run(cmd, env=env, check=True)
+    if not os.path.isfile(wrote.get_path()):
+        raise RuntimeError(f"worker wrote no {wrote.get_path()}")
+
+
 def _batches_variants(batch_variants, user_augment) -> bool:
     """The option takes effect only with 1..``MAX_BATCH_VARIANTS`` ``user_augment`` variants (else False, as before)."""
     return (
@@ -201,11 +209,8 @@ class KnowledgeDialogueCodes(Job):
             "--progress",
             "progress.json",
         ] + [f"{n}={p.get_path()}" for n, p in self.corpora]
-        print(" ".join(cmd), flush=True)
-        subprocess.run(cmd, env=env, check=True)
         # the worker writes summary.json beside the dataset dir, i.e. into output/
-        if not os.path.isfile(self.out_summary.get_path()):
-            raise RuntimeError(f"worker wrote no {self.out_summary.get_path()}")
+        _run_worker(cmd, env, self.out_summary)
 
 
 class SftDialogueCodes(Job):
@@ -307,11 +312,7 @@ class SftDialogueCodes(Job):
         ] + mix + [f"{n}={p.get_path()}" for n, p in self.cells]  # fmt: skip
 
     def run(self):
-        cmd = self.worker_cmd(out=self.out_dir.get_path())
-        print(" ".join(cmd), flush=True)
-        subprocess.run(cmd, env=worker_env(offline=False), check=True)
-        if not os.path.isfile(self.out_summary.get_path()):
-            raise RuntimeError(f"worker wrote no {self.out_summary.get_path()}")
+        _run_worker(self.worker_cmd(out=self.out_dir.get_path()), worker_env(offline=False), self.out_summary)
 
 
 class OwnReplyCodes(RqmtUnhashed, Job):
@@ -396,8 +397,7 @@ class OwnReplyCodes(RqmtUnhashed, Job):
                "--data", self.data.get_path(), "--work", os.path.abspath("gen_work"),
                "--out", self.out_dir.get_path(), "--summary", self.out_summary.get_path(),
                "--monologue", self.out_monologue.get_path()]  # fmt: skip
-        print(" ".join(cmd), flush=True)
-        subprocess.run(cmd, env=worker_env(offline=False, pythonpath="lib"), check=True)
+        _run_worker(cmd, worker_env(offline=False, pythonpath="lib"), self.out_summary)
 
 
 class KnowledgeConcatMeta(Job):
@@ -500,10 +500,7 @@ class KnowledgeUserWordsCTC(Job):
         if getattr(self, "drop_rows_with_failed_turns", False):
             cmd.append("--drop_rows_with_failed_turns")
         cmd += [f"{n}={a.get_path()}={t.get_path()}" for n, a, t in self.corpora]
-        print(" ".join(cmd), flush=True)
-        subprocess.run(cmd, env=env, check=True)
-        if not os.path.isfile(self.out_summary.get_path()):
-            raise RuntimeError(f"worker wrote no {self.out_summary.get_path()}")
+        _run_worker(cmd, env, self.out_summary)
 
 
 class KnowledgeQuestionWordsCTC(MarkerProgress, Job):
@@ -535,10 +532,7 @@ class KnowledgeQuestionWordsCTC(MarkerProgress, Job):
         ]
         cmd += ["--clips", self.audio.get_path(), "--questions", self.questions.get_path()]
         cmd += ["--out", self.out_words.get_path(), "--device", "cuda"]
-        print(" ".join(cmd), flush=True)
-        subprocess.run(cmd, env=worker_env(offline=False), check=True)
-        if not os.path.isfile(self.out_stats.get_path()):
-            raise RuntimeError(f"worker wrote no {self.out_stats.get_path()}")
+        _run_worker(cmd, worker_env(offline=False), self.out_stats)
 
 
 class KnowledgeAttachUserWords(Job):
@@ -604,10 +598,7 @@ class KnowledgeAttachUserWords(Job):
             "--progress",
             "progress.json",
         ] + [f"{n}={a.get_path()}={s.get_path()}" for n, a, s in self.corpora]
-        print(" ".join(cmd), flush=True)
-        subprocess.run(cmd, env=env, check=True)
-        if not os.path.isfile(self.out_summary.get_path()):
-            raise RuntimeError(f"worker wrote no {self.out_summary.get_path()}")
+        _run_worker(cmd, env, self.out_summary)
 
 
 class KnowledgeKnownScore(Job):
