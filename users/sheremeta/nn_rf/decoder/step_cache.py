@@ -350,8 +350,8 @@ class History:
         call made room for must have been taken.
 
         If the store has too few free columns, the positions of all histories move to the front of the buffers. This
-        frees the columns behind them. The positions do not move if the longest history fills more than half of the
-        columns. If there are still too few free columns, the store doubles its columns until every step has one.
+        frees the columns behind them. The positions do not move if the longest history fills more than three quarters
+        of the columns. If there are still too few free columns, the store doubles its columns until every step has one.
 
         :param num_steps: the number of steps
         :return: the same history or its replacement over larger tables and buffers
@@ -361,7 +361,7 @@ class History:
         assert self.rows.size(0) == store.rows, "the positions of all rows move together"
         if store.next_column + num_steps > store.capacity:
             longest = int(self.lengths.max())
-            if 2 * longest <= store.capacity:
+            if 4 * longest <= 3 * store.capacity:
                 for buffers in store.buffers.values():
                     for buffer in buffers:
                         buffer[:, :, :longest] = self._read_in_order(buffer, longest)
