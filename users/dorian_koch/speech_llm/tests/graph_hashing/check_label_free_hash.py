@@ -297,6 +297,43 @@ def unit() -> None:
             lfh.is_legacy = real_is_legacy
         check(keyed_old != keyed_new, f"{n}: CAN FAIL -- the label-keyed hash sees the rename")
 
+    # check_graph's on-disk comparison: a fused sub-job whose container moved is the same input, another one is not
+    class FakeJob:
+        def __init__(self, path):
+            self._sis_kwargs = {"results": {"r": P(path)}}
+
+    def info(path):
+        return f"PARAMETER: results: {{'r': <Path {path}>}}\n"
+
+    fused = "/s/work/i6/misc/fused_jobs/FusedJobs.{}/output/sub/{}_FDBUpstreamJudge_{}/a.json"
+    disk = fused.format("CVOcmiI2DGF8", "01", "yx6WuRID")
+    moved = fused.format("ftqBEibKbBAd", "03", "yx6WuRID")
+    other = fused.format("CVOcmiI2DGF8", "02", "ax7BYWgM")
+    check(not lfh.on_disk_mismatches(FakeJob(moved), info(disk)), "on-disk: a fused sub-job in a new container matches")
+    check(
+        lfh.on_disk_mismatches(FakeJob(other), info(disk)), "on-disk: CAN FAIL -- another fused sub-job is a mismatch"
+    )
+    check(
+        lfh.on_disk_mismatches(FakeJob("/s/work/a/B.x/output/o"), info("/s/work/a/B.y/output/o")),
+        "on-disk: CAN FAIL -- another plain job's output is a mismatch",
+    )
+    check(
+        not lfh.on_disk_mismatches(FakeJob("/v/work/a/B.x/output/o"), info("/s/work/a/B.x/output/o")),
+        "on-disk: the same job seen from a worktree view matches",
+    )
+    standalone = "/s/work/i6/fdb_upstream/jobs/FDBUpstreamJudge.yx6WuRIDabcd/output/a.json"
+    check(
+        not lfh.on_disk_mismatches(FakeJob(standalone), info(disk)), "on-disk: the fused sub-job run standalone matches"
+    )
+    check(
+        lfh.on_disk_mismatches(FakeJob(standalone.replace("yx6WuRID", "ax7BYWgM")), info(disk)),
+        "on-disk: CAN FAIL -- another standalone job is a mismatch",
+    )
+    check(
+        lfh._WORK_REL.search(moved).group(1) != lfh._WORK_REL.search(disk).group(1),
+        "on-disk: CAN FAIL -- by raw work path the moved fused sub-job would be a mismatch (the 2026-12-29 refusal)",
+    )
+
     # the graph comparison is two-sided: a job that exists only under the rename counts as moved
     check(moved_rows(["a", "b"], ["a", "b", "c"]) == ["c"], "moved_rows: an extra job only under the rename is found")
     check(moved_rows(["a", "b", "c"], ["a", "b"]) == ["c"], "moved_rows: a job lost under the rename is found")

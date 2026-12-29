@@ -20,7 +20,8 @@ is invariant under renaming its runs. Output ROWS still carry the labels the fir
 declarations that differ only in labels, a swap of two runs' labels included, are now ONE job; :func:`label_collisions`
 lists them). :func:`check_graph`, the recipe config's last step, refuses such a collision and a declaration whose
 ``{label: path}`` disagrees with the mapping its existing job dir was written with (its ``info`` file): a label that
-now names another run would read that run's rows.
+now names another run would read that run's rows. An output path is compared by the job that writes it, not by the dir
+that currently holds it (a fused sub-job moves with its group's membership, or runs standalone).
 
 Guard: ``tests/graph_hashing/check_label_free_hash.py`` (renames real arms in the real graph: no hash may move).
 """
@@ -127,12 +128,20 @@ def label_collisions() -> list:
 
 _WORK_REL = re.compile(r"(?:^|/)work/(.*)$")
 _INFO_PATH = re.compile(r"'([^']*)': <Path ([^>]*)>")
+#: a job's output by the job: ``<Class>_<hash8>`` (the slot name FusedJobs gives a sub-job); a fused sub-job's
+#: container hash and slot number change with its group's membership, and a job can be fused in one config and
+#: standalone in the next (``…/FusedJobs.<h>/output/sub/<NN>_<Class>_<hash8>/`` vs ``…/<Class>.<hash>/output/``)
+_FUSED_SUB = re.compile(r"^(?:.*/)?FusedJobs\.[^/]+/output/sub/\d+_([^/]+)/")
+_JOB_OUT = re.compile(r"^(?:.*/)?([^/.]+)\.([^/.]{8})[^/.]*/output/")
 
 
 def _path_key(p: str) -> str:
-    """A path relative to the work dir (a worktree view and the main setup name one job the same way)."""
+    """A job output path by the job that writes it, not by where its dir is: a worktree view and the main setup, a
+    fused sub-job and the same job standalone or in another FusedJobs container, all name it the same way."""
     m = _WORK_REL.search(p)
-    return m.group(1) if m else p
+    rel = m.group(1) if m else p
+    rel = _FUSED_SUB.sub(r"job/\1/", rel)
+    return _JOB_OUT.sub(r"job/\1_\2/", rel)
 
 
 def on_disk_mismatches(job, info_text: str) -> list:
