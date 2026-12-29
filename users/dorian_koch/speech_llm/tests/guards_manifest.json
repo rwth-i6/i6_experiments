@@ -3635,7 +3635,8 @@
       "silent_rows_everywhere",
       "mixed_no_groups",
       "mixed_rows_changed",
-      "control_shorter"
+      "control_shorter",
+      "start_unscored"
     ]
   },
   "recipe/speech_llm/full_duplex/tests/sis_recipe/doriank/check_fast_train_policy.py": {
