@@ -2071,6 +2071,26 @@
     "env": "venv:moshi_family_venv_v1",
     "timeout": 900
   },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/selfplay_rollouts/check_fisher_event_task.py": {
+    "env": "module",
+    "mutants": [
+      "swap_allowed",
+      "handover_at_event",
+      "kinds_exchanged",
+      "split_ignored",
+      "prefix_elsewhere",
+      "window_without_lead",
+      "early_end_keeps_window",
+      "frozen_side_gets_windows",
+      "block_not_passed",
+      "any_recorded_share",
+      "any_source",
+      "more_terms",
+      "events_without_loss",
+      "judged_probe",
+      "event_settings_dropped"
+    ]
+  },
   "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/selfplay_rollouts/test_partner_mix.py": {
     "env": "venv:moshi_family_venv_v1"
   },
@@ -3600,7 +3620,8 @@
       "stage_late",
       "voices_by_path",
       "stays_registered",
-      "plain_rows"
+      "plain_rows",
+      "one_event_set"
     ]
   },
   "recipe/speech_llm/full_duplex/tests/sis_recipe/doriank/check_fast_train_policy.py": {
