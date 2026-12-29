@@ -16,23 +16,39 @@ Verifies:
   9. End-to-end ``FusedJobs(runtime_hooks=(common.vllm_server_pool,))`` reusing a live server for adjacent
      matching vLLM slots, tearing down BEFORE an intervening GPU slot, and tearing down on post-server failure.
   10. Affinity ordering (CPU -> model -> ASR -> vLLM grouped by judge model) and ``VoiceBenchScore`` key.
+  11. Stable membership: a member of a set-up bundle whose standalone dir finishes later (run by hand) stays in the
+      bundle (same hash, its slot adopted, not rerun); a job finished before any bundle stays outside.
+
+CAN FAIL (``--mutant``): ``no_member_check`` (a hand-finished member drops out, the bundle re-hashes),
+``no_setup_record`` (setting up a bundle records no members), ``global_marker`` (any bundle's record keeps a finished
+job, so another bundle's capture pulls it into this one), ``any_scope`` (records of other scopes match: an overlapping
+bundle's record wins), ``stale_record`` (a deleted bundle's record still keeps a finished job),
+``overwrite_record`` (a second scope forming the same bundle, or a second writer, replaces the first scope's
+record: one shared file), ``no_before_skip``
+(a later scope of one load re-captures earlier jobs and re-forms their bundle).
 """
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+import argparse
+from contextlib import ExitStack, contextmanager
+import copy
 from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path as FsPath
 import pickle
 import signal
+import shutil
 import tempfile
+import time
 from unittest import mock
 
 from sisyphus import Job, Task, gs, tk
 import sisyphus.job as _sis_job
 
+from i6_experiments.users.dorian_koch.misc import fused_jobs as fused_jobs_mod
+from i6_experiments.users.dorian_koch.speech_llm.tests._guardlib import source_mutant
 from i6_experiments.users.dorian_koch.misc.fused_jobs import (
     FusedJobInterrupted,
     FusedJobProxy,
@@ -1049,7 +1065,152 @@ def test_reconstruct_subjob_imports_recipe_pkg_after_chdir() -> None:
     print("[ok] 17: _reconstruct_subjob anchors relative IMPORT_PATHS to BASE_DIR after chdir into work/")
 
 
+def test_member_stays_after_standalone_finish() -> None:
+    _reset_state()
+
+    def declare():
+        _sis_job.created_jobs.clear()
+        with fuse_jobs(label="stable_members") as ctx:
+            legacy = _DummyProduce("stable_legacy", "vl")
+            a = _DummyProduce("stable_a", "va")
+            _DummyConsume("stable_b", [a.out_file, legacy.out_file])
+        return ctx.fused_job, a, legacy
+
+    def finish_standalone(job):
+        root = FsPath(gs.BASE_DIR, job._sis_path())
+        (root / gs.JOB_OUTPUT / "sub_dir").mkdir(parents=True, exist_ok=True)
+        (root / gs.JOB_OUTPUT / "val.txt").write_text(f"{job.tag}:{job.payload}", encoding="utf-8")
+        (root / "finished").write_text("", encoding="utf-8")
+
+    old_cwd = os.getcwd()
+    os.chdir(gs.BASE_DIR)  # ``_sis_finished`` looks relative to cwd, as in the manager
+    try:
+        _, _, legacy = declare()
+        finish_standalone(legacy)  # finished before any bundle held it
+        fused1, a, legacy = declare()
+        ids1 = {s.orig_sis_id for s in fused1.specs}
+        assert legacy._sis_id() not in ids1 and a._sis_id() in ids1, "legacy finished job captured, or a missing"
+        fused1._sis_setup_directory()
+        finish_standalone(a)  # someone runs a's standalone dir by hand
+        fused2, a2, _ = declare()
+        assert a2._sis_finished(), "test setup: a's standalone dir is not finished"
+        assert fused2 is not None and fused2._sis_id() == fused1._sis_id(), "a hand-finished member dropped out"
+        _setup_job_dirs(fused2)
+        fused2.run()
+        assert _CALL_COUNTS.get("stable_a", 0) == 0 and _CALL_COUNTS.get("stable_b") == 1, _CALL_COUNTS
+        # another bundle capturing the pre-bundle finished job (include_finished) leaves it out of this one
+        _sis_job.created_jobs.clear()
+        with fuse_jobs(label="stable_other", include_finished=True) as ctx_o:
+            other_legacy = _DummyProduce("stable_legacy", "vl")
+            _DummyConsume("stable_other_c", [other_legacy.out_file])
+        ctx_o.fused_job._sis_setup_directory()
+        fused3, _, legacy3 = declare()
+        ids3 = {s.orig_sis_id for s in fused3.specs} if fused3 is not None else set()
+        assert fused3 is not None and fused3._sis_id() == fused1._sis_id() and legacy3._sis_id() not in ids3, (
+            "another bundle's capture pulled a finished job into this one"
+        )
+
+        def scope(tags):  # bundle over producers ``tags`` (shared tags = the same jobs)
+            _sis_job.created_jobs.clear()
+            with fuse_jobs(label="stable_scope") as ctx:
+                prods = {t: _DummyProduce(t, "v") for t in tags}
+            return ctx.fused_job, prods
+
+        # overlapping scopes {o_a, o_b, o_c} and {o_a, o_b} (set up later: the newer record): after o_a and o_c finish
+        # standalone, each scope keeps its own bundle
+        big, prods = scope(["o_a", "o_b", "o_c"])
+        big._sis_setup_directory()
+        small, _ = scope(["o_a", "o_b"])
+        with mock.patch("time.time_ns", return_value=time.time_ns() + 10**12):  # strictly newer than big's
+            small._sis_setup_directory()
+        finish_standalone(prods["o_a"])
+        finish_standalone(prods["o_c"])
+        big2, _ = scope(["o_a", "o_b", "o_c"])
+        assert big2 is not None and big2._sis_id() == big._sis_id(), "an overlapping bundle's record won"
+        small2, _ = scope(["o_a", "o_b"])
+        assert small2 is not None and small2._sis_id() == small._sis_id(), "the smaller scope lost its bundle"
+
+        # two scopes forming the SAME bundle (the extra job already finished in one) keep a record each: after a
+        # member finishes standalone, the first scope still reproduces the bundle
+        _, prods = scope(["s_c"])
+        finish_standalone(prods["s_c"])
+        first, prods = scope(["s_a", "s_b"])
+        first._sis_setup_directory()
+        same, _ = scope(["s_a", "s_b", "s_c"])
+        assert same is not None and same._sis_id() == first._sis_id(), "test setup: the scopes form different bundles"
+        # two writers (e.g. the manager and a steward review load), each with its own scope and no knowledge of the
+        # other's record: neither loses the other's
+        first_view, same_view = copy.copy(first), copy.copy(same)
+        first_view.capture, same_view.capture = first.capture, same.capture
+        same_view._record_members()
+        first_view._record_members()
+        same._sis_setup_directory()
+        finish_standalone(prods["s_a"])
+        first2, _ = scope(["s_a", "s_b"])
+        assert first2 is not None and first2._sis_id() == first._sis_id(), "a second scope overwrote the first's record"
+        same2, _ = scope(["s_a", "s_b", "s_c"])
+        assert same2 is not None and same2._sis_id() == first._sis_id(), "the second writer's record was lost"
+
+        # within ONE config load no second scope re-forms an existing bundle (so one capture per bundle object is
+        # enough): a later fuse_jobs scope skips the jobs created before it; re-fusing them explicitly gives another
+        # bundle, since their outputs already point into the first
+        _sis_job.created_jobs.clear()
+        with fuse_jobs(label="stable_one_load") as ctx_one:
+            k_a, k_b = _DummyProduce("k_a", "v"), _DummyProduce("k_b", "v")
+        with fuse_jobs(label="stable_one_load") as ctx_two:
+            _DummyProduce("k_a", "v"), _DummyProduce("k_b", "v"), _DummyProduce("k_c", "v")
+        assert ctx_two.fused_job is not ctx_one.fused_job, "a second scope of one load re-formed the same bundle"
+        again = fused_jobs_mod.fuse_existing_jobs([k_a, k_b], label="stable_one_load", consumers=[])
+        assert again is not ctx_one.fused_job, "re-fusing a bundle's jobs in one load returned the same bundle"
+
+        # a deleted bundle's record keeps nothing: its finished member falls back to staying outside
+        gone, prods = scope(["g_a", "g_b"])
+        gone._sis_setup_directory()
+        finish_standalone(prods["g_a"])
+        shutil.rmtree(os.path.join(gs.BASE_DIR, gone._sis_path()))
+        gone2, prods2 = scope(["g_a", "g_b"])
+        assert gone2 is None or prods2["g_a"]._sis_id() not in {s.orig_sis_id for s in gone2.specs}, (
+            "a deleted bundle's record pulled its finished member back in"
+        )
+    finally:
+        os.chdir(old_cwd)
+    print("[ok] 18: a bundle member finished standalone stays in the bundle (adopted); a pre-bundle one stays out")
+
+
+MUTANTS = {
+    "no_member_check": lambda: source_mutant(
+        fused_jobs_mod, "_select_fusable_jobs", " or j._sis_id() in keep]", "]"
+    ),
+    "global_marker": lambda: source_mutant(
+        fused_jobs_mod, "_resumed_members", "    for bid in sorted(",
+        "    return {j for j in finished_ids if _read_lines(_member_marker(j))}\n    for bid in sorted(",
+    ),
+    "any_scope": lambda: source_mutant(fused_jobs_mod, "_resumed_members", "rec.scope == scope and ", ""),
+    "stale_record": lambda: source_mutant(
+        fused_jobs_mod, "_resumed_members", "continue  # a deleted bundle", "pass  # a deleted bundle"
+    ),
+    "overwrite_record": lambda: source_mutant(
+        FusedJobs, "_record_members", 'f"{cap.key()}.json"', '"shared.json"'
+    ),
+    "no_before_skip": lambda: source_mutant(
+        fused_jobs_mod._FuseContext, "_collect_captured_jobs", "self._before_ids | self._excluded_ids",
+        "self._excluded_ids",
+    ),
+    "no_setup_record": lambda: source_mutant(FusedJobs, "_sis_setup_directory", "self._record_members()", "pass"),
+}
+
+
 def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mutant", choices=sorted(MUTANTS))
+    args = ap.parse_args()
+    with ExitStack() as stack:
+        if args.mutant:
+            stack.enter_context(MUTANTS[args.mutant]())
+        _main()
+
+
+def _main() -> None:
     old_base = gs.BASE_DIR
     old_work = gs.WORK_DIR
     with tempfile.TemporaryDirectory(prefix="check_fused_jobs_") as tmp:
@@ -1071,6 +1232,7 @@ def main() -> None:
             test_real_class_leaf_batch_with_finished_sink()
             test_slot_mutable_state_isolation()
             test_reconstruct_subjob_imports_recipe_pkg_after_chdir()
+            test_member_stays_after_standalone_finish()
         finally:
             gs.BASE_DIR = old_base
             gs.WORK_DIR = old_work

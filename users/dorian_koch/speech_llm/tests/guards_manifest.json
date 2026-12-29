@@ -317,6 +317,15 @@
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_fused_jobs.py": {
     "env": "setup",
+    "mutants": [
+      "no_member_check",
+      "no_setup_record",
+      "global_marker",
+      "any_scope",
+      "stale_record",
+      "overwrite_record",
+      "no_before_skip"
+    ],
     "pythonpath": true,
     "sisyphus": true
   },

@@ -11,7 +11,9 @@ Usage (decorator or context manager)::
         ...
 
 Key guarantees:
-  * Captures newly created unfinished ``Job``s (leaving finished jobs outside as cached external inputs).
+  * Captures newly created unfinished ``Job``s (leaving finished jobs outside as cached external inputs); a job
+    a set-up bundle captured stays in that bundle even once its standalone dir finished
+    (``_resumed_members``), so a hand-run standalone dir never changes a bundle's membership or hash.
   * Never patches ``tk.register_output``; redirects newly registered ``tk.sis_graph.targets`` and
     absorbed ``SisPath``s (including ``join_right`` sub-paths) to the single :class:`FusedJobs`.
   * Hashes canonical sub-job identities, executable state (excluding ``rqmt``), tasks, edges, and
@@ -49,6 +51,7 @@ import sisyphus.job as _sis_job
 from sisyphus.job_path import Path as SisPath
 
 __all__ = [
+    "CaptureRecord",
     "FuseOptions",
     "FusedJobInterrupted",
     "FusedJobProxy",
@@ -121,6 +124,27 @@ class FuseOptions:
     min_time_h: float = 0.5
     max_time_h: float = 23.0
     rqmt_override: dict | None = None
+
+
+@dataclass(frozen=True)
+class CaptureRecord:
+    """The scope that formed a bundle (``_resumed_members``): ``scope`` = every job id the capture saw, finished or
+    not; ``captured`` = the ids it took in; ``at`` = when the record was written (``time_ns``; 0 before)."""
+
+    scope: frozenset[str]
+    captured: frozenset[str]
+    at: int = 0
+
+    def key(self) -> str:
+        """File name of this record: the same (scope, captured) always maps to the same file."""
+        return short_hash(sis_hash_helper((sorted(self.scope), sorted(self.captured))))
+
+    def to_json(self) -> dict:
+        return {"scope": sorted(self.scope), "captured": sorted(self.captured), "at": self.at}
+
+    @classmethod
+    def from_json(cls, d: dict) -> CaptureRecord:
+        return cls(scope=frozenset(d["scope"]), captured=frozenset(d["captured"]), at=int(d["at"]))
 
 
 class FusedJobInterrupted(RuntimeError):
@@ -467,6 +491,7 @@ class FusedJobs(Job):
         "runtime_hooks": (),
         "phase_order_fn": None,
         "adopt_standalone": True,
+        "capture": None,
     }
 
     @classmethod
@@ -499,7 +524,10 @@ class FusedJobs(Job):
         runtime_hooks: tuple[Callable, ...] = (),
         phase_order_fn: Callable[[Any], Any] | None = None,
         adopt_standalone: bool = True,
+        capture: CaptureRecord | None = None,
     ):
+        """:param capture: the scope that formed this bundle (not hashed; one load never forms a bundle from two
+            scopes, guarded), recorded when its dir is set up (``_record_members``)"""
         self.specs: tuple[SubJobSpec, ...] = tuple(specs)
         self.external_inputs = external_inputs
         self.rqmt = dict(rqmt)
@@ -508,6 +536,7 @@ class FusedJobs(Job):
         self.runtime_hooks = tuple(runtime_hooks)
         self.phase_order_fn = phase_order_fn
         self.adopt_standalone = adopt_standalone
+        self.capture = capture
 
         self._slot_outputs: dict[tuple[str, str], SisPath] = {}
         for spec in self.specs:
@@ -606,6 +635,28 @@ class FusedJobs(Job):
             return 0.0
         done = sum(1 for s in self.specs if os.path.isfile(os.path.join(work_dir, f"done.{s.slot}.json")))
         return done / len(self.specs)
+
+    def _record_members(self) -> None:
+        """Write this bundle's capture record and its members' markers (``_resumed_members``): its jobs then stay in it
+        even if their standalone dirs finish (the slots adopt them). Idempotent; a failure only loses that
+        protection, never the setup."""
+        cap = self.capture
+        if cap is None:
+            return
+        try:
+            path = os.path.join(_capture_dir(self._sis_id()), f"{cap.key()}.json")
+            if not os.path.exists(path):
+                _atomic_write_json(path, replace(cap, at=time.time_ns()).to_json())
+            for jid in sorted(cap.captured):
+                if self._sis_id() not in _read_lines(_member_marker(jid)):
+                    with open(_member_marker(jid), "a", encoding="utf-8") as f:
+                        f.write(self._sis_id() + "\n")
+        except OSError as exc:
+            print(f"[fused] could not record members of {self._sis_id()}: {exc}", flush=True)
+
+    def _sis_setup_directory(self, force=False):
+        super()._sis_setup_directory(force=force)
+        self._record_members()
 
     def _done_marker(self, slot: str) -> str:
         return os.path.join(self._sis_path(gs.JOB_WORK_DIR, abspath=True), f"done.{slot}.json")
@@ -972,30 +1023,85 @@ def _peel_root_mini_tasks(
     return [j for j in ordered if j._sis_id() in remaining], deps
 
 
+def _members_dir() -> str:
+    """``work/.fused_members``: ``<job id>`` files list the set-up bundles that captured the job, one id per line;
+    ``captures/<bundle id>/<key>`` holds one capture record (``FusedJobs.capture``, ``CaptureRecord.to_json``) per
+    scope that formed the bundle, ``key`` = ``CaptureRecord.key``: written once, atomically, never read-modify-written,
+    so concurrent config loads (manager, steward reviews) never lose each other's records."""
+    return os.path.join(gs.BASE_DIR, gs.WORK_DIR, ".fused_members")
+
+
+def _member_marker(jid: str) -> str:
+    return os.path.join(_members_dir(), jid.replace("/", "_"))
+
+
+def _capture_dir(bundle_id: str) -> str:
+    return os.path.join(_members_dir(), "captures", bundle_id.replace("/", "_"))
+
+
+def _read_lines(path: str) -> set[str]:
+    try:
+        return set(FsPath(path).read_text(encoding="utf-8").split())
+    except OSError:
+        return set()
+
+
+def _read_records(bundle_id: str) -> list[CaptureRecord]:
+    """The bundle's capture records (none if its dir is missing; an atomically written file is never partial, so a
+    malformed one raises)."""
+    try:
+        names = sorted(n for n in os.listdir(_capture_dir(bundle_id)) if n.endswith(".json"))
+    except OSError:
+        return []
+    return [
+        CaptureRecord.from_json(json.loads(FsPath(_capture_dir(bundle_id), n).read_text(encoding="utf-8")))
+        for n in names
+    ]
+
+
+def _resumed_members(scope: set[str], selected_ids: set[str], finished_ids: set[str]) -> set[str]:
+    """The finished jobs to keep: those of the set-up bundle that this exact scope (every job id the capture saw,
+    finished or not) formed earlier, i.e. its members finished standalone since. A record counts only if its bundle
+    dir still exists and it holds every unfinished job selected now; of several (the same scope re-formed, e.g. after
+    a ``code_version`` bump) the newest record (``at``) wins."""
+    matches = []
+    for bid in sorted(set().union(*(_read_lines(_member_marker(jid)) for jid in finished_ids))):
+        if not os.path.isdir(os.path.join(gs.BASE_DIR, gs.WORK_DIR, bid)):
+            continue  # a deleted bundle
+        matches.extend(
+            (rec.at, bid, rec.captured)
+            for rec in _read_records(bid)
+            if rec.scope == scope and selected_ids <= rec.captured <= selected_ids | finished_ids
+        )
+    return max(matches, key=lambda m: m[:2])[2] - selected_ids if matches else set()
+
+
 def _select_fusable_jobs(
     candidates: list[Job],
     opts: FuseOptions,
     *,
     skip_ids: set[str] | None = None,
-) -> list[Job]:
-    """Filter candidate jobs for fusion (dedup, exclude, finished check, worker-wrapper validation)."""
+) -> tuple[list[Job], frozenset[str]]:
+    """Filter candidate jobs for fusion (dedup, exclude, finished check, worker-wrapper validation); returns them and
+    the scope (every id that passed all but the finished check). Finished jobs stay out, except members of the
+    set-up bundle this scope formed (``_resumed_members``)."""
     seen: set[str] = set()
-    selected: list[Job] = []
+    picked: list[tuple[Job, bool]] = []
     for j in candidates:
         jid = j._sis_id()
-        if (
-            (skip_ids is not None and jid in skip_ids)
-            or jid in seen
-            or isinstance(j, (FusedJobs, *opts.exclude))
-            or (not opts.include_finished and j._sis_finished())
-        ):
+        if (skip_ids is not None and jid in skip_ids) or jid in seen or isinstance(j, (FusedJobs, *opts.exclude)):
             continue
+        seen.add(jid)
+        picked.append((j, not opts.include_finished and j._sis_finished()))
+    keep = _resumed_members(
+        seen, {j._sis_id() for j, fin in picked if not fin}, {j._sis_id() for j, fin in picked if fin}
+    )
+    selected = [j for j, fin in picked if not fin or j._sis_id() in keep]
+    for j in selected:
         wrapper = getattr(j, "_sis_worker_wrapper", gs.worker_wrapper)
         if wrapper is not None and wrapper is not gs.worker_wrapper:
-            raise ValueError(f"FusedJobs does not support custom _sis_worker_wrapper on {jid}")
-        seen.add(jid)
-        selected.append(j)
-    return selected
+            raise ValueError(f"FusedJobs does not support custom _sis_worker_wrapper on {j._sis_id()}")
+    return selected, frozenset(seen)
 
 
 def _resolve_alias_chain(p: SisPath, alias_paths: dict[tuple[str, str], SisPath]) -> SisPath:
@@ -1104,7 +1210,7 @@ class _FuseContext:
             return value
         return _map_tree(value, lambda v: self._remap_leaf(v, wrap_jobs=True))
 
-    def _collect_captured_jobs(self) -> list[Job]:
+    def _collect_captured_jobs(self) -> tuple[list[Job], frozenset[str]]:
         return _select_fusable_jobs(
             list(_sis_job.created_jobs.values()),
             self.opts,
@@ -1260,9 +1366,12 @@ class _FuseContext:
         self,
         new_jobs: list[Job],
         *,
+        scope: frozenset[str],
         target_scope: set,
         external_jobs: list[Job],
     ) -> FusedJobs | None:
+        """Build the bundle from the captured jobs (passes, topo order, specs, rqmt) and redirect their outputs to it;
+        None below ``min_jobs``. A bundle whose dir already exists records its members (``_record_members``)."""
         if len(new_jobs) < self.opts.min_jobs:
             return None
 
@@ -1301,9 +1410,12 @@ class _FuseContext:
             runtime_hooks=self.opts.runtime_hooks,
             phase_order_fn=self.opts.phase_order_fn,
             adopt_standalone=self.opts.adopt_standalone,
+            capture=CaptureRecord(scope=scope, captured=frozenset(j._sis_id() for j in new_jobs)),
         )
         if self.opts.alias:
             fused.add_alias(self.opts.alias)
+        if os.path.isdir(os.path.join(gs.BASE_DIR, fused._sis_path())):
+            fused._record_members()  # bundles set up before the member index existed
         self.fused_job = fused
         self._redirect_absorbed_outputs(
             new_jobs,
@@ -1317,7 +1429,7 @@ class _FuseContext:
         return fused
 
     def _finalize(self) -> None:
-        new_jobs = self._collect_captured_jobs()
+        new_jobs, scope = self._collect_captured_jobs()
         excluded_jobs = [
             j
             for jid, j in list(_sis_job.created_jobs.items())
@@ -1325,6 +1437,7 @@ class _FuseContext:
         ]
         self._finalize_jobs(
             new_jobs,
+            scope=scope,
             target_scope=tk.sis_graph.targets - self._before_targets,
             external_jobs=excluded_jobs,
         )
@@ -1344,7 +1457,7 @@ def fuse_existing_jobs(
     """
     base = opts if opts is not None else FuseOptions()
     resolved = replace(base, **kwargs) if kwargs else base
-    selected = _select_fusable_jobs(list(jobs), resolved)
+    selected, scope = _select_fusable_jobs(list(jobs), resolved)
     if len(selected) < resolved.min_jobs:
         return None
     selected_ids = {j._sis_id() for j in selected}
@@ -1358,7 +1471,7 @@ def fuse_existing_jobs(
             )
         ]
     ctx = _FuseContext(resolved)
-    return ctx._finalize_jobs(selected, target_scope=set(tk.sis_graph.targets), external_jobs=consumers)
+    return ctx._finalize_jobs(selected, scope=scope, target_scope=set(tk.sis_graph.targets), external_jobs=consumers)
 
 
 def fuse_jobs(fn: Callable | None = None, opts: FuseOptions | None = None, **kwargs):
