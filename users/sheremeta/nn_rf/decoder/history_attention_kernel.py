@@ -23,13 +23,13 @@ def _history_attention(
     BLOCK: tl.constexpr,
 ):
     """
-    Attends one row and head over the positions of its history. The positions are read block by block with a running
-    softmax.
+    Computes the attention of one hypothesis and head over the positions of the history. The positions are read block by
+    block with a running softmax.
     """
     row = tl.program_id(0)
     head = tl.program_id(1)
     dims = tl.arange(0, DIM)
-    # the scale may arrive as float64 inside a compiled graph but the running values have to stay float32
+    # the scale may arrive as float64 inside a compiled loop function but the running values have to stay float32
     query = (tl.load(query_ptr + (row * heads + head) * DIM + dims).to(tl.float32) * scale).to(tl.float32)
     length = tl.load(lengths_ptr + row).to(tl.int32)
 
@@ -38,7 +38,7 @@ def _history_attention(
     total = tl.zeros((), tl.float32)
     acc = tl.zeros((DIM,), tl.float32)
     for start in range(0, length, BLOCK):
-        # every position read from the row and the column it was written to
+        # the position table gives the slot and the index of the entry of every position
         pos = start + tl.arange(0, BLOCK)
         valid = pos < length
         writer = tl.load(writers_ptr + row * positions + pos, mask=valid, other=0).to(tl.int64)
@@ -67,16 +67,17 @@ def history_attention_kernel(
     lengths: torch.Tensor,
 ) -> torch.Tensor:
     """
-    The cuda version of :func:`.history_attention.history_attention`. It reads only the positions of every history.
+    The cuda version of :func:`.history_attention.history_attention`. It reads only as many positions as every
+    hypothesis has.
 
-    :param query: the query of every row (R, H, D)
-    :param keys: the key every writer wrote to each column (W, H, C, D)
-    :param values: the value every writer wrote to each column (W, H, C, D)
-    :param writers: the writer of each position of the history of every row (R, P)
-    :param columns: the column each position of the history of every row is in (R, P)
-    :param lengths: the number of positions in the history of every row (R,). It is at least one. The kernel reads it on
-        the device so that a recorded graph serves every frame.
-    :return: the attention output of every row (R, H, D)
+    :param query: the query of every hypothesis (R, H, D)
+    :param keys: the keys in the KV cache (W, H, C, D)
+    :param values: the values in the KV cache (W, H, C, D)
+    :param writers: the slot that computed the entry of every position of every hypothesis (R, P)
+    :param columns: the index of this entry in its slot (R, P)
+    :param lengths: the number of positions of every hypothesis (R,). It is at least one. The kernel reads it on the
+        device so that a recorded loop function works for histories of any length.
+    :return: the attention output of every hypothesis (R, H, D)
     """
     rows, heads, dim = query.shape
     _, key_heads, capacity, key_dim = keys.shape

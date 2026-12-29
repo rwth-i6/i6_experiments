@@ -8,13 +8,13 @@ from returnn.tensor import Dim, Tensor
 
 def initial_scores(batch_dims: Sequence[Dim], beam_dim: Dim, *, device: Optional[str]) -> Tensor:
     """
-    Gives the beam scores before the first step. Only beam 0 is alive so that the first expansion yields distinct
-    continuations.
+    Gives the scores before the first step. Only the first hypothesis has a finite score so that the first step yields
+    distinct hypotheses.
 
-    :param batch_dims: the sequences
-    :param beam_dim: the beams
+    :param batch_dims: the dims of the utterances
+    :param beam_dim: the hypotheses of an utterance
     :param device: device of the output
-    :return: [batch..., beam] with 0 at beam 0 and -inf elsewhere
+    :return: [batch..., beam] with 0 for the first hypothesis and -inf for the others
     """
     first = rf.compare(rf.range_over_dim(beam_dim, device=device), "==", 0)
     return rf.expand_dims(rf.where(first, 0.0, float("-inf")), list(batch_dims))
@@ -46,14 +46,14 @@ def largest(values: Tensor) -> int:
 
 def write_at(buffer: Tensor, *, axis: Dim, pos: Tensor, value: Union[Tensor, int, float], mask: Tensor) -> Tensor:
     """
-    Writes one value per row into a buffer. Every row has a position of its own.
+    Writes one value per hypothesis into a tensor. Every hypothesis has a position of its own.
 
-    :param buffer: [..., axis] the buffer
+    :param buffer: [..., axis] the tensor
     :param axis: the axis written along
-    :param pos: [...] the position of every row
-    :param value: [...] the value of every row or one value for all rows
-    :param mask: [...] the rows to write. The others keep their buffer.
-    :return: the written buffer
+    :param pos: [...] the position of every hypothesis
+    :param value: [...] the value of every hypothesis or one value for all of them
+    :param mask: [...] the hypotheses that get their value. The others stay as they are.
+    :return: a new tensor with the values
     """
     at = rf.compare(rf.range_over_dim(axis, device=buffer.device), "==", pos)
     return rf.where(rf.logical_and(at, mask), value, buffer)
@@ -61,7 +61,7 @@ def write_at(buffer: Tensor, *, axis: Dim, pos: Tensor, value: Union[Tensor, int
 
 def _reduced(scores: Tensor, *, axis: Dim, mode: str) -> Tensor:
     """
-    :param scores: [..., axis] log scores
+    :param scores: [..., axis] the scores
     :param axis: the axis they are recombined over
     :param mode: "max" or "sum"
     :return: [...] their maximum or their log-sum-exp
@@ -73,25 +73,25 @@ def recombine_candidates(
     scores: Tensor, keys: Sequence[Tensor], *, axis: Dim, mode: str, rank_by: Optional[Tensor] = None
 ) -> Tensor:
     """
-    Recombines the candidates whose keys all agree. One of them survives and the others drop to -inf.
+    Recombines the hypotheses whose keys all agree. One of them survives and the others drop to -inf.
 
-    The best member of a group survives. Ties go to the lowest index. Its score is the maximum or the log-sum-exp of the
-    group depending on ``mode``.
+    The best member of a group survives. Its score is the maximum or the log-sum-exp of the group depending on ``mode``.
+    Ties go to the lowest index.
 
-    :param scores: [..., axis] candidate scores
-    :param keys: the keys of every candidate [..., axis, ...]. Two candidates agree on a key if it is equal over all its
-        dims that the scores do not have.
-    :param axis: the candidates
+    :param scores: [..., axis] the scores of the hypotheses
+    :param keys: the keys of every hypothesis [..., axis, ...]. Two hypotheses agree on a key if it is equal over all
+        its dims that the scores do not have.
+    :param axis: the hypotheses
     :param mode: "max" keeps the best score and "sum" adds the probabilities of the group
-    :param rank_by: [..., axis] the values that pick the best member with -inf for a dead candidate. With None the
-        scores pick it.
-    :return: [..., axis] the scores with every candidate that does not survive at -inf
+    :param rank_by: [..., axis] the values that pick the best member. They are -inf where the score is -inf. With None
+        the scores pick it.
+    :return: [..., axis] the scores with every hypothesis that does not survive at -inf
     """
     assert mode in ("max", "sum"), mode
     assert axis.dimension is not None, f"the candidates {axis} have no static size"
     other = Dim(axis.dimension, name=f"{axis.name}_other")
 
-    # which candidate shares every key with which other candidate
+    # which hypothesis shares every key with which other hypothesis
     same: Optional[Tensor] = None
     for key in keys:
         key_other, _ = rf.replace_dim(key, in_dim=axis, out_dim=other)
@@ -126,21 +126,23 @@ def recombine_extensions(
     mode: str,
 ) -> Tensor:
     """
-    Recombines the extensions of all hypotheses by one symbol. Of those with the same label sequence one survives and
-    the others drop to -inf.
+    Recombines the extensions of all hypotheses by one alignment label. Of those with the same output label sequence one
+    survives and the others drop to -inf.
 
-    The live hypotheses must have different label sequences. The group of a hypothesis then holds its own extensions
-    that add no label and the label extension of the hypothesis that is one label shorter. The best member of a group
-    survives. Ties go to the first hypothesis and then to the first symbol. Its score is the maximum or the log-sum-exp
-    of the group depending on ``mode``.
+    The hypotheses with a finite score must have different output label sequences. The group of a hypothesis then holds
+    its own extensions that add no output label. If another hypothesis has the same output labels except the last one,
+    its extension by this last label is in the group too.
 
-    :param cand: [..., beam, vocab] the scores of the extensions with -inf for those of a dead hypothesis
-    :param labels: [..., beam, labels] the label sequences of the hypotheses with 0 past their lengths
+    The best member of a group survives. Its score is the maximum or the log-sum-exp of the group depending on ``mode``.
+    Ties go to the first hypothesis and then to the first alignment label.
+
+    :param cand: [..., beam, vocab] the scores of the extensions. They are -inf for a hypothesis with the score -inf.
+    :param labels: [..., beam, labels] the output label sequences of the hypotheses with 0 past their lengths
     :param lengths: [..., beam] their lengths
-    :param extends: [vocab] whether a symbol adds a label. The others keep the label sequence.
+    :param extends: [vocab] whether an alignment label is an output label. The others keep the output label sequence.
     :param beam_dim: the hypotheses
-    :param labels_dim: the label positions
-    :param vocab_dim: the symbols
+    :param labels_dim: the positions of the output labels
+    :param vocab_dim: the alignment labels
     :param mode: "max" keeps the best score and "sum" adds the probabilities of the group
     :return: [..., beam, vocab] the scores with every extension that does not survive at -inf
     """
@@ -150,7 +152,7 @@ def recombine_extensions(
     source_dim = Dim(beam_dim.dimension, name=f"{beam_dim.name}_source")
     hyps, sources = [rf.range_over_dim(dim, device=cand.device) for dim in (beam_dim, source_dim)]
 
-    # the source of a hypothesis holds its labels without the last one
+    # the source of a hypothesis has its output labels without the last one
     last_pos = rf.clip_by_value(lengths - 1, clip_value_min=0)
     last = rf.gather(labels, indices=last_pos, axis=labels_dim)
     at_last = rf.compare_bc(rf.range_over_dim(labels_dim, device=cand.device), "==", last_pos)
@@ -162,7 +164,8 @@ def recombine_extensions(
         rf.reduce_all(rf.compare_bc(source_labels, "==", without_last), axis=labels_dim),
     )
 
-    # a live hypothesis groups its extensions that add no label with the one of its source by its last label
+    # the group of a hypothesis has its extensions that add no output label
+    # it also has the extension of its source by its last output label
     own = rf.where(extends, float("-inf"), cand)
     best_own = rf.reduce_max(own, axis=vocab_dim)
     is_source = rf.logical_and(is_source, rf.compare(best_own, ">", float("-inf")))
@@ -177,7 +180,7 @@ def recombine_extensions(
     best_symbol = rf.where(rf.compare(best_source, "==", hyps), rf.reduce_argmax(own, axis=vocab_dim), last)
 
     # give the best member the score of its group
-    # a label extension outside of the groups keeps its own score
+    # an extension by an output label outside of the groups keeps its own score
     grouped = rf.scatter(
         total,
         indices=best_source * num_symbols + best_symbol,
@@ -196,7 +199,7 @@ def length_normalized(raw: Tensor, length: Tensor, exponent: float) -> Tensor:
     Divides summed log probabilities by the length raised to the exponent. Exponent 0 gives them unchanged.
 
     :param raw: [...] summed log probabilities
-    :param length: [...] number of emitted symbols. It is clamped to at least one.
+    :param length: [...] number of emitted labels. It is clamped to at least one.
     :param exponent: the exponent of the length
     :return: [...] the normalized scores
     """
@@ -207,13 +210,14 @@ def length_normalized(raw: Tensor, length: Tensor, exponent: float) -> Tensor:
 
 def freeze_ended(log_prob: Tensor, ended: Tensor, symbol: int, *, vocab_dim: Dim) -> Tensor:
     """
-    Gives the ended entries one continuation at log probability 0. They keep their score and emit the symbol.
+    Leaves every ended hypothesis only one extension. Its log probability is 0 so that the score of the hypothesis stays
+    the same.
 
-    :param log_prob: [..., vocab] log probabilities of the next symbol
-    :param ended: [...] the entries that ended
-    :param symbol: the symbol the ended entries emit
-    :param vocab_dim: the symbols
-    :return: [..., vocab]
+    :param log_prob: [..., vocab] log probabilities of the next label
+    :param ended: [...] the hypotheses that have ended
+    :param symbol: the label of the only extension
+    :param vocab_dim: the labels
+    :return: [..., vocab] the log probabilities with 0 and -inf for the ended hypotheses
     """
     only = rf.where(rf.compare(rf.range_over_dim(vocab_dim, device=log_prob.device), "==", symbol), 0.0, float("-inf"))
     return rf.where(ended, only, log_prob)
@@ -239,7 +243,7 @@ def log_cumsum_exp(source: Tensor, *, spatial_dim: Dim) -> Tensor:
 
 
 class BeamHistory:
-    """Records the symbols and parents of the entries at every step and follows them back into the full hypotheses."""
+    """Records the labels and the parents of the hypotheses at every step and follows them back at the end."""
 
     def __init__(self):
         self.symbols: List[Tensor] = []
@@ -247,17 +251,17 @@ class BeamHistory:
 
     def record(self, symbol: Tensor, parent: Tensor) -> None:
         """
-        :param symbol: [batch..., beam] the symbol every entry emitted at this step
-        :param parent: [batch..., beam] the parent of every entry with the beam of the previous step as sparse dim
+        :param symbol: [batch..., beam] the label that every hypothesis got at this step
+        :param parent: [batch..., beam] the parent of every hypothesis with the beam of the previous step as sparse dim
         """
         self.symbols.append(symbol)
         self.parents.append(parent)
 
     def hyps(self) -> Tuple[Tensor, Dim]:
         """
-        Follows every entry of the last step back through its parents and lists the symbols it emitted.
+        Follows every hypothesis of the last step back through its parents and lists its labels.
 
-        :return: [batch..., beam, steps] the symbols of every entry of the last step and the steps dim
+        :return: [batch..., beam, steps] the labels of every hypothesis of the last step and the steps dim
         """
         assert self.symbols, "no step recorded"
         steps = [self.symbols[-1]]
@@ -273,11 +277,11 @@ class BeamHistory:
 
 class LabelSyncBeam:
     """
-    The running state of a label-synchronous beam. Every entry emits one symbol per step.
+    The beam of a label-synchronous search. Every hypothesis gets one label per step.
 
-    Holds the summed log probability, the number of emitted symbols for the length normalization, the ended flag and
-    the history of every entry. Ended entries keep emitting ``end_symbol`` at log probability 0. The caller decides
-    after every :meth:`expand` which entries have ended and writes ``ended``.
+    Holds the summed log probability of every hypothesis, the number of its labels for the length normalization, whether
+    it is finished and its history. A finished hypothesis gets ``end_symbol`` with the log probability 0 in every later
+    step. The caller decides after every :meth:`expand` which hypotheses are finished and writes ``ended``.
     """
 
     def __init__(
@@ -290,9 +294,9 @@ class LabelSyncBeam:
         device: Optional[str],
     ):
         """
-        :param batch_dims: the sequences
-        :param beam_dim: the entries of every sequence
-        :param end_symbol: the symbol the ended entries emit
+        :param batch_dims: the dims of the utterances
+        :param beam_dim: the hypotheses of an utterance
+        :param end_symbol: the label that the finished hypotheses get
         :param length_norm_exponent: exponent of the length normalization. With 0 there is none.
         :param device: device of the search
         """
@@ -306,12 +310,12 @@ class LabelSyncBeam:
 
     def expand(self, log_prob: Tensor, *, vocab_dim: Dim) -> Tuple[Tensor, Tensor, Tensor]:
         """
-        Keeps the continuations over all entries and symbols with the best length-normalized scores.
+        Keeps the extensions over all hypotheses and labels with the best length-normalized scores.
 
-        :param log_prob: [batch..., beam, vocab] log probabilities of the next symbol per entry
-        :param vocab_dim: the symbols
-        :return: [batch..., new beam] the parent of every new entry with the old beam as sparse dim, its symbol and
-            whether its parent had ended. The new beam replaces the beam dim.
+        :param log_prob: [batch..., beam, vocab] log probabilities of the next label per hypothesis
+        :param vocab_dim: the labels
+        :return: [batch..., new beam] the parent of every new hypothesis with the old beam as sparse dim, its label and
+            whether its parent was finished. The new beam replaces the beam dim.
         """
         k = self.beam_dim.dimension
         assert k is not None
@@ -329,7 +333,7 @@ class LabelSyncBeam:
 
     def scores(self) -> Tensor:
         """
-        :return: [batch..., beam] the length-normalized score of every entry
+        :return: [batch..., beam] the length-normalized score of every hypothesis
         """
         return length_normalized(self.raw, self.length, self.exponent)
 
@@ -353,13 +357,14 @@ def order_beams(
     scores: Tensor, tensors: Sequence[Tensor], *, axis: Dim, k: Optional[int] = None
 ) -> Tuple[Tensor, List[Tensor], Dim]:
     """
-    Sorts the beams of every sequence by score with the best one first. Tensors over the beams are reordered alike.
+    Sorts the hypotheses of every utterance by score with the best one first. Tensors over the hypotheses are reordered
+    alike.
 
     :param scores: [..., axis]
-    :param tensors: tensors over the beams [..., axis, ...]
-    :param axis: the beams
-    :param k: the number of beams to keep. With None all are kept.
-    :return: the scores, the tensors and the dim of the kept beams
+    :param tensors: tensors over the hypotheses [..., axis, ...]
+    :param axis: the hypotheses
+    :param k: the number of hypotheses to keep. With None all are kept.
+    :return: the scores, the tensors and the dim of the kept hypotheses
     """
     keep = axis.dimension if k is None else k
     assert keep is not None, f"the beams {axis} have no static size"

@@ -9,13 +9,14 @@ from returnn.tensor import Tensor
 
 def assign(target: Tensor, value: Union[Tensor, int, float], *, indices: Optional[Tensor] = None) -> None:
     """
-    Writes the value of a loop state after a step into the storage of the state. A recorded step ends with it.
+    Updates a tensor of the search state in place. The tensor keeps its memory address because a recorded loop function
+    always uses the addresses of its recording.
 
-    :param target: the state. Its storage stays in place from step to step.
-    :param value: its value after the step. It is one number or a tensor over some or all dims of the target.
-    :param indices: [part] the entries that get the value. Their sparse dim is the dim of the target they belong to. No
-        entry comes twice. The value then has all dims of the target with the part in place of that dim. With None all
-        entries get the value.
+    :param target: the tensor
+    :param value: the new value. It is one number or a tensor over some or all dims of the target.
+    :param indices: [subset] the entries of the target that get the value. Their sparse dim is the dim of the target
+        that they index. No entry comes twice. The value then has all dims of the target with the subset in place of
+        that dim. With None all entries get the value.
     """
     raw = target.raw_tensor
     assert isinstance(raw, torch.Tensor), f"the state {target} has no storage of its own"
@@ -54,13 +55,13 @@ def _on_stream(stream: torch.cuda.Stream, device_type: str) -> Iterator[None]:
 
 def _recorded(step: Callable[[], None]) -> Optional[torch.cuda.CUDAGraph]:
     """
-    Records a step on the current stream. The step must have run there before. The recording itself computes nothing.
+    Records a loop function on the current stream. It must have run there before. The recording itself computes nothing.
 
-    :param step: writes its results into storage that stays
-    :return: the graph or None if the recording failed. The log then gives the error.
+    :param step: the loop function. It updates the search state in place.
+    :return: the CUDA graph or None if the recording failed. The log then gives the error.
     """
     graph = torch.cuda.CUDAGraph()
-    # keep only the message because the error would keep the graph and the tensors of the step
+    # keep only the message because the error would keep the graph and the tensors of the loop function
     failure: Optional[str] = None
 
     # torch.cuda.graph would empty the allocator cache that the rest of the train step reuses
@@ -84,16 +85,18 @@ def _recorded(step: Callable[[], None]) -> Optional[torch.cuda.CUDAGraph]:
 
 
 class GraphStep:
-    """Runs a loop step on state that keeps its storage. Every step writes the state back through :func:`assign`."""
+    """Runs a loop function that updates the search state in place (see :func:`assign`)."""
 
     def __init__(self, step: Callable[[], None], reset: Callable[[], None], *, record: bool, device_type: str):
         """
-        Records the step if asked. One warm-up step runs first. The state is reset before and after it.
+        Records the loop function if asked. The function runs once before its recording. The search state is reset
+        before and after this run.
 
-        :param step: computes the state after the step from the state and writes it into the storage of the state
-        :param reset: writes the state before the first step into the storage
-        :param record: whether to record the step into a CUDA graph. The state must be on cuda.
-        :param device_type: the device the state lives on. The recorded step keeps the autocast of this device.
+        :param step: the loop function. It computes the next search state from the current one.
+        :param reset: gives the search state its initial values in place
+        :param record: whether to record the loop function into a CUDA graph. The search state must then be on cuda.
+        :param device_type: the device type of the search state. The recorded loop function keeps the autocast of this
+            device type.
         """
         self._step = step
         self._reset = reset
@@ -108,9 +111,10 @@ class GraphStep:
 
     def run(self, steps: int) -> None:
         """
-        Resets the state and runs the step the given number of times. A recorded step is replayed from its graph.
+        Resets the search state and runs the loop function the given number of times. A recorded loop function is
+        replayed from its CUDA graph.
 
-        :param steps: iterations of the loop
+        :param steps: the number of iterations of the loop
         """
         self._reset()
         for _ in range(steps):
@@ -122,19 +126,19 @@ class GraphStep:
 
 class GraphRecorder:
     """
-    Runs the parts of a loop on state that keeps its storage. Every part writes the state back through :func:`assign`.
+    Runs the loop functions of a search. Every loop function updates the search state in place (see :func:`assign`).
 
-    With recording the first call of a part runs it as it is. The second call records it into a CUDA graph and replays
-    it. All later calls replay it.
+    With recording the first call of a loop function runs it as it is. The second call records it into a CUDA graph and
+    replays the graph. All later calls replay it.
     """
 
     def __init__(self, *, record: bool):
         """
-        :param record: whether to record the parts. The state must be on cuda.
+        :param record: whether to record the loop functions. The search state must then be on cuda.
         """
         self._stream = torch.cuda.Stream() if record else None
-        # what the next call of a part runs
-        # None if that call records the part first
+        # what the next call of a loop function runs
+        # None if that call records the loop function first
         self._runs: Dict[Callable[[], None], Optional[Callable[[], None]]] = {}
 
         if record:
@@ -143,14 +147,14 @@ class GraphRecorder:
 
     def run(self, part: Callable[[], None]) -> None:
         """
-        :param part: computes values from the state and writes them into its storage. Every call takes the same method.
+        :param part: the loop function. Every call has to pass the same method because its recording is stored under it.
         """
         if self._stream is None:
             part()
             return
 
         if part not in self._runs:
-            # the recording must not hold what a part makes only once such as a length on the device
+            # the recording must not hold what a loop function makes only once such as a length on the device
             with _on_stream(self._stream, "cuda"):
                 part()
             self._runs[part] = None
@@ -164,5 +168,5 @@ class GraphRecorder:
         run()
 
     def forget(self) -> None:
-        """Drops the recordings after the state got other storage."""
+        """Drops all recordings. It has to be called after a tensor of the search state was replaced by another one."""
         self._runs.clear()

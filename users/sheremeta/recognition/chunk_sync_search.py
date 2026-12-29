@@ -18,21 +18,21 @@ from i6_experiments.users.sheremeta.recognition.search_rf import (
     write_at,
 )
 
-# the label tensor gets this many more positions whenever a label sequence no longer fits
+# the capacity for output labels grows by this number whenever an output label sequence no longer fits
 _LABEL_BLOCK = 64
 
 
 @dataclass(frozen=True)
 class ChunkSyncResult:
     """
-    The hypotheses of :func:`chunk_sync_search` with the best one first.
+    The n-best list of :func:`chunk_sync_search` for every utterance with the best hypothesis first.
 
-    :param labels: [batch..., beam, labels] the label sequences padded with 0
+    :param labels: [batch..., beam, labels] the output label sequences padded with 0
     :param lengths: [batch..., beam] the lengths
-    :param scores: [batch..., beam] the log scores with -inf for an entry without a hypothesis
-    :param cap_hits: [batch...] the number of chunks in which a hypothesis reached the label cap and had to close
-    :param beam_dim: the hypotheses of a sequence
-    :param labels_dim: the label positions
+    :param scores: [batch..., beam] the scores with -inf for an entry without a hypothesis
+    :param cap_hits: [batch...] the number of chunks in which a hypothesis reached the output label cap and had to close
+    :param beam_dim: the hypotheses of an utterance
+    :param labels_dim: the positions of the output labels
     """
 
     labels: Tensor
@@ -45,14 +45,14 @@ class ChunkSyncResult:
 
 class _Loop(Generic[StateT]):
     """
-    Base class of the two loops of :func:`chunk_sync_search`. It holds the tensors with the label sequence, its length
-    and the model state of every hypothesis.
+    Base class of the two loops of :func:`chunk_sync_search`. It holds the output label sequence, its length and the
+    decoder state of every hypothesis. A subclass adds the scores. All these tensors together are the search state.
 
-    The dim for the hypotheses of a sequence has a fixed size. A slot is one entry of this dim.
+    The dim for the hypotheses of an utterance has a fixed size. A slot is one entry of this dim.
 
-    A subclass splits its loop into methods that can be compiled and recorded (see :meth:`runner`). Such a method is
-    called a part. A part computes its results from the tensors and then overwrites the tensors with them. It never
-    replaces a tensor by a new one because a recorded CUDA graph always uses the memory addresses of its recording.
+    A subclass splits its loop into loop functions that can be compiled and recorded (see :meth:`runner`). A loop
+    function computes its results from the search state and then updates the tensors of this state in place. It never
+    replaces a tensor by a new one because a recorded loop function always uses the memory addresses of its recording.
     """
 
     def __init__(
@@ -65,12 +65,13 @@ class _Loop(Generic[StateT]):
         num_symbols: Optional[int],
     ):
         """
-        :param view: the model over the encoder output of a batch
-        :param num_slots: the number of slots per sequence
+        :param view: the label scorer
+        :param num_slots: the number of slots per utterance
         :param beam_size: the number of hypotheses that a list keeps (see :func:`chunk_sync_search`)
         :param recombination: "none", "max" or "sum"
-        :param num_symbols: the number of symbols per hypothesis that the tensors are allocated for. With None they
-            start small and are replaced by larger ones when a hypothesis gets more symbols (see :meth:`make_room`).
+        :param num_symbols: the number of alignment labels per hypothesis that the search state has capacity for. Only
+            the output labels count with the monotonic topology. With None the capacity starts small and grows with the
+            hypotheses (see :meth:`make_room`).
         """
         self.view = view
         self.beam_size = beam_size
@@ -81,13 +82,13 @@ class _Loop(Generic[StateT]):
         self.labels_dim = Dim(_LABEL_BLOCK if num_symbols is None else num_symbols, name="labels")
         slots_dims = [*view.batch_dims, self.slots_dim]
 
-        # the label sequence, its length and the model state for every slot
-        # a label sequence is padded with 0
+        # the output label sequence, its length and the decoder state for every slot
+        # an output label sequence is padded with 0
         self.labels = rf.zeros([*slots_dims, self.labels_dim], dtype="int32", device=device, sparse_dim=view.vocab_dim)
         self.lengths = rf.zeros(slots_dims, dtype="int32", device=device)
         self.state = view.start(self.slots_dim, num_symbols=num_symbols)
 
-        # the index of the last chunk of every sequence (0 for a sequence without chunks)
+        # the index of the last chunk of every utterance (0 for an utterance without chunks)
         # the index of the current chunk (-1 before the first one)
         self.last_chunk = rf.clip_by_value(num_chunks - 1, clip_value_min=0)
         self.index = rf.full(dims=(), fill_value=-1, dtype=num_chunks.dtype, device=device)
@@ -95,14 +96,15 @@ class _Loop(Generic[StateT]):
     @property
     def program(self) -> Hashable:
         """
-        :return: a key of the settings that the operations of the parts depend on. Loops with the same key and the same
-            tensor sizes share their compiled parts (see ``CompiledParts``).
+        :return: a key of the settings that the operations of the loop functions depend on. Loops with the same key and
+            the same tensor sizes share their compiled loop functions (see ``CompiledParts``).
         """
         return self.view.program, self.beam_size, self.recombination
 
     def tensors(self) -> List[torch.Tensor]:
         """
-        :return: all tensors that the parts read or overwrite. The tensors that a part makes itself are left out.
+        :return: all tensors that the loop functions read or update. The tensors that a loop function makes itself are
+            left out.
         """
         found: List[torch.Tensor] = []
         for value in vars(self).values():
@@ -114,24 +116,24 @@ class _Loop(Generic[StateT]):
 
     def runner(self, *, record: bool, compiled: bool) -> Union[GraphRecorder, CompiledParts]:
         """
-        :param record: whether to record the parts into CUDA graphs
-        :param compiled: whether to compile the parts
-        :return: the object that runs the parts
+        :param record: whether to record the loop functions into CUDA graphs
+        :param compiled: whether to compile the loop functions
+        :return: the object that runs the loop functions
         """
-        # made after the tensors of the loop because it empties the memory cache that they are allocated from
+        # made after the search state because it empties the memory cache that the state is allocated from
         recorder = GraphRecorder(record=record)
 
         return CompiledParts(self.tensors, program=self.program, recorder=recorder) if compiled else recorder
 
     def make_room(self, *, longest: int = 0, closes: bool = False) -> bool:
         """
-        Replaces the tensors of the hypotheses by larger ones if the next symbol does not fit into them. This happens
-        between two parts.
+        Raises the capacity of the search state if the next alignment label does not fit. The search calls this between
+        two loop functions.
 
-        :param longest: the length of the longest label sequence with the next symbol. It is 0 if no hypothesis gets a
-            label.
-        :param closes: whether the next symbol is the close symbol
-        :return: whether a tensor was replaced. The runner then has to forget the old tensors.
+        :param longest: the length of the longest output label sequence with the next alignment label. It is 0 if no
+            hypothesis gets an output label.
+        :param closes: whether the hypotheses close their chunk next (see :meth:`SearchView.close`)
+        :return: whether a tensor was replaced by a larger one. The runner then has to forget the old tensors.
         """
         assert self.labels_dim.dimension is not None
         grows = longest > self.labels_dim.dimension
@@ -146,7 +148,7 @@ class _Loop(Generic[StateT]):
 
 class _ChunkLoop(_Loop[StateT]):
     """
-    The loop for models that can take several labels in one chunk.
+    The loop for models with the monotonic topology.
 
     The first half of the slots holds the closed hypotheses of the chunk and the second half holds the open ones. The
     closed hypotheses of a chunk are the open ones of the next chunk. :meth:`leave` therefore copies them into the
@@ -165,15 +167,15 @@ class _ChunkLoop(_Loop[StateT]):
         num_symbols: Optional[int],
     ):
         """
-        :param view: the model over the encoder output of a batch
+        :param view: the label scorer
         :param beam_size: the number of hypotheses that a list keeps
-        :param max_labels_per_chunk: the label cap
+        :param max_labels_per_chunk: the output label cap
         :param two_lists: whether the closed and the open hypotheses have a list each
         :param recombination: "none", "max" or "sum"
-        :param margin: a sequence goes on in a chunk while the score of its open hypotheses is at least the score of its
-            worst closed hypothesis plus this margin
-        :param num_symbols: the number of symbols per hypothesis that the tensors are allocated for. With None they
-            start small.
+        :param margin: the logarithm of the tolerance with sum recombination and 0 otherwise. The expansion of a chunk
+            goes on while the score of the open hypotheses is at least that of the worst closed one plus this value.
+        :param num_symbols: the number of output labels per hypothesis that the search state has capacity for. With None
+            the capacity starts small.
         """
         super().__init__(
             view, num_slots=2 * beam_size, beam_size=beam_size, recombination=recombination, num_symbols=num_symbols
@@ -186,12 +188,12 @@ class _ChunkLoop(_Loop[StateT]):
         self.closed_dim, self.open_dim = Dim(beam_size, name="closed"), Dim(beam_size, name="open")
         closed_dims, open_dims = [[*batch_dims, dim] for dim in (self.closed_dim, self.open_dim)]
 
-        # the current chunk of every sequence and whether the sequence is unfinished
+        # the current chunk of every utterance and whether the utterance is unfinished
         self.chunk = rf.zeros(batch_dims, dtype=num_chunks.dtype, device=device)
         self.active = rf.zeros(batch_dims, dtype="bool", device=device)
 
-        # the number of labels that the open hypotheses already have in the chunk
-        # the number of chunks in which a hypothesis reached the label cap
+        # the number of output labels that the open hypotheses already have in the chunk
+        # the number of chunks in which a hypothesis reached the output label cap
         self.step = rf.zeros((), dtype="int32", device=device)
         self.cap_hits = rf.zeros(batch_dims, dtype="int32", device=device)
 
@@ -211,7 +213,7 @@ class _ChunkLoop(_Loop[StateT]):
         )
 
         # what score() picks for extend() and leave()
-        # the slots of the picked hypotheses, the next label of the open ones and the longest length with this label
+        # the slots of the picked hypotheses, the next output label of the open ones and the longest length with it
         self.closed_slots = rf.zeros(closed_dims, dtype="int64", device=device, sparse_dim=self.slots_dim)
         self.open_slots = rf.zeros(open_dims, dtype="int64", device=device, sparse_dim=self.slots_dim)
         self.label = rf.zeros(open_dims, dtype="int32", device=device, sparse_dim=view.vocab_dim)
@@ -223,11 +225,11 @@ class _ChunkLoop(_Loop[StateT]):
 
     def _moved(self, slots: Tensor, half: Tensor) -> Tuple[Tensor, Tensor, StateT]:
         """
-        Reads the hypotheses that go into one half of the slots. A finished sequence keeps those it already has there.
+        Reads the hypotheses that go into one half of the slots. A finished utterance keeps those it already has there.
 
         :param slots: [batch..., half] the slots that the hypotheses are in now
         :param half: [half] the slots that they go into
-        :return: the label sequences, their lengths and the model state
+        :return: the output label sequences, their lengths and the decoder state
         """
         slots = rf.where(self.active, slots, half)
         labels = rf.gather(self.labels, indices=slots, axis=self.slots_dim)
@@ -239,9 +241,9 @@ class _ChunkLoop(_Loop[StateT]):
         Writes hypotheses into one half of the slots.
 
         :param half: [half] the slots of this half
-        :param labels: [batch..., half, labels] the label sequences
+        :param labels: [batch..., half, labels] the output label sequences
         :param lengths: [batch..., half] their lengths
-        :param state: the model state
+        :param state: the decoder state
         """
         assign(self.labels, labels, indices=half)
         assign(self.lengths, lengths, indices=half)
@@ -261,7 +263,7 @@ class _ChunkLoop(_Loop[StateT]):
         return closed, opened
 
     def enter(self) -> None:
-        """Starts the next chunk of every sequence. Its open hypotheses are the closed ones of the chunk before."""
+        """Starts the next chunk of every utterance. Its open hypotheses are the closed ones of the chunk before."""
         index = self.index + 1
         active = rf.compare(self.view.num_chunks, ">", index)
         chunk = rf.clip_by_value(self.last_chunk, clip_value_max=index)
@@ -280,9 +282,9 @@ class _ChunkLoop(_Loop[StateT]):
 
     def score(self) -> None:
         """
-        Scores every symbol for the open hypotheses and picks the best closed hypotheses and the best open ones. An open
-        hypothesis with the close symbol competes with those that closed earlier in the chunk. This does not change the
-        label sequences or the model state.
+        Scores the next alignment label of every open hypothesis and picks the best closed hypotheses and the best open
+        ones. An open hypothesis that closes now competes with those that closed earlier in the chunk. This does not
+        change the output label sequences or the decoder state.
         """
         closed_dim, open_dim, slots_dim, vocab_dim = self.closed_dim, self.open_dim, self.slots_dim, self.view.vocab_dim
         cand = self.open_scores + self.view.log_probs(self.view.select(self.state, self.open_half), self.chunk)
@@ -300,8 +302,8 @@ class _ChunkLoop(_Loop[StateT]):
         assert isinstance(closed_slots, Tensor), "top_k over one axis gives one index"
         closed_best = rf.gather(all_best, indices=closed_slots, axis=slots_dim)
 
-        # pick the best open hypotheses with one more label
-        # at the label cap there are none
+        # pick the best open hypotheses with one more output label
+        # at the output label cap there are none
         at_cap = rf.compare(self.step, ">=", self.max_labels_per_chunk)
         had_to_close = rf.logical_and(rf.reduce_any(rf.is_finite(self.open_scores), axis=open_dim), at_cap)
         extends = rf.logical_and(self.view.extends, rf.logical_not(at_cap))
@@ -314,8 +316,8 @@ class _ChunkLoop(_Loop[StateT]):
             closed_scores, open_scores = self._one_list(closed_scores, open_scores)
             closed_best = rf.where(rf.is_finite(closed_scores), closed_best, float("-inf"))
 
-        # a sequence goes on while its open hypotheses can change the closed ones
-        # with one list it goes on while it has an open hypothesis
+        # the expansion goes on while the open hypotheses of an utterance can change the closed ones
+        # with one list it goes on while there is an open hypothesis
         reduce_open = rf.reduce_logsumexp if self.recombination == "sum" else rf.reduce_max
         reach = reduce_open(open_scores, axis=open_dim)
         weakest = rf.reduce_min(closed_scores, axis=closed_dim)
@@ -337,7 +339,10 @@ class _ChunkLoop(_Loop[StateT]):
         assign(self.cap_hits, self.cap_hits + rf.cast(had_to_close, "int32"))
 
     def extend(self) -> None:
-        """Copies the hypotheses that :meth:`score` picked into their slots and appends the label of every open one."""
+        """
+        Copies the hypotheses that :meth:`score` picked into their slots and appends the next output label to every open
+        one.
+        """
         closed = self._moved(self.closed_slots, self.closed_half)
         labels, lengths, state = self._moved(self.open_slots, self.open_half)
         extended = rf.is_finite(self.open_scores)
@@ -351,7 +356,7 @@ class _ChunkLoop(_Loop[StateT]):
 
     def leave(self) -> None:
         """
-        Ends the chunk and copies its closed hypotheses into the second half of the slots. A finished sequence keeps
+        Ends the chunk and copies its closed hypotheses into the second half of the slots. A finished utterance keeps
         the hypotheses it already has there.
         """
         slots, scores = [
@@ -366,7 +371,7 @@ class _ChunkLoop(_Loop[StateT]):
 
     def result(self) -> ChunkSyncResult:
         """
-        :return: the closed hypotheses of the last chunk of every sequence
+        :return: the closed hypotheses of the last chunk of every utterance
         """
         return ChunkSyncResult(
             labels=rf.gather(self.labels, indices=self.open_half, axis=self.slots_dim),
@@ -380,17 +385,17 @@ class _ChunkLoop(_Loop[StateT]):
 
 class _FrameLoop(_Loop[StateT]):
     """
-    The loop for strictly monotonic models. In every frame each hypothesis takes one symbol and the best ``beam_size``
-    hypotheses of a sequence are kept.
+    The loop for models with the strictly monotonic topology. In every frame each hypothesis gets one alignment label
+    and the best ``beam_size`` hypotheses of an utterance are kept.
     """
 
     def __init__(self, view: SearchView[StateT], *, beam_size: int, recombination: str, num_symbols: Optional[int]):
         """
-        :param view: the strictly monotonic model over the encoder output of a batch
-        :param beam_size: the number of hypotheses kept per sequence
+        :param view: the label scorer of a model with the strictly monotonic topology
+        :param beam_size: the number of hypotheses kept per utterance
         :param recombination: "none", "max" or "sum"
-        :param num_symbols: the number of symbols per hypothesis that the tensors are allocated for. With None they
-            start small.
+        :param num_symbols: the number of alignment labels per hypothesis that the search state has capacity for. With
+            None the capacity starts small.
         """
         super().__init__(
             view, num_slots=beam_size, beam_size=beam_size, recombination=recombination, num_symbols=num_symbols
@@ -407,14 +412,14 @@ class _FrameLoop(_Loop[StateT]):
         self.most_labels = 0
 
     def step(self) -> None:
-        """Extends every hypothesis by every symbol in the next frame and keeps the best ones."""
+        """Extends every hypothesis by every alignment label in the next frame and keeps the best ones."""
         view, slots_dim, vocab_dim = self.view, self.slots_dim, self.view.vocab_dim
         index = self.index + 1
         active = rf.compare(view.num_chunks, ">", index)
         chunk = rf.clip_by_value(self.last_chunk, clip_value_max=index)
         state = view.enter_chunk(self.state, chunk, active)
 
-        # extend every hypothesis by every symbol and recombine those with the same label sequence
+        # extend every hypothesis by every alignment label and recombine those with the same output label sequence
         cand = self.scores + view.log_probs(state, chunk)
         if self.recombination != "none":
             cand = recombine_extensions(
@@ -431,8 +436,8 @@ class _FrameLoop(_Loop[StateT]):
         scores, indices, _ = rf.top_k(cand, axis=[slots_dim, vocab_dim], k_dim=self.picked_dim)
         assert isinstance(indices, (list, tuple)), "top_k over two axes gives an index per axis"
 
-        # a finished sequence keeps its hypotheses
-        # in the other sequences every hypothesis with a finite score takes its symbol
+        # a finished utterance keeps its hypotheses
+        # in the other utterances every hypothesis with a finite score gets its alignment label
         parent, symbol = indices
         parent = rf.where(active, parent, self.into)
         scores = rf.where(active, scores, rf.gather(self.scores, indices=parent, axis=slots_dim))
@@ -452,11 +457,11 @@ class _FrameLoop(_Loop[StateT]):
 
     def make_room_for_frame(self) -> bool:
         """
-        Replaces the tensors of the hypotheses by larger ones if the next symbol may not fit into them. A hypothesis
-        gets at most one label per frame. The lengths are read from the device only when this bound exceeds the size of
-        the label tensor.
+        Raises the capacity of the search state if the next alignment label may not fit. A hypothesis gets at most one
+        output label per frame. The lengths are read from the device only when this bound exceeds the capacity for
+        output labels.
 
-        :return: whether a tensor was replaced
+        :return: whether a tensor was replaced by a larger one
         """
         assert self.labels_dim.dimension is not None
 
@@ -468,7 +473,7 @@ class _FrameLoop(_Loop[StateT]):
 
     def result(self) -> ChunkSyncResult:
         """
-        :return: the hypotheses after the last frame of every sequence
+        :return: the hypotheses after the last frame of every utterance
         """
         return ChunkSyncResult(
             labels=self.labels,
@@ -492,43 +497,45 @@ def chunk_sync_search(
     compiled: bool = False,
 ) -> ChunkSyncResult:
     """
-    Runs a beam search over the chunks of every sequence in their order.
+    Runs a chunk-synchronous beam search over a batch of utterances.
 
-    A hypothesis is open until it closes the chunk. In every label step each open hypothesis closes or goes on by a
-    label and the best hypotheses stay. With two lists these are the best closed ones and the best open ones. With one
-    list they are the best of all closed and open ones together. At the label cap an open hypothesis can only close. It
-    closes at the log prob that the model gives the close symbol. The closed hypotheses of a chunk are the open ones of
-    the next.
+    A hypothesis is open until the blank or the EOC label closes its chunk. The search extends every open hypothesis by
+    this label and by every output label and keeps the best hypotheses. With two lists these are the best closed ones
+    and the best open ones. With one list they are the best of all closed and open ones together. At the output label
+    cap an open hypothesis can only close. Its score still gets the log probability of the blank or the EOC label. The
+    closed hypotheses of a chunk are the open ones of the next.
 
-    Recombination leaves one of the closed hypotheses with equal label sequences. The best of them goes on with its
-    model state. Under max it keeps its own score. Under sum it gets the sum of all their scores.
+    Recombination leaves one of the closed hypotheses with the same output label sequence. The best of them goes on with
+    its decoder state. With max recombination it keeps its own score. With sum recombination it gets the logarithm of
+    their summed probabilities.
 
-    A sequence leaves the chunk once no hypothesis is open. With two lists it also leaves once the open ones are too
-    unlikely to change the closed ones. Without recombination and under max this is when the best open hypothesis is
-    below the weakest closed one. Under sum it is when all open hypotheses together are below ``sum_stop_ratio`` times
-    the weakest closed one.
+    The expansion of a chunk ends for an utterance once no hypothesis is open. With two lists the stopping rule also
+    ends it once the open hypotheses are too unlikely to change the closed ones. Without recombination and with max
+    recombination this is when the best open hypothesis has a lower score than the worst closed one. With sum
+    recombination it is when the summed probability of the open hypotheses is below ``sum_stop_ratio`` times the
+    probability of the worst closed one.
 
-    A strictly monotonic model takes one symbol in every chunk. Every hypothesis goes on by every symbol. The best
-    hypotheses stay in one list after every chunk and are recombined like the closed ones. The label cap and the stop
-    are not used.
+    With the strictly monotonic topology every alignment label closes a chunk. The search extends every hypothesis by
+    every alignment label. The best hypotheses stay in one list after every chunk and are recombined like the closed
+    ones. The output label cap and the stopping rule are not used.
 
-    :param view: the model over the encoder output of a batch
+    :param view: the label scorer
     :param beam_size: the number of hypotheses that a list keeps
-    :param max_labels_per_chunk: the label cap. A hypothesis gets at most this many labels in one chunk.
+    :param max_labels_per_chunk: the output label cap. A hypothesis gets at most this many output labels in one chunk.
     :param two_lists: whether the closed and the open hypotheses have a list each. Otherwise they share one.
     :param recombination: "none", "max" or "sum"
-    :param sum_stop_ratio: the ratio under sum with two lists. With 0 every sequence stays in every chunk up to the
-        label cap.
-    :param record: whether to record the parts of the loop into CUDA graphs and replay them. The model must be on cuda.
-    :param compiled: whether to compile the parts of the loop. The batch should have one of a few sizes (see
-        ``fixed_sizes``). With ``record`` the compiled parts are recorded.
-    :return: the closed hypotheses of the last chunk of every sequence
+    :param sum_stop_ratio: the tolerance of the stopping rule with sum recombination and two lists. With 0 the expansion
+        of every chunk goes on up to the output label cap.
+    :param record: whether to record the loop functions into CUDA graphs and replay them. The model must be on cuda.
+    :param compiled: whether to compile the loop functions. The batch should have one of a few sizes (see
+        ``fixed_sizes``). With ``record`` the compiled loop functions are recorded.
+    :return: the closed hypotheses of the last chunk of every utterance
     """
     assert beam_size >= 1 and max_labels_per_chunk >= 1, (beam_size, max_labels_per_chunk)
     assert recombination in ("none", "max", "sum"), recombination
     assert 0.0 <= sum_stop_ratio <= 1.0, sum_stop_ratio
 
-    # the tensors of a compiled loop are allocated for the whole search because larger ones need new compiled parts
+    # a compiled loop gets its capacity for the whole search because larger tensors need new compiled loop functions
     if view.strictly_monotonic:
         num_symbols = view.num_frames if compiled else None
         frames = _FrameLoop(view, beam_size=beam_size, recombination=recombination, num_symbols=num_symbols)
@@ -551,14 +558,14 @@ def chunk_sync_search(
         two_lists=two_lists,
         recombination=recombination,
         margin=margin,
-        # enough for half as many labels as there are frames
+        # enough for half as many output labels as there are frames
         num_symbols=view.num_frames // 2 if compiled else None,
     )
     runner = loop.runner(record=record, compiled=compiled)
     for _ in range(largest(view.num_chunks)):
         runner.run(loop.enter)
 
-        # take label steps up to the cap or until no sequence goes on
+        # expand the chunk until no utterance has an open hypothesis
         while True:
             runner.run(loop.score)
             longest = largest(loop.longest)

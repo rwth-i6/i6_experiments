@@ -1,35 +1,38 @@
 """
-The self-attention cache of step decoding. Every step is written in place and a beam reorder copies no keys or values.
+The KV cache of a decoder that runs step by step. A reorder of the beam copies no keys or values.
 
-All states of one search share a store. It holds the keys and values of every layer in buffers of rows x heads x
-columns x dim. Every step writes a new column once and never changes an earlier state. A search that branches may step
-one state more than once. The tables of a state say which buffer row and column hold each position of a row's history.
-A beam reorder reorders only these tables. The store holds the keys after the rotary encoding of their position. A step
-then encodes one key instead of the whole history.
+All decoder states of one search share one KV cache (:class:`Store`). It has a key and a value tensor of slots x heads x
+capacity x dim for every layer. Every decoder step writes one new entry per slot at the next index. The earlier entries
+stay as they are and a search may run several steps from one state. The position table of a state (:class:`History`)
+gives the entry of every position of every hypothesis. It holds the slot that computed the entry (``writers``) and the
+index of the entry in this slot (``columns``). A reorder of the beam changes only this table. The KV cache holds the
+keys after the rotary encoding of their position. The decoder then encodes only the newest key in a step.
 
-The attention class of a layer hands the query, key and value of a step and its rotary base to :func:`attend`. The
-cache needs to know nothing else about the class. The function from :func:`.history_attention.attention_for` attends
-over the history and finds every position through both tables. The column of a position is the position itself while all
-rows have the same history length and the steps take the columns in order. The table of columns is needed for rows that
-advance apart, for a state that is stepped again and for prefixes of different lengths. A peek and a history longer than
-the attention window take the general path. It gathers the positions that the model reads in the step.
+The attention class of a layer passes the query, key and value of a step and its rotary base to :func:`attend`. The KV
+cache needs to know nothing else about the class. The function from :func:`.history_attention.attention_for` computes
+the attention over the history with the position table. ``columns`` is not needed while all hypotheses have the same
+length and the index of every entry is its position. It is needed once only some hypotheses advance in a step, for a
+second step from the same state and for prefixes of different lengths. A step with ``keep=False`` and a history longer
+than the attention window take the general path. It gathers the keys and values that the model reads in the step.
 
-Rows that advance together fill every column. Their store doubles once it is full. Rows that advance apart leave unused
-columns behind. Once their store is full the positions in use move into a new store. The states before the move keep the
-old store.
+A hypothesis advances in a step if the decoder reads a new input for it. A KV cache whose hypotheses all advance in
+every step has no unused entries. It doubles its capacity once it is full. A hypothesis that does not advance leaves an
+unused entry behind. Once such a KV cache is full the entries in use are copied into a new one. The earlier states keep
+the old one.
 
-A peek reads the frame of a step without keeping it. It serves a search that only wants the scores of a frame.
+A step with ``keep=False`` adds no entry. It is for a search that needs only the output of the step.
 
-Under an attention window the store holds only the columns that the model can still read. Every position is written to
-its slot in a ring. Such a decode steps every state once. Rows that advance apart cannot share the slots. Their first
-step leaves the ring and keeps every column from then on. This is possible only while no slot was written twice.
+With an attention window the KV cache is a ring buffer. A new entry replaces one that the model no longer reads. The
+search may then run only one step from every state. Hypotheses of different lengths cannot share a ring buffer. The
+first step in which not all hypotheses advance turns it into a KV cache that keeps every entry. This is possible only
+while no index was written twice.
 
-A fixed cache is for a search whose step is recorded into a graph. Its tables and buffers keep their storage. The column
-of a step is a number on the device. Every step is written back into the state it started from. Rows that advance
-together get all their columns at the start. For rows that advance apart the search makes room before its steps. This
-moves the positions of a full store to its front or doubles its columns. A reorder may then also take fewer rows. These
-rows are stepped in a state of their own and written back into some rows of the kept state. All states made from the
-kept one write the same column. Only one of them may be stepped before it is written back.
+The option ``fixed`` is for a search with recorded loop functions. The KV cache and the position table are then updated
+in place. The index of the next entry is a tensor on the device. After a step :func:`assign` writes the new position
+table into the decoder state of the search. A search whose hypotheses all advance in every step gives the whole capacity
+at the start. Any other search sets the option ``apart`` and calls :func:`with_room` before its steps. It can then also
+run a step for fewer hypotheses than there are slots and write their state into some of the slots. All states made from
+the decoder state of the search write at the same index. Only one of them may be stepped before it is written back.
 """
 
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
@@ -43,40 +46,40 @@ from returnn.torch.util.rope import apply_rope, apply_rope_plain
 
 from i6_experiments.users.sheremeta.nn_rf.decoder.history_attention import attention_for, history_attention
 
-# the free columns of a new store when the search gives no capacity
+# the number of free entries per slot in a new KV cache when the search gives no capacity
 DEFAULT_CAPACITY = 32
 
 
 class Store:
-    """Holds the buffers, the column counter and the rotary tables that all states of one search share."""
+    """The KV cache that all decoder states of one search share. It also holds the rotary encoding of the positions."""
 
     def __init__(self, *, rows: int, capacity: int, device: torch.device):
         """
-        :param rows: rows of the search including the beam
-        :param capacity: buffer columns allocated up front
-        :param device: where the buffers live
+        :param rows: the number of slots of all utterances in the batch
+        :param capacity: the number of entries per slot that are allocated up front
+        :param device: the device of the keys and values
         """
         self.rows = rows
         self.capacity = capacity
         self.device = device
-        # the next column to hand out
-        # in a ring it is the next position of the decode
+        # the index of the next entry
+        # in a ring buffer it is the next position
         self.next_column = 0
-        # the number of ring slots past the sink or None without a ring
+        # the number of indices that a ring buffer overwrites or None without a ring buffer
         self.ring: Optional[int] = None
-        # the key and value buffers (R, H, C, D) of every layer name
+        # the key and the value tensor (R, H, C, D) of every layer name
         # the keys are stored after the rotary encoding
         self.buffers: Dict[str, Tuple[torch.Tensor, torch.Tensor]] = {}
         # the encoding of the positions (P, D) for every rotary base and key width
         self.ropes: Dict[Tuple[float, int], torch.Tensor] = {}
-        # the table that has every position of every row in the column of its number (R, C)
+        # the columns of a position table in which the index of every entry is its position (R, C)
         self.in_order = _in_order(rows, capacity, device)
 
     def take_column(self) -> int:
         """
-        Hands out the next column. The buffers double when no column is left.
+        Reserves the index of the next entry. The capacity doubles first if the KV cache is full.
 
-        :return: a column that no step wrote before
+        :return: an index that no step wrote before
         """
         if self.next_column == self.capacity:
             self.capacity *= 2
@@ -89,12 +92,13 @@ class Store:
 
     def layer_buffers(self, name: str, k: torch.Tensor, v: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         """
-        Gives the buffers of a layer. They are made in its first step with the heads, widths and types of k and v.
+        Gives the key and the value tensor of a layer. The first step of the layer allocates them with the heads, widths
+        and types of k and v.
 
         :param name: the layer
-        :param k: a key of this step (P, H, D)
-        :param v: a value of this step (P, H, V)
-        :return: the key and value buffers of the layer over all rows
+        :param k: the keys of P hypotheses at this step (P, H, D)
+        :param v: the values of P hypotheses at this step (P, H, V)
+        :return: the key and the value tensor of the layer over all slots
         """
         if name not in self.buffers:
             self.buffers[name] = (
@@ -127,7 +131,7 @@ class Store:
         """
         rope = self.ropes.get((base, width))
         if rope is None or rope.size(0) < length:
-            # under a window the positions go past the columns
+            # with a ring buffer there are more positions than entries
             size = max(length, self.capacity, 2 * (rope.size(0) if rope is not None else 0))
             positions_dim, feat_dim = Dim(size, name="history_positions"), Dim(width, name="key_dim_per_head")
             table = rf.sinusoidal_positional_encoding(spatial_dim=positions_dim, feat_dim=feat_dim, base=base)
@@ -139,95 +143,96 @@ class Store:
         return rope
 
     def grow_ropes(self) -> None:
-        """Makes the rotary tables as long as the buffers."""
+        """Makes every rotary table as long as the capacity."""
         for base, width in list(self.ropes):
             self._rope_table(base, width, length=self.capacity)
 
 
 def _in_order(rows: int, capacity: int, device: torch.device) -> torch.Tensor:
-    # a table of columns that counts up in every row
+    # the indices of all entries of a slot repeated for every slot
     return torch.arange(capacity, dtype=torch.int32, device=device).repeat(rows, 1)
 
 
 def _grown(buffer: torch.Tensor, capacity: int) -> torch.Tensor:
-    # the buffer with free columns behind the old ones
+    # a larger tensor with the old entries at its front
     new = buffer.new_zeros(buffer.shape[:2] + (capacity,) + buffer.shape[3:])
     new[:, :, : buffer.size(2)] = buffer
     return new
 
 
 class History:
-    """Records in which buffer row and column every position of every row's history lives."""
+    """The position table of a decoder state. It gives the KV cache entry of every position of every hypothesis."""
 
     def __init__(
         self, store: Store, *, window: Optional[int] = None, sink: int = 0, ring: bool = False, fixed: bool = False
     ):
         """
-        :param store: the buffers of the search
+        :param store: the KV cache of the search
         :param window: the number of recent positions the model attends over besides the current one. With None it
             attends over all positions.
-        :param sink: leading positions attended over besides the window
-        :param ring: whether the positions past the sink take the slots of a ring as wide as the window
-        :param fixed: whether the tables and buffers keep their storage. A step then takes its column from a counter on
-            the device. A step recorded into a graph writes the next column every time it is replayed.
+        :param sink: the number of first positions the model attends over besides the window
+        :param ring: whether the KV cache is a ring buffer. The entries of the sink are never replaced.
+        :param fixed: whether the position table and the KV cache are updated in place. The index of the next entry is
+            then a counter on the device so that a recorded loop function writes a new entry in every replay.
         """
         assert not (fixed and (window is not None or ring)), "a fixed cache has no attention window"
         self.store = store
         self.fixed = fixed
         self.column_index: Optional[torch.Tensor] = None
-        # every row writes the buffer row of its own number
+        # the slot that gets the next entry of every hypothesis
         self.rows = torch.arange(store.rows, device=store.device)
-        # the buffer row of every position of every row's history
+        # the slot that computed the entry of every position of every hypothesis (R, C)
         self.writers = self.rows.view(-1, 1).repeat(1, store.capacity).int()
-        # the buffer column of every position
-        # None while it is the position itself or its slot in the ring
+        # the index of the entry of every position (R, C)
+        # None while it is the position itself or its index in the ring buffer
         self.columns: Optional[torch.Tensor] = None
-        # positions in the history of every row
+        # the number of positions of every hypothesis
         self.lengths = torch.zeros(store.rows, dtype=torch.int64, device=store.device)
-        # the column the next step of a fixed cache takes
+        # the index of the next entry on the device
+        # only a state with fixed uses it
         self.taken = torch.zeros(1, dtype=torch.int64, device=store.device)
-        # the number of positions the model attends over in every row at the running step
-        # it is one in a row whose output is not used
+        # the number of positions the model attends over for every hypothesis in the current step
+        # it is one for a hypothesis whose output is not used
         self.attended = self.lengths
-        # the position the frame of the running step takes in every row and the column it is written to
+        # the position of the current step in every hypothesis and the index of its entry
         self.positions = self.lengths
         self.column = -1
-        # an upper bound of every row's length that is known on the host
-        # it is the length itself while all rows have the same length
+        # an upper bound of all lengths that is known on the host
+        # it is the length itself while all hypotheses have the same length
         self.bound = store.capacity if fixed else 0
         self.window = window
         self.sink = sink
         if ring:
             assert window is not None, "a ring is as wide as the window"
             store.ring = window + 1
-        # the rows whose frame a peek reads without keeping it
-        # None for a kept step
+        # the hypotheses that advance in a step with keep=False
+        # None for a step that adds its entry
         self.peeked: Optional[torch.Tensor] = None
 
     @property
     def ring(self) -> Optional[int]:
         """
-        :return: the number of ring slots past the sink or None without a ring
+        :return: the number of indices that the ring buffer overwrites or None without a ring buffer
         """
         return self.store.ring
 
     @property
     def aligned(self) -> bool:
         """
-        :return: whether every row has the same length and reads position p from column p
+        :return: whether all hypotheses have the same length and the index of every entry is its position
         """
         return self.columns is None and self.ring is None
 
     def slots(self, positions: torch.Tensor) -> torch.Tensor:
         """
-        :param positions: positions of the ring's history
-        :return: the column every one of them is written to
+        :param positions: positions of a history
+        :return: the index of every position in the ring buffer
         """
         assert self.ring is not None, "only the positions of a ring take slots"
         return torch.where(positions < self.sink, positions, self.sink + (positions - self.sink) % self.ring)
 
     def _with_capacity(self, table: torch.Tensor, fill: Optional[torch.Tensor]) -> torch.Tensor:
-        # widens a table to the columns of the store and fills the new ones with fill or zeros
+        # widens a table to the capacity of the KV cache and fills the new part with fill or zeros
         capacity = self.store.capacity
         if table.size(1) >= capacity:
             return table
@@ -245,11 +250,11 @@ class History:
 
     def stepped(self, active: Optional[torch.Tensor], *, keep: bool = True) -> "History":
         """
-        Gives every active row the frame of a step at its next position.
+        Adds the position of a decoder step to every hypothesis that advances.
 
-        :param active: the rows that advance (R,). With None all rows advance.
-        :param keep: whether to keep the frame. A peek does not keep it.
-        :return: the history of the step
+        :param active: the hypotheses that advance (R,). With None all hypotheses advance.
+        :param keep: whether the step adds an entry to the KV cache
+        :return: the position table of the step
         """
         assert self.peeked is None, "a peek is read once and not stepped further"
         new = self._new()
@@ -266,20 +271,20 @@ class History:
             return new
         new.bound = self.bound + 1
         if not keep:
-            # a peek writes nothing and reads the frame from its own key and value
+            # the model reads the key and value of this step without an entry in the KV cache
             new.peeked = torch.ones_like(self.rows, dtype=torch.bool) if active is None else active
             new.lengths = self.lengths + new.peeked.long()
             return new
         if self.ring is not None and active is not None:
-            # rows that advance apart cannot share the slots and the store leaves the ring for good
-            # every position is in the column of its number while no slot was written twice
+            # hypotheses of different lengths cannot share a ring buffer and every entry is kept from now on
+            # the index of every entry is its position while no index was written twice
             assert self.bound <= self.sink + self.ring, "rows that advance apart after the window wrapped"
             self.store.ring = None
         if self.ring is not None:
             assert self.bound == self.store.next_column, "a decode under a window steps every state once"
             self.store.next_column += 1
             new.column = int(self.slots(torch.tensor(self.bound)))
-            # overwrites the slot of a position that no state reads any more
+            # replaces a position that the model does not read any more
             new.writers[:, new.column] = self.rows.int()
             new.lengths = new.attended = self.lengths + 1
             return new
@@ -288,7 +293,7 @@ class History:
         new.column = self.store.take_column()
         new.writers = self._with_capacity(self.writers, self.rows)
         if active is None and self.aligned and new.column == self.bound:
-            # the column is the position and every state writes the same entries there
+            # the index is the position and every state writes the same slots there
             new.writers[:, new.column] = self.rows.int()
             new.lengths = new.attended = self.lengths + 1
             return new
@@ -298,14 +303,14 @@ class History:
 
     def _append(self, active: Optional[torch.Tensor], column: Union[int, torch.Tensor]) -> None:
         """
-        Puts the frame of the running step behind the history of every active row. It writes into copies of the tables
-        because another state stepped from the same one may write the same positions.
+        Adds the position of the current step to every hypothesis that advances. It writes into copies of the position
+        table because a second step from the same state may write the same positions.
 
-        :param active: the rows that advance (R,). With None all rows advance.
-        :param column: the column of the step as a number or once per row (R, 1)
+        :param active: the hypotheses that advance (R,). With None all hypotheses advance.
+        :param column: the index of the new entries as a number or once per hypothesis (R, 1)
         """
         assert self.columns is not None, "the frame of a row is not in the column of its position"
-        # in a row that does not advance the entry lies past its length
+        # for a hypothesis that does not advance this writes past its length
         index = self.lengths.view(-1, 1)
         self.writers = self.writers.scatter(1, index, self.rows.int().view(-1, 1))
         self.columns = self.columns.scatter(1, index, column)
@@ -316,9 +321,9 @@ class History:
 
     def _read_in_order(self, buffer: torch.Tensor, longest: int) -> torch.Tensor:
         """
-        :param buffer: a buffer of the store (R, H, C, D)
-        :param longest: positions of the longest history
-        :return: the entries of every row's positions in their order (R, H, longest, D)
+        :param buffer: the key or the value tensor of a layer (R, H, C, D)
+        :param longest: the number of positions of the longest hypothesis
+        :return: the keys or values of every hypothesis in the order of its positions (R, H, longest, D)
         """
         assert self.columns is not None, "rows that advance together fill every column"
         writers, columns = self.writers[:, :longest].long(), self.columns[:, :longest].long()
@@ -326,9 +331,9 @@ class History:
 
     def moved(self) -> "History":
         """
-        Copies the positions of every row into a new store in their order.
+        Copies the entries of every hypothesis into a new KV cache in the order of its positions.
 
-        :return: the history over the new store
+        :return: the position table for the new KV cache
         """
         longest = int(self.lengths.max())
         capacity = longest + max(longest, DEFAULT_CAPACITY)
@@ -346,15 +351,15 @@ class History:
 
     def with_room(self, num_steps: int = 1) -> "History":
         """
-        Reserves the columns for the next steps of a fixed cache whose rows advance apart. All steps that an earlier
-        call made room for must have been taken.
+        Raises the capacity of a KV cache with ``fixed`` and ``apart`` if the entries of the next decoder steps do not
+        fit (see :func:`initial_state`). The steps of an earlier call must all have been run.
 
-        If the store has too few free columns, the positions of all histories move to the front of the buffers. This
-        frees the columns behind them. The positions do not move if the longest history fills more than three quarters
-        of the columns. If there are still too few free columns, the store doubles its columns until every step has one.
+        If too few entries are free, the entries of every hypothesis move to the front of its slot. This frees the
+        entries behind them. They do not move if the longest hypothesis fills more than three quarters of the capacity.
+        If there are still too few free entries, the capacity doubles until every step has one.
 
-        :param num_steps: the number of steps
-        :return: the same history or its replacement over larger tables and buffers
+        :param num_steps: the number of decoder steps
+        :return: the same position table or its replacement for the larger capacity
         """
         store = self.store
         assert self.fixed and self.columns is not None, "only the rows of a fixed cache that advance apart need room"
@@ -383,11 +388,11 @@ class History:
 
     def reordered(self, backrefs: torch.Tensor) -> "History":
         """
-        Gives every row the history of its parent. The buffers stay untouched.
+        Gives every new hypothesis the history of its parent. The KV cache does not change.
 
-        :param backrefs: the parent row of every new row (P,). Only a fixed cache whose rows advance apart takes fewer
-            rows than it has.
-        :return: the reordered history
+        :param backrefs: the slot of the parent of every new hypothesis (P,). There may be fewer new hypotheses than
+            slots only with ``fixed`` and ``apart`` (see :func:`initial_state`).
+        :return: the position table of the new hypotheses
         """
         assert self.peeked is None, "a peek is read once and not reordered"
         backrefs = backrefs.to(device=self.writers.device, dtype=torch.int64)
@@ -395,7 +400,7 @@ class History:
         if backrefs.size(0) != self.rows.size(0):
             assert self.fixed and self.columns is not None, "only rows of a fixed cache that advance apart are left out"
             assert backrefs.size(0) < self.rows.size(0), "a state has at most the rows of the cache"
-            # fewer rows write the first buffer rows
+            # the entries of fewer hypotheses go into the first slots
             new.rows = self.rows[: backrefs.size(0)]
         new.writers = self.writers.index_select(0, backrefs)
         new.columns = None if self.columns is None else self.columns.index_select(0, backrefs)
@@ -415,10 +420,11 @@ class History:
 
     def read_positions(self) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """
-        Lists the V positions that the model reads for every row. Their ranks in the rotary encoding are 0 to V - 1.
+        Lists the V positions that the model reads for every hypothesis. Their ranks in the rotary encoding are 0 to
+        V - 1.
 
-        :return: the positions (R, V), whether the model attends over each of them (R, V) and the rank of the step's own
-            frame (R,)
+        :return: the positions (R, V), whether the model attends over each of them (R, V) and the rank of the current
+            position (R,)
         """
         rows = self.lengths.size(0)
         device = self.lengths.device
@@ -427,7 +433,7 @@ class History:
         if self.window is None or self.bound <= self.sink + self.window + 1:
             positions = torch.arange(self.bound, device=device).expand(rows, -1)
             return positions, positions < lengths, last
-        # the first sink positions and the window before the step's own frame
+        # the first sink positions, the window and the current position
         sink, window = self.sink, self.window
         width = sink + window + 1
         trimmed = lengths > width
@@ -439,8 +445,9 @@ class History:
 
     def locate(self, positions: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         """
-        :param positions: positions of every row (R, V). The result has no meaning for a position past a row's history.
-        :return: the buffer row and column of every one of them (R, V)
+        :param positions: positions of every hypothesis (R, V). The result has no meaning for a position past the end of
+            the hypothesis.
+        :return: the slot that computed the entry of every position (R, V) and the index of the entry (R, V)
         """
         if self.ring is not None:
             columns = self.slots(positions)
@@ -454,14 +461,14 @@ class History:
 
 class LayerHistory(rf.CausalSelfAttentionState):
     """
-    The step cache state of one layer. It holds the history that all layers share and the name of the layer in the
-    store. An attention class takes it in place of RETURNN's causal self-attention state. It does not have the keys,
+    The decoder state of one layer. It holds the position table that all layers share and the name of the layer in the
+    KV cache. An attention class takes it in place of RETURNN's causal self-attention state. It does not have the keys,
     values and history axis of that state.
     """
 
     def __init__(self, *_args, history: Optional[History] = None, name: Optional[str] = None):
         """
-        :param history: the shared history
+        :param history: the shared position table
         :param name: the layer
         """
         rf.State.__init__(self, *_args)
@@ -484,19 +491,19 @@ def attend(
     rope_base: Optional[float],
 ) -> Tensor:
     """
-    Runs one decoder step of a causal self-attention layer over its cache. The attention class of the layer calls it
+    Runs one decoder step of a causal self-attention layer with the KV cache. The attention class of the layer calls it
     when its state is a :class:`LayerHistory`. The class merges the heads and projects the output itself.
 
-    :param query: the query of every row at this step [batch, num_heads, key_dim]
-    :param key: the key of every row at this step before any rotary encoding [batch, num_heads, key_dim]
-    :param value: the value of every row at this step [batch, num_heads, value_dim]
-    :param state: the layer's state of the running step
+    :param query: the query of every hypothesis at this step [batch, num_heads, key_dim]
+    :param key: the key of every hypothesis at this step before any rotary encoding [batch, num_heads, key_dim]
+    :param value: the value of every hypothesis at this step [batch, num_heads, value_dim]
+    :param state: the state of the layer in this step
     :param num_heads: the heads
     :param key_dim: the key width per head
     :param value_dim: the value width per head
     :param rope_base: the base of the layer's rotary encoding as :func:`rf.sinusoidal_positional_encoding` takes it. The
         usual base is ``10_000 ** (1 - 2 / key_dim.dimension)``. A layer without a rotary encoding gives None.
-    :return: the attention output of every row and head [batch, num_heads, value_dim]
+    :return: the attention output of every hypothesis and head [batch, num_heads, value_dim]
     """
     history = state.history
     store = history.store
@@ -513,7 +520,7 @@ def attend(
 
     k_buffer, v_buffer = store.layer_buffers(state.name, k_raw, v_raw)
     if history.column_index is not None:
-        # a state of fewer rows writes the first buffer rows
+        # the entries of fewer hypotheses go into the first slots
         k_buffer[history.rows, :, history.column_index] = k_raw.to(k_buffer.dtype)
         v_buffer[history.rows, :, history.column_index] = v_raw.to(v_buffer.dtype)
     elif history.peeked is None:
@@ -535,7 +542,7 @@ def attend(
         keys = k_buffer[writers, :, columns].transpose(1, 2)
         values = v_buffer[writers, :, columns].transpose(1, 2)
         if history.peeked is not None:
-            # the frame of a peek is in no buffer and is read from its own key and value
+            # a step with keep=False has no entry and the model reads the key and value of the step itself
             own = ((positions == history.positions.view(-1, 1)) & history.peeked.view(-1, 1))[:, None, :, None]
             keys = torch.where(own, k_raw[:, :, None], keys)
             values = torch.where(own, v_raw[:, :, None], values)
@@ -550,7 +557,7 @@ def attend(
                 back = store.rope_rows(distances, base=rope_base, feat_dim=key_dim, length=history.bound)
                 sin, cos = back.chunk(2, dim=-1)
                 keys = apply_rope(keys, torch.cat([-sin, cos], dim=-1)[:, None])
-        # a row with no position yet reads its first one and its output is not used
+        # for a hypothesis without a position the model reads the first entry and the output is not used
         first = torch.arange(positions.size(1), device=visible.device) == 0
         visible = visible | (history.lengths.view(-1, 1) == 0) & first
         out_raw = F.scaled_dot_product_attention(
@@ -563,7 +570,7 @@ def attend(
 
 
 def _rotated(raw: torch.Tensor, rope: torch.Tensor) -> torch.Tensor:
-    # a compiled function cannot run inside the trace of a step
+    # a compiled function cannot run inside the trace of a loop function
     return apply_rope_plain(raw, rope) if rf.is_static_traceable() else apply_rope(raw, rope)
 
 
@@ -576,7 +583,7 @@ def layer_names(rf_backbone) -> list:
 
 
 def _state(rf_backbone, batch_dim: Dim, history: History, pos: Any) -> Dict[str, Any]:
-    # the decoder state with every layer on the history
+    # the decoder state in which all layers share the position table
     rf_state = rf.State()
     for name in layer_names(rf_backbone):
         rf_state[name] = rf.State(self_att=LayerHistory(history=history, name=name))
@@ -595,19 +602,19 @@ def initial_state(
     apart: bool = False,
 ) -> Dict[str, Any]:
     """
-    :param rf_backbone: an rf TransformerDecoder whose layers attend through :func:`attend`
-    :param batch_size: rows of the search including the beam
-    :param capacity: the largest number of steps in the search. With None the buffers grow when they are full. It is not
-        used under a window because the store then holds only the columns of the window and the sink.
+    :param rf_backbone: an rf TransformerDecoder whose self-attention layers call :func:`attend`
+    :param batch_size: the number of slots of all utterances in the batch
+    :param capacity: the capacity of the KV cache in decoder steps. With None it starts small and grows once the KV
+        cache is full. It is not used with a window because the ring buffer has as many entries as the model can read.
     :param window: the number of recent positions the model attends over besides the current one. With None it attends
         over all positions.
-    :param sink: leading positions attended over besides the window
-    :param fixed: whether the tables and buffers keep their storage. A search needs this to record its step into a graph
-        and to write the state back (see :func:`assign`). Every step then advances all rows and needs the capacity
-        unless ``apart`` holds.
-    :param apart: whether the rows of a fixed cache may advance apart. Every step then needs room first (see
-        :func:`with_room`).
-    :return: the decoder state with the batch dim, the rf state and the history
+    :param sink: the number of first positions the model attends over besides the window
+    :param fixed: whether the position table and the KV cache are updated in place. A search with recorded loop
+        functions needs this (see :func:`assign`). Without ``apart`` the capacity must be given and all hypotheses have
+        to advance in every step.
+    :param apart: whether only some of the hypotheses may advance in a step with ``fixed``. The search then has to call
+        :func:`with_room` before its steps.
+    :return: the decoder state with the batch dim, the rf state and the position table
     """
     assert fixed or not apart, "only the rows of a fixed cache are told to advance apart"
     assert apart or not fixed or capacity is not None, "a fixed cache whose rows advance together needs its capacity"
@@ -623,19 +630,19 @@ def initial_state(
 
 def with_room(state: Dict[str, Any], *, num_steps: int = 1) -> Dict[str, Any]:
     """
-    Makes room for the next steps of a fixed cache whose rows advance apart (see :meth:`History.with_room`). The search
-    calls it on the host before these steps. An earlier snapshot does not fit the buffers any more.
+    Raises the capacity if the next decoder steps do not fit (see :meth:`History.with_room`). The search calls it before
+    these steps and outside of its loop functions. An earlier snapshot does not fit the KV cache any more.
 
-    :param state: the decoder state
-    :param num_steps: the number of steps
-    :return: the same state or its replacement over larger storage
+    :param state: the decoder state of a search with ``fixed`` and ``apart``
+    :param num_steps: the number of decoder steps
+    :return: the same state or its replacement with a larger capacity
     """
     history = state["history"].with_room(num_steps)
     return state if history is state["history"] else {**state, "history": history}
 
 
 def _tables(history: History) -> Dict[str, torch.Tensor]:
-    # the tables that a step of a fixed cache changes under the names of their attributes
+    # the tensors of a position table that a step with fixed changes under the names of their attributes
     tables = {"writers": history.writers, "lengths": history.lengths, "taken": history.taken}
     if history.columns is not None:
         tables["columns"] = history.columns
@@ -644,9 +651,9 @@ def _tables(history: History) -> Dict[str, torch.Tensor]:
 
 def tensors(state: Dict[str, Any]) -> List[torch.Tensor]:
     """
-    Lists the tensors of the cache that a step, a reorder or :func:`assign` reads or writes.
+    Lists the tensors of the KV cache and the position table that a step, a reorder or :func:`assign` reads or writes.
 
-    :param state: a decoder state of a fixed cache that was stepped before
+    :param state: a decoder state with ``fixed`` that was stepped before
     :return: the tensors in a fixed order
     """
     history, store = state["history"], state["history"].store
@@ -663,10 +670,10 @@ def tensors(state: Dict[str, Any]) -> List[torch.Tensor]:
 
 def snapshot(state: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Copies the tables of a state so that :func:`assign` can write them back into it.
+    Copies the position table of a state so that :func:`assign` can write it back into the state.
 
-    :param state: a decoder state of a fixed cache
-    :return: the state with the copied tables
+    :param state: a decoder state with ``fixed``
+    :return: the state with the copied position table
     """
     history = state["history"]
     assert history.fixed, "only a fixed cache keeps the storage of its tables"
@@ -677,17 +684,18 @@ def snapshot(state: Dict[str, Any]) -> Dict[str, Any]:
 
 def assign(target: Dict[str, Any], source: Dict[str, Any], *, rows: Optional[torch.Tensor] = None) -> None:
     """
-    Writes the tables of a state into those of another state. Both belong to one fixed cache and share its buffers.
+    Updates the position table of a decoder state in place with the values of another state. Both states have ``fixed``
+    and share one KV cache.
 
-    :param target: the state that a recorded step starts from. Its tables keep their storage.
-    :param source: the state after the step or a snapshot to start over from
-    :param rows: the target row of every source row (P,). With None the source covers all rows.
+    :param target: the decoder state of the search
+    :param source: the state after a step or a snapshot to start again from
+    :param rows: the slot of every hypothesis of the source (P,). With None the source has a hypothesis for every slot.
     """
     old, new = target["history"], source["history"]
     assert old.fixed and new.store is old.store, "only states of one fixed cache are written into each other"
     values = _tables(new)
     for name, table in _tables(old).items():
-        # the next column is one number for all rows
+        # the index of the next entry is one number for all slots
         if rows is None or name == "taken":
             table.copy_(values[name])
         else:
@@ -706,23 +714,24 @@ def step(
     call: Optional[Callable[..., Tuple[Tensor, rf.State]]] = None,
 ) -> Tuple[Tensor, Dict[str, Any]]:
     """
-    Advances the decoder by one frame. The given state stays valid.
+    Runs one decoder step. The given state stays valid.
 
-    :param rf_backbone: an rf TransformerDecoder whose layers attend through :func:`attend`
-    :param source: the input of every row at this step [batch, model dim]
+    :param rf_backbone: an rf TransformerDecoder whose self-attention layers call :func:`attend`
+    :param source: the decoder input of every hypothesis at this step [batch, model dim]
     :param state: the decoder state of :func:`initial_state`
-    :param active: the rows that advance (R,). The others keep their history and their outputs must not be used. With
-        None all rows advance.
-    :param keep: whether to keep the frame. A peek does not keep it and its state must not be stepped further.
+    :param active: the hypotheses that advance (R,). The others keep their history and their outputs must not be used.
+        With None all hypotheses advance.
+    :param keep: whether the step adds an entry to the KV cache. With ``keep=False`` no further step may start from the
+        new state.
     :param collected_outputs: filled with the output of every layer when given
-    :param encoder: the input of every layer besides the stream
+    :param encoder: the input of every layer besides the output of the layer before
     :param call: runs the backbone over the step. The default is the call of the backbone itself.
     :return: the backbone output [batch, out dim] and the new decoder state
     """
     history = state["history"].stepped(active, keep=keep)
     pos = state["rf_state"].pos
     if rf_backbone.pos_enc is not None and (history.fixed or not history.aligned):
-        # the absolute encoding of every row at its own position
+        # the absolute encoding of the current position of every hypothesis
         pos = Tensor("pos", dims=[state["batch_dim"]], dtype="int64", raw_tensor=history.positions)
     out, new_rf_state = (rf_backbone if call is None else call)(
         source,
@@ -736,12 +745,13 @@ def step(
 
 def reordered(rf_backbone, state: Dict[str, Any], backrefs: torch.Tensor) -> Dict[str, Any]:
     """
-    Gives every row the history of its parent. No buffer is copied.
+    Gives every new hypothesis the history of its parent. No keys or values are copied.
 
     :param rf_backbone: the rf TransformerDecoder of the state
     :param state: the decoder state
-    :param backrefs: the parent row of every new row (P,). There may be fewer new rows (see :meth:`History.reordered`).
-    :return: the reordered state. It has a batch dim of its own if it has fewer rows.
+    :param backrefs: the slot of the parent of every new hypothesis (P,). There may be fewer new hypotheses than slots
+        (see :meth:`History.reordered`).
+    :return: the decoder state of the new hypotheses. It has a batch dim of its own if there are fewer of them.
     """
     batch_dim, rows = state["batch_dim"], backrefs.size(0)
     rows_dim = batch_dim if rows == batch_dim.dimension else Dim(rows, name="batch")
@@ -765,25 +775,25 @@ def from_prefix(
     sink: int = 0,
 ) -> Dict[str, Any]:
     """
-    Builds the cache of a whole prefix that the backbone read in one pass. Every row is repeated for its beam.
+    Builds the KV cache of a whole prefix that the backbone read in one pass. The prefix of an utterance is repeated for
+    all its slots.
 
-    Under a window prefixes of one length go into the slots of a ring. The slots keep the latest positions. Prefixes of
-    different lengths leave the rows at different positions. Such rows cannot share the slots. Their cache keeps every
-    column.
+    With a window prefixes of one length go into a ring buffer. It keeps their latest positions. Prefixes of different
+    lengths cannot share a ring buffer. Their KV cache keeps every entry.
 
     :param rf_backbone: the rf TransformerDecoder that read the prefix. Its attention classes derive from RETURNN's and
         give the base of their rotary encoding in ``sinusoid_base`` (see :func:`attend`).
     :param rf_state: the state that the full pass returned. Its layers hold the keys before the rotary encoding.
     :param batch_dim: the batch dim of the pass
     :param prefix_dim: the prefix dim of the pass
-    :param prefix_lens: positions of every prefix (B,)
-    :param beam_size: hypotheses per sequence
-    :param capacity: the largest number of steps after the prefix. With None the buffers grow when they are full. It is
-        not used in a ring.
+    :param prefix_lens: the number of positions of every prefix (B,)
+    :param beam_size: the number of slots per utterance
+    :param capacity: the capacity in decoder steps after the prefix. With None it starts small and grows once the KV
+        cache is full. It is not used with a ring buffer.
     :param window: the number of recent positions the model attends over besides the current one. With None it attends
         over all positions.
-    :param sink: leading positions attended over besides the window
-    :return: the decoder state over B times beam_size rows
+    :param sink: the number of first positions the model attends over besides the window
+    :return: the decoder state over B times beam_size slots
     """
     names = layer_names(rf_backbone)
     layers = dict(rf_backbone.layers.items())
@@ -807,8 +817,8 @@ def from_prefix(
     if not equal:
         history.columns = store.in_order
 
-    # the positions the buffers keep and their columns
-    # a ring keeps the sink and the latest positions
+    # the positions that the KV cache keeps and the indices of their entries
+    # a ring buffer keeps the sink and the latest positions
     kept = columns = torch.arange(longest, device=device)
     if store.ring is not None:
         kept = kept[(kept < sink) | (kept >= longest - store.ring)]

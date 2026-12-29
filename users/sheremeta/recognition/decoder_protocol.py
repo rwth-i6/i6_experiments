@@ -10,49 +10,51 @@ StateT = TypeVar("StateT")
 
 
 class KeptStateDecoder(Protocol):
-    """Decoder whose state the search keeps in storage that stays (see :class:`SearchView`)."""
+    """A decoder whose state the search updates in place (see :class:`SearchView`)."""
 
     def kept_state_rf(self, *, hyp_dims: Sequence[Dim], num_steps: Optional[int] = None) -> Any:
         """
-        :param hyp_dims: the hypotheses
-        :param num_steps: the number of decoder steps to reserve room for. With None the state grows.
-        :return: the state before the first step in storage of its own
+        :param hyp_dims: the batch dims and the slots
+        :param num_steps: the capacity of the state in decoder steps. With None it starts small and grows (see
+            :meth:`with_room_rf`).
+        :return: the state before the first step with tensors that the search can update in place
         """
         ...
 
     def with_room_rf(self, state: Any, *, num_steps: int = 1) -> Any:
         """
-        Makes room for the next steps. All steps that an earlier call made room for must have been taken.
+        Raises the capacity if the next decoder steps do not fit. The steps of an earlier call must all have been run.
 
-        :param state: a kept state
-        :param num_steps: the number of steps
-        :return: the same state or its replacement in larger storage
+        :param state: the decoder state of the search
+        :param num_steps: the number of decoder steps
+        :return: the same state or its replacement with a larger capacity
         """
         ...
 
     def assign_state_rf(self, target: Any, source: Any, *, slots: Optional[Tensor] = None) -> None:
         """
-        Writes a state into the storage of a kept state.
+        Updates the decoder state of the search in place with the values of another state.
 
-        :param target: a kept state
+        :param target: the decoder state of the search
         :param source: a state made from it
-        :param slots: [hyps] the target hypothesis of every source hypothesis. With None the source covers all of them.
+        :param slots: [hyps] the slot of every hypothesis of the source. With None the source has a hypothesis for every
+            slot.
         """
         ...
 
     def reorder_state_rf(self, state: Any, parent: Tensor) -> Any:
         """
-        :param state: a state
+        :param state: a decoder state
         :param parent: [batch..., hyps] the parent of every new hypothesis with the old hypotheses as sparse dim
-        :return: the state of the new hypotheses
+        :return: the decoder state of the new hypotheses
         """
         ...
 
     def state_tensors_rf(self, state: Any) -> Sequence[torch.Tensor]:
         """
-        Lists the tensors of a state so that a compiled search step can take them as inputs.
+        Lists the tensors of a state so that a compiled loop function can take them as inputs.
 
-        :param state: a kept state
+        :param state: the decoder state of the search
         :return: all tensors of the state in a fixed order
         """
         ...
@@ -60,9 +62,9 @@ class KeptStateDecoder(Protocol):
 
 class LabelSyncDecoder(Protocol[StateT]):
     """
-    Decoder that the label-synchronous search steps on rf tensors. It gets everything it reads besides the labels when
-    its state is built. A step gives the logits with the vocabulary as feature dim. A reorder takes the parent of every
-    hypothesis.
+    Decoder that the label-synchronous search steps on rf tensors. It gets everything it reads besides the output labels
+    when its state is built. A step gives the logits with the vocabulary as feature dim. A reorder takes the parent of
+    every hypothesis.
     """
 
     def initial_state(self, enc: Tensor, *, enc_spatial_dim: Dim, hyp_dims: Sequence[Dim]) -> StateT:
@@ -76,7 +78,7 @@ class LabelSyncDecoder(Protocol[StateT]):
 
 
 class LabelSyncSearchModel(Protocol):
-    """Gives the label-synchronous search the start and end ids and the decoder of a model."""
+    """Gives the label-synchronous search the BOS label, the EOS label and the decoder of a model."""
 
     @property
     def bos_id(self) -> int:
@@ -93,84 +95,86 @@ class LabelSyncSearchModel(Protocol):
 
 class SearchView(Protocol[StateT]):
     """
-    A model over the encoder output of one batch as the chunk-synchronous search uses it.
+    The label scorer of the chunk-synchronous search. The search uses a model on the encoder frames of one batch through
+    this object.
 
-    A hypothesis goes on by a label or by the close symbol. The close symbol moves it to the next chunk. The chunks of a
-    model that works frame by frame are its frames. The search keeps the hypotheses of a sequence in slots. A state of
-    the view holds what the model needs to know about each of its hypotheses.
+    An output label extends a hypothesis in its chunk. The blank or the EOC label closes the chunk. In a model with the
+    strictly monotonic topology every alignment label closes the chunk. The chunks of a frame-based model are single
+    frames.
 
-    The search keeps one state over all slots. The storage of this state stays in place so that the parts of the search
-    loop can be recorded into graphs. The search selects the hypotheses that the model works on into a state of their
-    own (see :meth:`select`). A method that changes a state returns a new one and leaves the given one as it was. The
-    search then writes the new state into some slots of the kept one (see :meth:`assign`). Only one of the states made
-    from the kept one may get a symbol before it is written back.
+    The search has one decoder state for the hypotheses in all slots. It updates this state in place because a recorded
+    loop function always uses the memory addresses of its recording. The hypotheses that the model processes get a state
+    of their own (see :meth:`select`). A method that changes a state returns a new one and leaves the given one as it
+    was. The search then writes the new state into some of the slots (see :meth:`assign`). Only one of the states made
+    from the decoder state of the search may get an alignment label before it is written back.
     """
 
     @property
     def batch_dims(self) -> Sequence[Dim]:
         """
-        :return: the sequences
+        :return: the dims of the utterances
         """
         ...
 
     @property
     def vocab_dim(self) -> Dim:
         """
-        :return: all symbols the model scores including the close symbol
+        :return: all alignment labels that the model scores
         """
         ...
 
     @property
     def close_id(self) -> int:
         """
-        :return: the close symbol. In a transducer it is the blank.
+        :return: the blank or the EOC label. With the monotonic topology it is the only alignment label that closes a
+            chunk.
         """
         ...
 
     @property
     def extends(self) -> Tensor:
         """
-        :return: [vocab] whether a symbol is a label. The close symbol is the only other symbol that the search takes
-            unless the model is strictly monotonic.
+        :return: [vocab] whether an alignment label is an output label. With the monotonic topology the search uses only
+            the output labels and :attr:`close_id`.
         """
         ...
 
     @property
     def num_chunks(self) -> Tensor:
         """
-        :return: [batch...] the chunks of every sequence
+        :return: [batch...] the number of chunks of every utterance
         """
         ...
 
     @property
     def num_frames(self) -> int:
         """
-        :return: the encoder frames that the sequences are padded to
+        :return: the number of encoder frames that the utterances are padded to
         """
         ...
 
     @property
     def strictly_monotonic(self) -> bool:
         """
-        :return: whether the model takes one symbol in every chunk
+        :return: whether the model has the strictly monotonic topology
         """
         ...
 
     @property
     def program(self) -> Hashable:
         """
-        Tells which views can share the compiled parts of a search.
+        Tells which label scorers can share the compiled loop functions of a search.
 
-        :return: a key that is equal only for views whose methods run the same operations with the same constants. The
-            key does not contain the sizes of the tensors.
+        :return: a key that is equal only for label scorers whose methods run the same operations with the same
+            constants. The key does not contain the sizes of the tensors.
         """
         ...
 
     def tensors(self, state: StateT) -> Sequence[torch.Tensor]:
         """
-        Lists the tensors that the methods read or write so that a compiled search step can take them as inputs.
+        Lists the tensors that the methods read or write so that a compiled loop function can take them as inputs.
 
-        :param state: the state the search keeps
+        :param state: the decoder state of the search
         :return: the parameters, the tensors of the state and all other tensors that the methods do not make themselves.
             Their order is fixed.
         """
@@ -178,80 +182,84 @@ class SearchView(Protocol[StateT]):
 
     def start(self, slots_dim: Dim, *, num_symbols: Optional[int] = None) -> StateT:
         """
-        :param slots_dim: the slots
-        :param num_symbols: the number of symbols per hypothesis that the state is allocated for. With None it starts
-            small and is replaced by a larger one when a hypothesis gets more symbols (see :meth:`with_room`).
-        :return: the state before the first chunk in storage of its own. All slots are equal.
+        :param slots_dim: the slots of an utterance
+        :param num_symbols: the number of alignment labels per hypothesis that the state has capacity for. Only the
+            output labels count with the monotonic topology. With None the capacity starts small and grows with the
+            hypotheses (see :meth:`with_room`).
+        :return: the decoder state before the first chunk with tensors that the search can update in place. It is the
+            same in all slots.
         """
         ...
 
     def assign(self, target: StateT, source: StateT, *, slots: Tensor) -> None:
         """
-        Writes a state into some slots of the kept state.
+        Updates some slots of the decoder state of the search in place.
 
-        :param target: the state the search keeps
+        :param target: the decoder state of the search
         :param source: a state made from it
-        :param slots: [hyps] the target slot of every source hypothesis with the slots as sparse dim. All sequences take
-            the same slots and no slot is taken twice.
+        :param slots: [hyps] the slot of every hypothesis of the source with the slots as sparse dim. The slots are the
+            same for all utterances and no slot comes twice.
         """
         ...
 
     def with_room(self, state: StateT, *, closes: bool) -> StateT:
         """
-        Makes room for the next symbol. The search calls it on the host before every :meth:`advance` and every
-        :meth:`close`.
+        Raises the capacity if the next alignment label does not fit. The search calls it before every :meth:`advance`
+        and every :meth:`close` and outside of its loop functions.
 
-        :param state: the state the search keeps
-        :param closes: whether the next symbol is the close symbol
-        :return: the same state or its replacement in larger storage
+        :param state: the decoder state of the search
+        :param closes: whether :meth:`close` comes next
+        :return: the same state or its replacement with a larger capacity
         """
         ...
 
     def select(self, state: StateT, slots: Tensor) -> StateT:
         """
-        :param state: the state the search keeps
+        :param state: the decoder state of the search
         :param slots: [batch..., hyps] or [hyps] the slot that every hypothesis comes from with the slots as sparse dim.
-            Several hypotheses may come from one slot. Without batch dims all sequences take the same slots.
-        :return: the state of these hypotheses
+            Several hypotheses may come from one slot. Without batch dims the slots are the same for all utterances.
+        :return: the decoder state of these hypotheses
         """
         ...
 
     def enter_chunk(self, state: StateT, chunk: Tensor, active: Tensor) -> StateT:
         """
-        Moves the sequences on to a chunk. The search calls it once per chunk before the first symbol of the chunk.
+        Prepares the decoder state for a chunk. The search calls it once per chunk before the first alignment label of
+        the chunk.
 
-        :param state: the state
-        :param chunk: [batch...] the chunk of every sequence. A finished sequence has its last chunk or 0 if it has no
-            chunk at all.
-        :param active: [batch...] the sequences that are not finished. The others keep their state.
-        :return: the state in the chunk
+        :param state: the decoder state
+        :param chunk: [batch...] the chunk of every utterance. An utterance is finished after its last chunk. It then
+            keeps this chunk or has 0 if it has no chunk at all.
+        :param active: [batch...] the utterances that are not finished. The others keep their state.
+        :return: the decoder state in the chunk
         """
         ...
 
     def log_probs(self, state: StateT, chunk: Tensor) -> Tensor:
         """
-        :param state: the state
+        :param state: the decoder state
         :param chunk: [batch...] the chunk of :meth:`enter_chunk`
-        :return: [batch..., hyps, vocab] the log probs of the next symbol in float32
+        :return: [batch..., hyps, vocab] the log probabilities of the next alignment label in float32
         """
         ...
 
     def advance(self, state: StateT, label: Tensor, active: Tensor, chunk: Tensor) -> StateT:
         """
-        :param state: the state
-        :param label: [batch..., hyps] the symbol of every active hypothesis and 0 for the others. The symbol is a label
-            unless the model is strictly monotonic.
-        :param active: [batch..., hyps] the hypotheses that take their symbol. The others keep their state.
+        :param state: the decoder state
+        :param label: [batch..., hyps] the new alignment label of every active hypothesis and 0 for the others. With the
+            monotonic topology it is an output label.
+        :param active: [batch..., hyps] the hypotheses that get an alignment label. The others keep their state.
         :param chunk: [batch...] the chunk of :meth:`enter_chunk`
-        :return: the state after the symbols
+        :return: the decoder state after the new alignment labels
         """
         ...
 
     def close(self, state: StateT, active: Tensor, chunk: Tensor) -> StateT:
         """
-        :param state: the state
+        :param state: the decoder state
         :param active: [batch..., hyps] the hypotheses that close their chunk. The others keep their state.
         :param chunk: [batch...] the chunk of :meth:`enter_chunk`
-        :return: the state after the close symbol. It is the given state if the model does not read the close symbol.
+        :return: the decoder state after the blank or the EOC label. It is the given state if the decoder does not read
+            this label.
         """
         ...

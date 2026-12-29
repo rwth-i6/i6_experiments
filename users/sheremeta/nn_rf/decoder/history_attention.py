@@ -13,16 +13,16 @@ def history_attention(
     lengths: torch.Tensor,
 ) -> torch.Tensor:
     """
-    Attends the query of every row over its history. Each position is read from the buffer row of its writer and the
-    column it was written to. There may be more writers than rows of the query.
+    Computes the self-attention of R hypotheses over their histories. The keys and values are in a KV cache with W slots
+    and a capacity of C entries. W can be larger than R. The position table gives the entry of every position.
 
-    :param query: the query of every row (R, H, D)
-    :param keys: the key every writer wrote to each column (W, H, C, D)
-    :param values: the value every writer wrote to each column (W, H, C, V). V may differ from D.
-    :param writers: the writer of each position of the history of every row (R, P)
-    :param columns: the column each position of the history of every row is in (R, P)
-    :param lengths: the number of positions in the history of every row (R,). It is at least one.
-    :return: the attention output of every row (R, H, V)
+    :param query: the query of every hypothesis (R, H, D)
+    :param keys: the keys in the KV cache (W, H, C, D)
+    :param values: the values in the KV cache (W, H, C, V). V may differ from D.
+    :param writers: the slot that computed the entry of every position of every hypothesis (R, P)
+    :param columns: the index of this entry in its slot (R, P)
+    :param lengths: the number of positions of every hypothesis (R,). It is at least one.
+    :return: the attention output of every hypothesis (R, H, V)
     """
     rows, read = writers.long(), columns.long()
     history_keys = keys[rows, :, read].transpose(1, 2)
@@ -36,7 +36,8 @@ def history_attention(
 
 def attention_for(device: torch.device, *, key_dim: int, value_dim: int) -> Callable[..., torch.Tensor]:
     """
-    Picks the kernel or the torch version of the attention. The kernel reads only the positions of every history.
+    Picks the kernel or the torch version of the attention. The kernel reads only as many positions as every hypothesis
+    has.
 
     :param device: where the search runs
     :param key_dim: the key width per head

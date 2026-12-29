@@ -15,10 +15,10 @@ from i6_experiments.users.sheremeta.recognition.decoder_protocol import KeptStat
 @dataclass(frozen=True)
 class DecoderViewState:
     """
-    The decoder after the symbols of every hypothesis.
+    The decoder state of every hypothesis together with the last decoder output.
 
-    :param decoder: the state of the decoder
-    :param output: [batch..., hyps, ...] what the decoder gave for the last symbol it read
+    :param decoder: the state from the decoder itself
+    :param output: [batch..., hyps, ...] the output of the last decoder step of every hypothesis
     """
 
     decoder: Any
@@ -27,15 +27,16 @@ class DecoderViewState:
 
 class DecoderSearchView(ABC):
     """
-    A model with a decoder as the chunk-synchronous search uses it (see ``SearchView`` in ``decoder_protocol``). The
-    decoder reads a symbol when a hypothesis takes it. A subclass gives the step of the decoder and the scores of its
-    output.
+    The label scorer of a model with a decoder (see ``SearchView`` in ``decoder_protocol``). The decoder reads an
+    alignment label when the search appends it to a hypothesis. A subclass gives the decoder step and computes the log
+    probabilities from its output.
 
-    The decoder reads every symbol in the chunk where the hypothesis goes on. After a label this is the same chunk.
-    After the close symbol it is the next one. It is also the next one after every symbol of a strictly monotonic model.
-    After the last chunk of a sequence the decoder reads that chunk again and its output is never scored. Before the
-    first chunk the decoder reads the start symbol in chunk 0. A subclass whose decoder takes several steps at the start
-    or at a close replaces :meth:`_start` or :meth:`close` and gives the number of these steps.
+    A decoder step gets an alignment label together with the chunk in which the model emits the next one. After an
+    output label this is the same chunk. After the blank or the EOC label it is the next chunk. With the strictly
+    monotonic topology it is always the next chunk. After the last chunk of an utterance the step gets this chunk again
+    and its output is not used. Before the first chunk the decoder reads the BOS label with chunk 0. A subclass whose
+    decoder needs several steps there or at the end of a chunk replaces :meth:`_start` or :meth:`close` and gives the
+    number of these steps.
     """
 
     def __init__(
@@ -58,21 +59,23 @@ class DecoderSearchView(ABC):
     ):
         """
         :param decoder: the decoder
-        :param batch_dims: the sequences
-        :param vocab_dim: all symbols the model scores including the close symbol
-        :param close_id: the close symbol
-        :param extends: [vocab] the symbols that are labels
-        :param num_chunks: [batch...] the chunks of every sequence
-        :param num_frames: the encoder frames that the sequences are padded to
-        :param start_id: the symbol of the vocab that the decoder reads first. It is None for a decoder without a start
-            symbol.
-        :param modules: the modules that run in a step and its scores. Their options must be the same in every search.
-        :param strictly_monotonic: whether the model takes one symbol in every chunk
-        :param reads_every_symbol: whether the decoder reads every symbol. Otherwise it reads only the labels.
-        :param chunk_size: the encoder frames of a chunk
-        :param start_steps: the decoder steps before the first symbol of the search
-        :param close_steps: the decoder steps that a close symbol takes. It has no effect on a decoder that reads only
-            the labels.
+        :param batch_dims: the dims of the utterances
+        :param vocab_dim: all alignment labels that the model scores
+        :param close_id: the blank or the EOC label
+        :param extends: [vocab] whether an alignment label is an output label
+        :param num_chunks: [batch...] the number of chunks of every utterance
+        :param num_frames: the number of encoder frames that the utterances are padded to
+        :param start_id: the BOS label that the decoder reads before the first chunk. It is None if the decoder reads no
+            BOS label there.
+        :param modules: the modules that run in :meth:`_step` and :meth:`_scores`. Their options must be the same in
+            every search.
+        :param strictly_monotonic: whether the model has the strictly monotonic topology
+        :param reads_every_symbol: whether the decoder reads every alignment label. Otherwise it reads only the output
+            labels.
+        :param chunk_size: the number of encoder frames per chunk
+        :param start_steps: the number of decoder steps in :meth:`_start`
+        :param close_steps: the number of decoder steps in :meth:`close`. It has no effect on a decoder that reads only
+            the output labels.
         """
         self._decoder = decoder
         self._start_id = start_id
@@ -93,42 +96,43 @@ class DecoderSearchView(ABC):
     @abstractmethod
     def _step(self, decoder_state: Any, symbol: Tensor, chunk: Tensor, active: Optional[Tensor]) -> Tuple[Tensor, Any]:
         """
-        The decoder reads a symbol in a chunk.
+        Runs one decoder step for the last alignment label of every hypothesis.
 
-        :param decoder_state: the state of the decoder
-        :param symbol: [batch..., hyps] the int32 symbol of every hypothesis with the vocab as sparse dim
-        :param chunk: [batch...] the chunk of every sequence
-        :param active: [batch..., hyps] the hypotheses that read their symbol. The others keep their state. With None
-            all hypotheses read their symbol.
-        :return: the output of the decoder and its state after the symbol
+        :param decoder_state: the state from the decoder itself
+        :param symbol: [batch..., hyps] the int32 alignment label of every hypothesis with the vocab as sparse dim
+        :param chunk: [batch...] the chunk of every utterance
+        :param active: [batch..., hyps] the hypotheses whose alignment label the decoder reads. The others keep their
+            state. With None the decoder reads the alignment labels of all hypotheses.
+        :return: the decoder output and the decoder state after the alignment label
         """
 
     @abstractmethod
     def _scores(self, output: Tensor, chunk: Tensor) -> Tensor:
         """
-        :param output: [batch..., hyps, ...] what the decoder gave
-        :param chunk: [batch...] the chunk of every sequence
-        :return: [batch..., hyps, vocab] the log probs of the next symbol in float32
+        :param output: [batch..., hyps, ...] the decoder output
+        :param chunk: [batch...] the chunk of every utterance
+        :return: [batch..., hyps, vocab] the log probabilities of the next alignment label in float32
         """
 
     def _kept_state(self, hyp_dims: Sequence[Dim], num_steps: Optional[int]) -> Any:
         """
-        Builds the state of the decoder before its first step. A subclass replaces this if the state also holds encoder
+        Builds the decoder state before the first step. A subclass replaces this method if the state also holds encoder
         frames.
 
-        :param hyp_dims: the sequences and the slots
-        :param num_steps: the number of decoder steps that the state is allocated for. With None it starts small.
-        :return: the state in storage of its own
+        :param hyp_dims: the batch dims and the slots
+        :param num_steps: the capacity of the state in decoder steps. With None it starts small and grows.
+        :return: the state with tensors that the search can update in place
         """
         return self._decoder.kept_state_rf(hyp_dims=hyp_dims, num_steps=num_steps)
 
     def _start(self, decoder_state: Any, hyp_dims: Sequence[Dim]) -> Tuple[Tensor, Any]:
         """
-        Runs the decoder steps before the first symbol of the search. This class runs one step with the start symbol.
+        Runs the decoder steps before the first alignment label of the search. This class runs one step with the BOS
+        label.
 
-        :param decoder_state: the state from :meth:`_kept_state` with room for these steps
-        :param hyp_dims: the sequences and the slots
-        :return: the output of the decoder and its state after these steps
+        :param decoder_state: the state from :meth:`_kept_state` with enough capacity for these steps
+        :param hyp_dims: the batch dims and the slots
+        :return: the decoder output and the decoder state after these steps
         """
         assert self._start_id is not None, "a view without a start symbol has its own start"
 
@@ -142,7 +146,7 @@ class DecoderSearchView(ABC):
 
     def _read_tensors(self) -> List[Tensor]:
         """
-        Lists what a subclass reads besides the state, the symbols and the parameters.
+        Lists what a subclass reads besides the decoder state, the alignment labels and the parameters.
 
         :return: tensors such as the encoder output and its lengths on the device
         """
@@ -151,7 +155,7 @@ class DecoderSearchView(ABC):
     @property
     def program(self) -> Hashable:
         """
-        :return: the classes, weak references to the modules, the symbols and the options
+        :return: the classes, weak references to the modules, the vocab size with the label ids and the options
         """
         modules = tuple(weakref.ref(module) for module in self._modules)
         symbols = self.vocab_dim.dimension, self.close_id, self._start_id
@@ -160,8 +164,8 @@ class DecoderSearchView(ABC):
 
     def tensors(self, state: DecoderViewState) -> List[torch.Tensor]:
         """
-        :param state: the state the search keeps
-        :return: every tensor the methods read or write and do not make themselves
+        :param state: the decoder state of the search
+        :return: every tensor that the methods read or write and do not make themselves
         """
         found: List[torch.Tensor] = []
         for tensor in (state.output, self.extends, self.num_chunks, self._last_chunk, *self._read_tensors()):
@@ -176,17 +180,17 @@ class DecoderSearchView(ABC):
 
     def start(self, slots_dim: Dim, *, num_symbols: Optional[int] = None) -> DecoderViewState:
         """
-        :param slots_dim: the slots
-        :param num_symbols: the number of symbols per hypothesis that the state is allocated for. These are the labels
-            unless the model is strictly monotonic. With None the state starts small.
-        :return: the state before the first symbol of the search
+        :param slots_dim: the slots of an utterance
+        :param num_symbols: the number of alignment labels per hypothesis that the state has capacity for. Only the
+            output labels count with the monotonic topology. With None the capacity starts small and grows.
+        :return: the decoder state before the first alignment label of the search
         """
         hyp_dims = [*self.batch_dims, slots_dim]
         num_steps = None
         if num_symbols is not None:
             num_steps = num_symbols + self._start_steps
             if self.reads_every_symbol and not self.strictly_monotonic:
-                # the decoder also reads a close symbol in every chunk
+                # the decoder also reads the blank or the EOC label of every chunk
                 num_steps += self._close_steps * -(-self.num_frames // self._chunk_size)
 
         kept = self._decoder.with_room_rf(self._kept_state(hyp_dims, num_steps), num_steps=self._start_steps)
@@ -197,20 +201,20 @@ class DecoderSearchView(ABC):
 
     def assign(self, target: DecoderViewState, source: DecoderViewState, *, slots: Tensor) -> None:
         """
-        Writes a state into some slots of the kept state.
+        Updates some slots of the decoder state of the search in place.
 
-        :param target: the state the search keeps
+        :param target: the decoder state of the search
         :param source: a state made from it
-        :param slots: [hyps] the target slot of every source hypothesis
+        :param slots: [hyps] the slot of every hypothesis of the source
         """
         self._decoder.assign_state_rf(target.decoder, source.decoder, slots=slots)
         assign(target.output, source.output, indices=slots)
 
     def with_room(self, state: DecoderViewState, *, closes: bool) -> DecoderViewState:
         """
-        :param state: the state the search keeps
-        :param closes: whether the next symbol is the close symbol
-        :return: the same state or its replacement in larger storage
+        :param state: the decoder state of the search
+        :param closes: whether :meth:`close` comes next
+        :return: the same state or its replacement with a larger capacity
         """
         if closes and not self.reads_every_symbol:
             return state
@@ -221,10 +225,10 @@ class DecoderSearchView(ABC):
 
     def select(self, state: DecoderViewState, slots: Tensor) -> DecoderViewState:
         """
-        :param state: the state the search keeps
-        :param slots: [batch..., hyps] or [hyps] the slot that every hypothesis comes from. Without batch dims all
-            sequences take the same slots.
-        :return: the state of these hypotheses
+        :param state: the decoder state of the search
+        :param slots: [batch..., hyps] or [hyps] the slot that every hypothesis comes from. Without batch dims the slots
+            are the same for all utterances.
+        :return: the decoder state of these hypotheses
         """
         assert slots.sparse_dim is not None
 
@@ -235,32 +239,33 @@ class DecoderSearchView(ABC):
 
     def enter_chunk(self, state: DecoderViewState, chunk: Tensor, active: Tensor) -> DecoderViewState:
         """
-        :param state: a state
-        :param chunk: [batch...] the chunk of every sequence
-        :param active: [batch...] the sequences that are not finished
+        :param state: the decoder state
+        :param chunk: [batch...] the chunk of every utterance
+        :param active: [batch...] the utterances that are not finished
         :return: the same state
         """
         return state
 
     def log_probs(self, state: DecoderViewState, chunk: Tensor) -> Tensor:
         """
-        :param state: a state
-        :param chunk: [batch...] the chunk of every sequence
-        :return: [batch..., hyps, vocab] the log probs of the next symbol
+        :param state: the decoder state
+        :param chunk: [batch...] the chunk of every utterance
+        :return: [batch..., hyps, vocab] the log probabilities of the next alignment label
         """
         return self._scores(state.output, chunk)
 
     def advance(self, state: DecoderViewState, label: Tensor, active: Tensor, chunk: Tensor) -> DecoderViewState:
         """
-        :param state: a state
-        :param label: [batch..., hyps] the symbol of every active hypothesis. It is a label unless the model is strictly
-            monotonic.
-        :param active: [batch..., hyps] the hypotheses that take their symbol
-        :param chunk: [batch...] the chunk of every sequence
-        :return: the state after the symbols that the decoder reads. The other hypotheses keep their state.
+        :param state: the decoder state
+        :param label: [batch..., hyps] the new alignment label of every active hypothesis. With the monotonic topology
+            it is an output label.
+        :param active: [batch..., hyps] the hypotheses that get an alignment label
+        :param chunk: [batch...] the chunk of every utterance
+        :return: the decoder state after the alignment labels that the decoder reads. The other hypotheses keep their
+            state.
         """
         if self.strictly_monotonic:
-            # a decoder of the labels reads only the labels and gets 0 in place of the other symbols
+            # a decoder that reads only the output labels gets 0 in place of the other alignment labels
             if not self.reads_every_symbol:
                 active = rf.logical_and(active, rf.gather(self.extends, indices=label, axis=self.vocab_dim))
                 label = rf.where(active, label, 0)
@@ -271,10 +276,11 @@ class DecoderSearchView(ABC):
 
     def close(self, state: DecoderViewState, active: Tensor, chunk: Tensor) -> DecoderViewState:
         """
-        :param state: a state
+        :param state: the decoder state
         :param active: [batch..., hyps] the hypotheses that close their chunk
-        :param chunk: [batch...] the chunk of every sequence
-        :return: the state after the close symbol. It is the given state if the decoder reads only the labels.
+        :param chunk: [batch...] the chunk of every utterance
+        :return: the decoder state after the blank or the EOC label. It is the given state if the decoder reads only the
+            output labels.
         """
         if not self.reads_every_symbol:
             return state
@@ -287,18 +293,18 @@ class DecoderSearchView(ABC):
 
     def _next_chunk(self, chunk: Tensor) -> Tensor:
         """
-        :param chunk: [batch...] the chunk of every sequence
-        :return: [batch...] the next chunk or the last one again at the end of a sequence
+        :param chunk: [batch...] the chunk of every utterance
+        :return: [batch...] the next chunk or the last one again at the end of an utterance
         """
         return rf.clip_by_value(chunk + 1, clip_value_max=self._last_chunk)
 
     def _stepped(self, state: DecoderViewState, symbol: Tensor, chunk: Tensor, active: Tensor) -> DecoderViewState:
         """
-        :param state: a state
-        :param symbol: [batch..., hyps] the symbol of every hypothesis
-        :param chunk: [batch...] the chunk the decoder reads it in
-        :param active: [batch..., hyps] the hypotheses that read their symbol
-        :return: the state after the symbols. The other hypotheses keep their state.
+        :param state: the decoder state
+        :param symbol: [batch..., hyps] the alignment label of every hypothesis
+        :param chunk: [batch...] the chunk in which the model emits the next alignment label
+        :param active: [batch..., hyps] the hypotheses whose alignment label the decoder reads
+        :return: the decoder state after the alignment labels. The other hypotheses keep their state.
         """
         output, decoder = self._step(state.decoder, symbol, chunk, active)
 
