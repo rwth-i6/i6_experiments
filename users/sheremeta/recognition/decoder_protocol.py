@@ -15,16 +15,17 @@ class KeptStateDecoder(Protocol):
     def kept_state_rf(self, *, hyp_dims: Sequence[Dim], num_steps: Optional[int] = None) -> Any:
         """
         :param hyp_dims: the hypotheses
-        :param num_steps: the number of symbols to reserve room for. With None the state grows.
-        :return: the state before the first symbol in storage of its own
+        :param num_steps: the number of decoder steps to reserve room for. With None the state grows.
+        :return: the state before the first step in storage of its own
         """
         ...
 
-    def with_room_rf(self, state: Any) -> Any:
+    def with_room_rf(self, state: Any, *, num_steps: int = 1) -> Any:
         """
-        Makes room for one more symbol.
+        Makes room for the next steps. All steps that an earlier call made room for must have been taken.
 
         :param state: a kept state
+        :param num_steps: the number of steps
         :return: the same state or its replacement in larger storage
         """
         ...

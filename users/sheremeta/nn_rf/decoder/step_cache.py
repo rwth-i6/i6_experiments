@@ -26,7 +26,7 @@ step leaves the ring and keeps every column from then on. This is possible only 
 
 A fixed cache is for a search whose step is recorded into a graph. Its tables and buffers keep their storage. The column
 of a step is a number on the device. Every step is written back into the state it started from. Rows that advance
-together get all their columns at the start. For rows that advance apart the search makes room before every step. This
+together get all their columns at the start. For rows that advance apart the search makes room before its steps. This
 moves the positions of a full store to its front or doubles its columns. A reorder may then also take fewer rows. These
 rows are stepped in a state of their own and written back into some rows of the kept state. All states made from the
 kept one write the same column. Only one of them may be stepped before it is written back.
@@ -344,18 +344,22 @@ class History:
         new.bound = longest
         return new
 
-    def with_room(self) -> "History":
+    def with_room(self, num_steps: int = 1) -> "History":
         """
-        Takes a column for the next step of a fixed cache whose rows advance apart. In a full store the positions of the
-        histories move to the front of the buffers. This frees the columns behind them. The store doubles its columns
-        instead if the longest history fills more than half of them.
+        Reserves the columns for the next steps of a fixed cache whose rows advance apart. All steps that an earlier
+        call made room for must have been taken.
 
+        If the store has too few free columns, the positions of all histories move to the front of the buffers. This
+        frees the columns behind them. The positions do not move if the longest history fills more than half of the
+        columns. If there are still too few free columns, the store doubles its columns until every step has one.
+
+        :param num_steps: the number of steps
         :return: the same history or its replacement over larger tables and buffers
         """
         store = self.store
         assert self.fixed and self.columns is not None, "only the rows of a fixed cache that advance apart need room"
         assert self.rows.size(0) == store.rows, "the positions of all rows move together"
-        if store.next_column == store.capacity:
+        if store.next_column + num_steps > store.capacity:
             longest = int(self.lengths.max())
             if 2 * longest <= store.capacity:
                 for buffers in store.buffers.values():
@@ -365,7 +369,8 @@ class History:
                 self.columns.copy_(store.in_order)
                 self.taken.fill_(longest)
                 store.next_column = longest
-        store.take_column()
+        for _ in range(num_steps):
+            store.take_column()
         if store.capacity == self.bound:
             return self
 
@@ -616,15 +621,16 @@ def initial_state(
     return _state(rf_backbone, Dim(batch_size, name="batch"), history, rf.zeros((), dtype="int32"))
 
 
-def with_room(state: Dict[str, Any]) -> Dict[str, Any]:
+def with_room(state: Dict[str, Any], *, num_steps: int = 1) -> Dict[str, Any]:
     """
-    Makes room for the next step of a fixed cache whose rows advance apart (see :meth:`History.with_room`). The search
-    calls it on the host before every step. An earlier snapshot does not fit the buffers any more.
+    Makes room for the next steps of a fixed cache whose rows advance apart (see :meth:`History.with_room`). The search
+    calls it on the host before these steps. An earlier snapshot does not fit the buffers any more.
 
     :param state: the decoder state
+    :param num_steps: the number of steps
     :return: the same state or its replacement over larger storage
     """
-    history = state["history"].with_room()
+    history = state["history"].with_room(num_steps)
     return state if history is state["history"] else {**state, "history": history}
 
 
