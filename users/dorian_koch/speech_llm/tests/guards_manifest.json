@@ -2088,7 +2088,14 @@
       "more_terms",
       "events_without_loss",
       "judged_probe",
-      "event_settings_dropped"
+      "event_settings_dropped",
+      "need_speech_not_set",
+      "need_speech_not_drawn",
+      "need_speech_not_in_conv",
+      "silent_rows_keep_window",
+      "always_need_speech",
+      "speech_anywhere_before",
+      "speech_in_window_counts"
     ]
   },
   "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/selfplay_rollouts/test_partner_mix.py": {
@@ -3621,7 +3628,8 @@
       "voices_by_path",
       "stays_registered",
       "plain_rows",
-      "one_event_set"
+      "one_event_set",
+      "silent_rows_everywhere"
     ]
   },
   "recipe/speech_llm/full_duplex/tests/sis_recipe/doriank/check_fast_train_policy.py": {
