@@ -2435,7 +2435,10 @@
       "block_not_passed",
       "feed_window_dropped",
       "info_window_dropped",
-      "batch_windows_dropped"
+      "batch_windows_dropped",
+      "loss_on_every_task",
+      "window_teacher_is_opd",
+      "interjections_augmented"
     ]
   },
   "recipe/speech_llm/full_duplex/tests/common/rl_spec/check_policy_2026_12_20.py": {
@@ -3629,7 +3632,9 @@
       "stays_registered",
       "plain_rows",
       "one_event_set",
-      "silent_rows_everywhere"
+      "silent_rows_everywhere",
+      "mixed_no_groups",
+      "mixed_rows_changed"
     ]
   },
   "recipe/speech_llm/full_duplex/tests/sis_recipe/doriank/check_fast_train_policy.py": {
