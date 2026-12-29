@@ -723,6 +723,18 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/tts_sft_data/check_tts_bounded.py": {
     "env": "setup"
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/window_likelihood/check_fisher_events.py": {
+    "env": "setup",
+    "mutants": [
+      "talker_is_partner",
+      "any_sound",
+      "window_past_the_call",
+      "channels_as_stored",
+      "split_by_event",
+      "any_stop_is_a_cut_in",
+      "sentence_end_ignored"
+    ]
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/window_likelihood/check_wl_interjections.py": {
     "env": "setup",
     "mutants": [
