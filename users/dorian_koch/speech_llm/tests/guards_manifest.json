@@ -3587,7 +3587,8 @@
       "outputs_unowned",
       "stage_late",
       "voices_by_path",
-      "stays_registered"
+      "stays_registered",
+      "plain_rows"
     ]
   },
   "recipe/speech_llm/full_duplex/tests/sis_recipe/doriank/check_fast_train_policy.py": {
