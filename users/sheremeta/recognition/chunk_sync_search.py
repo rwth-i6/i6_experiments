@@ -10,7 +10,7 @@ from returnn.tensor import Dim, Tensor
 from i6_experiments.users.sheremeta.nn_rf.compiled_step import CompiledParts
 from i6_experiments.users.sheremeta.nn_rf.graph_step import GraphRecorder, assign
 from i6_experiments.users.sheremeta.recognition.decoder_protocol import SearchView, StateT
-from i6_experiments.users.sheremeta.recognition.search_rf import (
+from i6_experiments.users.sheremeta.recognition.search import (
     initial_scores,
     largest,
     recombine_candidates,
