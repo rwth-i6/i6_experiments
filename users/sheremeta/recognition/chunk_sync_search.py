@@ -102,6 +102,7 @@ class _Loop(Generic[StateT]):
         beam_size: int,
         recombination: str,
         joint_ctc: Optional[JointCtcDecoding],
+        num_delay_chunks: int,
         num_symbols: Optional[int],
     ):
         """
@@ -110,6 +111,8 @@ class _Loop(Generic[StateT]):
         :param beam_size: the number of hypotheses that a list keeps (see :func:`chunk_sync_search`)
         :param recombination: "none", "max" or "sum"
         :param joint_ctc: the options of joint CTC decoding. With None the hypotheses have only model scores.
+        :param num_delay_chunks: the number of chunks at the start of every utterance in which the forced delay allows
+            no output label
         :param num_symbols: the number of alignment labels per hypothesis that the search state has capacity for. Only
             the output labels count with the monotonic topology. With None the capacity starts small and grows with the
             hypotheses (see :meth:`make_room`).
@@ -118,6 +121,7 @@ class _Loop(Generic[StateT]):
         self.beam_size = beam_size
         self.recombination = recombination
         self.joint_ctc = joint_ctc
+        self.num_delay_chunks = num_delay_chunks
 
         num_chunks, device = view.num_chunks, view.num_chunks.device
         self.slots_dim = Dim(num_slots, name="slots")
@@ -152,7 +156,7 @@ class _Loop(Generic[StateT]):
             covered = self.view.chunk_size, ctc.lookahead_frames
             ctc_options = ctc.scorer.blank_id, ctc.scale, ctc.extension_factor, covered
 
-        return self.view.program, self.beam_size, self.recombination, ctc_options
+        return self.view.program, self.beam_size, self.recombination, self.num_delay_chunks, ctc_options
 
     def tensors(self) -> List[torch.Tensor]:
         """
@@ -202,6 +206,22 @@ class _Loop(Generic[StateT]):
 
         old, self.state = self.state, self.view.with_room(self.state, closes=closes)
         return grows or self.state is not old
+
+    def _with_forced_delay(self, cand: Tensor, index: Tensor) -> Tensor:
+        """
+        Allows only the blank or the EOC label in the chunks of the forced delay.
+
+        :param cand: [batch..., hyps, vocab] the model scores of all extensions
+        :param index: [] the index of the current chunk
+        :return: [batch..., hyps, vocab] the same scores with -inf for every extension that is not allowed
+        """
+        if self.num_delay_chunks == 0:
+            return cand
+
+        vocab_dim = self.view.vocab_dim
+        closes = rf.compare(rf.range_over_dim(vocab_dim, device=cand.device), "==", self.view.close_id)
+        allowed = rf.logical_or(closes, rf.compare(index, ">=", self.num_delay_chunks))
+        return rf.where(allowed, cand, float("-inf"))
 
     def _best_extensions(
         self, cand: Tensor, chunk: Tensor, ctc_state: Optional[CtcState], *, hyps_dim: Dim, k_dim: Dim
@@ -286,6 +306,7 @@ class _ChunkLoop(_Loop[StateT]):
         recombination: str,
         margin: float,
         joint_ctc: Optional[JointCtcDecoding],
+        num_delay_chunks: int,
         num_symbols: Optional[int],
     ):
         """
@@ -297,6 +318,8 @@ class _ChunkLoop(_Loop[StateT]):
         :param margin: the logarithm of the tolerance with sum recombination and 0 otherwise. The expansion of a chunk
             goes on while the score of the open hypotheses is at least that of the worst closed one plus this value.
         :param joint_ctc: the options of joint CTC decoding. With None the hypotheses have only model scores.
+        :param num_delay_chunks: the number of chunks at the start of every utterance in which the forced delay allows
+            no output label
         :param num_symbols: the number of output labels per hypothesis that the search state has capacity for. With None
             the capacity starts small.
         """
@@ -306,6 +329,7 @@ class _ChunkLoop(_Loop[StateT]):
             beam_size=beam_size,
             recombination=recombination,
             joint_ctc=joint_ctc,
+            num_delay_chunks=num_delay_chunks,
             num_symbols=num_symbols,
         )
         self.max_labels_per_chunk = max_labels_per_chunk
@@ -436,6 +460,7 @@ class _ChunkLoop(_Loop[StateT]):
         """
         closed_dim, open_dim, slots_dim, vocab_dim = self.closed_dim, self.open_dim, self.slots_dim, self.view.vocab_dim
         cand = self.open_scores + self.view.log_probs(self.view.select(self.state, self.open_half), self.chunk)
+        cand = self._with_forced_delay(cand, self.index)
 
         # close every open hypothesis and pick the best closed ones
         closing = rf.gather(cand, indices=self.view.close_id, axis=vocab_dim)
@@ -555,6 +580,7 @@ class _FrameLoop(_Loop[StateT]):
         beam_size: int,
         recombination: str,
         joint_ctc: Optional[JointCtcDecoding],
+        num_delay_chunks: int,
         num_symbols: Optional[int],
     ):
         """
@@ -562,6 +588,8 @@ class _FrameLoop(_Loop[StateT]):
         :param beam_size: the number of hypotheses kept per utterance
         :param recombination: "none", "max" or "sum"
         :param joint_ctc: the options of joint CTC decoding. With None the hypotheses have only model scores.
+        :param num_delay_chunks: the number of frames at the start of every utterance in which the forced delay allows
+            no output label
         :param num_symbols: the number of alignment labels per hypothesis that the search state has capacity for. With
             None the capacity starts small.
         """
@@ -571,6 +599,7 @@ class _FrameLoop(_Loop[StateT]):
             beam_size=beam_size,
             recombination=recombination,
             joint_ctc=joint_ctc,
+            num_delay_chunks=num_delay_chunks,
             num_symbols=num_symbols,
         )
         batch_dims, device = list(view.batch_dims), view.num_chunks.device
@@ -594,7 +623,7 @@ class _FrameLoop(_Loop[StateT]):
         state = view.enter_chunk(self.state, chunk, active)
 
         # extend every hypothesis by every alignment label and recombine those with the same output label sequence
-        cand = self.scores + view.log_probs(state, chunk)
+        cand = self._with_forced_delay(self.scores + view.log_probs(state, chunk), index)
         if self.recombination != "none":
             cand = recombine_extensions(
                 cand,
@@ -678,6 +707,7 @@ def chunk_sync_search(
     recombination: str,
     sum_stop_ratio: float = 1e-3,
     joint_ctc: Optional[JointCtcDecoding] = None,
+    forced_delay_frames: int = 0,
     record: bool = False,
     compiled: bool = False,
 ) -> ChunkSyncResult:
@@ -709,6 +739,10 @@ def chunk_sync_search(
     the CTC posterior takes the place of the CTC prefix score. The stopping rule compares joint scores. An output label
     is only allowed if the encoder frames that the CTC prefix scores cover have a CTC alignment with it.
 
+    A forced delay restricts the search to the hypotheses without an output label in the first chunks. These are the
+    chunks that lie completely within the first ``forced_delay_frames`` encoder frames. Every hypothesis closes them
+    with the blank or the EOC label. Its score still gets the log probabilities of these labels.
+
     :param view: the label scorer
     :param beam_size: the number of hypotheses that a list keeps
     :param max_labels_per_chunk: the output label cap. A hypothesis gets at most this many output labels in one chunk.
@@ -717,6 +751,8 @@ def chunk_sync_search(
     :param sum_stop_ratio: the tolerance of the stopping rule with sum recombination and two lists. With 0 the expansion
         of every chunk goes on up to the output label cap.
     :param joint_ctc: the options of joint CTC decoding. With None the hypotheses compete by their model scores.
+    :param forced_delay_frames: the forced delay in encoder frames. With 0 the search allows output labels in every
+        chunk.
     :param record: whether to record the loop functions into CUDA graphs and replay them. The model must be on cuda.
     :param compiled: whether to compile the loop functions. The batch should have one of a few sizes (see
         ``fixed_sizes``). With ``record`` the compiled loop functions are recorded.
@@ -725,12 +761,21 @@ def chunk_sync_search(
     assert beam_size >= 1 and max_labels_per_chunk >= 1, (beam_size, max_labels_per_chunk)
     assert recombination in ("none", "max", "sum"), recombination
     assert 0.0 <= sum_stop_ratio <= 1.0, sum_stop_ratio
+    assert forced_delay_frames >= 0, forced_delay_frames
+
+    # the chunks that lie completely within the forced delay
+    num_delay_chunks = forced_delay_frames // view.chunk_size
 
     # a compiled loop gets its capacity for the whole search because larger tensors need new compiled loop functions
     if view.strictly_monotonic:
         num_symbols = view.num_frames if compiled else None
         frames = _FrameLoop(
-            view, beam_size=beam_size, recombination=recombination, joint_ctc=joint_ctc, num_symbols=num_symbols
+            view,
+            beam_size=beam_size,
+            recombination=recombination,
+            joint_ctc=joint_ctc,
+            num_delay_chunks=num_delay_chunks,
+            num_symbols=num_symbols,
         )
         runner = frames.runner(record=record, compiled=compiled)
         for _ in range(largest(view.num_chunks)):
@@ -752,6 +797,7 @@ def chunk_sync_search(
         recombination=recombination,
         margin=margin,
         joint_ctc=joint_ctc,
+        num_delay_chunks=num_delay_chunks,
         # enough for half as many output labels as there are frames
         num_symbols=view.num_frames // 2 if compiled else None,
     )
