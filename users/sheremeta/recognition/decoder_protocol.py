@@ -154,6 +154,13 @@ class SearchView(Protocol[StateT]):
         ...
 
     @property
+    def chunk_size(self) -> int:
+        """
+        :return: the number of encoder frames per chunk. The last chunk of an utterance can have fewer.
+        """
+        ...
+
+    @property
     def strictly_monotonic(self) -> bool:
         """
         :return: whether the model has the strictly monotonic topology

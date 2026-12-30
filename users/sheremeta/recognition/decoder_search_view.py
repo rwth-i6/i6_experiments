@@ -1,3 +1,4 @@
+import math
 import weakref
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, replace
@@ -79,7 +80,6 @@ class DecoderSearchView(ABC):
         """
         self._decoder = decoder
         self._start_id = start_id
-        self._chunk_size = chunk_size
         self._start_steps = start_steps
         self._close_steps = close_steps
         self.batch_dims = list(batch_dims)
@@ -88,6 +88,7 @@ class DecoderSearchView(ABC):
         self.extends = extends
         self.num_chunks = num_chunks
         self.num_frames = num_frames
+        self.chunk_size = chunk_size
         self.strictly_monotonic = strictly_monotonic
         self.reads_every_symbol = reads_every_symbol
         self._modules = list(modules)
@@ -191,7 +192,7 @@ class DecoderSearchView(ABC):
             num_steps = num_symbols + self._start_steps
             if self.reads_every_symbol and not self.strictly_monotonic:
                 # the decoder also reads the blank or the EOC label of every chunk
-                num_steps += self._close_steps * -(-self.num_frames // self._chunk_size)
+                num_steps += self._close_steps * math.ceil(self.num_frames / self.chunk_size)
 
         kept = self._decoder.with_room_rf(self._kept_state(hyp_dims, num_steps), num_steps=self._start_steps)
         output, state = self._start(kept, hyp_dims)
