@@ -67,8 +67,12 @@ class ChunkSyncResult:
     :param labels: [batch..., beam, labels] the output label sequences padded with 0
     :param lengths: [batch..., beam] the lengths
     :param scores: [batch..., beam] the scores with -inf for an entry without a hypothesis. With joint CTC decoding they
-        are the joint scores.
-    :param cap_hits: [batch...] the number of chunks in which a hypothesis reached the output label cap and had to close
+        are the joint scores. The joint score is the model score plus the scaled logarithm of the CTC posterior.
+    :param model_scores: [batch..., beam] the model scores. Without joint CTC decoding they are the same as ``scores``.
+    :param ctc_scores: [batch..., beam] the logarithms of the CTC posteriors. It is None without joint CTC decoding.
+    :param cap_hits: [batch...] the number of chunks in which a hypothesis reached the output label cap and had to
+        close. A hypothesis that the search drops later counts too. With 0 every larger output label cap gives the same
+        n-best list.
     :param beam_dim: the hypotheses of an utterance
     :param labels_dim: the positions of the output labels
     """
@@ -76,6 +80,8 @@ class ChunkSyncResult:
     labels: Tensor
     lengths: Tensor
     scores: Tensor
+    model_scores: Tensor
+    ctc_scores: Optional[Tensor]
     cap_hits: Tensor
     beam_dim: Dim
     labels_dim: Dim
@@ -274,17 +280,19 @@ class _Loop(Generic[StateT]):
 
         return joint, scores, parent, label
 
-    def _final_scores(self, scores: Tensor, ctc_state: Optional[CtcState]) -> Tensor:
+    def _final_scores(self, scores: Tensor, ctc_state: Optional[CtcState]) -> Tuple[Tensor, Optional[Tensor]]:
         """
         :param scores: [batch..., hyps] the model scores of hypotheses after their last alignment label
         :param ctc_state: their CTC state. It is None without joint CTC decoding.
-        :return: [batch..., hyps] the final scores. With joint CTC decoding they are joint scores with the CTC posterior
-            in place of the CTC prefix score.
+        :return: [batch..., hyps] the final scores and the logarithms of the CTC posteriors. With joint CTC decoding the
+            final scores are joint scores with the CTC posterior in place of the CTC prefix score. Without it they are
+            the model scores and the second value is None.
         """
         if self.joint_ctc is None or ctc_state is None:
-            return scores
+            return scores, None
 
-        return scores + self.joint_ctc.scale * self.joint_ctc.scorer.log_posteriors(ctc_state)
+        ctc_scores = self.joint_ctc.scorer.log_posteriors(ctc_state)
+        return scores + self.joint_ctc.scale * ctc_scores, ctc_scores
 
 
 class _ChunkLoop(_Loop[StateT]):
@@ -418,8 +426,9 @@ class _ChunkLoop(_Loop[StateT]):
 
         num_frames = self.joint_ctc.num_frames(self.chunk, chunk_size=self.view.chunk_size)
         joint = scores + self.joint_ctc.scale * self.joint_ctc.scorer.scores(self.ctc_state, num_frames)
+        final, _ = self._final_scores(scores, self.ctc_state)
         is_last = rf.compare(self.chunk, "==", self.last_chunk)
-        return rf.where(is_last, self._final_scores(scores, self.ctc_state), joint)
+        return rf.where(is_last, final, joint)
 
     def _one_list(self, closed: Tensor, opened: Tensor) -> Tuple[Tensor, Tensor]:
         """
@@ -557,10 +566,14 @@ class _ChunkLoop(_Loop[StateT]):
         """
         # the hypotheses are already in the order of their final scores
         ctc_state = None if self.ctc_state is None else self.ctc_state.select(self.open_half)
+        scores, ctc_scores = self._final_scores(self.scores, ctc_state)
+
         return ChunkSyncResult(
             labels=rf.gather(self.labels, indices=self.open_half, axis=self.slots_dim),
             lengths=rf.gather(self.lengths, indices=self.open_half, axis=self.slots_dim),
-            scores=self._final_scores(self.scores, ctc_state),
+            scores=scores,
+            model_scores=self.scores,
+            ctc_scores=ctc_scores,
             cap_hits=self.cap_hits,
             beam_dim=self.open_dim,
             labels_dim=self.labels_dim,
@@ -682,16 +695,20 @@ class _FrameLoop(_Loop[StateT]):
         """
         :return: the hypotheses after the last frame of every utterance
         """
-        labels, lengths, scores, beam_dim = self.labels, self.lengths, self.scores, self.slots_dim
-        if self.joint_ctc is not None:
+        labels, lengths, model_scores, beam_dim = self.labels, self.lengths, self.scores, self.slots_dim
+        scores, ctc_scores = self._final_scores(model_scores, self.ctc_state)
+        if ctc_scores is not None:
             # the CTC posteriors change the order
-            final = self._final_scores(scores, self.ctc_state)
-            scores, (labels, lengths), beam_dim = order_beams(final, [labels, lengths], axis=beam_dim)
+            scores, (labels, lengths, model_scores, ctc_scores), beam_dim = order_beams(
+                scores, [labels, lengths, model_scores, ctc_scores], axis=beam_dim
+            )
 
         return ChunkSyncResult(
             labels=labels,
             lengths=lengths,
             scores=scores,
+            model_scores=model_scores,
+            ctc_scores=ctc_scores,
             cap_hits=rf.zeros(self.view.batch_dims, dtype="int32", device=self.scores.device),
             beam_dim=beam_dim,
             labels_dim=self.labels_dim,
