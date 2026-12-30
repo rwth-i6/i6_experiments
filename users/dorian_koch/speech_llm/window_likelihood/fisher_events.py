@@ -1,7 +1,8 @@
-"""Real stop / keep-talking events of two-sided recordings as training windows, the talker as the assistant channel.
+"""Real stop / keep-talking / pause events of two-sided recordings as training windows, the talker as the assistant.
 
 Events: the timing rules of arXiv 2606.11167 (``rl.legacy.data.fisher_segments``), read from the talker's side.
-``continue``: the partner only makes short sounds over a long turn; ``stop``: the partner starts before it ends.
+``continue``: the partner only makes short sounds over a long turn; ``stop``: the partner starts before it ends;
+``pause``: the partner pauses inside a long turn of its own and the talker says nothing.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import functools
 import json
 import random
 import zlib
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, ClassVar, TypedDict
 
 from sisyphus import Job, Task, tk
 
@@ -26,6 +27,12 @@ if TYPE_CHECKING:
 SIDES = {"assistant": ("alignments", "codes_assistant"), "user": ("alignments_other", "codes_user")}
 #: a cut-in: the talker's turn ends within this many seconds after the partner starts
 CUT_IN_STOP_S = 1.0
+#: a pause row's label: the talker is the listener, silent through the partner's turn
+PAUSE = "pause"
+#: a pause counts when the partner's turn goes on this long after it starts: the 2 s window and a stop block
+PAUSE_HOLD_S = 3.0
+#: a shorter gap between words is speech rhythm, not a pause (the rules' own floor is 0.2 s; median found: 0.32 s)
+PAUSE_MIN_S = 0.5
 #: a window's frame columns and the event's time each one holds
 FRAME_COLUMNS = {"event_frame": "onset", "partner_end_frame": "partner_end", "talker_end_frame": "talker_end"}
 
@@ -88,6 +95,7 @@ class Event:
     talker: str
     onset: float
     partner_end: float
+    #: a pause: the end of the partner's turn, up to which the talker stays silent
     talker_end: float
     #: the partner starts inside a sentence of the talker (the talker's last word before it does not end one)
     mid_sentence: bool = True
@@ -121,6 +129,19 @@ def mid_sentence(words: list, at: float) -> bool:
     return bool(before) and not before[-1].endswith((".", "?", "!"))
 
 
+def speech_spans(words: list, a: float, b: float) -> list[tuple[float, float]]:
+    """One speaker's speech inside ``[a, b]`` s from word timings, joined across gaps under ``PAUSE_MIN_S``."""
+    spans: list[tuple[float, float]] = []
+    for w in words:
+        if not (a <= w["start"] and w["end"] <= b):
+            continue
+        if spans and w["start"] - spans[-1][1] < PAUSE_MIN_S:
+            spans[-1] = (spans[-1][0], w["end"])
+        else:
+            spans.append((w["start"], w["end"]))
+    return spans
+
+
 def call_events(words: dict) -> list[Event]:
     """The events of one call (``words`` per stored side), each speaker once as the talker."""
     rules, out = _rules(), []
@@ -129,8 +150,8 @@ def call_events(words: dict) -> list[Event]:
         turns = [rules.Turn("agent", *u) for u in utterances(words[me])]
         turns += [rules.Turn("user", *u) for u in utterances(words[you])]
         merged = rules.coalesce_same_speaker(turns)
-        # the rules' model is "agent"; no voice-activity intervals are passed, so the pause axis finds nothing
-        for seg in rules.axis_segments_from_turns(turns, lambda a, b: []):
+        # the rules' model is "agent"; the pause axis reads the partner's word timings as its voice activity
+        for seg in rules.axis_segments_from_turns(turns, functools.partial(speech_spans, words[you])):
             k = next((i for i, t in enumerate(merged) if t.speaker == "user" and t.end == seg.t1), None)
             if seg.axis == "backchannel":  # the talker is the rules' user: the long turn the sounds fall into
                 held = merged[k]
@@ -141,6 +162,11 @@ def call_events(words: dict) -> list[Event]:
             elif seg.axis == "interruption":  # the talker is the rules' agent, cut into by the user's next turn
                 cut, held = merged[k], merged[k - 1]
                 out.append(Event(STOP, me, cut.start, cut.end, held.end, mid_sentence(words[me], cut.start)))
+            elif seg.axis == "pause":  # the talker is the rules' agent: no word of its own in the user's turn
+                at = seg.t0 + seg.response_origin_s
+                back = min(w["start"] for w in words[you] if w["start"] > at)
+                if seg.t1 - at >= PAUSE_HOLD_S:
+                    out.append(Event(PAUSE, me, at, back, seg.t1))
     return out
 
 
@@ -155,8 +181,8 @@ def span(onset: float, rate: float, n_frames: int, before: int, after: int) -> t
     return (f - before, f + after) if f - before >= 0 and f + after <= n_frames else None
 
 
-def scan(sets: list[datasets.Dataset], spec: WindowSpec) -> tuple[list[Event], dict]:
-    """Every event of the shards that the ``stop`` rule keeps and that has room for a window, and the counts."""
+def scan(sets: list[datasets.Dataset], spec: WindowSpec, labels: tuple[str, ...]) -> tuple[list[Event], dict]:
+    """Every event of ``labels`` that the ``stop`` rule keeps and that has room for a window, and the counts."""
     from collections import Counter
 
     found, no_room, events, calls, not_cut_in = Counter(), Counter(), [], 0, 0
@@ -171,6 +197,8 @@ def scan(sets: list[datasets.Dataset], spec: WindowSpec) -> tuple[list[Event], d
                 calls += 1
                 before, after = round(spec.before_s * r["frame_rate"]), round(spec.after_s * r["frame_rate"])
                 for e in call_events({s: r[c] for s, (c, _) in SIDES.items()}):
+                    if e.label not in labels:
+                        continue
                     found[e.label] += 1
                     if e.label == STOP and spec.stop_rule == "cut_in" and not e.cut_in:
                         not_cut_in += 1
@@ -186,11 +214,11 @@ def scan(sets: list[datasets.Dataset], spec: WindowSpec) -> tuple[list[Event], d
     return events, {**counts, "no_room_for_a_window": dict(no_room)}
 
 
-def pick(events: list[Event], n: dict, spec: WindowSpec) -> list[Event]:
-    """A seeded draw of ``n[split]`` events, half of each label, at most ``spec.per_call`` of a label per call."""
+def pick(events: list[Event], n: dict, spec: WindowSpec, labels: tuple[str, ...]) -> list[Event]:
+    """A seeded draw of ``n[split]`` events, as many of each label, at most ``spec.per_call`` of a label per call."""
     events = sorted(events, key=lambda e: (e.call, e.talker, e.onset, e.label))
     random.Random(spec.seed).shuffle(events)
-    want = {(s, lab): n[s] // 2 for s in n for lab in (CONTINUE, STOP)}
+    want = {(s, lab): n[s] // len(labels) for s in n for lab in labels}
     taken, used = [], {}
     for e in events:
         key, call = (e.split, e.label), (e.call, e.label)
@@ -204,6 +232,12 @@ def pick(events: list[Event], n: dict, spec: WindowSpec) -> list[Event]:
     return taken
 
 
+def words_in(words: list, t0: float, dur: float) -> list[dict]:
+    """The words that start in ``[t0, t0 + dur)`` s, times from ``t0``, ends clipped to the window."""
+    return [{"text": w["text"], "start": round(w["start"] - t0, 3), "end": round(min(w["end"] - t0, dur), 3)}
+            for w in words if t0 <= w["start"] < t0 + dur]  # fmt: skip
+
+
 def window_row(table: pyarrow.Table, e: Event) -> Window:
     """The window of ``e``: its frames of both channels and their words, the talker as the assistant."""
     import numpy as np
@@ -214,9 +248,7 @@ def window_row(table: pyarrow.Table, e: Event) -> Window:
     for side, (words_col, codes_col) in ((e.talker, SIDES["assistant"]), (partner, SIDES["user"])):
         codes = table.column(SIDES[side][1])[e.row].values.to_numpy(zero_copy_only=False).reshape(n_q, -1)
         out[codes_col] = np.ascontiguousarray(codes[:, e.f0 : e.f1]).reshape(-1).tolist()
-        words = [w for w in table.column(SIDES[side][0])[e.row].as_py() if t0 <= w["start"] < t0 + dur]
-        out[words_col] = [{"text": w["text"], "start": round(w["start"] - t0, 3),
-                           "end": round(min(w["end"] - t0, dur), 3)} for w in words]  # fmt: skip
+        out[words_col] = words_in(table.column(SIDES[side][0])[e.row].as_py(), t0, dur)
     frames = {k: round(getattr(e, v) * rate) - e.f0 for k, v in FRAME_COLUMNS.items()}
     return {"id": f"{e.call}#{e.talker}#{e.onset:.2f}", "call": e.call, "split": e.split, "label": e.label,
             "talker": e.talker, **frames, "n_codebooks": n_q, "n_frames": e.f1 - e.f0, "frame_rate": rate,
@@ -240,7 +272,7 @@ def features(src: datasets.Features) -> datasets.Features:
     return Features(feats | {c: src[c] for _, c in SIDES.values()} | {c: word_feature() for c, _ in SIDES.values()})
 
 
-def summary(rows: list[Window]) -> dict:
+def summary(rows: list[Window], labels: tuple[str, ...]) -> dict:
     """What was kept: counts per split and label, calls used, and how long the partner and a cut-off talker go on."""
     from collections import Counter
 
@@ -250,25 +282,33 @@ def summary(rows: list[Window]) -> dict:
         v = [(r[col] - r["event_frame"]) / r["frame_rate"] for r in rows if r["label"] == label]
         return [round(float(x), 2) for x in np.percentile(v, (10, 50, 90))]
 
+    # a pause row: how long the partner's turn goes on after the pause starts
+    pause = {"pause_turn_goes_on_seconds_10_50_90": seconds("talker_end_frame", PAUSE)} if PAUSE in labels else {}
     return {
         "kept": {s: dict(Counter(r["label"] for r in rows if r["split"] == s)) for s in SPLITS},
         "calls_used": {s: len({r["call"] for r in rows if r["split"] == s}) for s in SPLITS},
-        "partner_seconds_10_50_90": {lab: seconds("partner_end_frame", lab) for lab in (CONTINUE, STOP)},
+        "partner_seconds_10_50_90": {lab: seconds("partner_end_frame", lab) for lab in labels},
         "stop_talker_goes_on_seconds_10_50_90": seconds("talker_end_frame", STOP),
         "window_seconds": rows[0]["duration"], "event_frame": rows[0]["event_frame"],
-        "audio_hours": round(sum(r["duration"] for r in rows) / 3600, 2),
+        "audio_hours": round(sum(r["duration"] for r in rows) / 3600, 2), **pause,
     }  # fmt: skip
 
 
 class FisherEventWindows(Job):
-    """``n_train`` + ``n_dev`` windows around events of two-sided codes shards, half per label, split by call."""
+    """``n_train`` + ``n_dev`` windows around events of two-sided codes shards, as many per label, split by call."""
 
-    def __init__(self, *, shards: list[tk.Path], n_train: int, n_dev: int, spec: WindowSpec = WindowSpec()):  # noqa: B008
-        assert n_train % 2 == 0 and n_dev % 2 == 0, f"half per label needs even sizes: {n_train}, {n_dev}"
+    __sis_hash_exclude__: ClassVar[dict] = {"labels": (CONTINUE, STOP)}
+
+    def __init__(self, *, shards: list[tk.Path], n_train: int, n_dev: int,
+                 spec: WindowSpec = WindowSpec(), labels: tuple[str, ...] = (CONTINUE, STOP)):  # noqa: B008  # fmt: skip
+        assert set(labels) <= {CONTINUE, STOP, PAUSE} and STOP in labels, labels
+        k = len(labels)
+        assert n_train % k == 0 and n_dev % k == 0, f"as many per label: sizes {n_train}, {n_dev} for {k} labels"
         self.shards = shards
         self.n_train = n_train
         self.n_dev = n_dev
         self.spec = spec
+        self.labels = tuple(labels)
         self.out_hf = self.output_path("out_hf", directory=True)
         self.out_summary = self.output_path("summary.json")  # sink kind wl_data (result_notify)
 
@@ -280,10 +320,11 @@ class FisherEventWindows(Job):
         from datasets import Dataset, load_from_disk
 
         sets = [load_from_disk(str(p.get())) for p in self.shards]
-        events, counts = scan(sets, self.spec)
-        chosen = pick(events, dict(zip(SPLITS, (self.n_train, self.n_dev))), self.spec)
+        events, counts = scan(sets, self.spec, self.labels)
+        chosen = pick(events, dict(zip(SPLITS, (self.n_train, self.n_dev))), self.spec, self.labels)
         rows = [window_row(sets[e.shard].data.table, e) for e in chosen]
         Dataset.from_list(rows, features=features(sets[0].features)).save_to_disk(self.out_hf.get_path())
         with open(self.out_summary.get_path(), "w") as f:
-            json.dump({"shards": len(sets), "stop_rule": self.spec.stop_rule, **counts, **summary(rows)}, f, indent=1)
+            stats = {"shards": len(sets), "stop_rule": self.spec.stop_rule, **counts, **summary(rows, self.labels)}
+            json.dump(stats, f, indent=1)
         print(f"[fisher-events] kept {len(rows)} of {len(events)} events with room", flush=True)

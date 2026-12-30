@@ -10,6 +10,7 @@ import logging
 import os
 import sys
 import tempfile
+from unittest import mock
 
 sys.path.insert(0, "recipe")
 sys.path.insert(0, "recipe/sisyphus")
@@ -33,6 +34,12 @@ MUTANTS = {
     "split_by_event": (fe, "scan", 'split_of(r["id"], spec.seed)', "split_of(str(len(events)), spec.seed)"),
     "any_stop_is_a_cut_in": (fe, "scan", 'spec.stop_rule == "cut_in" and not e.cut_in', "False"),
     "sentence_end_ignored": (fe, "mid_sentence", 'not before[-1].endswith((".", "?", "!"))', "True"),
+    "pause_talker_is_partner": (fe, "call_events", "Event(PAUSE, me,", "Event(PAUSE, you,"),
+    "pause_in_a_turn_that_ends": (fe, "call_events", "if seg.t1 - at >= PAUSE_HOLD_S:", "if True:"),
+    "any_gap_is_a_pause": (fe, "speech_spans", "< PAUSE_MIN_S", "< 0.0"),
+    "other_labels_drawn": (fe, "scan", "if e.label not in labels:", "if False:"),
+    "stop_reads_voice_activity": (fe, "call_events", 'elif seg.axis == "interruption":',
+                                  'elif seg.axis == "interruption" and speech_spans(words[you], seg.t0, seg.t1):'),
 }  # fmt: skip
 RATE, N_Q, DUR = 12.5, 8, 80.0
 BEFORE_S, AFTER_S = 30.0, 8.0
@@ -58,6 +65,14 @@ def _call(i: int, kind: str) -> dict:
         x, y = _talk(36.5, 46.5, "x") + _talk(48.5, 52, "x"), _talk(32, 36, "y") + _talk(43, 48, "y")
     elif kind == "stop_start":  # the same exchange 20 s earlier: no 30 s before the cut-in
         x, y = _talk(16.5, 24, "x") + _talk(28.5, 32, "x"), _talk(12, 16, "y") + _talk(23, 28, "y")
+    elif kind == "pause":  # Y talks 30-44 s with a pause of 0.75 s from 33.85 s; X says nothing
+        x, y = [], _talk(30, 34, "y") + _talk(34.6, 44, "y")
+    elif kind == "pause_short_gap":  # the same turn with a gap of 0.35 s: speech rhythm
+        x, y = [], _talk(30, 34, "y") + _talk(34.2, 44, "y")
+    elif kind == "pause_turn_ends":  # the turn ends 2.8 s after the pause starts
+        x, y = [], _talk(30, 34, "y") + _talk(34.6, 36.7, "y")
+    elif kind == "pause_talked_over":  # X makes a sound 1 s into the turn
+        x, y = [{"text": "yeah", "start": 31.0, "end": 31.4}], _talk(30, 34, "y") + _talk(34.6, 44, "y")
     else:  # short turns only
         x, y = _talk(10, 12, "x"), _talk(13, 15, "y")
     n = round(DUR * RATE)
@@ -73,6 +88,7 @@ def _shards(tmp: str) -> list[str]:
     """Two shards: 40 keep and 40 stop calls, and one of each call that must give no window."""
     kinds = ["keep", "stop"] * 40 + ["keep_early", "stop_start", "none", "one_sided"]
     kinds += ["stop_sentence_end", "stop_talks_on"]
+    kinds += ["pause"] * 40 + ["pause_short_gap", "pause_turn_ends", "pause_talked_over"]
     rows = [_call(i, k) for i, k in enumerate(kinds)]
     feats = Features({
         "id": Value("string"), "n_codebooks": Value("int32"), "n_frames": Value("int64"),
@@ -105,12 +121,22 @@ def check_events() -> None:
         assert not fe.mid_sentence(_talk(43, 48, "x"), 43.0), "a talker with no word before the cut-in"
         assert not ended.mid_sentence and not ended.cut_in, "a cut-in after a finished sentence"
         assert on.mid_sentence and on.talker_end - on.onset > 3 and not on.cut_in, "a talker who goes on is cut off"
+        (p,) = events(i, "pause")
+        at = np.round([p.onset, p.partner_end, p.talker_end], 6).tolist()
+        assert (p.label, p.talker, at) == (fe.PAUSE, x_side, [33.85, 34.6, 43.85]), p
+        for kind in ("pause_short_gap", "pause_turn_ends", "pause_talked_over"):
+            assert events(i, kind) == [], f"{kind}: an event"
+    kinds = ("keep", "stop", "keep_early", "none", "stop_sentence_end", "stop_talks_on", "pause")
+    now = {(i, kind): [e for e in events(i, kind) if e.label != fe.PAUSE] for i in (0, 1) for kind in kinds}
+    with mock.patch.object(fe, "speech_spans", lambda words, a, b: []):  # no voice activity: as before pause rows
+        old = {key: events(*key) for key in now}
+    assert now == old, "the pause rows' voice activity changed a stop or keep-talking event"
     print("[1] one event per built call, the talker on the right side, none without room ok")
 
 
-def _job(tmp: str, shards: list[str], name: str, *, n_train: int, n_dev: int, **spec):
-    spec = fe.WindowSpec(before_s=BEFORE_S, after_s=AFTER_S, **spec)
-    job = fe.FisherEventWindows(shards=[tk.Path(p) for p in shards], n_train=n_train, n_dev=n_dev, spec=spec)
+def _job(tmp: str, shards: list[str], name: str, *, n_train: int, n_dev: int, labels: tuple = (), **spec):
+    kw = {"spec": fe.WindowSpec(before_s=BEFORE_S, after_s=AFTER_S, **spec), **({"labels": labels} if labels else {})}
+    job = fe.FisherEventWindows(shards=[tk.Path(p) for p in shards], n_train=n_train, n_dev=n_dev, **kw)
     job.shards = [gl.FakePath(p) for p in shards]
     job.out_hf, job.out_summary = gl.FakePath(os.path.join(tmp, name)), gl.FakePath(os.path.join(tmp, name + ".json"))
     return job
@@ -125,7 +151,7 @@ def check_windows(tmp: str, shards: list[str]) -> None:
         summary = json.load(f)
     assert summary["kept"] == {"train": {fe.CONTINUE: 20, fe.STOP: 20}, "dev": {fe.CONTINUE: 2, fe.STOP: 2}}, summary
     assert summary["events_found"] == {fe.CONTINUE: 40, fe.STOP: 43}, summary["events_found"]
-    assert summary["no_room_for_a_window"] == {fe.STOP: 1} and summary["calls"] == 85, summary
+    assert summary["no_room_for_a_window"] == {fe.STOP: 1} and summary["calls"] == 128, summary
     assert summary["stop_not_a_cut_in"] == 0 and summary["stop_rule"] == "published", summary
     calls = {s: {r["call"] for r in rows if r["split"] == s} for s in fe.SPLITS}
     assert not calls["train"] & calls["dev"] and len({r["id"] for r in rows}) == len(rows), "a call in both splits"
@@ -150,7 +176,7 @@ def check_windows(tmp: str, shards: list[str]) -> None:
     try:
         _job(tmp, shards, "odd", n_train=3, n_dev=2)
     except AssertionError as e:
-        assert "even sizes" in str(e), e
+        assert "as many per label" in str(e), e
     else:
         raise AssertionError("an odd size, which cannot be half per label, was accepted")
     print(f"[2] {len(rows)} windows: half per label, split by call, talker as assistant, event at frame {before} ok")
@@ -170,6 +196,37 @@ def check_cut_ins(tmp: str, shards: list[str]) -> None:
     print(f"[3] cut-ins only: 2 of 43 stop events left out, {len(stops)} stop windows ok")
 
 
+def check_pauses(tmp: str, shards: list[str]) -> None:
+    """A third label: as many rows of each, the silent listener as the assistant, the pause at the event frame."""
+    labels, before = (fe.CONTINUE, fe.STOP, fe.PAUSE), round(BEFORE_S * RATE)
+    job = _job(tmp, shards, "pause", n_train=60, n_dev=6, per_call=1, labels=labels)
+    job.run()
+    rows = list(load_from_disk(os.path.join(tmp, "pause")))
+    with open(os.path.join(tmp, "pause.json")) as f:
+        summary = json.load(f)
+    assert summary["kept"] == {"train": dict.fromkeys(labels, 20), "dev": dict.fromkeys(labels, 2)}, summary["kept"]
+    assert summary["events_found"] == {fe.CONTINUE: 40, fe.STOP: 43, fe.PAUSE: 40}, summary["events_found"]
+    assert summary["pause_turn_goes_on_seconds_10_50_90"][1] == 10.0, summary
+    pauses = [r for r in rows if r["label"] == fe.PAUSE]
+    for r in pauses:
+        heard = r["alignments_other"]
+        last = max(w["end"] for w in heard if w["start"] < BEFORE_S)
+        gap = min(w["start"] for w in heard if w["start"] > BEFORE_S) - last
+        assert r["alignments"] == [] and r["call"].endswith("_pause"), f"{r['id']}: the listener says a word"
+        assert r["event_frame"] == before and abs(last - BEFORE_S) < 0.05 and abs(gap - 0.75) < 0.01, (last, gap)
+        assert r["partner_end_frame"] - before in (9, 10) and r["talker_end_frame"] - before == 125, r["id"]
+    plain = _job(tmp, shards, "h1", n_train=60, n_dev=6)
+    named = _job(tmp, shards, "h2", n_train=60, n_dev=6, labels=(fe.CONTINUE, fe.STOP))
+    assert plain._sis_id() == named._sis_id() != job._sis_id(), "the default labels are part of a set's hash"
+    try:
+        _job(tmp, shards, "odd3", n_train=40, n_dev=6, labels=labels)
+    except AssertionError as e:
+        assert "as many per label" in str(e), e
+    else:
+        raise AssertionError("a size that is no multiple of the labels was accepted")
+    print(f"[4] pause rows: {len(pauses)} of {len(rows)}, the listener silent, the pause at frame {before} ok")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mutant", choices=sorted(MUTANTS))
@@ -180,6 +237,7 @@ def main() -> None:
         shards = _shards(tmp)
         check_windows(tmp, shards)
         check_cut_ins(tmp, shards)
+        check_pauses(tmp, shards)
     print("check_fisher_events: all ok")
 
 
