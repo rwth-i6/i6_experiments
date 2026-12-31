@@ -3511,6 +3511,10 @@
     "env": "venv:moshi_family_venv_v1",
     "timeout": 1800
   },
+  "recipe/speech_llm/full_duplex/tests/internal_models/personaplex/event_gate/check_event_gate.py": {
+    "all_mutants": true,
+    "env": "venv:moshi_family_venv_v1"
+  },
   "recipe/speech_llm/full_duplex/tests/internal_models/personaplex/finetune_launcher/check_lora_frozen_bottom.py": {
     "env": "venv:moshi_family_venv_v1",
     "mutants": [
