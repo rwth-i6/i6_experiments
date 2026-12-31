@@ -26,8 +26,8 @@ import fire
 import moshi_finetune
 
 _fork_dir = os.path.dirname(os.path.abspath(moshi_finetune.__file__))
-if _fork_dir not in sys.path:
-    sys.path.insert(0, _fork_dir)
+if _fork_dir not in sys.path:  # noqa: TID251  the vendored fork imports its own modules flat
+    sys.path.insert(0, _fork_dir)  # noqa: TID251
 
 # Import the fork's train module so we can patch it before fire runs it.
 import moshi_finetune.train as train_module  # type: ignore  # noqa: E402  (after the sys.path pin above)

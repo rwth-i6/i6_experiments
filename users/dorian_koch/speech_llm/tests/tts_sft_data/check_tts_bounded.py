@@ -33,10 +33,13 @@ SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_d
 HERE = Path(__file__).absolute().parent.parent.parent  # speech_llm/
 sys.path.insert(0, str(SETUP / "recipe"))
 sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
-sys.path.insert(0, str(HERE / "workers"))  # asr_worker_client
-sys.path.insert(0, str(HERE / "workers" / "tts"))  # chatterbox_v2_inference
 os.environ.setdefault("CUDA_HOME", "/usr")
-for name in ("chatterbox_fast", "chatterbox_fast_mtl", "chatterbox", "chatterbox.tts_turbo"):
+for name in (
+    "i6_experiments.users.dorian_koch.speech_llm.workers.tts.chatterbox_fast",
+    "i6_experiments.users.dorian_koch.speech_llm.workers.tts.chatterbox_fast_mtl",
+    "chatterbox",
+    "chatterbox.tts_turbo",
+):
     m = types.ModuleType(name)
     m.ChatterboxTurboTTS = None
     sys.modules.setdefault(name, m)
@@ -47,9 +50,11 @@ except ImportError:
 
 import numpy as np  # noqa: E402
 
-import asr_worker_client as awc  # noqa: E402 -- call_slices lives here (chatterbox_v2_inference imports it)
-import chatterbox_v2_inference as inf  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm import tts  # noqa: E402
+
+# call_slices lives in asr_worker_client (chatterbox_v2_inference imports it)
+from i6_experiments.users.dorian_koch.speech_llm.workers import asr_worker_client as awc  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.workers.tts import chatterbox_v2_inference as inf  # noqa: E402
 
 SR = 24000
 

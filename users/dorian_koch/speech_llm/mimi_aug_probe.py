@@ -17,6 +17,7 @@ from .common import (
     add_torchcodec_to_env,
     moshi_pythonpath,
     run_worker_script,
+    worker_pythonpath,
 )
 from .tts import InstallFFmpeg
 
@@ -108,9 +109,7 @@ class MimiAugmentationProbe(Job):
             ],
             log_label="mimi_aug_probe",
             # HF_HOME + HF_HUB_CACHE come from run_worker_script (with_hf_home)
-            extra_env={
-                "PYTHONPATH": os.pathsep.join([moshi_pythonpath(), os.environ.get("PYTHONPATH", "")]).strip(os.pathsep)
-            },
+            extra_env={"PYTHONPATH": worker_pythonpath(moshi_pythonpath(), inherited=os.environ.get("PYTHONPATH"))},
             env_hook=env_hook,
         )
 

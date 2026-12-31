@@ -21,8 +21,8 @@ import soundfile as sf
 from datasets import Dataset
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "workers", "eval"))
-import parakeet_benchmark_inference as PK  # noqa: E402
+sys.path.insert(0, os.path.abspath(os.path.join(HERE, *[os.pardir] * 6)))  # recipe/
+from i6_experiments.users.dorian_koch.speech_llm.workers.eval import parakeet_benchmark_inference as PK  # noqa: E402
 
 SRC = PK.__file__
 fails = []

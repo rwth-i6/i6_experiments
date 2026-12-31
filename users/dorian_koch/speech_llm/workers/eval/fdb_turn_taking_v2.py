@@ -64,8 +64,8 @@ def score_clip(turn_end, segments):
 
 def clip_segments(clip_dir, fork_eval_dir):
     """Non-greeting VAD segments of one clip's output.wav with their ASR words, exactly as v1 builds them."""
-    if fork_eval_dir not in sys.path:
-        sys.path.insert(0, fork_eval_dir)
+    if fork_eval_dir not in sys.path:  # noqa: TID251  an upstream checkout, not a package
+        sys.path.insert(0, fork_eval_dir)  # noqa: TID251
     import soundfile as sf
     import torch
     from moshi_fixes import get_speech_timestamps, non_greeting_speech_segments

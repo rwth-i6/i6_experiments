@@ -38,7 +38,7 @@ def _counted(inner: Callable[..., Any], usage_out: str) -> Callable[..., Any]:
 def main() -> None:
     usage_out, judge = sys.argv[1], os.path.abspath(sys.argv[2])
     sys.argv = [judge, *sys.argv[3:]]
-    sys.path.insert(0, os.path.dirname(judge))
+    sys.path.insert(0, os.path.dirname(judge))  # noqa: TID251  an upstream checkout, not a package
     # the wrapper reaches the pool's workers only by fork (Python 3.12's Linux default, pinned here)
     multiprocessing.set_start_method("fork", force=True)
     import src.api
@@ -46,7 +46,7 @@ def main() -> None:
     # rebinding upstream's module attribute is deliberate: api_judge.py must stay byte-verbatim, and this is its
     # only call into the client (`from src.api import generate_text_chat` runs after this, in run_path)
     src.api.generate_text_chat = _counted(src.api.generate_text_chat, usage_out)
-    runpy.run_path(judge, run_name="__main__")
+    runpy.run_path(judge, run_name="__main__")  # noqa: TID251  an upstream checkout, not a package
 
 
 if __name__ == "__main__":

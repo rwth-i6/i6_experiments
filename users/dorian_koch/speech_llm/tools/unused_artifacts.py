@@ -20,8 +20,8 @@ import sys
 import collections
 import logging
 
-sys.path.insert(0, "recipe")
-sys.path.insert(0, "recipe/sisyphus")
+sys.path.insert(0, "recipe")  # noqa: TID251  a by-hand tool run from the setup root
+sys.path.insert(0, "recipe/sisyphus")  # noqa: TID251
 os.environ.setdefault("CUDA_HOME", "/usr")
 from sisyphus import tk
 from sisyphus.loader import config_manager

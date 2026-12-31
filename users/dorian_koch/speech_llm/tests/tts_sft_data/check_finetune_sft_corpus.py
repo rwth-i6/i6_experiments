@@ -29,13 +29,15 @@ import types
 
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe"))
 sys.path.insert(0, os.path.join(os.getcwd(), "recipe", "sisyphus"))
-sys.path.insert(
-    0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "workers", "tts")
-)  # the TTS job's flat imports
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib
 from _guardlib import FakePath  # noqa: E402
 # the row writer's module imports the TTS packages (not in this venv); stubbed as check_tts_bounded does
-for _name in ("chatterbox_fast", "chatterbox_fast_mtl", "chatterbox", "chatterbox.tts_turbo"):
+for _name in (
+    "i6_experiments.users.dorian_koch.speech_llm.workers.tts.chatterbox_fast",
+    "i6_experiments.users.dorian_koch.speech_llm.workers.tts.chatterbox_fast_mtl",
+    "chatterbox",
+    "chatterbox.tts_turbo",
+):
     _m = types.ModuleType(_name)
     _m.ChatterboxTurboTTS = None
     sys.modules.setdefault(_name, _m)
@@ -48,7 +50,7 @@ import soundfile as sf  # noqa: E402
 from datasets import Audio, Dataset, Sequence, Value  # noqa: E402
 
 from i6_experiments.users.dorian_koch.speech_llm import finetune  # noqa: E402
-from chatterbox_v2_inference import FEATURES, make_row  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.workers.tts.chatterbox_v2_inference import FEATURES, make_row  # noqa: E402
 
 SR = 24000
 FAILS = []

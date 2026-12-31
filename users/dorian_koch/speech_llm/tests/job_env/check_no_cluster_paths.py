@@ -164,10 +164,10 @@ def check_resolvers():
     check(proj is not None and seen.get("cwd") == os.path.join(proj, "moshi"),
           f"moshi_server (from source) runs in projects_dir()/moshi: {seen.get('cwd')}")  # fmt: skip
 
-    q3 = SPEECH_LLM / "workers" / "tts"
-    probe = f"import sys; sys.path.insert(0, {str(q3)!r}); import qwen3_tts_fast; print(qwen3_tts_fast.MODEL)"
+    probe = "from i6_experiments.users.dorian_koch.speech_llm.workers.tts import qwen3_tts_fast as q; print(q.MODEL)"
+    pp = common.worker_pythonpath()
     with tempfile.TemporaryDirectory() as hub:
-        r = subprocess.run([sys.executable, "-c", probe], env={**os.environ, "HF_HUB_CACHE": hub},
+        r = subprocess.run([sys.executable, "-c", probe], env={**os.environ, "HF_HUB_CACHE": hub, "PYTHONPATH": pp},
                            capture_output=True, text=True, check=False)  # fmt: skip
         model = r.stdout.strip()
         check(r.returncode == 0 and model.startswith(hub + os.sep) and model.endswith(

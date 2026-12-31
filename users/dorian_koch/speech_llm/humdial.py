@@ -22,7 +22,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import zipfile
 from pathlib import Path
 from typing import ClassVar
@@ -45,15 +44,9 @@ HUMDIAL_DATA_SHA256 = "50de11aeb1520301719d8784751ad1843b9764dc052de0b692566f87f
 
 
 def _humdial_lib(*extra: str):
-    """``speech_llm`` on sys.path (absolute, so the worker's cwd does not matter) -> the ``humdial`` package, with
-    ``layout`` and the ``extra`` submodules loaded."""
+    """The ``humdial`` package, with ``layout`` and the ``extra`` submodules loaded."""
     import importlib
 
-    from .common import speech_llm_src
-
-    lib = speech_llm_src()
-    if lib not in sys.path:
-        sys.path.insert(0, lib)
     for name in ("layout", *extra):
         importlib.import_module(f"speech_llm.full_duplex.evaluations.humdial.{name}")
     from speech_llm.full_duplex.evaluations import humdial

@@ -10,18 +10,9 @@ import random
 from typing import Any
 from datasets import Features, Value, Sequence, Audio, Dataset, load_from_disk
 
-try:  # imported as part of the package (tests)
-    from . import chatterbox_fast, chatterbox_fast_mtl
-    from ..clip_codec import wav_to_flac
-    from ..worker_io import write_progress as _write_progress
-except ImportError:  # run as a script under the job venv: the shared helpers sit one level up, in workers/
-    import sys
-
-    sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    import chatterbox_fast
-    import chatterbox_fast_mtl
-    from clip_codec import wav_to_flac
-    from worker_io import write_progress as _write_progress
+from i6_experiments.users.dorian_koch.speech_llm.workers.clip_codec import wav_to_flac
+from i6_experiments.users.dorian_koch.speech_llm.workers.tts import chatterbox_fast, chatterbox_fast_mtl
+from i6_experiments.users.dorian_koch.speech_llm.workers.worker_io import write_progress as _write_progress
 
 #: ``--language``: None = Chatterbox Turbo (English); a language id = Chatterbox Multilingual V3 (chatterbox_fast_mtl)
 LANGUAGE = None

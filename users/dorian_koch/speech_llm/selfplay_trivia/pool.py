@@ -130,11 +130,6 @@ def build_trivia_pool(
 ) -> dict:
     """``TriviaScenarioPool.run`` on plain paths: the probe pool is the first ``n_probe / 2`` kept rows of each
     variant (writer order), the training pool the first ``n`` of the rest -> stats."""
-    import sys
-
-    from ..common import speech_llm_src
-
-    sys.path.insert(0, speech_llm_src())  # the worker's cwd is the job dir: ``speech_llm`` is not importable
     from speech_llm.full_duplex.common.rl.data.system_prompts import load_pool
     from speech_llm.full_duplex.common.rl.rewards.knowledge_reward import cap_aliases
 

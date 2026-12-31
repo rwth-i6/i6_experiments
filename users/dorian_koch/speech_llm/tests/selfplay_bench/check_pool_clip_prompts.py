@@ -10,8 +10,9 @@ would score the model on prompts it trained on (or tells it not to answer). Each
   2. STABLE. The same seed gives the same file; a clip keeps its prompt in a file of fewer clips; another seed moves
      some prompts.
   3. KEYS. Duplicate clip keys are refused.
-  4. WORKER. ``run`` in a fresh process where ``speech_llm`` cannot be imported from the recipe (a Sisyphus
-     worker: recipe imports resolve against the cwd = the job dir; the first real job died on this, 2026-12-19).
+  4. WORKER. ``run`` in a fresh process set up as a Sisyphus worker: the recipe finder from the setup root, then the
+     chdir into the job dir, after which recipe imports no longer resolve (the first real job died on this,
+     2026-12-19; since 2026-12-31 the package init binds ``speech_llm`` before the chdir).
   CAN FAIL: ``--mutant split`` runs item 1 with the runtime ``load_pool`` ignoring the split and the label: it must
   fail (an ``AssertionError``, exit 1).
 
@@ -34,24 +35,19 @@ os.environ.setdefault("CUDA_HOME", "/usr")
 from sisyphus import tk  # noqa: E402
 
 import i6_experiments.users.dorian_koch.speech_llm.system_prompts.clip_prompts as cp  # noqa: E402
-from i6_experiments.users.dorian_koch.speech_llm.common import speech_llm_src  # noqa: E402
-
-sys.path.insert(0, speech_llm_src())
 import speech_llm.full_duplex.common.rl.data.system_prompts as rt  # noqa: E402  (the module ``run`` imports)
 
 WORKER = """
-import importlib.abc, json, sys
-class NoSpeechLlm(importlib.abc.MetaPathFinder):  # the recipe's speech_llm: gone after the worker's chdir
-    def find_spec(self, name, path=None, target=None):
-        if name == "speech_llm" and sys.argv[3] not in sys.path:
-            raise ModuleNotFoundError("No module named 'speech_llm'")
-sys.meta_path.insert(0, NoSpeechLlm())
-sys.path[:0] = [sys.argv[1], sys.argv[1] + "/sisyphus"]
+import json, os, sys
+sys.path.insert(0, "recipe/sisyphus")  # cwd: the setup root, where a Sisyphus worker starts
+from sisyphus.loader import RecipeFinder
+sys.meta_path.append(RecipeFinder)
 from sisyphus import tk
 import i6_experiments.users.dorian_koch.speech_llm.system_prompts.clip_prompts as cp
-d = sys.argv[2]
+d = sys.argv[1]
 j = cp.PoolClipPrompts(prompts=tk.Path(d + "/pool.jsonl"), questions=tk.Path(d + "/q3.jsonl"))
 j.out_prompts, j.out_stats = tk.Path(d + "/w_prompts.json"), tk.Path(d + "/w_stats.json")
+os.chdir(d)  # the task's chdir into its work dir
 j.run()
 print(len(json.load(open(d + "/w_prompts.json"))))
 """
@@ -111,18 +107,14 @@ def main() -> None:
             raise AssertionError("duplicate clip keys accepted")
         print("[3] keys: duplicates refused")
         run_job(d, ["a", "b", "c"])  # writes q3.jsonl
-        recipe = os.path.abspath("recipe")
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
         r = subprocess.run(
-            [sys.executable, "-c", WORKER, recipe, d, speech_llm_src()],
-            cwd=d,
-            capture_output=True,
-            text=True,
-            check=False,
+            [sys.executable, "-s", "-P", "-c", WORKER, d], env=env, capture_output=True, text=True, check=False
         )
         assert r.returncode == 0 and r.stdout.split()[-1] == "3", (
             f"run() in a worker-like process: rc {r.returncode} out {r.stdout[-300:]!r} err {r.stderr[-1500:]}"
         )
-        print("[4] worker: run() needs no top-level speech_llm")
+        print("[4] worker: run() works after the task's chdir")
     print("OK")
 
 

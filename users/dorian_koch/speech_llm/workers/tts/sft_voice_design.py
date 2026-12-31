@@ -50,8 +50,7 @@ def check(d: str, asr: str) -> None:
 
     import soundfile as sf
 
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from speech_annotate_worker import Qwen3Speech
+    from i6_experiments.users.dorian_koch.speech_llm.workers.tts.speech_annotate_worker import Qwen3Speech
 
     with open(f"{d}/jobs.json") as f:
         jobs = json.load(f)

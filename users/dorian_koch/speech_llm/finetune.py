@@ -34,6 +34,7 @@ from .common import (
     pick_free_port,
     recipe_root,
     worker_env,
+    worker_pythonpath,
 )
 from .legacy_fork.moshi_arrow_config import ArrowDataConfig
 from .speech_inference import CheckpointOutputs
@@ -436,9 +437,7 @@ def launch_training(job: "SpeechFinetune", adapter: FinetuneAdapter, hold: HoldP
     # would shadow a fork's).
     if os.path.isdir(lib_parent):
         extra_paths.append(lib_parent)
-    if env.get("PYTHONPATH"):
-        extra_paths.append(env["PYTHONPATH"])
-    env["PYTHONPATH"] = os.pathsep.join(extra_paths)
+    env["PYTHONPATH"] = worker_pythonpath(*extra_paths, inherited=env.get("PYTHONPATH"))
     print(f"Running {adapter.name} training with command: {' '.join(command)}", flush=True)
     print(f"Using HF cache directory: {env['HF_HUB_CACHE']}")
     run_with_hold(job, command, env, hold)

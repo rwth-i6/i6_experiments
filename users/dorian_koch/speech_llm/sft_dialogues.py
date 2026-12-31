@@ -25,7 +25,7 @@ import time
 
 from sisyphus import Job, Task, tk
 
-from .common import read_jsonl, resume_json
+from .common import read_jsonl, resume_json, worker_env
 from .sft.checks.identity import IdentityCap
 from .sft.identity import SEED_IDENTITY_FROM, assign_seed_identities
 from .sft.langs import LANGS
@@ -244,8 +244,9 @@ class SftDesignVoices(Job):
 
         resume_json(f"{w}/jobs.json", build)  # a retry resumes from a complete manifest; a cut one is rebuilt
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "workers", "tts", "sft_voice_design.py")
-        subprocess.run([self.tts_python.get(), script, "gen", w, snapshot_download(self.model)], check=True)
-        subprocess.run([self.annotate_python.get(), script, "check", w, self.asr_model], check=True)
+        env = worker_env(offline=False, pythonpath=None, hf_cache=False)  # the import root
+        subprocess.run([self.tts_python.get(), script, "gen", w, snapshot_download(self.model)], check=True, env=env)
+        subprocess.run([self.annotate_python.get(), script, "check", w, self.asr_model], check=True, env=env)
         if os.path.isdir(self.out_dir.get()):
             shutil.rmtree(self.out_dir.get())
         shutil.copytree(f"{w}/voices", self.out_dir.get())
@@ -298,8 +299,9 @@ class RlDesignVoices(Job):
         resume_json(f"{w}/jobs.json", build)  # a retry resumes from a complete manifest; a cut one is rebuilt
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "workers", "tts", "sft_voice_design.py")
         print(f"[RlDesignVoices] start: {self.n_female} female + {self.n_male} male", flush=True)
-        subprocess.run([self.tts_python.get(), script, "gen", w, snapshot_download(self.model)], check=True)
-        subprocess.run([self.annotate_python.get(), script, "check", w, self.asr_model], check=True)
+        env = worker_env(offline=False, pythonpath=None, hf_cache=False)  # the import root
+        subprocess.run([self.tts_python.get(), script, "gen", w, snapshot_download(self.model)], check=True, env=env)
+        subprocess.run([self.annotate_python.get(), script, "check", w, self.asr_model], check=True, env=env)
         if os.path.isdir(self.out_dir.get()):
             shutil.rmtree(self.out_dir.get())
         shutil.copytree(f"{w}/voices", self.out_dir.get())

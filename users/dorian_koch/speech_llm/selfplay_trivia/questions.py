@@ -12,13 +12,7 @@ def select_rows(questions: str, exclude: str) -> tuple[list[dict], dict]:
     """The knowledge task's question pool: the rows of ``questions`` (an ``LLMPreprocess`` out_hf) whose normalised
     question (``knowledge_segments.norm_question``, the knowledge source's own rule) is not in ``exclude``, each with
     ``id`` = ``tqa_train_<row index>`` -> (rows with ``id``, ``question``, ``answer``, ``aliases`` (a list), stats)."""
-    import sys
-
     from datasets import load_from_disk
-
-    from ..common import speech_llm_src
-
-    sys.path.insert(0, speech_llm_src())  # the worker's cwd is the job dir: ``speech_llm`` is not importable
     from speech_llm.full_duplex.common.rl.data.knowledge_segments import norm_question
 
     excl = {norm_question(q) for q in load_from_disk(exclude)["question"]}

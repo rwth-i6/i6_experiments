@@ -484,9 +484,9 @@ from i6_experiments.users.dorian_koch.speech_llm.text_mode_probe import TextMode
 from i6_experiments.users.dorian_koch.speech_llm.tts import ParlerTTSInference  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.voicebench import VoiceBenchPackedScore  # noqa: E402
 
+from i6_experiments.users.dorian_koch.speech_llm.workers import worker_io  # noqa: E402
+
 FULL_DUPLEX = Path("recipe/speech_llm/full_duplex")
-sys.path.insert(0, os.path.dirname(os.path.dirname(str(FULL_DUPLEX))))  # speech_llm's parent
-from speech_llm.full_duplex.common import progress_marker  # noqa: E402
 
 if MUT == "r2_unread":  # a reader of another file than the workers write
     for _cls in (KnowledgeForcedChoice, SystemPromptPool, AudexSpeechQA):
@@ -494,7 +494,7 @@ if MUT == "r2_unread":  # a reader of another file than the workers write
 if MUT == "r2_shards_top":  # a censor reader of <work>/progress.json alone: misses every shard's
     CensorFlaggedWords.completed_fraction = lambda self: C.job_progress_fraction(self, ("progress.json",))
 if MUT == "r2_writer_dead":  # the shared writer never lands
-    progress_marker.write_progress = lambda *a, **k: None
+    worker_io.write_progress = lambda *a, **k: None
 
 FLAT2 = (KnowledgeForcedChoice, KnowledgeQuestionWordsCTC, TextModeKnowledgeProbe, InteractionBenchInference,
          MTRDuplexEval, SelfPlayScenarioGen, SystemPromptPool, AudexSpeechQA, AudexSpeechS2S, AudexSelfDistillGen,
@@ -551,7 +551,7 @@ with tempfile.TemporaryDirectory() as job_dir:
     cwd = os.getcwd()
     os.chdir(work)
     try:
-        progress_marker.write_progress(10, 40)  # the default path: ./progress.json
+        worker_io.write_progress(10, 40)  # the default path: ./progress.json
         assert C.job_progress_fraction(_job(KnowledgeForcedChoice, job_dir), ("progress.json",)) == 0.25
         censor = importlib.import_module("speech_llm.full_duplex.internal_models.personaplex.censor_words")
         write = censor._progress_writer("shard_0", 8)
@@ -562,7 +562,7 @@ with tempfile.TemporaryDirectory() as job_dir:
         assert _job(CensorFlaggedWords, job_dir).completed_fraction() == 1.0
     finally:
         os.chdir(cwd)
-print("check_inference_progress: progress_marker.write_progress lands in cwd; the censor shard writer fills shard_0/")
+print("check_inference_progress: worker_io.write_progress lands in cwd; the censor shard writer fills shard_0/")
 
 # 8c2. two drivers run for real on the CPU with a fake model: the text probe and the interaction bench driver
 text_probe = importlib.import_module("speech_llm.full_duplex.common.training.text_mode_probe")

@@ -8,8 +8,9 @@ behaves byte-for-byte like the per-script copies it replaced (external-review re
   and the failure path cleans up (a progress write never raises).
 * SINGLE: none of the workers (nor ``common.py``) defines those functions any more; each imports ``worker_io`` (AST).
   CAN FAIL: a copy re-added to a worker source is caught (mutants below).
-* WIRING: whisper / voicebench import as a top-level script (stubbed ``faster_whisper``) and resolve to the shared
-  functions.
+* WIRING: whisper / voicebench / parakeet run as a script file with only ``lib/import_root`` on PYTHONPATH, as in a job
+  (stubbed ``faster_whisper``), and resolve to the shared functions. CAN FAIL: without that path the script does not
+  import.
 * LAST SPEECH: ``last_speech`` (the audio judge's reply cut) == its verbatim pre-fix copy on clips of one hop and
   longer, and 0.0 (not an IndexError from the percentile of no frames) on a clip shorter than one 20 ms hop (empty
   included). CAN FAIL: the old copy raises on those.
@@ -20,12 +21,11 @@ behaves byte-for-byte like the per-script copies it replaced (external-review re
 
 import ast
 import contextlib
-import importlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
-import types
 from pathlib import Path
 
 import numpy as np
@@ -34,12 +34,11 @@ import torch
 import torchaudio
 from datasets import Dataset
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(os.path.abspath(__file__)).parent  # not resolved: recipe/ is a symlink tree
 SPEECH = HERE.parent.parent
-sys.path.insert(0, str(SPEECH / "workers" / "eval"))  # the workers' own import mode: siblings as top-level modules
-sys.path.insert(0, str(SPEECH / "workers"))  # ... and the helpers they share
-import clip_codec  # noqa: E402
-import worker_io  # noqa: E402
+sys.path.insert(0, str(SPEECH.parents[3]))  # recipe/
+from i6_experiments.users.dorian_koch.speech_llm.lib.import_root import worker_pythonpath  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.workers import clip_codec, worker_io  # noqa: E402
 
 FAILURES: list[str] = []
 
@@ -315,16 +314,38 @@ def single():
     check(not imports_worker_io("import json\n"), "mutant: a worker without the import is caught")
 
 
+#: run in a fresh interpreter: the script file argv[1] as a module, then what it shares with ``worker_io``
+WIRING_PROBE = """
+import runpy, sys, types
+stub = types.ModuleType("faster_whisper")
+stub.WhisperModel = stub.BatchedInferencePipeline = object
+sys.modules["faster_whisper"] = stub
+g = runpy.run_path(sys.argv[1], run_name="_wiring")
+from i6_experiments.users.dorian_koch.speech_llm.workers import worker_io
+print(g["load_audio"] is worker_io.load_audio, g["open_clips"] is worker_io.open_clips, g.get("TARGET_SR"))
+"""
+
+
 def wiring():
-    print("[5] the scripts import as top-level modules (the job-venv mode) and resolve to the shared functions")
-    stub = types.ModuleType("faster_whisper")
-    stub.WhisperModel = stub.BatchedInferencePipeline = object
-    sys.modules.setdefault("faster_whisper", stub)
-    for mod in ("whisper_benchmark_inference", "voicebench_responses", "parakeet_benchmark_inference"):
-        m = importlib.import_module(mod)
-        check(m.load_audio is worker_io.load_audio, f"{mod}.load_audio is worker_io.load_audio")
-    check(sys.modules["whisper_benchmark_inference"].open_clips is worker_io.open_clips, "whisper open_clips shared")
-    check(sys.modules["voicebench_responses"].TARGET_SR == 16000, "voicebench TARGET_SR == 16000")
+    print("[5] the scripts run as files with the import root on PYTHONPATH (the job mode) and use the shared functions")
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    with tempfile.TemporaryDirectory() as cwd:
+
+        def probe(mod, pythonpath):
+            cmd = [sys.executable, "-c", WIRING_PROBE, str(SPEECH / "workers" / "eval" / f"{mod}.py")]
+            e = {**env, "PYTHONPATH": pythonpath} if pythonpath else env
+            return subprocess.run(cmd, env=e, cwd=cwd, capture_output=True, text=True, check=False)
+
+        for mod in ("whisper_benchmark_inference", "voicebench_responses", "parakeet_benchmark_inference"):
+            p = probe(mod, worker_pythonpath())
+            got = p.stdout.split()
+            check(got[:2] == ["True", "True"], f"{mod}: load_audio / open_clips are worker_io's", p.stderr[-600:])
+            check(got[2:] == ["16000"], f"{mod}: TARGET_SR == 16000")
+        p = probe("whisper_benchmark_inference", None)
+        check(
+            p.returncode != 0 and "No module named 'i6_experiments'" in p.stderr,
+            "mutant: without the import root on PYTHONPATH the script does not import",
+        )
 
 
 def OLD_last_speech(y, sr, hop=0.02):  # worker_io before 2026-12-05 (moved verbatim from audio_judge)

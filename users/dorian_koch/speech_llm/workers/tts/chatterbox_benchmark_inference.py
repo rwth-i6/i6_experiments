@@ -18,13 +18,7 @@ import torchaudio
 from chatterbox.tts_turbo import ChatterboxTurboTTS
 from datasets import Dataset, load_from_disk
 
-try:  # the marker writer of the other chatterbox worker (same venv)
-    from ..worker_io import write_progress
-except ImportError:  # run as a script under the job venv: the shared helpers sit one level up, in workers/
-    import sys
-
-    sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from worker_io import write_progress
+from i6_experiments.users.dorian_koch.speech_llm.workers.worker_io import write_progress
 
 # NOTE: deliberately duplicated from speech_llm/lib/clip_store.py -- see the note in
 # chatterbox_inference.py. This runs under the chatterbox job venv, which has neither sisyphus nor

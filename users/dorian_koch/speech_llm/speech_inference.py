@@ -925,8 +925,8 @@ class SpeechInference(BackendInferenceMixin, Job):
         import i6_experiments as _i6e
 
         _recipe_dir = os.path.dirname(os.path.dirname(_i6e.__file__))
-        if _recipe_dir not in sys.path:
-            sys.path.insert(0, _recipe_dir)
+        if _recipe_dir not in sys.path:  # noqa: TID251  recipe/ by absolute path: a Sisyphus task after its chdir
+            sys.path.insert(0, _recipe_dir)  # noqa: TID251
         import moshified_fdb_v1_v15
 
         asr_script = os.path.join(os.path.dirname(moshified_fdb_v1_v15.__file__), "get_transcript", "asr.py")

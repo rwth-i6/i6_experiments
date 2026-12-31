@@ -25,8 +25,8 @@ from .workers.eval.fdb_upstream_run import Tee
 import i6_experiments as _i6_experiments
 
 _recipe_dir = os.path.dirname(os.path.dirname(_i6_experiments.__file__))
-if _recipe_dir not in sys.path:
-    sys.path.insert(0, _recipe_dir)
+if _recipe_dir not in sys.path:  # noqa: TID251  recipe/ by absolute path: a Sisyphus task after its chdir
+    sys.path.insert(0, _recipe_dir)  # noqa: TID251
 
 # {tag -> {task -> eval_job}}, populated as a side effect of every fdb_benchmark_py call so a
 # late aggregation (fdb_latency_histograms_from_registry) can wire a cross-model comparison
@@ -319,7 +319,8 @@ class FullDuplexBenchEval_Evaluation(Job):
             tee = Tee(sys.stdout, f)
             sys.stdout = tee
             try:
-                sys.path.append(str(Path(moshified_fdb_v1_v15_evaluate.__file__).parent))
+                # TID251: the upstream FDB scripts import their siblings flat
+                sys.path.append(str(Path(moshified_fdb_v1_v15_evaluate.__file__).parent))  # noqa: TID251
                 with vllm_server(self.hf_model) as llm_url:
                     sys.argv += ["--llm-api-url", llm_url, "--llm-model", self.hf_model]
                     os.environ["OPENAI_API_KEY"] = "fake_key_for_vllm"

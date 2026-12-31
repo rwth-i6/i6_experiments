@@ -3,15 +3,16 @@
 ``speech_annotate_worker.py`` in the annotate venv, ...) driven from another interpreter, and the call slicing that
 keeps every forward batch the same however a clip list is cut into calls.
 
-Stdlib only: imported flat by ``chatterbox_v2_inference.py`` (run as a script in the Chatterbox venv) and as
-``speech_llm.workers.asr_worker_client`` by jobs (``mcif_duplex``). Moved here from ``chatterbox_v2_inference``
-unchanged.
+Stdlib only: imported by ``chatterbox_v2_inference.py`` (run as a script in the Chatterbox venv) and by jobs
+(``mcif_duplex``). Moved here from ``chatterbox_v2_inference`` unchanged.
 """
 
 import os
 import pickle
 import struct
 import subprocess
+
+from i6_experiments.users.dorian_koch.speech_llm.lib.import_root import worker_pythonpath
 
 
 class WorkerProc:
@@ -21,8 +22,9 @@ class WorkerProc:
         self.name = name
         env = {
             **os.environ,
-            "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
-        }  # less fragmentation on a shared card
+            "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",  # less fragmentation on a shared card
+            "PYTHONPATH": worker_pythonpath(inherited=os.environ.get("PYTHONPATH")),  # also from a Sisyphus task
+        }
         self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
         try:
             ready = self._read()

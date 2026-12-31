@@ -46,8 +46,17 @@ extend-exclude = [
 # side effects or lazily (e.g. moshi_finetune), so an F401 autofix would break them.
 unfixable = ["F401"]
 # Bugs, cleanliness, complexity (phased in from 2026-11-26; existing violations: [lint.per-file-ignores]).
-extend-select = ["B", "PLE", "PLW", "RUF", "PERF", "SIM", "C901", "PLR0912", "PLR0915", "C408", "E501"]
+extend-select = ["B", "PLE", "PLW", "RUF", "PERF", "SIM", "C901", "PLR0912", "PLR0915", "C408", "E501", "TID251"]
 extend-ignore = ["B905", "RUF001", "RUF002", "RUF003", "B023", "PLW2901", "PLW0603", "RUF100", "SIM300", "SIM905"]
+
+# No import hacks: our packages come from the import root (speech_llm/lib/import_root.py), which every worker env has
+# on PYTHONPATH. A legitimate site (a third-party checkout, a Sisyphus task after its chdir) carries
+# `# noqa: TID251` with its reason; guard check_banned_imports.py caps their number.
+[lint.flake8-tidy-imports.banned-api]
+"sys.path".msg = "import by package name: the import root is on every worker's PYTHONPATH (lib/import_root.py)"
+"importlib.util.spec_from_file_location".msg = "import by package name (lib/import_root.py), not by file path"
+"importlib.machinery.SourceFileLoader".msg = "import by package name (lib/import_root.py), not by file path"
+"runpy.run_path".msg = "import by package name (lib/import_root.py), not by file path"
 
 [lint.mccabe]
 max-complexity = 15
@@ -58,6 +67,7 @@ max-statements = 80
 
 [lint.per-file-ignores]
 # Guards are linear scripts of numbered checks: no complexity limits there.
-"**/tests/**" = ["C901", "PLR0912", "PLR0915"]
+# They run as plain files and bootstrap their own sys.path: no import-hack ban there either.
+"**/tests/**" = ["C901", "PLR0912", "PLR0915", "TID251"]
 # Teammate code (Schmitt): not ours to restyle, so these rules are off there.
-"**/full_duplex/model/schmitt/**" = ["C408", "C901", "RUF005", "RUF007", "RUF012", "RUF022", "RUF046", "RUF059"]
+"**/full_duplex/model/schmitt/**" = ["C408", "C901", "RUF005", "RUF007", "RUF012", "RUF022", "RUF046", "RUF059", "TID251"]

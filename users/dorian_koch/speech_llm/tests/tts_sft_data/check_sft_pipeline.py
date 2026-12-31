@@ -373,7 +373,8 @@ def check_voice_texts() -> list[str]:
 
 
 #: a Sisyphus task's view: the recipe finder only (no ``recipe`` on ``sys.path``), the module imported from the setup
-#: root, the task run inside its job's work dir; argv[2] = a mutant that looks ``speech_llm`` up at run time
+#: root, the task run inside its job's work dir; argv[2] = a mutant that looks ``speech_llm`` up at run time without
+#: the binding ``i6_experiments.users.dorian_koch.speech_llm.__init__`` makes at import (it drops ``speech_llm``)
 _TASK_CWD_PROBE = """
 import importlib.util, os, sys
 sys.path.insert(0, "recipe/sisyphus")
@@ -382,6 +383,8 @@ sys.meta_path.append(RecipeFinder)
 from i6_experiments.users.dorian_koch.speech_llm import tts
 os.chdir(sys.argv[1])
 if len(sys.argv) > 2:
+    for m in [m for m in sys.modules if m.split(".")[0] == "speech_llm"]:
+        del sys.modules[m]
     tts.parakeet_worker_path = lambda: \
 os.path.join(importlib.util.find_spec("speech_llm").submodule_search_locations[0],
                                                     "full_duplex", "common", "rl", "asr", "parakeet_worker.py")

@@ -1402,14 +1402,8 @@ class KnowledgeDrawSubsets(Job):
 
     def run(self):
         import json
-        import sys
-
         import numpy as np
         from datasets import load_from_disk
-
-        from .common import speech_llm_src
-
-        sys.path.insert(0, speech_llm_src())
         from speech_llm.full_duplex.common.rl.data.knowledge_segments import KnowledgeQuestionSource
 
         src = KnowledgeQuestionSource(self.manifest.get())

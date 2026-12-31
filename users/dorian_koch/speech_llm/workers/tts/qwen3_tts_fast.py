@@ -58,10 +58,7 @@ import torch
 import torch.nn.functional as F
 from huggingface_hub.constants import HF_HUB_CACHE
 
-try:
-    from .cuda_side_worker import side_stream_worker, submit
-except ImportError:  # run as the worker's sibling module
-    from cuda_side_worker import side_stream_worker, submit
+from i6_experiments.users.dorian_koch.speech_llm.workers.tts.cuda_side_worker import side_stream_worker, submit
 
 #: the pinned snapshot in the HF hub cache of the worker's env (``HF_HUB_CACHE``, else ``$HF_HOME/hub``)
 MODEL = os.path.join(

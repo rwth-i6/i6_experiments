@@ -24,10 +24,10 @@ if "HF_HOME" not in os.environ:  # settings.py's shared HF home unless the calle
     os.environ["HF_HOME"] = os.environ["SPEECH_LLM_HF_HOME"]
 os.environ["HF_HUB_OFFLINE"] = "1"
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
-sys.path.insert(0, str(SETUP / "recipe/i6_experiments/users/dorian_koch/speech_llm/workers/tts"))
+sys.path.insert(0, str(SETUP / "recipe"))
 
-import chatterbox_fast_mtl as cm  # noqa: E402
 from chatterbox.models.t3.modules.t3_config import T3Config  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.workers.tts import chatterbox_fast_mtl as cm  # noqa: E402
 from chatterbox.models.tokenizers import MTLTokenizer  # noqa: E402
 from huggingface_hub import snapshot_download  # noqa: E402
 

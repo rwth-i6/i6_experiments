@@ -15,14 +15,7 @@ import torch
 from datasets import load_from_disk
 from faster_whisper import WhisperModel, BatchedInferencePipeline
 
-try:
-    from ..worker_io import load_audio, open_clips, write_progress
-except ImportError:  # run as a script under the job venv: the shared helpers sit one level up, in workers/
-    import os
-    import sys
-
-    sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from worker_io import load_audio, open_clips, write_progress
+from i6_experiments.users.dorian_koch.speech_llm.workers.worker_io import load_audio, open_clips, write_progress
 
 
 TARGET_SR = 16000

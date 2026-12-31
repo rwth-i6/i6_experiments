@@ -78,41 +78,15 @@ def build_items(rows, langs=MCIF_LANGS, *, prompted: bool, limit_per_task: int =
     return items
 
 
-def _load_by_path(name: str, path: str):
-    """A stdlib-only module loaded from ``path`` without importing its package (the ``moshi_family`` package pulls in
-    the model stack, and this runs as a mini_task in the manager's environment). Registered in ``sys.modules`` first:
-    ``@dataclass`` looks its module up there."""
-    import importlib.util
-    import sys
-
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-def _text_trace():
-    """``common/text_trace.py`` loaded by path (:func:`_load_by_path`)."""
-    from .common import full_duplex_dir
-
-    return _load_by_path("_mcif_text_trace", os.path.join(full_duplex_dir(), "common", "text_trace.py"))
-
-
-def _iwslt_tasks():
-    """``common/tasks/iwslt/tasks.py`` (``full_duplex/``) loaded by path (:func:`_load_by_path`)."""
-    from .common import full_duplex_dir
-
-    return _load_by_path("_mcif_iwslt_tasks", os.path.join(full_duplex_dir(), "common/tasks/iwslt/tasks.py"))
-
-
 def canonical_hyp(item: dict, hyp: str, source: str) -> str:
     """The hypothesis as the scorer wants it. MCIF's own tasks (ASR / TRANS / QA) pass through unchanged; a QE item (an
     IWSLT27 set) becomes ``[ANSWER: A|B]`` when the reply names one choice in a spoken form, else stays as is
     (the scorer then counts it wrong). The bare letter counts for the speech transcript only."""
     if str(item["task"]).upper() != "QE":
         return hyp
-    return _iwslt_tasks().qe_canonical(hyp, alone=source == "speech") or hyp
+    from speech_llm.full_duplex.common.tasks.iwslt.tasks import qe_canonical
+
+    return qe_canonical(hyp, alone=source == "speech") or hyp
 
 
 def asr_backend(item: dict) -> str:
@@ -176,7 +150,8 @@ def transcribe_replies(clips, items: list[dict], parakeet_python: str, annotate_
 
 def stream_texts(clips, items: list[dict], text_from: str) -> dict:
     """``{clip: text stream}`` (``McifDuplexHyps``' ``text_from``)."""
-    trace_text = _text_trace().trace_text
+    from speech_llm.full_duplex.common.text_trace import trace_text
+
     text = {}
     for c in sorted({it["clip"] for it in items}):
         if text_from == "monologue":

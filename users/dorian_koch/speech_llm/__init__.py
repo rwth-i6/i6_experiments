@@ -5,7 +5,8 @@ Jobs go into a topic subpackage), plus ``speech_backends``, ``moshi_client`` and
 classes they define are ``BackendSpec`` fields, hashed by module and name. Everything else:
 
   workers/       -- scripts a job runs under its own venv (no sisyphus); ``worker_io``, ``clip_codec``,
-                    ``asr_worker_client`` are the helpers they share (a script adds ``workers/`` to ``sys.path``)
+                    ``asr_worker_client`` are the helpers they share (imported by package name: the job puts
+                    ``lib/import_root`` on the script's PYTHONPATH)
   workers/tts/   -- speech synthesis and voice workers: Chatterbox, Qwen3-TTS, Parler, annotate / stress / design
   workers/eval/  -- evaluation workers: Whisper / Parakeet transcription, VoiceBench, Moshi annotation, FDB rescoring
   lib/           -- shared job-side code: the inference harness, clip and file-tree stores, the finetune adapters,
@@ -21,6 +22,14 @@ import importlib
 import importlib.abc
 import importlib.util
 import sys
+
+# Bound now, while the cwd is still the setup root: Sisyphus' recipe finder resolves ``recipe/`` against the cwd, which
+# a task loses on its chdir into the work dir, so a lazy ``import speech_llm.<x>`` in ``run()`` needs the package bound.
+try:
+    import speech_llm as _speech_llm  # noqa: F401
+except ModuleNotFoundError as e:  # a setup without the speech_llm repo: only the code that uses it fails
+    if e.name != "speech_llm":
+        raise
 
 # Alias (2026-12-06, readability step 7): the modules below moved into subpackages. Pickled jobs name them (e.g. a
 # ``LegacyStrHashedPath`` in ``hashing.legacy_path_hash``, a ``FinetuneAdapter``'s functions), and jobs started before

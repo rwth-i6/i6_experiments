@@ -38,30 +38,20 @@ import argparse
 import json
 import os
 import random
-import sys
 import time
 
 import numpy as np
 import torch
 from datasets import Dataset, Features, Value, load_from_disk
 
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # workers/: clip_codec, asr_worker_client
-try:  # the corpus row columns: ``speech_llm`` is on the path when the job's PYTHONPATH has it, else beside the recipe
-    from speech_llm.full_duplex.data.sft_row_schema import sft_row_columns
-except ImportError:
-    _d = os.path.dirname(os.path.abspath(__file__))
-    while not os.path.exists(os.path.join(_d, "speech_llm", "full_duplex", "data", "sft_row_schema.py")):
-        assert os.path.dirname(_d) != _d, "speech_llm/full_duplex/data/sft_row_schema.py not found above this file"
-        _d = os.path.dirname(_d)
-    sys.path.append(_d)
-    from speech_llm.full_duplex.data.sft_row_schema import sft_row_columns
+from speech_llm.full_duplex.data.sft_row_schema import sft_row_columns
 
-import chatterbox_fast
-import chatterbox_fast_mtl
-import chatterbox_inference as v1
-import chatterbox_v2_core as core
-from clip_codec import wav_to_flac
-from asr_worker_client import (  # the worker-process client (shared with speech_llm.mcif_duplex)
+from i6_experiments.users.dorian_koch.speech_llm.workers.clip_codec import wav_to_flac
+from i6_experiments.users.dorian_koch.speech_llm.workers.tts import chatterbox_fast, chatterbox_fast_mtl
+from i6_experiments.users.dorian_koch.speech_llm.workers.tts import chatterbox_inference as v1
+from i6_experiments.users.dorian_koch.speech_llm.workers.tts import chatterbox_v2_core as core
+# the worker-process client (shared with speech_llm.mcif_duplex)
+from i6_experiments.users.dorian_koch.speech_llm.workers.asr_worker_client import (
     ANN_CALL as ANN_CALL,  # re-exported: the guards read it here
     ASR_BATCH,
     MIN_CLIP_S as MIN_CLIP_S,

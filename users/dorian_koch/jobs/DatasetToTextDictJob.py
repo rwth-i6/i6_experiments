@@ -42,7 +42,7 @@ class DatasetToTextDictJob(Job):
         import sys
 
         if self.returnn_root is not None:
-            sys.path.insert(0, self.returnn_root.get_path())
+            sys.path.insert(0, self.returnn_root.get_path())  # noqa: TID251  RETURNN is a checkout, not a package
         from returnn.config import set_global_config, Config
         from returnn.log import log
 

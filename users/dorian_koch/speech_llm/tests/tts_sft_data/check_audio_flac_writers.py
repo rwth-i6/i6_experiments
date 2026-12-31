@@ -63,8 +63,8 @@ def main():
     import soundfile as sf
     from datasets import Audio, Dataset, Features, List, Sequence, Value, load_from_disk
 
-    sys.path.insert(0, os.path.join(D, "workers"))
-    import clip_codec
+    sys.path.insert(0, "recipe")
+    from i6_experiments.users.dorian_koch.speech_llm.workers import clip_codec
 
     def wav(x, sr, subtype="PCM_16"):
         b = io.BytesIO()

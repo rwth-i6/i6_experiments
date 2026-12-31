@@ -14,4 +14,4 @@ import sys
 ledger = os.path.join(os.getcwd(), "read_benchmarks.py")
 if not os.path.isfile(ledger):
     sys.exit(f"run this from the setup root ({ledger} not found)")
-runpy.run_path(ledger, run_name="__main__")
+runpy.run_path(ledger, run_name="__main__")  # noqa: TID251  the setup's own ledger script, not a package

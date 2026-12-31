@@ -82,12 +82,13 @@ class ComputeMfaPhoneLogMelVarianceJob(Job):
         yield Task("run", resume="run", rqmt=self.rqmt)
 
     def run(self):
+        """The statistics above in one pass over the subset; RETURNN comes from its checkout (``returnn_root``)."""
         import sys
         import json
         import re
         import time
 
-        sys.path.insert(0, self.returnn_root.get_path())
+        sys.path.insert(0, self.returnn_root.get_path())  # noqa: TID251  RETURNN is a checkout, not a package
         import numpy
         import torch
         from datasets import load_from_disk

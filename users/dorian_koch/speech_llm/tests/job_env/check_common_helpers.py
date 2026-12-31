@@ -310,17 +310,18 @@ else:
 
 # --- chatterbox_inference: reproducibility-critical helpers -------------------------------------
 
-# chatterbox_fast / _mtl: the batched Turbo / Multilingual V3 paths the worker imports as siblings when run as a script
+# chatterbox_fast / _mtl: the batched Turbo / Multilingual V3 paths the worker imports
+_W = "i6_experiments.users.dorian_koch.speech_llm.workers"
 _HEAVY = [
     "torch",
     "torchaudio",
     "chatterbox",
     "chatterbox.tts_turbo",
     "datasets",
-    "clip_codec",
-    "worker_io",
-    "chatterbox_fast",
-    "chatterbox_fast_mtl",
+    f"{_W}.clip_codec",
+    f"{_W}.worker_io",
+    f"{_W}.tts.chatterbox_fast",
+    f"{_W}.tts.chatterbox_fast_mtl",
 ]
 _saved = {name: sys.modules.get(name) for name in _HEAVY}
 for name in _HEAVY:
@@ -392,7 +393,7 @@ else:
 # re-voice the benchmark and make every existing knowledge number non-comparable. The historical
 # choice is pinned instead, and sorting applies only to un-pinned aliases.
 
-_HEAVY2 = ["torch", "torchaudio", "chatterbox", "chatterbox.tts_turbo", "datasets", "worker_io"]
+_HEAVY2 = ["torch", "torchaudio", "chatterbox", "chatterbox.tts_turbo", "datasets", f"{_W}.worker_io"]
 _saved2 = {name: sys.modules.get(name) for name in _HEAVY2}
 for name in _HEAVY2:
     stub = types.ModuleType(name)

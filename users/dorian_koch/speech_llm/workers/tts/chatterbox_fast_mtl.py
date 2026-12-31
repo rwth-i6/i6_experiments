@@ -29,12 +29,8 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-try:
-    from . import chatterbox_fast as cf
-    from .cuda_side_worker import side_stream_worker, submit
-except ImportError:  # run as the worker's sibling module
-    import chatterbox_fast as cf
-    from cuda_side_worker import side_stream_worker, submit
+from i6_experiments.users.dorian_koch.speech_llm.workers.tts import chatterbox_fast as cf
+from i6_experiments.users.dorian_koch.speech_llm.workers.tts.cuda_side_worker import side_stream_worker, submit
 
 REPO = "ResembleAI/chatterbox"
 T3_FILES = {"v2": "t3_mtl23ls_v2.safetensors", "v3": "t3_mtl23ls_v3.safetensors"}

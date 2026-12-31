@@ -33,11 +33,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-try:
-    from ..workers.clip_codec import wav_to_flac
-except ImportError:  # run as a script (``python file_tree_store.py unpack``: evalstats, guards): no package
-    sys.path.append(str(Path(__file__).resolve().parent.parent / "workers"))
-    from clip_codec import wav_to_flac
+# absolute: also run as a script (``python file_tree_store.py unpack``: evalstats, guards) with the import root
+from i6_experiments.users.dorian_koch.speech_llm.workers.clip_codec import wav_to_flac
 
 COL_RELPATH = "relpath"
 COL_DATA = "data"

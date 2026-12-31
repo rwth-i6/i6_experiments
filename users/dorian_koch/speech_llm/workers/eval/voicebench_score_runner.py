@@ -35,7 +35,7 @@ def main():
     p.add_argument("--judge_model", default="gpt-4o-mini", help="the model that grades (written to the summary)")
     args = p.parse_args()
 
-    sys.path.insert(0, args.repo)
+    sys.path.insert(0, args.repo)  # noqa: TID251  an upstream checkout, not a package
 
     if args.run_judge:
         # Run their api_judge.py verbatim. It writes 'result-'+src_file in cwd, so stage the responses under a local

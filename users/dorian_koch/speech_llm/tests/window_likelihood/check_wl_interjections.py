@@ -37,8 +37,9 @@ MUTANTS = {
     "shift_any_split": (wi.WlInterjectionTexts, "run", "(rows[: self.n_train], rows[self.n_train :])", "(rows,)"),
     "one_pool": (wi.WlCastUtterances, "run", 'names[r["split"]]', "names[SPLITS[0]]"),
     "no_error_gate": (wi, "drop_reason", 'parts["request"]["err"] > max_err', "False"),
-    "no_src_path": (wi, "cut_utterances", "sys.path.insert(0, speech_llm_src())", "pass"),
 }
+#: not a source mutant: the worker check also drops ``speech_llm`` itself, which the package init binds in a real task
+UNBOUND = "unbound_package"
 SR = 24000
 N_TRAIN, N_DEV = 14, 6
 #: request numbers with a special fake-LLM behaviour (set by check_texts from the selected requests)
@@ -283,14 +284,16 @@ def check_data(tmp: str, texts: str, cast: str) -> None:
     print("[4] data ok")
 
 
-def _ours(name: str) -> bool:
-    return name == "speech_llm" or name.startswith("speech_llm.")
+def _ours(name: str, unbound: bool = False) -> bool:
+    """``speech_llm``'s submodules; with ``unbound`` the package too (``i6_experiments...speech_llm.__init__`` binds it
+    while the cwd is the setup root, so a real task has it)."""
+    return (unbound and name == "speech_llm") or name.startswith("speech_llm.")
 
 
-def check_worker(tmp: str) -> None:
+def check_worker(tmp: str, unbound: bool = False) -> None:
     speech = load_from_disk(os.path.join(tmp, "speech"))
     cwd, path = os.getcwd(), list(sys.path)
-    loaded = {k: sys.modules.pop(k) for k in list(sys.modules) if _ours(k)}
+    loaded = {k: sys.modules.pop(k) for k in list(sys.modules) if _ours(k, unbound)}
     sys.path[:] = [p for p in path if os.path.basename(os.path.normpath(p)) != "recipe"]
     os.chdir(tmp)  # the worker's chdir into the job's work dir
     try:
@@ -300,7 +303,7 @@ def check_worker(tmp: str) -> None:
     finally:
         os.chdir(cwd)
         sys.path[:] = path
-        for k in [k for k in sys.modules if _ours(k)]:
+        for k in [k for k in sys.modules if _ours(k, True)]:
             del sys.modules[k]
         sys.modules.update(loaded)
     assert parts, "no utterance cut"
@@ -309,14 +312,15 @@ def check_worker(tmp: str) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mutant", choices=sorted(MUTANTS))
+    ap.add_argument("--mutant", choices=sorted([*MUTANTS, UNBOUND]))
     mutant = ap.parse_args().mutant
-    with tempfile.TemporaryDirectory() as tmp, source_mutant(*MUTANTS[mutant]) if mutant else contextlib.nullcontext():
+    patch = source_mutant(*MUTANTS[mutant]) if mutant in MUTANTS else contextlib.nullcontext()
+    with tempfile.TemporaryDirectory() as tmp, patch:
         check_requests()
         texts = check_texts(tmp)
         cast = check_cast(tmp, texts)
         check_data(tmp, texts, cast)
-        check_worker(tmp)
+        check_worker(tmp, unbound=mutant == UNBOUND)
     print("check_wl_interjections: all ok")
 
 

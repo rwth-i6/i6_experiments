@@ -23,7 +23,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-SETUP = Path(__file__).resolve().parents[6]  # .../recipe/i6_experiments/users/<u>/speech_llm/tests/<topic>
+SETUP = Path(__file__).parents[6]  # recipe/ (unresolved: resolving lands in projects/, without speech_llm)
 sys.path.insert(0, str(SETUP))
 sys.path.insert(0, str(SETUP / "sisyphus"))  # `sisyphus` package lives here
 sys.path.insert(0, __file__.rsplit("/", 2)[0])  # the tests/ root: _guardlib

@@ -15,13 +15,12 @@ import torch
 from datasets import load_from_disk
 from faster_whisper import BatchedInferencePipeline, WhisperModel
 
-try:
-    from ..worker_io import TARGET_SR, load_audio, open_clips, write_progress
-except ImportError:  # run as a script under the job venv: the shared helpers sit one level up, in workers/
-    import sys
-
-    sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from worker_io import TARGET_SR, load_audio, open_clips, write_progress
+from i6_experiments.users.dorian_koch.speech_llm.workers.worker_io import (
+    TARGET_SR,
+    load_audio,
+    open_clips,
+    write_progress,
+)
 
 
 def _load_ref_items(ref_ds_path: str, *, packed: bool) -> tuple[list[tuple[int, str | None, dict]], int]:

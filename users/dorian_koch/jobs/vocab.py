@@ -25,12 +25,12 @@ class VocabToJsonVocab(Job):
         import i6_experiments
 
         recipe_dir = os.path.dirname(os.path.dirname(i6_experiments.__file__))
-        sys.path.insert(0, recipe_dir)
+        sys.path.insert(0, recipe_dir)  # noqa: TID251  recipe/ by absolute path: a Sisyphus task after its chdir
 
         import i6_core.util as util
 
         returnn_root = util.get_returnn_root(None)  # self.returnn_root
-        sys.path.insert(1, returnn_root.get_path())
+        sys.path.insert(1, returnn_root.get_path())  # noqa: TID251  RETURNN is a checkout, not a package
 
 
         vocab = self.vocab_opts

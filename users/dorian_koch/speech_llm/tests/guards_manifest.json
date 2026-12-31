@@ -298,6 +298,15 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_atomic_writes.py": {
     "env": "login"
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_banned_imports.py": {
+    "env": "setup",
+    "mutants": [
+      "ban_off",
+      "extra_noqa",
+      "injected_hack"
+    ],
+    "timeout": 120
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_doc_refs.py": {
     "env": "login",
     "mutants": [
@@ -345,12 +354,9 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_group_readable_writes.py": {
     "env": "setup",
     "mutants": [
-      "drift_marker",
-      "leak_marker",
+      "copy_writer",
       "leak_shared",
-      "package_import_episode",
-      "package_import_fisher",
-      "private_marker",
+      "no_import_root",
       "private_shared",
       "raw_progress"
     ],
@@ -423,6 +429,19 @@
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_hf_cache_dir.py": {
     "env": "setup"
+  },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_import_root.py": {
+    "env": "setup",
+    "mutants": [
+      "absolute_links",
+      "no_root",
+      "no_view_repair",
+      "recipe_root_on_path",
+      "walker_stops_at_root"
+    ],
+    "pythonpath": true,
+    "sisyphus": true,
+    "timeout": 300
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/job_env/check_json_constraint.py": {
     "env": "setup"
@@ -807,7 +826,7 @@
       "one_pool",
       "no_error_gate",
       "shift_any_split",
-      "no_src_path"
+      "unbound_package"
     ]
   },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/workflow_tools/check_awaited.py": {
@@ -3127,7 +3146,8 @@
     ]
   },
   "recipe/speech_llm/full_duplex/tests/data/ingest/check_asr_client.py": {
-    "env": "setup"
+    "env": "setup",
+    "pythonpath": true
   },
   "recipe/speech_llm/full_duplex/tests/data/ingest/check_asr_crosstalk.py": {
     "env": "setup"
@@ -3136,7 +3156,8 @@
     "env": "venv:moshi_family_venv_v1"
   },
   "recipe/speech_llm/full_duplex/tests/data/ingest/check_episode_schema.py": {
-    "env": "setup"
+    "env": "setup",
+    "pythonpath": true
   },
   "recipe/speech_llm/full_duplex/tests/data/ingest/check_episode_slice.py": {
     "env": "setup"
@@ -3187,10 +3208,12 @@
     "env": "venv:moshi_family_venv_v1"
   },
   "recipe/speech_llm/full_duplex/tests/data/ingest/check_worker_copies.py": {
-    "env": "setup"
+    "env": "setup",
+    "pythonpath": true
   },
   "recipe/speech_llm/full_duplex/tests/data/ingest/check_worker_exit.py": {
-    "env": "setup"
+    "env": "setup",
+    "pythonpath": true
   },
   "recipe/speech_llm/full_duplex/tests/data/ingest/test_fisher_twosided.py": {
     "env": "venv:moshi_family_venv_v1"

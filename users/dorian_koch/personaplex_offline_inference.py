@@ -18,18 +18,12 @@ shared `--batch_size` is accepted-and-ignored. The model download (`nvidia/perso
 """
 
 import argparse
-import importlib.util
 import json
 from pathlib import Path
 
-# Load the engine straight from its file, WITHOUT putting speech_llm/ on sys.path: that dir
-# holds our recipe `moshi.py`, which would shadow the PersonaPlex fork's `moshi` package and
-# break `import moshi` inside the engine (it imports i6_experiments, absent in this venv).
-# The engine has no speech_llm-relative imports, so a standalone file load is safe.
-_engine_path = Path(__file__).resolve().parent / "speech_llm" / "lib" / "personaplex_engine.py"
-_spec = importlib.util.spec_from_file_location("personaplex_engine", _engine_path)
-ppx = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(ppx)
+# by package name (the job env's import root), never with speech_llm/ on sys.path: its ``moshi.py`` would shadow the
+# PersonaPlex fork's ``moshi``
+from i6_experiments.users.dorian_koch.speech_llm.lib import personaplex_engine as ppx
 
 DEFAULT_REPO = "nvidia/personaplex-7b-v1"
 

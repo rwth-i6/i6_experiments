@@ -22,29 +22,14 @@ import sys
 
 import numpy as np
 
-try:  # imported as part of the package (tests)
-    from ..worker_io import read_msg as read, write_msg as write
-except ImportError:  # run as a script under the job venv: the shared helpers sit one level up, in workers/
-    sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from worker_io import read_msg as read, write_msg as write
+from i6_experiments.users.dorian_koch.speech_llm.workers.tts import speech_text_norm
+from i6_experiments.users.dorian_koch.speech_llm.workers.worker_io import read_msg as read, write_msg as write
 
 #: language ids (ISO 639-1, as ``--language``) -> the names Qwen3-ASR / -ForcedAligner take
 LANG_NAMES = {"zh": "Chinese", "en": "English", "de": "German", "fr": "French", "es": "Spanish", "it": "Italian",
               "pt": "Portuguese", "ru": "Russian", "ja": "Japanese", "ko": "Korean", "yue": "Cantonese"}  # fmt: skip
 #: what Qwen3-ForcedAligner aligns (its model card); Qwen3-ASR covers more
 ALIGNER_LANGS = frozenset(LANG_NAMES)
-
-
-def _text_norm():
-    """``speech_text_norm`` from this file's directory, by path (this file runs as a script)."""
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location(
-        "_speech_text_norm", os.path.join(os.path.dirname(os.path.abspath(__file__)), "speech_text_norm.py")
-    )
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def _local(repo: str) -> str:
@@ -56,7 +41,7 @@ def _local(repo: str) -> str:
 class Qwen3Speech:
     def __init__(self, asr_model, aligner_model, device: str, batch_size: int = 32):
         self.bs = int(batch_size)
-        self.norm = _text_norm()
+        self.norm = speech_text_norm
         self.asr = self.aligner = None
         if not (asr_model or aligner_model):
             return  # scoring only

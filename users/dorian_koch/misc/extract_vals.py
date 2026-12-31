@@ -11,8 +11,8 @@ import re
 
 import matplotlib.pyplot as plt
 import numpy as np
-import sys
-sys.path.append("./recipe")
+
+# run from the setup root: PYTHONPATH=recipe python3 recipe/i6_experiments/users/dorian_koch/misc/extract_vals.py
 
 from i6_experiments.users.dorian_koch.misc.automl import GaussianProcessOptimizer, plot_gaussian_process
 

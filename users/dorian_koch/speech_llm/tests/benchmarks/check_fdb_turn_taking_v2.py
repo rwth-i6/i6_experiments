@@ -32,6 +32,7 @@ import tempfile
 ROOT = os.getcwd()
 FORK_EVAL = os.path.join(ROOT, "recipe/moshified_fdb_v1_v15/evaluation")
 AUDIO = os.path.realpath(os.path.join(ROOT, "output/fdb/personaplex_family_postport/candor_turn_taking/audio"))
+sys.path.insert(0, os.path.join(ROOT, "recipe"))  # i6_experiments: the import root for the unpack below
 sys.path.insert(0, os.path.join(ROOT, "recipe/i6_experiments/users/dorian_koch/speech_llm/workers/eval"))
 sys.path.insert(0, FORK_EVAL)
 
@@ -95,7 +96,7 @@ def checks(mod, tmp):
 #: fdb_eval venv has no ``datasets``, as in the MFDB jobs, which unpack before the evaluator runs.
 UNPACK = '''
 import os, sys
-from file_tree_store import is_tree_dataset, iter_tree
+from i6_experiments.users.dorian_koch.speech_llm.lib.file_tree_store import is_tree_dataset, iter_tree
 src, dst, clips = sys.argv[1], sys.argv[2], sys.argv[3:]
 assert is_tree_dataset(src), src
 for rel, data in iter_tree(src):
@@ -114,8 +115,9 @@ def main():
             for c in CLIPS:
                 shutil.copytree(os.path.join(AUDIO, c), os.path.join(tmp, c))
         else:
-            lib = os.path.join(ROOT, "recipe/i6_experiments/users/dorian_koch/speech_llm/lib")
-            env = dict(os.environ, PYTHONPATH=lib)
+            from i6_experiments.users.dorian_koch.speech_llm.lib.import_root import worker_pythonpath
+
+            env = dict(os.environ, PYTHONPATH=worker_pythonpath())
             subprocess.run(
                 [os.path.join(ROOT, ".venv/bin/python"), "-c", UNPACK, AUDIO, tmp, *CLIPS], check=True, env=env
             )

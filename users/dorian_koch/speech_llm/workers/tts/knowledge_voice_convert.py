@@ -41,13 +41,7 @@ import zlib
 
 import numpy as np
 
-try:  # imported as part of the package (tests)
-    from ..worker_io import write_progress
-except ImportError:  # run as a script under the job venv: the shared helpers sit one level up, in workers/
-    import sys
-
-    sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from worker_io import write_progress
+from i6_experiments.users.dorian_koch.speech_llm.workers.worker_io import write_progress
 
 SR = 24000  # S3GEN_SR, and the annotated corpus's rate
 S3_SR = 16000

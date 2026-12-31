@@ -1,6 +1,5 @@
 from sisyphus import Job, Task, tk
 import contextlib
-import functools
 import json
 import os
 import signal
@@ -14,6 +13,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import ClassVar
 
+from .lib.import_root import recipe_root, worker_pythonpath
 from .workers.worker_io import write_progress  # the workers' marker writer (no sisyphus import)
 
 #: The HF **hub** cache -- the directory that holds ``models--*`` / ``datasets--*``. This is the
@@ -842,55 +842,29 @@ def full_duplex_dir() -> str:
 
 
 def speech_llm_src() -> str:
-    """The dir holding only the ``speech_llm`` package (its repo's ``src/``): a worker puts it on ``PYTHONPATH`` or
-    ``sys.path`` to import ``speech_llm.full_duplex``. Not the recipe root, whose ``moshi`` would shadow a venv's."""
+    """The ``speech_llm`` repo's ``src/`` (``speech_llm`` and ``moshified_full_duplex_bench``). Not the recipe root,
+    whose ``moshi`` would shadow a venv's; a worker that only imports our packages needs just :func:`import_root`."""
     return os.path.dirname(os.path.realpath(os.path.join(recipe_root(), "speech_llm")))
-
-
-@functools.cache
-def _legacy_names():
-    """``speech_llm.full_duplex.legacy_names``, loaded from any cwd (a worker after its chdir into the job dir)."""
-    import importlib
-    import sys
-
-    sys.path.append(speech_llm_src())  # once: what the job's own subprocesses get on PYTHONPATH
-    return importlib.import_module("speech_llm.full_duplex.legacy_names")
 
 
 def source_path_hash(path: str) -> str:
     """A source-tree file's path below the recipe root, as it was before any module move: the same hash in every
     setup (a plain ``tk.Path`` hashes the absolute path, which names the user's home) and across moves."""
-    return _legacy_names().old_path(os.path.relpath(path, recipe_root()))
+    from speech_llm.full_duplex import legacy_names  # from any cwd: this package's ``__init__`` bound ``speech_llm``
+
+    return legacy_names.old_path(os.path.relpath(path, recipe_root()))
 
 
 def full_name(module: str) -> str:
     """The full name of a module name that a hashed spec may carry in its old top-level form (``moshi_family.x``)."""
-    return _legacy_names().full_name(module)
+    from speech_llm.full_duplex import legacy_names
 
-
-def recipe_root() -> str:
-    """The recipe root (the dir holding ``i6_experiments``, ``speech_llm``, ``moshi``), found by walking UP the
-    UNRESOLVED path of this file: ``recipe/`` is a symlink tree, and resolving lands in ``projects/``, which lacks the
-    sibling packages."""
-    from pathlib import Path
-
-    root = next((str(p) for p in Path(__file__).parents if (p / "i6_experiments").exists()), None)
-    if not root:
-        raise RuntimeError("could not locate the recipe root from common.py")
-    return root
+    return legacy_names.full_name(module)
 
 
 def projects_dir() -> str:
     """The setup's ``projects/`` (the source checkouts beside ``recipe/``: ``moshi``, ``Full-Duplex-Bench``, ...)."""
     return os.path.join(os.path.dirname(recipe_root()), "projects")
-
-
-def prepend_pythonpath(prefix: str, existing: str | None) -> str:
-    """``prefix`` ahead of an ``existing`` PYTHONPATH value (None / "" = just ``prefix``). The one spelling of the idiom
-    for every job that PREPENDS to the inherited PYTHONPATH (``worker_env``, the voice-code / TurnBench / MTR / Moshi
-    annotate jobs). Jobs passing ``extra_env={"PYTHONPATH": ...}`` to ``run_worker_script`` REPLACE it instead, on
-    purpose (standalone worker scripts); ``check_pythonpath_prepend.py`` keeps both kinds apart."""
-    return prefix + (os.pathsep + existing if existing else "")
 
 
 def moshi_pythonpath() -> str:
@@ -904,7 +878,8 @@ def worker_env(*, offline: bool, pythonpath: str | None = "moshi", hf_cache: boo
 
     ``pythonpath``: "moshi" = :func:`moshi_pythonpath` (``speech_llm`` + the recipe root), "lib" =
     :func:`speech_llm_src` only (the offline drivers: the recipe root would put ``recipe/moshi`` ahead of a
-    venv's own ``moshi``), any other string = that prefix, None = leave PYTHONPATH alone. ``hf_cache``: ``HF_HOME`` +
+    venv's own ``moshi``), any other string = that prefix, None = none; then :func:`import_root`, then the inherited
+    value (:func:`worker_pythonpath`, the one builder of a worker's PYTHONPATH). ``hf_cache``: ``HF_HOME`` +
     ``HF_HUB_CACHE`` (both, see ``HF_HOME_DIR``). ``offline``: ``HF_HUB_OFFLINE`` + ``TRANSFORMERS_OFFLINE`` = 1
     (unless already set): no hub calls, no download / Xet re-verification of a 16 GB checkpoint, no dependence on
     writable cache space. Only for a worker whose every HF file is already in ``HF_CACHE_DIR`` -- a missing one fails
@@ -912,14 +887,27 @@ def worker_env(*, offline: bool, pythonpath: str | None = "moshi", hf_cache: boo
     env = dict(os.environ)
     env["PYTHONUNBUFFERED"] = "1"
     prefix = {"moshi": moshi_pythonpath, "lib": speech_llm_src}.get(pythonpath, lambda: pythonpath)()
-    if prefix:
-        env["PYTHONPATH"] = prepend_pythonpath(prefix, env.get("PYTHONPATH"))
+    env["PYTHONPATH"] = worker_pythonpath(*filter(None, [prefix]), inherited=env.get("PYTHONPATH"))
     if hf_cache:
         env["HF_HOME"] = HF_HOME_DIR.get()
         env["HF_HUB_CACHE"] = HF_CACHE_DIR.get()
     if offline:
         env.setdefault("HF_HUB_OFFLINE", "1")
         env.setdefault("TRANSFORMERS_OFFLINE", "1")
+    return env
+
+
+def _script_env(with_hf_home: bool, extra_env: dict | None, env_hook) -> dict:
+    """:func:`worker_env` (``PYTHONUNBUFFERED``, the import root, the HF cache when ``with_hf_home``), then
+    ``extra_env`` (a ``PYTHONPATH`` there replaces the inherited value but keeps the import root), then
+    ``env_hook(env)`` (in-place, e.g. to splice in an FFmpeg install)."""
+    env = worker_env(offline=False, pythonpath=None, hf_cache=with_hf_home)
+    if extra_env:
+        env.update({k: str(v) for k, v in extra_env.items()})
+        if "PYTHONPATH" in extra_env:
+            env["PYTHONPATH"] = worker_pythonpath(str(extra_env["PYTHONPATH"]))
+    if env_hook is not None:
+        env_hook(env)
     return env
 
 
@@ -935,16 +923,10 @@ def run_worker_script(
 ) -> None:
     """Run ``python_exe script_path *args`` as a checked subprocess.
 
-    The env is :func:`worker_env`'s (``PYTHONUNBUFFERED``, and the HF cache when ``with_hf_home``), then applies
-    ``extra_env`` and finally ``env_hook(env)`` (in-place mutation, e.g. to splice in
-    an FFmpeg install) before launching. Pure runtime helper; nothing here is hashed.
+    The env is :func:`_script_env`'s. Pure runtime helper; nothing here is hashed.
     """
     cmd = [str(python_exe), str(script_path), *[str(a) for a in args]]
-    env = worker_env(offline=False, pythonpath=None, hf_cache=with_hf_home)
-    if extra_env:
-        env.update({k: str(v) for k, v in extra_env.items()})
-    if env_hook is not None:
-        env_hook(env)
+    env = _script_env(with_hf_home, extra_env, env_hook)
     print(f"Running {log_label}: {' '.join(cmd)}", flush=True)
     if with_hf_home:
         print(f"Using HF cache directory: {HF_CACHE_DIR}")
@@ -1027,11 +1009,7 @@ def run_worker_script_per_gpu(
         )
         return 1
 
-    base_env = worker_env(offline=False, pythonpath=None, hf_cache=with_hf_home)
-    if extra_env:
-        base_env.update({k: str(v) for k, v in extra_env.items()})
-    if env_hook is not None:
-        env_hook(base_env)
+    base_env = _script_env(with_hf_home, extra_env, env_hook)
 
     print(f"[fan-out] {log_label}: {n} workers over GPUs {gpus[:n]}", flush=True)
     workers = []

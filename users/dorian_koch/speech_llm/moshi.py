@@ -3,8 +3,8 @@ from .common import (
     add_torchcodec_to_env,
     job_progress_fraction,
     merge_hf_parts,
-    prepend_pythonpath,
     run_worker_script_per_gpu,
+    worker_pythonpath,
 )
 from .tts import InstallFFmpeg as InstallFFmpeg  # re-exported (tests use moshi.InstallFFmpeg)
 from .finetune import (
@@ -105,6 +105,7 @@ class MoshiAnnotate(Job):
         return HfMergeShards(shard_paths=[s.out_hf for s in shards]).out_hf
 
     def run(self):
+        """Annotate the input with the moshi_finetune fork's annotate worker (one process per GPU)."""
         # Import the moshi_finetune fork (source lives in recipe/moshi_finetune). Sisyphus exposes
         # i6_experiments.* via a custom finder, NOT as a plain sys.path entry, so a bare top-level
         # ``import moshi_finetune`` does NOT resolve in the worker even though ``import i6_experiments``
@@ -120,8 +121,8 @@ class MoshiAnnotate(Job):
         # that exact bug shipped once; the assert below guards against it recurring.
         recipe_root = next((str(p) for p in Path(__file__).parents if (p / "moshi_finetune").exists()), None)
         assert recipe_root, f"could not locate recipe root (dir holding moshi_finetune) from {__file__}"
-        if recipe_root not in sys.path:
-            sys.path.insert(0, recipe_root)
+        if recipe_root not in sys.path:  # noqa: TID251  moshi_finetune is a recipe/ package outside the import root
+            sys.path.insert(0, recipe_root)  # noqa: TID251
         import moshi_finetune
 
         moshi_annotate_path = Path(__file__).resolve().parent / "workers" / "eval" / "moshi_annotate_inference.py"
@@ -144,7 +145,7 @@ class MoshiAnnotate(Job):
         top_level_file = moshi_finetune.__file__
         assert top_level_file is not None, "Could not find moshi_finetune module file"
         package_base_dir = str(Path(top_level_file).parent.parent)
-        pythonpath = prepend_pythonpath(package_base_dir, os.environ.get("PYTHONPATH"))
+        pythonpath = worker_pythonpath(package_base_dir, inherited=os.environ.get("PYTHONPATH"))
 
         # Per-GPU fan-out: contiguous sub-shards of this job's shard, one annotated
         # part per worker, concatenated in order (row order identical to a single worker's) with
@@ -235,13 +236,15 @@ class MoshiAnnotateUserWords(Job):
 
         recipe_root = next((str(p) for p in Path(__file__).parents if (p / "moshi_finetune").exists()), None)
         assert recipe_root, f"could not locate recipe root (dir holding moshi_finetune) from {__file__}"
-        if recipe_root not in sys.path:
-            sys.path.insert(0, recipe_root)
+        if recipe_root not in sys.path:  # noqa: TID251  moshi_finetune is a recipe/ package outside the import root
+            sys.path.insert(0, recipe_root)  # noqa: TID251
         import moshi_finetune
 
         script = Path(__file__).resolve().parent / "workers" / "eval" / "moshi_annotate_inference.py"
         out_hf = self.out_hf.get()
-        pythonpath = prepend_pythonpath(str(Path(moshi_finetune.__file__).parent.parent), os.environ.get("PYTHONPATH"))
+        pythonpath = worker_pythonpath(
+            str(Path(moshi_finetune.__file__).parent.parent), inherited=os.environ.get("PYTHONPATH")
+        )
 
         def args_for(k, n):
             a = ["--in_hf", self.in_hf.get(), "--out_dir", out_hf, "--mode", "user_only"]

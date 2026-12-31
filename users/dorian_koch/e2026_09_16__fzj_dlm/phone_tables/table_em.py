@@ -19,7 +19,8 @@ import pyarrow.parquet as pq
 import soundfile as sf
 import torch
 
-sys.path.insert(0, "/e/home/jusers/koch13/jupiter/setups/2026-09-16-fzj-dlm/tools/returnn")
+# TID251: RETURNN is a checkout, not a package
+sys.path.insert(0, "/e/home/jusers/koch13/jupiter/setups/2026-09-16-fzj-dlm/tools/returnn")  # noqa: TID251
 import returnn.frontend as rf
 from returnn.tensor import Dim, Tensor, batch_dim
 

@@ -361,8 +361,9 @@ def _ensure_import_paths() -> None:
         else:
             parent = os.path.dirname(load_path)
             target = os.path.normpath(os.path.join(base, parent)) if parent else os.path.normpath(base)
-        if os.path.isdir(target) and target not in sys.path:
-            sys.path.append(target)
+        # TID251: a fused member's module dir, as Sisyphus loads it
+        if os.path.isdir(target) and target not in sys.path:  # noqa: TID251
+            sys.path.append(target)  # noqa: TID251
 
 
 def _reconstruct_subjob(

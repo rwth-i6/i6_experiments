@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING, ClassVar, TypedDict
 
 from sisyphus import Job, Task, tk
 
-from ..common import speech_llm_src
 from .interjections import CONTINUE, SPLITS, STOP
 
 if TYPE_CHECKING:
@@ -115,9 +114,6 @@ class Event:
 @functools.lru_cache(maxsize=None)
 def _rules():
     """The module of the timing rules."""
-    import sys
-
-    sys.path.insert(0, speech_llm_src())  # a worker has left the setup root: recipe/ no longer resolves
     from speech_llm.full_duplex.common.rl.legacy.data import fisher_segments
 
     return fisher_segments

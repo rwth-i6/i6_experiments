@@ -14,7 +14,7 @@ import re
 
 from sisyphus import Job, Task, tk
 
-from ..common import LLM_FAIL_GATE, VllmRowJob, clear_progress_markers, map_concurrent, speech_llm_src, vllm_server
+from ..common import LLM_FAIL_GATE, VllmRowJob, clear_progress_markers, map_concurrent, vllm_server
 
 STOP, CONTINUE = "stop", "continue"
 SPLITS = ("train", "dev")
@@ -305,9 +305,6 @@ class WlCastUtterances(Job):
 
 def cut_utterances(speech) -> dict:
     """``{item: {part: {...}}}`` of the TTS rows: each utterance cut to its turn plus a short edge, as FLAC bytes."""
-    import sys
-
-    sys.path.insert(0, speech_llm_src())  # a worker has left the setup root: recipe/ no longer resolves
     from speech_llm.full_duplex.data.corpora.tts_turn_clips import cut_turn_clips
 
     return cut_turn_clips(speech)

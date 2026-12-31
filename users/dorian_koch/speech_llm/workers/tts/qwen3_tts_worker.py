@@ -21,11 +21,7 @@ import json
 import os
 import sys
 
-try:  # imported as part of the package (tests)
-    from ..worker_io import read_msg as read, write_msg as write
-except ImportError:  # run as a script under the job venv: the shared helpers sit one level up, in workers/
-    sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from worker_io import read_msg as read, write_msg as write
+from i6_experiments.users.dorian_koch.speech_llm.workers.worker_io import read_msg as read, write_msg as write
 
 SR = 24000  # the rate the inference script renders at (``Tts.sr``)
 LANG = {"en": "English", "de": "German", "zh": "Chinese", "ru": "Russian", "fr": "French", "es": "Spanish",
@@ -49,11 +45,10 @@ def serve() -> None:
     os.dup2(2, 1)
     sys.stdout = sys.stderr
     spec = json.loads(sys.argv[1])
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import numpy as np
     import torch
 
-    import qwen3_tts_fast as q3
+    from i6_experiments.users.dorian_koch.speech_llm.workers.tts import qwen3_tts_fast as q3
 
     torch.set_float32_matmul_precision("high")
     model = q3.load(spec.get("device", "cuda"), spec.get("model") or q3.MODEL)

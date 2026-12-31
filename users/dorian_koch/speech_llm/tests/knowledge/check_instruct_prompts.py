@@ -7,10 +7,9 @@ Can fail: a non-English, deleted or review-failed message used as a prompt or re
 rank-0 one; a reply attached to a non-first turn; a code request or an over-long request passed to the LLM pass.
 """
 
-import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "..", ".."))
+sys.path.insert(0, "recipe")  # run from the setup root (``..`` from here would climb the real i6_experiments repo)
 sys.path.insert(0, "recipe/sisyphus")
 
 from i6_experiments.users.dorian_koch.speech_llm.instruct_prompts import oasst_first_turns, rule_drop

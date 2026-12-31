@@ -29,7 +29,8 @@ import importlib
 import os
 import sys
 
-sys.path = [p for p in sys.path if not (p and os.path.isfile(os.path.join(p, "moshi.py")))]
+# TID251: drops a dir whose moshi.py shadows the moshi package
+sys.path = [p for p in sys.path if not (p and os.path.isfile(os.path.join(p, "moshi.py")))]  # noqa: TID251
 
 import torch  # noqa: E402  (must precede the moshi.server import that runs the server)
 

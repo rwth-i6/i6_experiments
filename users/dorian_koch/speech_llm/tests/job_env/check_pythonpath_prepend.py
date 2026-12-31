@@ -1,19 +1,23 @@
-"""Guard: every job that PREPENDS to the inherited PYTHONPATH spells it through ``common.prepend_pythonpath``, and every
-job module builds its worker's env through ``common.worker_env``.
+"""Guard: every worker PYTHONPATH is built by ``lib.import_root.worker_pythonpath`` (entries, the import root, the
+inherited value), and every job module builds its worker's env through ``common.worker_env``.
 
 Why (duplication audit item 8, 2026-10-12): the idiom ``prefix + (os.pathsep + env["PYTHONPATH"] if ... else "")``
-was hand-rolled in six places (``worker_env``, ``VoicePromptCodes``, ``EvalVoiceCodes``, ``TurnBenchScore``,
-``mtr_duplexbench._pythonpath_env``, ``MoshiAnnotate``). They agreed; the helper keeps them agreeing. Jobs that
-pass ``extra_env={"PYTHONPATH": ...}`` to ``run_worker_script`` REPLACE the inherited value on purpose (standalone
-worker scripts in their own venvs) and are not touched.
+was hand-rolled in six places; since 2026-12-31 the one builder also adds the import root, so every worker can import
+``i6_experiments`` and ``speech_llm`` by package name. Jobs that pass ``extra_env={"PYTHONPATH": ...}`` to
+``run_worker_script`` REPLACE the inherited value on purpose (standalone worker scripts in their own venvs) and keep
+the import root.
 
 Checks:
-  [1] ``prepend_pythonpath`` semantics: prefix first, the old value kept after one ``os.pathsep``, no stray separator
-      when there is no old value;
-  [2] the REAL callers, driven with a PYTHONPATH set and unset: ``worker_env`` (all three ``pythonpath=`` modes),
-      ``mtr_duplexbench._pythonpath_env``, and the ``run()`` of ``VoicePromptCodes`` / ``EvalVoiceCodes`` /
-      ``TurnBenchScore`` (``subprocess.run`` intercepted; the env it would have received is inspected);
-  [3] no module under ``speech_llm/`` or ``full_duplex/sis_recipe/`` hand-rolls the idiom again;
+  [1] ``worker_pythonpath`` semantics: entries first, then the import root, the old value kept after them, each path
+      once, no stray separator;
+  [2] the REAL callers, driven with a PYTHONPATH set and unset: ``worker_env`` (all ``pythonpath=`` modes),
+      ``run_worker_script`` with and without a replacing ``extra_env`` PYTHONPATH, Fisher's NeMo words pass (import
+      root only), ``mtr_duplexbench._pythonpath_env``, and the ``run()`` of ``VoicePromptCodes`` /
+      ``EvalVoiceCodes`` / ``TurnBenchScore`` (``subprocess.run`` intercepted; the env it would have received is
+      inspected);
+  [3] no module under ``speech_llm/`` or ``full_duplex/sis_recipe/`` hand-rolls the idiom again, and none sets or
+      drops a ``PYTHONPATH`` in an env (``env["PYTHONPATH"] = x``, ``.pop("PYTHONPATH")``, ``{**os.environ,
+      "PYTHONPATH": x}``) other than through ``worker_pythonpath``;
   [4] the job callers of [2] hand their worker the HF cache of ``common`` (``HF_HOME`` / ``HF_HUB_CACHE``), whatever
       the manager's env says (code review 2026-12-03, B7: nine job modules copied ``os.environ`` themselves and so
       dropped ``HF_HUB_CACHE``; harmless only while the manager env exports the same ``HF_HOME``);
@@ -21,10 +25,11 @@ Checks:
       (``dict(os.environ)``, ``os.environ.copy()``, ``{**os.environ}``) outside :data:`OWN_ENV`;
   [6] ``ChatterboxInferenceV2``'s worker imports ``speech_llm.full_duplex`` with the job's env and no PYTHONPATH.
 
-CAN FAIL: the self-test re-runs [2] with a ``prepend_pythonpath`` that REPLACES (drops the inherited value) and one
-that appends, [3] on an in-memory copy of ``common.py`` with the old hand-rolled line put back, and [5] on an in-memory
-copy of ``fdb.py`` with its old ``dict(os.environ)`` put back; each must be flagged. [4] failed on the job modules
-before they used ``worker_env`` (2026-12-07).
+CAN FAIL: the self-test re-runs [2] with a ``worker_pythonpath`` that drops the import root and one that drops the
+inherited value, [3] on in-memory copies of ``common.py`` with the old hand-rolled line put back and of
+``fisher_prep.py`` with its old ``env.pop("PYTHONPATH")``, and [5] on an in-memory copy of ``fdb.py`` with its old
+``dict(os.environ)`` put back; each must be flagged. [4] failed on the job modules before they used ``worker_env``
+(2026-12-07).
 
 Run from the setup root, no GPU, ~10 s:
     CUDA_HOME=/usr .venv/bin/python
@@ -45,6 +50,8 @@ sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
 os.environ.setdefault("CUDA_HOME", "/usr")
 
 import i6_experiments.users.dorian_koch.speech_llm.common as common  # noqa: E402
+import i6_experiments.users.dorian_koch.speech_llm.fisher_prep as fisher  # noqa: E402
+import i6_experiments.users.dorian_koch.speech_llm.lib.import_root as ir  # noqa: E402
 import i6_experiments.users.dorian_koch.speech_llm.mtr_duplexbench as mtr  # noqa: E402
 import i6_experiments.users.dorian_koch.speech_llm.persona_prompts as pp  # noqa: E402
 import i6_experiments.users.dorian_koch.speech_llm.selfplay_bench as sb  # noqa: E402
@@ -52,10 +59,20 @@ import i6_experiments.users.dorian_koch.speech_llm.tts as tts  # noqa: E402
 import i6_experiments.users.dorian_koch.speech_llm.turnbench as tb  # noqa: E402
 
 SPEECH_LLM = SETUP / "recipe" / "i6_experiments" / "users" / "dorian_koch" / "speech_llm"
-SIS_RECIPE = SETUP / "recipe" / "speech_llm" / "full_duplex" / "sis_recipe"
-#: modules that bind ``prepend_pythonpath`` at import (patched there for the self-test); the jobs reach it through
-#: ``common.worker_env``
-BINDERS = (common, tts)
+FULL_DUPLEX = SETUP / "recipe" / "speech_llm" / "full_duplex"
+#: other users' code (not ours to change) and frozen upstream snapshots (ruff.toml's extend-exclude)
+OTHER_DIRS = (
+    "sis_recipe/schmitt",
+    "sis_recipe/datasets",
+    "sis_recipe/train",
+    "model/schmitt",
+    "external_models/flmaudio",
+)
+OTHER_USERS = tuple(f"speech_llm/full_duplex/{d}/" for d in OTHER_DIRS)
+#: modules that bind ``worker_pythonpath`` at import (patched there for the self-test); the jobs reach it through
+#: ``common.worker_env`` / ``run_worker_script``
+BINDERS = (common,)
+ROOT = ir.import_root()
 #: (module, function) allowed to copy ``os.environ``: the builder itself, the generic server launcher (its callers pass
 #: their env), and an ``ldd`` probe of a binary (``LD_LIBRARY_PATH`` only, no Python worker)
 OWN_ENV = {
@@ -102,8 +119,9 @@ def _fake_job(cls, **attrs):
     return job
 
 
-def _env_of_run(module, job) -> dict:
-    """The env ``job.run()`` hands to ``subprocess.run`` (intercepted before anything is spawned)."""
+def _env_of_run(module, job, call=None) -> dict:
+    """The env ``job.run()`` (or ``call()``) hands to ``module.subprocess.run`` (intercepted before anything is
+    spawned)."""
     real = module.subprocess.run
 
     def fake(cmd, *a, env=None, **kw):
@@ -111,12 +129,39 @@ def _env_of_run(module, job) -> dict:
 
     module.subprocess.run = fake
     try:
-        job.run()
+        (call or job.run)()
     except _Captured as c:
         return c.env
     finally:
         module.subprocess.run = real
-    raise AssertionError(f"{type(job).__name__}.run() never called subprocess.run")
+    raise AssertionError(f"{type(job).__name__} never called subprocess.run")
+
+
+def _script_env(extra_env=None) -> dict:
+    """The env ``common.run_worker_script`` gives its script."""
+    return _env_of_run(
+        common,
+        None,
+        lambda: common.run_worker_script("/venv/python", "/w.py", [], log_label="t", extra_env=extra_env),
+    )
+
+
+def _fisher_words_env() -> dict:
+    """The env of ``FisherTwoSidedCodes.words``' NeMo pass (Parakeet words)."""
+    job = _fake_job(
+        fisher.FisherTwoSidedCodes,
+        asr_python=_Stub("/venv/python"),
+        calls=_Stub(),
+        shard=0,
+        num_shards=1,
+        sph2pipe_path=_Stub(),
+        sph_dirs=[],
+        transcript_dirs=[],
+        asr_model="m",
+        asr_batch=1,
+        out_words=_Stub(),
+    )
+    return _env_of_run(common, job, job.words)
 
 
 def _tts_worker_env(tmp: str) -> dict:
@@ -195,30 +240,44 @@ def _with_pythonpath(value, fn):
 
 
 def callers(tmp: str) -> dict:
-    """{caller name: (expected prefix, fn() -> env)} -- the REAL code paths."""
+    """{caller name: (expected entries ahead of the import root, inherits the old value, fn() -> env)} -- the REAL
+    code paths."""
     pred = os.path.join(tmp, "pred.jsonl")
     Path(pred).write_text("")
     voice_kw = {"voice_sec": 4.0, "venv_python_path": _Stub("/venv/python"), "out_dir": _Stub(os.path.join(tmp, "o"))}
     return {
+        "worker_env(pythonpath=None)": (
+            "",
+            True,
+            lambda: common.worker_env(offline=False, pythonpath=None, hf_cache=False),
+        ),
+        "run_worker_script": ("", True, _script_env),
+        "run_worker_script(extra_env PYTHONPATH)": ("/x/y", False, lambda: _script_env({"PYTHONPATH": "/x/y"})),
+        "FisherTwoSidedCodes.words (NeMo)": ("", False, _fisher_words_env),
         "worker_env(pythonpath='moshi')": (
             common.moshi_pythonpath(),
+            True,
             lambda: common.worker_env(offline=False, hf_cache=False),
         ),
         "worker_env(pythonpath='lib')": (
             common.speech_llm_src(),
+            True,
             lambda: common.worker_env(offline=False, pythonpath="lib", hf_cache=False),
         ),
         "worker_env(pythonpath='/x/y')": (
             "/x/y",
+            True,
             lambda: common.worker_env(offline=False, pythonpath="/x/y", hf_cache=False),
         ),
-        "mtr_duplexbench._pythonpath_env": (common.speech_llm_src(), mtr._pythonpath_env),
+        "mtr_duplexbench._pythonpath_env": (common.speech_llm_src(), True, mtr._pythonpath_env),
         "VoicePromptCodes.run": (
             common.moshi_pythonpath(),
+            True,
             lambda: _env_of_run(pp, _fake_job(pp.VoicePromptCodes, episode_shard_dirs=[], **voice_kw)),
         ),
         "EvalVoiceCodes.run": (
             common.moshi_pythonpath(),
+            True,
             lambda: _env_of_run(
                 sb,
                 _fake_job(
@@ -233,9 +292,10 @@ def callers(tmp: str) -> dict:
                 ),
             ),
         ),
-        "ChatterboxInferenceV2._run": (common.speech_llm_src(), lambda: _tts_worker_env(tmp)),
+        "ChatterboxInferenceV2._run": ("", True, lambda: _tts_worker_env(tmp)),
         "TurnBenchScore.run": (
             tmp,
+            True,
             lambda: _env_of_run(
                 tb,
                 _fake_job(
@@ -253,13 +313,15 @@ def callers(tmp: str) -> dict:
 
 def check_callers(tmp: str) -> list[str]:
     bad = []
-    for name, (prefix, fn) in callers(tmp).items():
+    for name, (prefix, inherits, fn) in callers(tmp).items():
         got_old = _with_pythonpath(OLD, fn).get("PYTHONPATH")
         got_none = _with_pythonpath(None, fn).get("PYTHONPATH")
-        if got_old != prefix + os.pathsep + OLD:
-            bad.append(f"{name}: with PYTHONPATH={OLD!r} got {got_old!r}, want {prefix + os.pathsep + OLD!r}")
-        if got_none != prefix:
-            bad.append(f"{name}: with no PYTHONPATH got {got_none!r}, want {prefix!r}")
+        want_old = os.pathsep.join(filter(None, [prefix, ROOT, OLD if inherits else ""]))
+        want_none = os.pathsep.join(filter(None, [prefix, ROOT]))
+        if got_old != want_old:
+            bad.append(f"{name}: with PYTHONPATH={OLD!r} got {got_old!r}, want {want_old!r}")
+        if got_none != want_none:
+            bad.append(f"{name}: with no PYTHONPATH got {got_none!r}, want {want_none!r}")
     return bad
 
 
@@ -270,8 +332,8 @@ def check_hf_cache(tmp: str) -> list[str]:
     bad = []
     try:
         os.environ.update({"HF_HOME": "/elsewhere", "HF_HUB_CACHE": "/elsewhere/hub"})
-        for name, (_prefix, fn) in callers(tmp).items():
-            if name.startswith("worker_env("):  # [2] runs those with hf_cache=False
+        for name, (_prefix, _inherits, fn) in callers(tmp).items():
+            if name.startswith(("worker_env(", "run_worker_script", "Fisher")):  # not job envs, or [2]'s hf_cache=False
                 continue
             env = fn()
             got = {k: env.get(k) for k in want}
@@ -320,50 +382,93 @@ def _job_sources() -> dict[str, str]:
     }
 
 
+def _is_builder_call(node) -> bool:
+    f = getattr(node, "func", None)
+    return isinstance(node, ast.Call) and (getattr(f, "id", "") or getattr(f, "attr", "")) == "worker_pythonpath"
+
+
+def _pythonpath_sets(tree) -> list[int]:
+    """Lines that set or drop an env's PYTHONPATH other than through ``worker_pythonpath``."""
+
+    def is_key(n):
+        return isinstance(n, ast.Constant) and n.value == "PYTHONPATH"
+
+    def is_environ(n):
+        return isinstance(n, ast.Attribute) and n.attr == "environ" and getattr(n.value, "id", "") == "os"
+
+    lines = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Assign, ast.AugAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            hit = any(isinstance(t, ast.Subscript) and is_key(t.slice) for t in targets)
+            if hit and (isinstance(node, ast.AugAssign) or not _is_builder_call(node.value)):
+                lines.append(node.lineno)
+        elif isinstance(node, ast.Call):
+            pop = getattr(node.func, "attr", "") == "pop" and node.args and is_key(node.args[0])
+            kw = getattr(node.func, "id", "") == "dict" and node.args and is_environ(node.args[0])
+            kw = kw and any(k.arg == "PYTHONPATH" and not _is_builder_call(k.value) for k in node.keywords)
+            if pop or kw:
+                lines.append(node.lineno)
+        elif isinstance(node, ast.Dict) and any(k is None and is_environ(v) for k, v in zip(node.keys, node.values)):
+            if any(is_key(k) and not _is_builder_call(v) for k, v in zip(node.keys, node.values)):
+                lines.append(node.lineno)
+        elif isinstance(node, ast.DictComp) and any(is_key(n) for n in ast.walk(node)):
+            lines.append(node.lineno)  # os.environ minus PYTHONPATH
+    return lines
+
+
 def check_source(texts: dict[str, str]) -> list[str]:
     bad = []
     for name, src in texts.items():
         for ln, line in enumerate(src.splitlines(), 1):
-            if HANDROLLED.search(line) and "def prepend_pythonpath" not in line:
-                bad.append(f"{name}:{ln}: hand-rolled PYTHONPATH prepend -- use common.prepend_pythonpath")
+            if HANDROLLED.search(line):
+                bad.append(f"{name}:{ln}: hand-rolled PYTHONPATH prepend -- use worker_pythonpath")
+        if not name.startswith(OTHER_USERS):
+            bad += [f"{name}:{ln}: PYTHONPATH set or dropped by hand -- use worker_pythonpath"
+                    for ln in _pythonpath_sets(ast.parse(src))]  # fmt: skip
     return bad
 
 
 def _sources() -> dict[str, str]:
-    files = [p for d in (SPEECH_LLM, SIS_RECIPE) for p in d.rglob("*.py") if "__pycache__" not in p.parts]
-    return {str(p.relative_to(SETUP / "recipe")): p.read_text() for p in files if p.name != Path(__file__).name}
+    files = [p for d in (SPEECH_LLM, FULL_DUPLEX) for p in d.rglob("*.py") if "__pycache__" not in p.parts]
+    return {
+        str(p.relative_to(SETUP / "recipe")): p.read_text()
+        for p in files
+        if "tests" not in p.relative_to(SETUP / "recipe").parts
+    }
 
 
 def _patched(fn, impl):
-    saved = [(m, m.prepend_pythonpath) for m in BINDERS]
+    saved = [(m, m.worker_pythonpath) for m in BINDERS]
     try:
         for m in BINDERS:
-            m.prepend_pythonpath = impl
+            m.worker_pythonpath = impl
         return fn()
     finally:
         for m, f in saved:
-            m.prepend_pythonpath = f
+            m.worker_pythonpath = f
 
 
 def main():
     failed = False
-    p = common.prepend_pythonpath
+    p, sep = ir.worker_pythonpath, os.pathsep
     sem = {
-        "no old value": (p("/a", None), "/a"),
-        "empty old value": (p("/a", ""), "/a"),
-        "old value kept after the prefix": (p("/a", "/b:/c"), "/a" + os.pathsep + "/b:/c"),
+        "no entries, no old value": (p(), ROOT),
+        "entries first, empty old value": (p("/a", inherited=""), f"/a{sep}{ROOT}"),
+        "old value kept after the root": (p("/a", inherited=f"/b{sep}/c"), f"/a{sep}{ROOT}{sep}/b{sep}/c"),
+        "joined entries split, each path once": (p(f"/a{sep}/b", "/a", inherited=ROOT), f"/a{sep}/b{sep}{ROOT}"),
     }
     for what, (got, want) in sem.items():
         ok = got == want
         failed |= not ok
-        print(f"[{'ok' if ok else 'FAIL'}] [1] prepend_pythonpath: {what}: {got!r}")
+        print(f"[{'ok' if ok else 'FAIL'}] [1] worker_pythonpath: {what}: {got!r}")
 
     with tempfile.TemporaryDirectory() as tmp:
         bad = check_callers(tmp)
         n = len(callers(tmp))
         failed |= bool(bad)
         print(
-            f"[{'ok' if not bad else 'FAIL'}] [2] {n} real callers prepend exactly once"
+            f"[{'ok' if not bad else 'FAIL'}] [2] {n} real callers: entries, the import root, the old value"
             + "".join(f"\n   - {b}" for b in bad)
         )
 
@@ -371,7 +476,7 @@ def main():
         bad3 = check_source(src)
         failed |= bool(bad3)
         print(
-            f"[{'ok' if not bad3 else 'FAIL'}] [3] {len(src)} recipe modules, no hand-rolled prepend"
+            f"[{'ok' if not bad3 else 'FAIL'}] [3] {len(src)} recipe modules, PYTHONPATH only via worker_pythonpath"
             + "".join(f"\n   - {b}" for b in bad3)
         )
 
@@ -390,38 +495,39 @@ def main():
               + "".join(f"\n   - {b}" for b in bad6))  # fmt: skip
 
         # self-test: each mutation must be flagged
-        def replace(prefix, existing):
-            return prefix
+        def no_root(*entries, inherited=None):
+            return os.pathsep.join(filter(None, [*entries, inherited]))
 
-        def append(prefix, existing):
-            return (existing + os.pathsep if existing else "") + prefix
+        def no_inherited(*entries, inherited=None):
+            return p(*entries)
 
-        for what, impl in (
-            ("a prepend that REPLACES the inherited value", replace),
-            ("a prepend that APPENDS", append),
+        inheriting = {name for name, (_p, inherits, _f) in callers(tmp).items() if inherits}
+        for what, impl, want in (
+            ("a builder that DROPS the import root", no_root, set(callers(tmp))),
+            ("a builder that DROPS the inherited value", no_inherited, inheriting),
         ):
             got = _patched(lambda: check_callers(tmp), impl)
-            # every caller must be caught (two lines each: with and without an inherited PYTHONPATH)
             hit = {g.split(":")[0] for g in got}
-            ok = hit == set(callers(tmp))
+            ok = hit == want
             failed |= not ok
-            print(f"[{'ok' if ok else 'FAIL'}] can fail: {what:46s} -> {len(hit)}/{len(callers(tmp))} callers flagged")
-        got = _patched(lambda: check_tts_worker_import(tmp), lambda prefix, existing: existing or "")
+            print(f"[{'ok' if ok else 'FAIL'}] can fail: {what:46s} -> {len(hit)}/{len(want)} callers flagged")
+        got = _patched(lambda: check_tts_worker_import(tmp), lambda *e, inherited=None: inherited or "")
         ok = len(got) == 1 and "cannot import" in got[0]
         failed |= not ok
-        print(f"[{'ok' if ok else 'FAIL'}] can fail: {'a prepend that DROPS the prefix':46s} -> "
+        print(f"[{'ok' if ok else 'FAIL'}] can fail: {'a builder that DROPS every entry':46s} -> "
               f"{(got or ['NOT flagged'])[0][:100]}")  # fmt: skip
         key = "i6_experiments/users/dorian_koch/speech_llm/common.py"
-        new = 'env["PYTHONPATH"] = prepend_pythonpath(prefix, env.get("PYTHONPATH"))'
+        new = 'env["PYTHONPATH"] = worker_pythonpath(*filter(None, [prefix]), inherited=env.get("PYTHONPATH"))'
         old = 'env["PYTHONPATH"] = prefix + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")'
-        assert new in src[key], "self-test: worker_env no longer calls prepend_pythonpath -- update the mutation"
-        got = check_source({key: src[key].replace(new, old, 1)})
-        ok = bool(got)
-        failed |= not ok
-        print(
-            f"[{'ok' if ok else 'FAIL'}] can fail: {'the old hand-rolled line put back':46s} -> "
-            f"{(got or ['NOT flagged'])[0][:100]}"
-        )
+        key2 = "i6_experiments/users/dorian_koch/speech_llm/fisher_prep.py"
+        new2, old2 = 'env["PYTHONPATH"] = worker_pythonpath()', 'env.pop("PYTHONPATH", None)'
+        for what, k, a, b in (("the old hand-rolled line put back", key, new, old),
+                              ("Fisher's old pop of PYTHONPATH put back", key2, new2, old2)):  # fmt: skip
+            assert a in src[k], f"self-test: {k} lacks {a!r} -- update the mutation"
+            got = check_source({k: src[k].replace(a, b, 1)})
+            ok = bool(got)
+            failed |= not ok
+            print(f"[{'ok' if ok else 'FAIL'}] can fail: {what:46s} -> {(got or ['NOT flagged'])[0][:100]}")
         new5, old5 = "env = worker_env(offline=False, pythonpath=None)", "env = dict(os.environ)"
         assert new5 in jobs["fdb.py"], "self-test: fdb.py no longer calls worker_env -- update the mutation"
         got = check_own_env({"fdb.py": jobs["fdb.py"].replace(new5, old5, 1)})
@@ -431,7 +537,7 @@ def main():
               f"{(got or ['NOT flagged'])[0][:100]}")  # fmt: skip
     if failed:
         sys.exit(1)
-    print("\nall PYTHONPATH prepends go through common.prepend_pythonpath, every job env through common.worker_env")
+    print("\nevery worker PYTHONPATH through worker_pythonpath, every job env through common.worker_env")
 
 
 if __name__ == "__main__":

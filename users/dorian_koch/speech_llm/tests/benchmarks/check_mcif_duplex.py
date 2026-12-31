@@ -373,12 +373,14 @@ def c11():
             else None
         )
     )
-    real = md._iwslt_tasks
-    md._iwslt_tasks = lambda: old
+    from speech_llm.full_duplex.common.tasks.iwslt import tasks as iwslt_tasks  # canonical_hyp imports from it
+
+    real = iwslt_tasks.qe_canonical
+    iwslt_tasks.qe_canonical = old.qe_canonical
     try:
         mut = [md.canonical_hyp(qe, r, "text") for r in replies]
     finally:
-        md._iwslt_tasks = real
+        iwslt_tasks.qe_canonical = real
     check(mut != want, f"[11] mutant (old bracket-only parser) is caught: {mut}")
 
 

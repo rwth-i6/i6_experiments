@@ -31,7 +31,6 @@ Run from the setup root:
 import importlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -41,8 +40,13 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).absolute().parent.parent.parent  # speech_llm/
-sys.path.insert(0, str(HERE / "workers" / "tts"))
-for name in ("chatterbox_fast", "chatterbox_fast_mtl", "chatterbox", "chatterbox.tts_turbo"):
+sys.path.insert(0, str(HERE.parents[3]))  # recipe/
+for name in (
+    "i6_experiments.users.dorian_koch.speech_llm.workers.tts.chatterbox_fast",
+    "i6_experiments.users.dorian_koch.speech_llm.workers.tts.chatterbox_fast_mtl",
+    "chatterbox",
+    "chatterbox.tts_turbo",
+):
     m = types.ModuleType(name)
     m.ChatterboxTurboTTS = None
     sys.modules.setdefault(name, m)
@@ -51,7 +55,8 @@ try:
 except ImportError:
     sys.modules["torchaudio"] = types.ModuleType("torchaudio")
 
-import chatterbox_v2_inference as inf  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.lib.import_root import worker_pythonpath  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.workers.tts import chatterbox_v2_inference as inf  # noqa: E402
 
 bad = []
 
@@ -147,20 +152,33 @@ def synthesize(model, items, slots=64):
 """
 
 
+#: the real worker file, run as a script, with ``fake_q3.py`` standing in for the module it imports
+RUN_WORKER = """
+import importlib.util, runpy, sys
+name = "i6_experiments.users.dorian_koch.speech_llm.workers.tts.qwen3_tts_fast"
+spec = importlib.util.spec_from_file_location(name, sys.argv[1])
+sys.modules[name] = mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+sys.argv = sys.argv[2:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
 def check_worker(tmp):
     wd = Path(tmp) / "w"
     wd.mkdir()
-    for sibling in ("tts/qwen3_tts_worker.py", "worker_io.py", "clip_codec.py"):  # the worker imports worker_io
-        shutil.copy(HERE / "workers" / sibling, wd / Path(sibling).name)
-    (wd / "qwen3_tts_fast.py").write_text(FAKE_Q3)
+    (wd / "fake_q3.py").write_text(FAKE_Q3)
+    (wd / "run.py").write_text(RUN_WORKER)
     v1, v2 = Path(tmp) / "a.wav", Path(tmp) / "b.wav"
     v1.write_bytes(b"")
     v2.write_bytes(b"")
     (Path(tmp) / "a.txt").write_text("Das ist meine Stimme.\n")
     log = Path(tmp) / "q3.log"
-    env = {**os.environ, "Q3_LOG": str(log), "Q3_MAX_SLOTS": "16"}
-    proc = subprocess.Popen([sys.executable, str(wd / "qwen3_tts_worker.py"), json.dumps({"device": "cpu"})],
-                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)  # fmt: skip
+    env = {**os.environ, "Q3_LOG": str(log), "Q3_MAX_SLOTS": "16",
+           "PYTHONPATH": worker_pythonpath(inherited=os.environ.get("PYTHONPATH"))}  # fmt: skip
+    worker = str(HERE / "workers" / "tts" / "qwen3_tts_worker.py")
+    argv = [sys.executable, str(wd / "run.py"), str(wd / "fake_q3.py"), worker, json.dumps({"device": "cpu"})]
+    proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
     w = inf.WorkerProc.__new__(inf.WorkerProc)
     w.name, w.p = "q3test", proc
     if w._read() != {"ready": True}:
@@ -204,7 +222,7 @@ def check_worker(tmp):
 def check_decode():
     import torch
 
-    import qwen3_tts_fast as q3
+    from i6_experiments.users.dorian_koch.speech_llm.workers.tts import qwen3_tts_fast as q3
 
     class Tok:
         def decode(self, batch):
@@ -222,7 +240,7 @@ def check_capture_no_autograd():
 
     import torch
 
-    import qwen3_tts_fast as q3
+    from i6_experiments.users.dorian_koch.speech_llm.workers.tts import qwen3_tts_fast as q3
 
     class _Stream:
         def wait_stream(self, other):

@@ -54,6 +54,7 @@ from i6_experiments.users.dorian_koch.speech_llm import speech_inference as SI  
 from i6_experiments.users.dorian_koch.speech_llm import voicebench as VB  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.lib import clip_store as CS  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.lib import file_tree_store as FTS  # noqa: E402
+from i6_experiments.users.dorian_koch.speech_llm.lib.import_root import worker_pythonpath  # noqa: E402
 from i6_experiments.users.dorian_koch.speech_llm.workers import worker_io as WIO  # noqa: E402
 
 datasets.disable_progress_bars()
@@ -355,10 +356,11 @@ def check_fdb(root: Path, fails: list) -> None:
             if data != (Path(FDB_DATA) / "candor_pause_handling" / rel.split("/")[0] / "input.wav").read_bytes():
                 fails.append(f"fdb: unpacked {rel} is not byte-identical to the wav the driver wrote")
                 break
-        # the evalstats / guard path: the module run as a script (no package), in a fresh process
+        # the evalstats path: the module run as a script, in a fresh process with only the import root
         cli = root / "fdb_cli"
+        env = {**os.environ, "PYTHONPATH": worker_pythonpath()}
         subprocess.run(
-            [sys.executable, FTS_SCRIPT, "unpack", str(out), str(cli)], check=True, stdout=subprocess.DEVNULL
+            [sys.executable, FTS_SCRIPT, "unpack", str(out), str(cli)], check=True, stdout=subprocess.DEVNULL, env=env
         )
         if _tree_bytes(cli) != _tree_bytes(Path(r)):
             fails.append("fdb: `file_tree_store.py unpack` differs from tree_root")

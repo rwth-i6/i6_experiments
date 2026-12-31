@@ -43,7 +43,8 @@ import shutil
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# TID251: a by-hand tool: its sibling tools, also when a guard imports it
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # noqa: TID251
 import read_results
 from rl_progress import seconds as limit_s  # a SLURM time limit in seconds, None for UNLIMITED
 

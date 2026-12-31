@@ -3,12 +3,11 @@ pipe protocol of ``speech_annotate_worker`` / ``ru_stress_worker`` / ``qwen3_tts
 ``write_msg``).
 
 The workers (``whisper_/parakeet_benchmark_inference.py``, ``voicebench_responses.py``, ``chatterbox_inference.py``,
-``moshi_annotate_inference.py``) run as ``python <script>`` under a job venv with neither sisyphus nor i6_experiments
-importable, so this module imports neither (``common.py``'s first line imports sisyphus). It sits next to
-them like ``clip_codec`` and is imported the same way: ``from .worker_io import ...`` as part of the package, else
-``from worker_io import ...`` (the script's directory is ``sys.path[0]``). numpy, soundfile, torch and ``datasets``
-are imported inside the functions that need them: the voicebench venv has no ``datasets``, the chatterbox/annotate
-workers need none of the audio helpers. ``common.write_progress`` re-exports :func:`write_progress`.
+``moshi_annotate_inference.py``) run as ``python <script>`` under a job venv without sisyphus, so this module does not
+import it (``common.py`` does). They import it by its package name (``lib/import_root`` is on their PYTHONPATH).
+numpy, soundfile, torch and ``datasets`` are imported inside the functions that need them: the voicebench venv has no
+``datasets``, the chatterbox/annotate workers need none of the audio helpers. ``common.write_progress`` re-exports
+:func:`write_progress`.
 """
 
 import contextlib
@@ -17,10 +16,7 @@ import os
 import pickle
 import struct
 
-try:  # imported as part of the package (tests)
-    from .clip_codec import decode_row
-except ImportError:  # run as a script under the job venv: the sibling file
-    from clip_codec import decode_row
+from i6_experiments.users.dorian_koch.speech_llm.workers.clip_codec import decode_row
 
 TARGET_SR = 16000
 

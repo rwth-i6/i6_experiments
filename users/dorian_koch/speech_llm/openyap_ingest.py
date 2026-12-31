@@ -12,7 +12,7 @@ nothing to do here. Everything AFTER the episode rows is the JRE pipeline unchan
     OpenYapEpisodeIngest  GPU per shard: decode 48 -> 24 kHz (our ffmpeg), loudness norm, OFFLINE mimi encode,
                           user-stream variants -> episode rows in ``PodcastEpisodeIngest``'s schema
 
-The pure helpers live in ``data/ingest/openyap_common.py`` (loaded by path here and in the workers).
+The pure helpers live in ``data/ingest/openyap_common.py`` (imported here and in the workers).
 """
 
 from __future__ import annotations
@@ -30,17 +30,6 @@ from i6_experiments.users.dorian_koch.speech_llm.common import (
 )
 from i6_experiments.users.dorian_koch.speech_llm.podcast_ingest import _moshi_pythonpath
 from i6_experiments.users.dorian_koch.speech_llm.tts import InstallFFmpeg
-
-
-def openyap_common():
-    """``data/ingest/openyap_common.py`` loaded by path (the package ``__init__`` needs the moshi stack)."""
-    import importlib.util
-
-    path = os.path.join(full_duplex_dir(), "data", "ingest", "openyap_common.py")
-    spec = importlib.util.spec_from_file_location("openyap_common", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 class OpenYapIndex(Job):
@@ -79,8 +68,6 @@ class OpenYapIndex(Job):
             [
                 "--archive",
                 self.archive.get_path(),
-                "--common",
-                os.path.join(lib, "data", "ingest", "openyap_common.py"),
                 "--out_dir",
                 self.out_dir.get_path(),
                 "--sample_frac",
@@ -133,7 +120,8 @@ class OpenYapShards(Job):
 
     def run(self):
         """Filter, hold out and bin-pack the indexed conversations into shard lists plus a summary."""
-        C = openyap_common()
+        from speech_llm.full_duplex.data.ingest import openyap_common as C
+
         with open(os.path.join(self.index_dir.get_path(), "conversations.jsonl")) as fh:
             rows = [json.loads(line) for line in fh]
         order = {r["id"]: i for i, r in enumerate(rows)}
@@ -277,8 +265,6 @@ class OpenYapEpisodeIngest(Job):
         args = [
             "--archive",
             self.archive.get_path(),
-            "--common",
-            os.path.join(lib, "data", "ingest", "openyap_common.py"),
             "--shard_jsonl",
             os.path.join(self.shards_dir.get_path(), f"shard_{self.shard_idx:05d}.jsonl"),
             "--out_dir",

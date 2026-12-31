@@ -263,7 +263,8 @@ def check_voice_manifest(mutant: str | None) -> None:
     want = [{"id": "v0", "text": "Hallo."}, {"id": "v1", "text": "Guten Tag."}]
     read = []
 
-    def worker(cmd: list[str], check: bool = True) -> None:  # the voice-design worker's first step reads the manifest
+    # the voice-design worker's first step reads the manifest
+    def worker(cmd: list[str], check: bool = True, env: dict | None = None) -> None:
         with open(os.path.join(cmd[3], "jobs.json"), encoding="utf-8") as f:
             try:
                 read.append(json.load(f))

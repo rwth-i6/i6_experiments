@@ -161,7 +161,8 @@ class CtcKenLmDecodeJob(Job):
         with open("decode_args.json", "w") as f:
             json.dump(args, f, indent=1)
         # the worker's sys.path (recipe/, sisyphus) must reach the subprocess: this module imports sisyphus
-        env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
+        # TID251: the worker's path (recipe/, sisyphus) for the KenLM subprocess
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))  # noqa: TID251
         subprocess.check_call([KENLM_ENV, sys.executable, os.path.abspath(__file__), "decode_args.json"], env=env)
 
 

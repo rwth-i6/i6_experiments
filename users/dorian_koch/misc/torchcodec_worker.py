@@ -30,7 +30,8 @@ def main() -> None:
     venv_python, ffmpeg_dir, sep, sis, *worker = sys.argv[1:]
     if sep != "--" or not worker:
         raise RuntimeError(f"usage: {sys.argv[0]} <venv python> <ffmpeg dir> -- <sis> <worker args>")
-    sys.path[:0] = [_RECIPE, os.path.join(_RECIPE, "sisyphus")]
+    # TID251: runs in another venv: recipe/ and sisyphus for tk
+    sys.path[:0] = [_RECIPE, os.path.join(_RECIPE, "sisyphus")]  # noqa: TID251
     from sisyphus import tk
 
     from i6_experiments.users.dorian_koch.speech_llm.common import add_torchcodec_to_env

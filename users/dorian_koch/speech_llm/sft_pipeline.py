@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 
 from sisyphus import Job, Task, tk
 
-from .common import resume_json
+from .common import resume_json, worker_env
 from .sft.checks.text import _SCRIPT, _foreign_ok, _script_ok
 from .sft.langs import LANGS, LOCALES
 from .sft.requests import SCENARIO_SMOOTHING, request_eligible
@@ -372,9 +372,10 @@ class SftParlerVoices(Job):
         # a retry resumes from a complete manifest without re-reading the texts; a cut one is rebuilt
         resume_json(f"{w}/jobs.json", lambda: parler_jobs(
             voice_prompt_texts(self.texts.get(), ["en"])["en"], self.n_per_gender, self.seed))  # fmt: skip
-        subprocess.run([self.parler_python.get(), f"{here}/sft_parler_voices.py", w], check=True)
+        env = worker_env(offline=False, pythonpath=None, hf_cache=False)  # the import root
+        subprocess.run([self.parler_python.get(), f"{here}/sft_parler_voices.py", w], check=True, env=env)
         subprocess.run([self.annotate_python.get(), f"{here}/sft_voice_design.py", "check", w, self.asr_model],
-                       check=True)  # fmt: skip
+                       check=True, env=env)  # fmt: skip
         if os.path.isdir(self.out_dir.get()):
             shutil.rmtree(self.out_dir.get())
         shutil.copytree(f"{w}/voices", self.out_dir.get())

@@ -29,8 +29,8 @@ import sys
 from pathlib import Path
 
 SETUP = next(p for p in Path(__file__).absolute().parents if (p / "recipe").is_dir())
-sys.path.insert(0, str(SETUP / "recipe"))
-sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))
+sys.path.insert(0, str(SETUP / "recipe"))  # noqa: TID251  a by-hand tool run from the setup root
+sys.path.insert(0, str(SETUP / "recipe" / "sisyphus"))  # noqa: TID251
 os.environ.setdefault("CUDA_HOME", "/usr")
 os.environ.setdefault("HF_DATASETS_DISABLE_PROGRESS_BARS", "1")
 

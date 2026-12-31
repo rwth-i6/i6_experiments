@@ -32,9 +32,7 @@ if "HF_HOME" not in os.environ:  # settings.py's shared HF home unless the calle
     os.environ["HF_HOME"] = os.environ["SPEECH_LLM_HF_HOME"]
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
-sys.path.insert(
-    0, str(K)
-)  # the worker's sibling imports (clip_codec: one level up), as in the job
+sys.path.insert(0, str(SETUP / "recipe"))  # the package imports of the worker file
 spec = importlib.util.spec_from_file_location("chatterbox_inference", K / "chatterbox_inference.py")
 W = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(W)

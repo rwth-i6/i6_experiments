@@ -53,7 +53,7 @@ MIN_ASR_S = 0.05
 
 def load_module(path: Path, name: str):
     """An upstream script as a module (its ``__main__`` block does not run)."""
-    spec = importlib.util.spec_from_file_location(name, str(path))
+    spec = importlib.util.spec_from_file_location(name, str(path))  # noqa: TID251  an upstream checkout, not a package
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -67,11 +67,11 @@ def upstream_eval_dir(code: Path):
     work = shutil.copytree(code / "v1_v1.5" / "evaluation", Path(tmp) / "evaluation")
     cwd = os.getcwd()
     os.chdir(work)
-    sys.path.insert(0, str(work))
+    sys.path.insert(0, str(work))  # noqa: TID251  an upstream checkout, not a package
     try:
         yield work
     finally:
-        sys.path.remove(str(work))
+        sys.path.remove(str(work))  # noqa: TID251  an upstream checkout, not a package
         os.chdir(cwd)
         shutil.rmtree(tmp, ignore_errors=True)
 
