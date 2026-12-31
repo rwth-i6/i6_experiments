@@ -2941,6 +2941,14 @@
   "recipe/speech_llm/full_duplex/tests/common/training/train_data_common/targets/check_word_overlap.py": {
     "env": "venv:moshi_family_venv_v1"
   },
+  "recipe/speech_llm/full_duplex/tests/common/training/train_loop/check_checkpoint_modes.py": {
+    "env": "venv:moshi_family_venv_v1",
+    "mutants": [
+      "no_chmod",
+      "raw_save_file"
+    ],
+    "timeout": 300
+  },
   "recipe/speech_llm/full_duplex/tests/common/training/train_loop/check_checkpoint_resume.py": {
     "env": "setup"
   },
@@ -3140,7 +3148,8 @@
       "duplicate_arrow_sph",
       "mixed_raw_before_arrow",
       "raw_listing_by_name",
-      "index_first_wins"
+      "index_first_wins",
+      "private_out_dir"
     ]
   },
   "recipe/speech_llm/full_duplex/tests/data/ingest/check_loudness_norm.py": {
