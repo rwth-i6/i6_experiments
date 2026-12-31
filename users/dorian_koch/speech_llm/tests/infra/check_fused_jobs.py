@@ -1177,7 +1177,21 @@ def test_member_stays_after_standalone_finish() -> None:
     print("[ok] 18: a bundle member finished standalone stays in the bundle (adopted); a pre-bundle one stays out")
 
 
+def test_record_readable_as_its_directory(base_dir: str) -> None:
+    for mode, want in ((0o770, 0o660), (0o700, 0o600)):
+        d = FsPath(base_dir, f"records_{mode:o}")
+        d.mkdir()
+        d.chmod(mode)
+        fused_jobs_mod._atomic_write_json(str(d / "r.json"), {"a": 1})
+        got = (d / "r.json").stat().st_mode & 0o777
+        assert got == want, f"a record in a {mode:o} directory has mode {got:o}: a second user's graph cannot read it"
+    print("[ok] 19: a written record is readable by whoever its directory lets in")
+
+
 MUTANTS = {
+    "record_owner_only": lambda: source_mutant(
+        fused_jobs_mod, "_atomic_write_json", "os.chmod(tmp, os.stat(os.path.dirname(path)).st_mode & 0o666)", "pass"
+    ),
     "no_member_check": lambda: source_mutant(
         fused_jobs_mod, "_select_fusable_jobs", " or j._sis_id() in keep]", "]"
     ),
@@ -1233,6 +1247,7 @@ def _main() -> None:
             test_slot_mutable_state_isolation()
             test_reconstruct_subjob_imports_recipe_pkg_after_chdir()
             test_member_stays_after_standalone_finish()
+            test_record_readable_as_its_directory(tmp)
         finally:
             gs.BASE_DIR = old_base
             gs.WORK_DIR = old_work

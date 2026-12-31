@@ -336,7 +336,8 @@
       "any_scope",
       "stale_record",
       "overwrite_record",
-      "no_before_skip"
+      "no_before_skip",
+      "record_owner_only"
     ],
     "pythonpath": true,
     "sisyphus": true
@@ -2173,7 +2174,9 @@
       "pause_needs_speech",
       "window_delay_ignored",
       "window_delay_not_passed",
-      "window_delay_not_in_the_need"
+      "window_delay_not_in_the_need",
+      "labels_not_passed",
+      "labels_ignored"
     ]
   },
   "recipe/speech_llm/full_duplex/tests/common/rl/rollouts/selfplay_rollouts/test_partner_mix.py": {
@@ -3731,7 +3734,10 @@
       "supervised_unweighted",
       "mid_step_unscored",
       "recorded_arm_on_spoken_set",
-      "recorded_arm_silence_stage"
+      "recorded_arm_silence_stage",
+      "pauses_any_label",
+      "pause_task_only_alone",
+      "pause_task_beside_any"
     ]
   },
   "recipe/speech_llm/full_duplex/tests/sis_recipe/doriank/check_fast_train_policy.py": {

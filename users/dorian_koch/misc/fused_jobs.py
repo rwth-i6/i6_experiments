@@ -185,6 +185,7 @@ def _atomic_write_json(path: str, data: Any) -> None:
     try:
         with open(tmp, "x", encoding="utf-8") as f:
             json.dump(data, f, indent=2, default=str)
+        os.chmod(tmp, os.stat(os.path.dirname(path)).st_mode & 0o666)  # mkstemp's file is its writer's alone
         os.replace(tmp, path)
     except Exception:
         if os.path.exists(tmp):
