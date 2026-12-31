@@ -268,7 +268,7 @@ def is_near_duplicate(words: frozenset, index: dict, sets: list, *, jaccard: flo
     return None
 
 
-class _QuestionIndex:
+class QuestionIndex:
     """Questions seen so far: normalised texts plus content-word sets indexed for ``is_near_duplicate``."""
 
     def __init__(self):
@@ -349,7 +349,7 @@ class SplitBroadQuestions(Job):
         import numpy as np
         from datasets import Dataset, load_from_disk
 
-        seen_qs = _QuestionIndex()
+        seen_qs = QuestionIndex()
         exclude_qs = []
         for p in self.exclude:
             exclude_qs += list(load_from_disk(str(p.get() if hasattr(p, "get") else p))["question"])

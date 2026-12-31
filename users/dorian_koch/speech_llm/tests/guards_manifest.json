@@ -572,6 +572,16 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/knowledge/check_rl_shared_judge.py": {
     "env": "setup"
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/knowledge/check_skill_prompts.py": {
+    "env": "setup",
+    "mutants": [
+      "no_decontam",
+      "gold_letter_off",
+      "skip_ignored",
+      "no_stem"
+    ],
+    "sisyphus": true
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/selfplay_bench/check_comprehension_vocab.py": {
     "env": "setup"
   },
@@ -1696,6 +1706,18 @@
   },
   "recipe/speech_llm/full_duplex/tests/common/rl/rewards/selfplay/test_timed_turns.py": {
     "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/skills_reward/check_ifeval_worker.py": {
+    "env": "module"
+  },
+  "recipe/speech_llm/full_duplex/tests/common/rl/rewards/skills_reward/test_skills_reward.py": {
+    "env": "module",
+    "mutants": [
+      "category_dropped",
+      "ifeval_ignored",
+      "mc_reference_blind",
+      "tool_not_passed"
+    ]
   },
   "recipe/speech_llm/full_duplex/tests/common/rl/rewards/test_turn_early.py": {
     "env": "module"
