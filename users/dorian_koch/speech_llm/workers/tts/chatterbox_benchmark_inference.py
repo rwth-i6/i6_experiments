@@ -121,7 +121,10 @@ def write_clips(out_path, spool, sample_rate):
 
     gen_cache = tempfile.mkdtemp(prefix="hf_gen_cache_", dir=os.getcwd())
     try:
-        Dataset.from_generator(gen, features=clip_features(), cache_dir=gen_cache).save_to_disk(out_path)
+        # writer_batch_size: rows held before each arrow write (default 1000: 1000 clips in RAM; 30 s spoken
+        # multiple-choice prompts OOM-killed a 16 GB job at ~640 clips)
+        ds = Dataset.from_generator(gen, features=clip_features(), cache_dir=gen_cache, writer_batch_size=16)
+        ds.save_to_disk(out_path)
     finally:
         shutil.rmtree(gen_cache, ignore_errors=True)
 

@@ -199,8 +199,9 @@ class _FakeDataset:
         return _FakeDataset()
 
     @staticmethod
-    def from_generator(gen, features=None, cache_dir=None):
+    def from_generator(gen, features=None, cache_dir=None, writer_batch_size=None):
         _captured["gen"] = gen
+        _captured["writer_batch_size"] = writer_batch_size
         _captured["features"] = features
         return _FakeDataset()
 
@@ -283,6 +284,11 @@ else:
             # (a hand-written float64 here would silently double every clip on disk).
             if "from_dict_cols" not in _captured:
                 failures.append("clip_features() no longer derives the schema from Dataset.from_dict")
+            # datasets holds writer_batch_size rows (default 1000) before each arrow write: 1000 long clips
+            # OOM-killed the skills task's 16 GB TTS job after every clip was spooled
+            _wbs = _captured.get("writer_batch_size")
+            if _wbs != 16:
+                failures.append(f"write_clips passes writer_batch_size={_wbs}: datasets then buffers 1000 clips")
         ok("clip write   streams through a 1-inode spool, bit-exact float32, lazily, dup-index refused", _n)
     except Exception as exc:
         failures.append(f"could not exercise chatterbox_benchmark_inference ClipSpool/write_clips: {exc!r}")
