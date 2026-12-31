@@ -32,8 +32,8 @@ class DecoderSearchView(ABC):
     alignment label when the search appends it to a hypothesis. A subclass gives the decoder step and computes the log
     probabilities from its output.
 
-    A decoder step gets an alignment label together with the chunk in which the model emits the next one. After an
-    output label this is the same chunk. After the blank or the EOC label it is the next chunk. With the strictly
+    A decoder step gets an alignment label together with the chunk in which the model emits the next one. After the
+    blank or the EOC label this is the next chunk. After any other label it is the same chunk. With the strictly
     monotonic topology it is always the next chunk. After the last chunk of an utterance the step gets this chunk again
     and its output is not used. Before the first chunk the decoder reads the BOS label with chunk 0. A subclass whose
     decoder needs several steps there or at the end of a chunk replaces :meth:`_start` or :meth:`close` and gives the
@@ -182,8 +182,8 @@ class DecoderSearchView(ABC):
     def start(self, slots_dim: Dim, *, num_symbols: Optional[int] = None) -> DecoderViewState:
         """
         :param slots_dim: the slots of an utterance
-        :param num_symbols: the number of alignment labels per hypothesis that the state has capacity for. Only the
-            output labels count with the monotonic topology. With None the capacity starts small and grows.
+        :param num_symbols: the number of alignment labels per hypothesis that the state has capacity for. With the
+            monotonic topology the blank or the EOC label does not count. With None the capacity starts small and grows.
         :return: the decoder state before the first alignment label of the search
         """
         hyp_dims = [*self.batch_dims, slots_dim]
@@ -259,18 +259,18 @@ class DecoderSearchView(ABC):
         """
         :param state: the decoder state
         :param label: [batch..., hyps] the new alignment label of every active hypothesis. With the monotonic topology
-            it is an output label.
+            it is never the blank or the EOC label (see :meth:`close`).
         :param active: [batch..., hyps] the hypotheses that get an alignment label
         :param chunk: [batch...] the chunk of every utterance
         :return: the decoder state after the alignment labels that the decoder reads. The other hypotheses keep their
             state.
         """
-        if self.strictly_monotonic:
-            # a decoder that reads only the output labels gets 0 in place of the other alignment labels
-            if not self.reads_every_symbol:
-                active = rf.logical_and(active, rf.gather(self.extends, indices=label, axis=self.vocab_dim))
-                label = rf.where(active, label, 0)
+        # a decoder that reads only the output labels gets 0 in place of the other alignment labels
+        if not self.reads_every_symbol:
+            active = rf.logical_and(active, rf.gather(self.extends, indices=label, axis=self.vocab_dim))
+            label = rf.where(active, label, 0)
 
+        if self.strictly_monotonic:
             chunk = self._next_chunk(chunk)
 
         return self._stepped(state, label, chunk, active)

@@ -98,9 +98,9 @@ class SearchView(Protocol[StateT]):
     The label scorer of the chunk-synchronous search. The search uses a model on the encoder frames of one batch through
     this object.
 
-    An output label extends a hypothesis in its chunk. The blank or the EOC label closes the chunk. In a model with the
-    strictly monotonic topology every alignment label closes the chunk. The chunks of a frame-based model are single
-    frames.
+    The blank or the EOC label closes the chunk of a hypothesis. Any other alignment label extends the hypothesis in its
+    chunk. In a model with the strictly monotonic topology every alignment label closes the chunk. The chunks of a
+    frame-based model are single frames.
 
     The search has one decoder state for the hypotheses in all slots. It updates this state in place because a recorded
     loop function always uses the memory addresses of its recording. The hypotheses that the model processes get a state
@@ -134,8 +134,8 @@ class SearchView(Protocol[StateT]):
     @property
     def extends(self) -> Tensor:
         """
-        :return: [vocab] whether an alignment label is an output label. With the monotonic topology the search uses only
-            the output labels and :attr:`close_id`.
+        :return: [vocab] whether an alignment label is an output label. The other alignment labels are :attr:`close_id`
+            and labels such as a word token. They do not change the output label sequence of a hypothesis.
         """
         ...
 
@@ -190,9 +190,9 @@ class SearchView(Protocol[StateT]):
     def start(self, slots_dim: Dim, *, num_symbols: Optional[int] = None) -> StateT:
         """
         :param slots_dim: the slots of an utterance
-        :param num_symbols: the number of alignment labels per hypothesis that the state has capacity for. Only the
-            output labels count with the monotonic topology. With None the capacity starts small and grows with the
-            hypotheses (see :meth:`with_room`).
+        :param num_symbols: the number of alignment labels per hypothesis that the state has capacity for. With the
+            monotonic topology the blank or the EOC label does not count. With None the capacity starts small and grows
+            with the hypotheses (see :meth:`with_room`).
         :return: the decoder state before the first chunk with tensors that the search can update in place. It is the
             same in all slots.
         """
@@ -254,7 +254,7 @@ class SearchView(Protocol[StateT]):
         """
         :param state: the decoder state
         :param label: [batch..., hyps] the new alignment label of every active hypothesis and 0 for the others. With the
-            monotonic topology it is an output label.
+            monotonic topology it is never the blank or the EOC label (see :meth:`close`).
         :param active: [batch..., hyps] the hypotheses that get an alignment label. The others keep their state.
         :param chunk: [batch...] the chunk of :meth:`enter_chunk`
         :return: the decoder state after the new alignment labels

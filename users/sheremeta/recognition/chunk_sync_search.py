@@ -119,9 +119,9 @@ class _Loop(Generic[StateT]):
         :param joint_ctc: the options of joint CTC decoding. With None the hypotheses have only model scores.
         :param num_delay_chunks: the number of chunks at the start of every utterance in which the forced delay allows
             no output label
-        :param num_symbols: the number of alignment labels per hypothesis that the search state has capacity for. Only
-            the output labels count with the monotonic topology. With None the capacity starts small and grows with the
-            hypotheses (see :meth:`make_room`).
+        :param num_symbols: the number of alignment labels per hypothesis that the search state has capacity for. With
+            the monotonic topology the blank or the EOC label does not count. With None the capacity starts small and
+            grows with the hypotheses (see :meth:`make_room`).
         """
         self.view = view
         self.beam_size = beam_size
@@ -133,6 +133,9 @@ class _Loop(Generic[StateT]):
         self.slots_dim = Dim(num_slots, name="slots")
         self.labels_dim = Dim(_LABEL_BLOCK if num_symbols is None else num_symbols, name="labels")
         slots_dims = [*view.batch_dims, self.slots_dim]
+
+        # whether an alignment label is the blank or the EOC label
+        self.closes = rf.compare(rf.range_over_dim(view.vocab_dim, device=device), "==", view.close_id)
 
         # the output label sequence, its length and the decoder state for every slot
         # an output label sequence is padded with 0
@@ -198,8 +201,8 @@ class _Loop(Generic[StateT]):
         Raises the capacity of the search state if the next alignment label does not fit. The search calls this between
         two loop functions.
 
-        :param longest: the length of the longest output label sequence with the next alignment label. It is 0 if no
-            hypothesis gets an output label.
+        :param longest: an upper bound for the lengths of the output label sequences with the next alignment label. It
+            is 0 if no hypothesis gets an output label.
         :param closes: whether the hypotheses close their chunk next (see :meth:`SearchView.close`)
         :return: whether a tensor was replaced by a larger one. The runner then has to forget the old tensors.
         """
@@ -224,9 +227,7 @@ class _Loop(Generic[StateT]):
         if self.num_delay_chunks == 0:
             return cand
 
-        vocab_dim = self.view.vocab_dim
-        closes = rf.compare(rf.range_over_dim(vocab_dim, device=cand.device), "==", self.view.close_id)
-        allowed = rf.logical_or(closes, rf.compare(index, ">=", self.num_delay_chunks))
+        allowed = rf.logical_or(self.closes, rf.compare(index, ">=", self.num_delay_chunks))
         return rf.where(allowed, cand, float("-inf"))
 
     def _best_extensions(
@@ -328,8 +329,8 @@ class _ChunkLoop(_Loop[StateT]):
         :param joint_ctc: the options of joint CTC decoding. With None the hypotheses have only model scores.
         :param num_delay_chunks: the number of chunks at the start of every utterance in which the forced delay allows
             no output label
-        :param num_symbols: the number of output labels per hypothesis that the search state has capacity for. With None
-            the capacity starts small.
+        :param num_symbols: the number of alignment labels per hypothesis that the search state has capacity for. The
+            blank or the EOC label does not count. With None the capacity starts small.
         """
         super().__init__(
             view,
@@ -352,7 +353,7 @@ class _ChunkLoop(_Loop[StateT]):
         self.chunk = rf.zeros(batch_dims, dtype=num_chunks.dtype, device=device)
         self.active = rf.zeros(batch_dims, dtype="bool", device=device)
 
-        # the number of output labels that the open hypotheses already have in the chunk
+        # the number of alignment labels that the open hypotheses already have in the chunk
         # the number of chunks in which a hypothesis reached the output label cap
         self.step = rf.zeros((), dtype="int32", device=device)
         self.cap_hits = rf.zeros(batch_dims, dtype="int32", device=device)
@@ -373,7 +374,8 @@ class _ChunkLoop(_Loop[StateT]):
         )
 
         # what score() picks for extend() and leave()
-        # the slots of the picked hypotheses, the next output label of the open ones and the longest length with it
+        # the slots of the picked hypotheses and the next alignment label of the open ones
+        # an upper bound for the lengths of the open ones with this label
         self.closed_slots = rf.zeros(closed_dims, dtype="int64", device=device, sparse_dim=self.slots_dim)
         self.open_slots = rf.zeros(open_dims, dtype="int64", device=device, sparse_dim=self.slots_dim)
         self.label = rf.zeros(open_dims, dtype="int32", device=device, sparse_dim=view.vocab_dim)
@@ -484,14 +486,14 @@ class _ChunkLoop(_Loop[StateT]):
         assert isinstance(closed_slots, Tensor), "top_k over one axis gives one index"
         closed_best = rf.gather(all_best, indices=closed_slots, axis=slots_dim)
 
-        # pick the best open hypotheses with one more output label
+        # pick the best open hypotheses with one more alignment label
         # at the output label cap there are none
         at_cap = rf.compare(self.step, ">=", self.max_labels_per_chunk)
         had_to_close = rf.logical_and(rf.reduce_any(rf.is_finite(self.open_scores), axis=open_dim), at_cap)
-        extends = rf.logical_and(self.view.extends, rf.logical_not(at_cap))
+        stays_open = rf.logical_not(rf.logical_or(self.closes, at_cap))
         ctc_state = None if self.ctc_state is None else self.ctc_state.select(self.open_half)
         open_joint, open_scores, parent, label = self._best_extensions(
-            rf.where(extends, cand, float("-inf")), self.chunk, ctc_state, hyps_dim=open_dim, k_dim=open_dim
+            rf.where(stays_open, cand, float("-inf")), self.chunk, ctc_state, hyps_dim=open_dim, k_dim=open_dim
         )
         if not self.two_lists:
             closed_joint, open_joint = self._one_list(closed_joint, open_joint)
@@ -529,20 +531,21 @@ class _ChunkLoop(_Loop[StateT]):
 
     def extend(self) -> None:
         """
-        Copies the hypotheses that :meth:`score` picked into their slots and appends the next output label to every open
-        one.
+        Copies the hypotheses that :meth:`score` picked into their slots and appends the next alignment label to every
+        open one. Only an output label changes the output label sequence and the CTC state.
         """
         closed = self._moved(self.closed_slots, self.closed_half)
         labels, lengths, state, ctc_state = self._moved(self.open_slots, self.open_half)
         extended = rf.is_finite(self.open_scores)
         label = rf.where(extended, self.label, 0)
-        labels = write_at(labels, axis=self.labels_dim, pos=lengths, value=label, mask=extended)
+        grows = rf.logical_and(extended, rf.gather(self.view.extends, indices=label, axis=self.view.vocab_dim))
+        labels = write_at(labels, axis=self.labels_dim, pos=lengths, value=label, mask=grows)
         state = self.view.advance(state, label, extended, self.chunk)
         if self.joint_ctc is not None and ctc_state is not None:
-            ctc_state = self.joint_ctc.scorer.extend(ctc_state, label, extends=extended)
+            ctc_state = self.joint_ctc.scorer.extend(ctc_state, label, extends=grows)
 
         self._write(self.closed_half, *closed)
-        self._write(self.open_half, labels, lengths + rf.cast(extended, "int32"), state, ctc_state)
+        self._write(self.open_half, labels, lengths + rf.cast(grows, "int32"), state, ctc_state)
         assign(self.step, self.step + 1)
 
     def leave(self) -> None:
@@ -732,10 +735,13 @@ def chunk_sync_search(
     Runs a chunk-synchronous beam search over a batch of utterances.
 
     A hypothesis is open until the blank or the EOC label closes its chunk. The search extends every open hypothesis by
-    this label and by every output label and keeps the best hypotheses. With two lists these are the best closed ones
-    and the best open ones. With one list they are the best of all closed and open ones together. At the output label
-    cap an open hypothesis can only close. Its score still gets the log probability of the blank or the EOC label. The
-    closed hypotheses of a chunk are the open ones of the next.
+    every alignment label and keeps the best hypotheses. With two lists these are the best closed ones and the best open
+    ones. With one list they are the best of all closed and open ones together. At the output label cap an open
+    hypothesis can only close. Its score still gets the log probability of the blank or the EOC label. The closed
+    hypotheses of a chunk are the open ones of the next.
+
+    An alignment label that neither closes a chunk nor is an output label (such as a word token) leaves the hypothesis
+    open and its output label sequence unchanged. It counts towards the output label cap like an output label.
 
     Recombination leaves one of the closed hypotheses with the same output label sequence. The best of them goes on with
     its decoder state. With max recombination it keeps its own score. With sum recombination it gets the logarithm of
@@ -815,7 +821,7 @@ def chunk_sync_search(
         margin=margin,
         joint_ctc=joint_ctc,
         num_delay_chunks=num_delay_chunks,
-        # enough for half as many output labels as there are frames
+        # enough for half as many labels as there are frames
         num_symbols=view.num_frames // 2 if compiled else None,
     )
     runner = loop.runner(record=record, compiled=compiled)
