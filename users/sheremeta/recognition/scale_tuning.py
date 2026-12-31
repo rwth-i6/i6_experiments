@@ -1,5 +1,4 @@
 import ast
-import json
 from typing import Iterator
 
 from sisyphus import Job, Task, tk
@@ -55,21 +54,3 @@ class LinearCombineNbestScoresJob(Job):
                 f.write(f"{str(tag)!r}: {combined!r},\n")
             f.write("}\n")
         self.out_first_rank_rate.set(first_rank / max(len(nbest), 1))
-
-
-class ReadRaceScaleJob(Job):
-    """The scale a first-pass race chose and the band of its survivors, as sisyphus variables."""
-
-    def __init__(self, *, race_result: tk.Path) -> None:
-        self.race_result = race_result
-        self.out_scale = self.output_var("scale.txt")
-        self.out_band = self.output_var("band.txt")
-
-    def tasks(self) -> Iterator[Task]:
-        yield Task("run", mini_task=True)
-
-    def run(self) -> None:
-        with open(self.race_result.get_path(), "rt") as f:
-            result = json.load(f)
-        self.out_scale.set(float(result["chosen"]))
-        self.out_band.set(tuple(float(scale) for scale in result["band"]))
