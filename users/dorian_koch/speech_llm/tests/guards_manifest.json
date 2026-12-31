@@ -341,6 +341,20 @@
     "pythonpath": true,
     "sisyphus": true
   },
+  "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_group_readable_writes.py": {
+    "env": "setup",
+    "mutants": [
+      "private_fused",
+      "private_worker",
+      "private_marker",
+      "leak_fused",
+      "leak_marker",
+      "leak_worker"
+    ],
+    "pythonpath": true,
+    "sisyphus": true,
+    "timeout": 60
+  },
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_no_gen_cache_left.py": {
     "env": "setup"
   },

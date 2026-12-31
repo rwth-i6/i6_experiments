@@ -44,6 +44,7 @@ import tempfile
 import time
 import traceback
 from typing import Any, Callable, ClassVar
+import uuid
 
 from sisyphus import Job, Task, gs, tk
 from sisyphus.hash import short_hash, sis_hash_helper
@@ -179,9 +180,10 @@ class FusedJobProxy:
 
 def _atomic_write_json(path: str, data: Any) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".tmp_", dir=os.path.dirname(path))
+    # not mkstemp: its 0600 hides the record from teammates' managers sharing this work dir; "x" keeps the umask's mode
+    tmp = os.path.join(os.path.dirname(path), f".tmp_{uuid.uuid4().hex}")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with open(tmp, "x", encoding="utf-8") as f:
             json.dump(data, f, indent=2, default=str)
         os.replace(tmp, path)
     except Exception:

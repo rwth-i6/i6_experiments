@@ -44,13 +44,14 @@ def write_msg(f, obj) -> None:
 def write_progress(done, total, path="progress.json"):
     """Write a tiny {done,total} marker so Sisyphus Job.completed_fraction can report progress.
 
-    Atomic (tempfile + replace). Lands in cwd, which is the job work dir."""
-    import tempfile
+    Atomic (unique temp name + replace). Lands in cwd, which is the job work dir. Not mkstemp: its 0600 hides the
+    marker from the group; "x" keeps the umask's mode."""
+    import uuid
 
     d = os.path.dirname(os.path.abspath(path)) or "."
-    fd, tmp = tempfile.mkstemp(dir=d, prefix=".progress-")
+    tmp = os.path.join(d, f".progress-{uuid.uuid4().hex}")
     try:
-        with os.fdopen(fd, "w") as f:
+        with open(tmp, "x") as f:
             json.dump({"done": int(done), "total": int(total)}, f)
         os.replace(tmp, path)
     except BaseException:
