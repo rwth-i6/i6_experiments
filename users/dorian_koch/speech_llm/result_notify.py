@@ -244,6 +244,7 @@ SINK_KINDS = {
     "HumDialStopWindow": "humdial_stop",
     "WlInterjectionData": "wl_data",
     "FisherEventWindows": "wl_data",
+    "HumDialTrack2Rows": "wl_data",
     "McifDuplexSummary": "mcif",
     "SftDataReport": "sft_data",
     "RlVoicePool": "voice_pool",
