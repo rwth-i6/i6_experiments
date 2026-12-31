@@ -694,6 +694,29 @@ class TransformerDecoderV1(CausalDecoderV1):
 
         return logits, hidden, aux
 
+    def default_initial_state(self, *, batch_dims: Sequence[ReturnnDim]) -> rf.State:
+        """
+        Builds the decoder state of RETURNN's TransformerDecoder before the first position.
+
+        :param batch_dims: the batch dims of the decoder input
+        :return: the decoder state that :meth:`call_with_state` takes and returns
+        """
+        return self.backbone.default_initial_state(batch_dims=batch_dims)
+
+    def call_with_state(
+        self, decoder_input: ReturnnTensor, *, spatial_dim: ReturnnDim, state: rf.State
+    ) -> Tuple[ReturnnTensor, rf.State]:
+        """
+        Runs the backbone over the decoder input from a decoder state. A decoder with cross-attention or with delay
+        conditioning refuses the call.
+
+        :param decoder_input: the decoder input [..., decoder dimension]
+        :param spatial_dim: the dim of the positions. It is ``single_step_dim`` for one step.
+        :param state: the decoder state from :meth:`default_initial_state` or from an earlier call
+        :return: the logits and the new decoder state
+        """
+        return self._call(decoder_input, spatial_dim=spatial_dim, state=state, encoder=self._layer_inputs())
+
     def hidden(
         self,
         decoder_input: ReturnnTensor,
