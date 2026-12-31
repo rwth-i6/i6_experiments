@@ -251,9 +251,7 @@ class SkillIfPrompts(Job):
 
         from datasets import load_from_disk
 
-        from speech_llm.full_duplex.common.rl.rewards import ifeval_constraints
-
-        from ..common import run_worker_script
+        from ..common import full_duplex_dir, run_worker_script
 
         rng = random.Random(self.seed)
         seen, excluded = QuestionIndex(), request_stems(exclude_texts(self.exclude))
@@ -282,7 +280,9 @@ class SkillIfPrompts(Job):
                 for p in pool:
                     f.write(json.dumps({**p, "seed": self.seed, "n": 2 if rng.random() < self.two_share else 1,
                                         "topic_words": topic_words(p["reference"], p["request"])}) + "\n")  # fmt: skip
-            run_worker_script(self.python.get(), ifeval_constraints.__file__,
+            # by path: a job's interpreter cannot import ``speech_llm`` (``common.speech_llm_src``)
+            script = os.path.join(full_duplex_dir(), "common", "rl", "rewards", "ifeval_constraints.py")
+            run_worker_script(self.python.get(), script,
                               ["--evaluator", os.path.join(self.repo.get_path(), "src", "evaluator"),
                                "--build", src, dst],
                               log_label="ifeval constraints", with_hf_home=False,

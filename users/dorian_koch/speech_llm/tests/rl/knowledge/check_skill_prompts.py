@@ -1,10 +1,11 @@
 """The skills task's prompt sets (``skill_prompts``): spoken format, filters, decontamination, balance, on CPU.
 
     PYTHONPATH=recipe/sisyphus:recipe .venv/bin/python
-        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/skills/check_skill_prompts.py [--mutant NAME]
+        recipe/i6_experiments/users/dorian_koch/speech_llm/tests/rl/knowledge/check_skill_prompts.py [--mutant NAME]
 
 The jobs' ``run`` on planted rows (the mc loaders replaced by fixed generators; for safety a fake
-``datasets.load_dataset``, so the real ``_safety_rows`` filter runs; the exclude set a temp HF dataset):
+``datasets.load_dataset``, so the real ``_safety_rows`` filter runs; the exclude set a temp HF dataset;
+``speech_llm`` not importable, as in a job):
 [1] mc: the spoken prompt reads the stem, ``A: ...`` to ``D: ...`` and a format line; ``answer`` is the gold option's
 letter and ``aliases`` the lettered options; a stem that matches a benchmark prompt (exactly, or near: Jaccard >= 0.8
 of content words; VoiceBench's mc prompts cut at their options) is dropped, as is a duplicate inside the set; the
@@ -30,6 +31,9 @@ sys.path[:0] = [os.path.abspath("recipe/sisyphus"), os.path.abspath("recipe")]
 
 from i6_experiments.users.dorian_koch.speech_llm.skills import skill_prompts as sp  # noqa: E402
 
+# a job's interpreter cannot import ``speech_llm`` (only i6_experiments): the jobs must not need it
+sys.modules["speech_llm"] = None
+
 MUTANTS = ("no_decontam", "gold_letter_off", "skip_ignored", "no_stem")
 #: instruct requests (question, reference); the first is a VoiceBench ifeval prompt's request, the third a duplicate
 REQUESTS = [("How do I start running?", "Start slowly."), ("Name three rivers in Europe.", "Rhine, Danube, Seine."),
@@ -40,6 +44,7 @@ BENCH_IF = ["How do I start running? Your response should contain at least 100 w
 
 def fake_build(python, script, args, **_):
     """``run_worker_script`` for ``ifeval_constraints --build``: one no-comma constraint per row."""
+    assert os.path.isfile(script) and script.endswith("ifeval_constraints.py"), script
     src, dst = args[-2:]
     with open(src) as f, open(dst, "w") as g:
         for line in f:
