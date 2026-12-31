@@ -564,9 +564,10 @@ class PersonaPromptGen(Job):
         ds = load_from_disk(self.context_data.get_path())
         if self.sample_n is not None and self.sample_n < len(ds):
             idx = np.sort(np.random.default_rng(self.sample_seed).choice(len(ds), self.sample_n, replace=False))
-            ds = ds.select(idx.tolist())
+            # in memory: older datasets wrote 0600 temps into the input job's output
+            ds = ds.select(idx.tolist(), keep_in_memory=True)
         if self.shard is not None and self.num_shards is not None:
-            ds = ds.shard(num_shards=self.num_shards, index=self.shard)
+            ds = ds.shard(num_shards=self.num_shards, index=self.shard, keep_in_memory=True)
         spec = PROMPT_SPECS[self.spec]
         total = len(ds)
         work_dir = os.getcwd()

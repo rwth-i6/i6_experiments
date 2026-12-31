@@ -44,12 +44,13 @@ import tempfile
 import time
 import traceback
 from typing import Any, Callable, ClassVar
-import uuid
 
 from sisyphus import Job, Task, gs, tk
 from sisyphus.hash import short_hash, sis_hash_helper
 import sisyphus.job as _sis_job
 from sisyphus.job_path import Path as SisPath
+
+from ..speech_llm.workers.worker_io import write_json_atomic
 
 __all__ = [
     "CaptureRecord",
@@ -179,18 +180,7 @@ class FusedJobProxy:
 
 
 def _atomic_write_json(path: str, data: Any) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    # not mkstemp: its 0600 hides the record from teammates' managers sharing this work dir; "x" keeps the umask's mode
-    tmp = os.path.join(os.path.dirname(path), f".tmp_{uuid.uuid4().hex}")
-    try:
-        with open(tmp, "x", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, default=str)
-        os.chmod(tmp, os.stat(os.path.dirname(path)).st_mode & 0o666)  # mkstemp's file is its writer's alone
-        os.replace(tmp, path)
-    except Exception:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
+    write_json_atomic(path, data, indent=2, default=str)  # the records' one JSON format; their directory's mode
 
 
 def path_key(p: Any) -> tuple[str, str] | None:

@@ -41,23 +41,48 @@ def write_msg(f, obj) -> None:
     f.flush()
 
 
-def write_progress(done, total, path="progress.json"):
-    """Write a tiny {done,total} marker so Sisyphus Job.completed_fraction can report progress.
+def write_json_atomic(path: str, data, **dump_kw) -> None:
+    """``data`` as JSON at ``path`` through a unique temp name and ``os.replace``: a reader never sees a cut file.
 
-    Atomic (unique temp name + replace). Lands in cwd, which is the job work dir. Not mkstemp: its 0600 hides the
-    marker from the group; "x" keeps the umask's mode."""
+    The file, and any directory this creates, gets its directory's permissions whatever the writer's umask (never
+    world-writable): teammates sharing the work dir read what either one's manager or job writes. Also the fused-job
+    records' writer (``misc/fused_jobs.py``)."""
     import uuid
 
-    d = os.path.dirname(os.path.abspath(path)) or "."
-    tmp = os.path.join(d, f".progress-{uuid.uuid4().hex}")
+    d = os.path.dirname(os.path.abspath(path))
+    _makedirs_like_parent(d)
+    tmp = os.path.join(d, f".{os.path.basename(path)}.{uuid.uuid4().hex}")
     try:
-        with open(tmp, "x") as f:
-            json.dump({"done": int(done), "total": int(total)}, f)
+        with open(tmp, "x", encoding="utf-8") as f:
+            json.dump(data, f, **dump_kw)
+        os.chmod(tmp, os.stat(d).st_mode & 0o664)
         os.replace(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
         raise
+
+
+def _makedirs_like_parent(d: str) -> None:
+    """``os.makedirs(d, exist_ok=True)``, each new directory with its parent's permissions instead of the umask's."""
+    if os.path.isdir(d):
+        return
+    parent = os.path.dirname(d)
+    _makedirs_like_parent(parent)
+    try:
+        os.mkdir(d)
+    except FileExistsError:
+        return
+    os.chmod(d, os.stat(parent).st_mode & 0o7775)
+
+
+def write_progress(done: float, total: float, path: str = "progress.json", **extra) -> None:
+    """The ``{done, total}`` marker (plus ``extra`` fields) that ``Job.completed_fraction`` reads; a relative ``path``
+    lands in the cwd, the job work dir. Progress is a display, never a reason to fail the job: a failed write is
+    swallowed. ``speech_llm.full_duplex.common.progress_marker`` is its copy for the drivers that cannot import this
+    module; ``check_group_readable_writes.py`` keeps the two byte-identical."""
+    with contextlib.suppress(OSError):
+        write_json_atomic(path, {"done": int(done), "total": int(total), **extra})
 
 
 class LazyArrowClips:

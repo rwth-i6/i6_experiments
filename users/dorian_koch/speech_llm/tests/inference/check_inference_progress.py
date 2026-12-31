@@ -316,7 +316,7 @@ with tempfile.TemporaryDirectory() as job_dir:
     rvp._read = lambda data: (np.ones(16000 * 6, dtype=np.float32), 16000)
     try:
         cands = [{"cls": "real", "data": b"", "origin": "o", "gender": "female", "label": f"o:{i}"} for i in range(120)]
-        rvp._progress(120, 121)  # a failed attempt's marker
+        rvp.write_progress(120, 121)  # a failed attempt's marker
         rvp._progress_start()  # what main() does first, before any model loads
         assert job.completed_fraction() == 0.0, f"stale marker kept: {job.completed_fraction()}"
         rvp._windows(cands, emb_f, 4.0, 0.0, {}, time.time())

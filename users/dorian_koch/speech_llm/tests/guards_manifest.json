@@ -345,12 +345,14 @@
   "recipe/i6_experiments/users/dorian_koch/speech_llm/tests/infra/check_group_readable_writes.py": {
     "env": "setup",
     "mutants": [
-      "private_fused",
-      "private_worker",
-      "private_marker",
-      "leak_fused",
+      "drift_marker",
       "leak_marker",
-      "leak_worker"
+      "leak_shared",
+      "package_import_episode",
+      "package_import_fisher",
+      "private_marker",
+      "private_shared",
+      "raw_progress"
     ],
     "pythonpath": true,
     "sisyphus": true,

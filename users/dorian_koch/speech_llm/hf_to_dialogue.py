@@ -848,7 +848,8 @@ class HfToDialogue(Job):
             print("Now loading dataset")
             dataset = load_from_disk(self.dataset_split_path.get())
             if self.shard is not None and self.num_shards is not None:
-                dataset = dataset.shard(num_shards=self.num_shards, index=self.shard)
+                # in memory: older datasets wrote 0600 temps into the input job's output
+                dataset = dataset.shard(num_shards=self.num_shards, index=self.shard, keep_in_memory=True)
             if self.extra_facts:
                 # After sharding on purpose: partners are drawn from the rows this job actually
                 # holds, so a shard is self-contained and reproducible on its own.

@@ -49,6 +49,7 @@ import sisyphus.job as _sis_job
 
 from i6_experiments.users.dorian_koch.misc import fused_jobs as fused_jobs_mod
 from i6_experiments.users.dorian_koch.speech_llm.tests._guardlib import source_mutant
+from i6_experiments.users.dorian_koch.speech_llm.workers import worker_io
 from i6_experiments.users.dorian_koch.misc.fused_jobs import (
     FusedJobInterrupted,
     FusedJobProxy,
@@ -1190,7 +1191,7 @@ def test_record_readable_as_its_directory(base_dir: str) -> None:
 
 MUTANTS = {
     "record_owner_only": lambda: source_mutant(
-        fused_jobs_mod, "_atomic_write_json", "os.chmod(tmp, os.stat(os.path.dirname(path)).st_mode & 0o666)", "pass"
+        worker_io, "write_json_atomic", "os.chmod(tmp, os.stat(d).st_mode & 0o664)", "pass"
     ),
     "no_member_check": lambda: source_mutant(
         fused_jobs_mod, "_select_fusable_jobs", " or j._sis_id() in keep]", "]"

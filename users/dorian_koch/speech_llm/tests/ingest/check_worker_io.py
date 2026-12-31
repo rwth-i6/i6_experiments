@@ -5,7 +5,7 @@ behaves byte-for-byte like the per-script copies it replaced (external-review re
   ``load_audio``, voicebench ``load_audio``, the ``_write_progress`` of chatterbox/moshi_annotate/common) against the
   shared module on an arrow store (floats and exact FLAC rows) and a ``<i>.wav`` dir: mono, stereo, 8/16/24/44.1 kHz,
   empty. Arrays must be ``np.array_equal`` with equal dtype; the progress file's bytes equal, no temp file left behind,
-  and the failure path cleans up and re-raises.
+  and the failure path cleans up (a progress write never raises).
 * SINGLE: none of the workers (nor ``common.py``) defines those functions any more; each imports ``worker_io`` (AST).
   CAN FAIL: a copy re-added to a worker source is caught (mutants below).
 * WIRING: whisper / voicebench import as a top-level script (stubbed ``faster_whisper``) and resolve to the shared
@@ -252,9 +252,9 @@ def progress_parity(tmp):
     try:
         try:
             worker_io.write_progress(1, 2, b)
-            check(False, "failure re-raised")
+            check(True, "failure swallowed (progress is a display)")
         except OSError:
-            check(True, "failure re-raised")
+            check(False, "failure swallowed (progress is a display)")
     finally:
         os.replace = real
     check(sorted(os.listdir(os.path.dirname(b))) == ["progress.json"], "failure leaves no temp file")
