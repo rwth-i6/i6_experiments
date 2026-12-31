@@ -3,6 +3,9 @@ import triton
 import triton.language as tl
 from torch.library import triton_op, wrap_triton
 
+import returnn.frontend as rf
+from returnn.tensor import Dim, Tensor
+
 _BLOCK = 32
 
 
@@ -67,8 +70,8 @@ def history_attention_kernel(
     lengths: torch.Tensor,
 ) -> torch.Tensor:
     """
-    The cuda version of :func:`.history_attention.history_attention`. It reads only as many positions as every
-    hypothesis has.
+    Computes the self-attention of R hypotheses over their histories in a KV cache with W slots and a capacity of C
+    entries. It reads only as many positions as every hypothesis has.
 
     :param query: the query of every hypothesis (R, H, D)
     :param keys: the keys in the KV cache (W, H, C, D)
@@ -93,3 +96,52 @@ def history_attention_kernel(
         *inputs, out, heads, writers.size(1), capacity, dim**-0.5, DIM=dim, BLOCK=_BLOCK
     )
     return out
+
+
+def kernel_attention(
+    query: Tensor,
+    keys: Tensor,
+    values: Tensor,
+    writers: Tensor,
+    columns: Tensor,
+    lengths: Tensor,
+    *,
+    slots_dim: Dim,
+    capacity_dim: Dim,
+    num_heads: Dim,
+    key_dim: Dim,
+    value_dim: Dim,
+) -> Tensor:
+    """
+    Runs :func:`history_attention_kernel` on RETURNN tensors (see :func:`.history_attention.history_attention`).
+
+    :param query: the query of every hypothesis [hyps, heads, key dim]
+    :param keys: the keys in the KV cache [slots, heads, capacity, key dim]
+    :param values: the values in the KV cache [slots, heads, capacity, value dim]. The value dim has the size of the
+        key dim.
+    :param writers: the slot that computed the entry of every position of every hypothesis [hyps, positions]
+    :param columns: the index of this entry in its slot [hyps, positions] or the same for all hypotheses [positions]
+    :param lengths: the number of positions of every hypothesis [hyps]. It is at least one.
+    :param slots_dim: the slots of the KV cache
+    :param capacity_dim: the entries of a slot
+    :param num_heads: the heads
+    :param key_dim: the key width per head
+    :param value_dim: the value width per head
+    :return: the attention output of every hypothesis [hyps, heads, value dim]
+    """
+    (hyps_dim,) = lengths.dims
+    (positions_dim,) = writers.remaining_dims(hyps_dim)
+    if hyps_dim not in columns.dims:
+        columns = rf.expand_dim(columns, hyps_dim)
+
+    # the kernel reads the memory of the tensors in the order of these dims
+    out = history_attention_kernel(
+        query.copy_compatible_to_dims_raw([hyps_dim, num_heads, key_dim]).contiguous(),
+        keys.copy_compatible_to_dims_raw([slots_dim, num_heads, capacity_dim, key_dim]),
+        values.copy_compatible_to_dims_raw([slots_dim, num_heads, capacity_dim, value_dim]),
+        writers.copy_compatible_to_dims_raw([hyps_dim, positions_dim]).contiguous(),
+        columns.copy_compatible_to_dims_raw([hyps_dim, positions_dim]).contiguous(),
+        lengths.copy_compatible_to_dims_raw([hyps_dim]).contiguous(),
+    )
+
+    return rf.convert_to_tensor(out, dims=[hyps_dim, num_heads, value_dim], name="history_attention")
