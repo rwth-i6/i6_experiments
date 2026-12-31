@@ -1,34 +1,9 @@
-import math
 from typing import Callable, Optional, Tuple, cast
 
 import returnn.frontend as rf
 from returnn.frontend.decoder.transformer import TransformerDecoderLayer
 from returnn.tensor import Dim as ReturnnDim
 from returnn.tensor import Tensor as ReturnnTensor
-
-# base of the geometric frequencies of the delay embedding
-_DELAY_EMBEDDING_THETA = 10_000.0
-
-
-def delay_embedding(delay_frames: ReturnnTensor, *, feat_dim: ReturnnDim) -> ReturnnTensor:
-    """
-    Embeds a delay in frames by the cosines and then the sines of geometrically spaced frequencies.
-
-    :param delay_frames: the delay of every sequence [batch] or one for all []
-    :param feat_dim: the width of the embedding. It must be even.
-    :return: the embedding [..., feat_dim] in float32
-    """
-    width = feat_dim.dimension
-    assert width is not None and width % 2 == 0, feat_dim
-    half_dim = ReturnnDim(width // 2, name="delay_embedding_half")
-
-    frequencies = rf.exp(
-        rf.range_over_dim(half_dim, dtype="float32", device=delay_frames.device)
-        * (-math.log(_DELAY_EMBEDDING_THETA) / (width // 2))
-    )
-    angles = rf.cast(delay_frames, "float32") * frequencies
-    embedding, _ = rf.concat((rf.cos(angles), half_dim), (rf.sin(angles), half_dim), out_dim=feat_dim)
-    return embedding
 
 
 class AdaRmsNormDecoderLayer(TransformerDecoderLayer):
