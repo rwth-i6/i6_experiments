@@ -873,21 +873,18 @@ def moshi_pythonpath() -> str:
 
 
 def worker_env(*, offline: bool, pythonpath: str | None = "moshi", hf_cache: bool = True) -> dict:
-    """The environment of a job's worker subprocess: ``os.environ`` + ``PYTHONUNBUFFERED`` + a PYTHONPATH prefix + the
-    HF cache + (``offline``) HF offline mode. Run()-side only, never hashed.
+    """A job's worker-subprocess environment: ``os.environ`` + ``PYTHONUNBUFFERED`` + its PYTHONPATH + the HF cache +
+    (``offline``) HF offline mode. Run()-side only, never hashed.
 
-    ``pythonpath``: "moshi" = :func:`moshi_pythonpath` (``speech_llm`` + the recipe root), "lib" =
-    :func:`speech_llm_src` only (the offline drivers: the recipe root would put ``recipe/moshi`` ahead of a
-    venv's own ``moshi``), any other string = that prefix, None = none; then :func:`import_root`, then the inherited
-    value (:func:`worker_pythonpath`, the one builder of a worker's PYTHONPATH). ``hf_cache``: ``HF_HOME`` +
-    ``HF_HUB_CACHE`` (both, see ``HF_HOME_DIR``). ``offline``: ``HF_HUB_OFFLINE`` + ``TRANSFORMERS_OFFLINE`` = 1
-    (unless already set): no hub calls, no download / Xet re-verification of a 16 GB checkpoint, no dependence on
-    writable cache space. Only for a worker whose every HF file is already in ``HF_CACHE_DIR`` -- a missing one fails
-    the job instead of downloading."""
+    ``pythonpath``: "moshi" = :func:`moshi_pythonpath`, "lib" = :func:`speech_llm_src` (the offline drivers: no
+    ``recipe/moshi`` ahead of a venv's own), another string = that prefix, None = none; :func:`worker_pythonpath` adds
+    the import root and the inherited value. ``hf_cache``: ``HF_HOME`` + ``HF_HUB_CACHE``. ``offline``:
+    ``HF_HUB_OFFLINE`` and ``TRANSFORMERS_OFFLINE`` = 1 (unless set), only for a worker whose every HF file is already
+    in ``HF_CACHE_DIR`` (a missing one fails the job instead of downloading)."""
     env = dict(os.environ)
     env["PYTHONUNBUFFERED"] = "1"
     prefix = {"moshi": moshi_pythonpath, "lib": speech_llm_src}.get(pythonpath, lambda: pythonpath)()
-    env["PYTHONPATH"] = worker_pythonpath(*filter(None, [prefix]), inherited=env.get("PYTHONPATH"))
+    env["PYTHONPATH"] = worker_pythonpath(prefix or "", inherited=env.get("PYTHONPATH"))
     if hf_cache:
         env["HF_HOME"] = HF_HOME_DIR.get()
         env["HF_HUB_CACHE"] = HF_CACHE_DIR.get()

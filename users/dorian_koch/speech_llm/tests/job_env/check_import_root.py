@@ -7,15 +7,21 @@ worker env our job code builds, and nothing else of ``recipe/``.
       replaced by a real dir, also by 8 processes at once (the losers' unlink of the winner's dir is tolerated; the
       race window is too small for a mutant to hit reliably); a foreign dir is refused; imported through a RELATIVE
       path (``PYTHONPATH=recipe``), ``import_root()`` is still absolute and ``worker_pythonpath()`` imports both
-      packages in a child started from another cwd.
+      packages in a child started from another cwd; a tree without ``speech_llm`` (a setup without that repo) still
+      gets its import root.
   [2] the real env builders (``worker_env`` in its modes, ``run_worker_script`` with and without a replacing
       ``extra_env`` PYTHONPATH, ``run_offline_driver``, ``WorkerProc``), with the guard's own PYTHONPATH removed: a
       fresh interpreter (``-s -P``, cwd a temp dir) with that env imports
       ``i6_experiments.users.dorian_koch.speech_llm.workers.worker_io`` and ``speech_llm.full_duplex.common``, and
       finds neither ``sisyphus`` nor ``i6_core``, nor ``moshi`` in ``recipe/moshi`` (``pythonpath="moshi"`` asks for
       the recipe root and so its moshi).
+  [3] a driver run by path from ``users/dorian_koch/`` (``personaplex_offline_inference.py --help``; its dir is
+      ``sys.path[0]``, where ``speech_llm`` is the i6 package itself), with the job's PYTHONPATH from cwd ``/``: exits
+      0, ``speech_llm`` unbound or the recipe's, one ``_MovedFinder`` (review 2026-12-31: the i6 ``__init__`` bound
+      itself a second time as top-level ``speech_llm``).
 Mutants: ``no_root`` (the builder drops the import root), ``recipe_root_on_path`` (``recipe/`` instead of the import
-root), ``absolute_links``, ``no_view_repair``, ``walker_stops_at_root`` (source mutants of the copied file). The
+root), ``absolute_links``, ``no_view_repair``, ``walker_stops_at_root``, ``needs_speech_llm`` (source mutants of the
+copied file), ``bind_shadowed`` (the i6 ``__init__`` binds whatever ``speech_llm`` it finds). The
 relative-path case has no mutant: CPython makes an imported module's ``__file__`` absolute even from a relative
 ``sys.path`` entry (3.9 and 3.12), so a ``Path(__file__)`` walk cannot go relative; the case pins that. Run via
 run_guards.py.
@@ -42,8 +48,38 @@ SOURCE_MUTANTS = {  # mutant -> (old, new) in the copied import_root.py
     "absolute_links": ("os.symlink(os.path.join(os.pardir, n),", "os.symlink(os.path.join(rec, n),"),
     "no_view_repair": ("    if os.path.islink(root):\n", "    if False:\n"),
     "walker_stops_at_root": ("if p.name != IMPORT_ROOT_NAME and (p", "if (p"),
+    "needs_speech_llm": (
+        '/ "i6_experiments").exists():',
+        '/ "i6_experiments").exists() and (p / "speech_llm").exists():',
+    ),
 }
-MUTANTS = ["no_root", "recipe_root_on_path", *SOURCE_MUTANTS]
+DRIVERS = ["personaplex_offline_inference.py"]
+DRIVER_PKG = "i6_experiments.users.dorian_koch.speech_llm"
+DRIVER_MUTANTS = {"bind_shadowed": ("if _spec is not None and os.path.realpath(", "if True or (")}
+MUTANTS = ["no_root", "recipe_root_on_path", *SOURCE_MUTANTS, *DRIVER_MUTANTS]
+DRIVER_CHILD = r"""
+import importlib.util, json, os, runpy, sys
+script, init, old, new = sys.argv[1:5]
+sys.path.insert(0, os.path.dirname(os.path.realpath(script)))  # as `python <script>` does
+if old:  # the mutant: the package __init__ from mutated source
+    spec = importlib.util.spec_from_file_location(sys.argv[5], init, submodule_search_locations=[os.path.dirname(init)])
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    src = open(init).read()
+    assert src.count(old) == 1, "mutant anchor not in the __init__ once"
+    exec(compile(src.replace(old, new), init, "exec"), mod.__dict__)
+sys.argv = [script, "--help"]
+code = 0
+try:
+    runpy.run_path(script, run_name="__main__")
+except SystemExit as e:
+    code = e.code or 0
+sl = sys.modules.get("speech_llm")
+finders = [f for f in sys.meta_path if type(f).__name__ == "_MovedFinder"]
+print(json.dumps({"exit": code, "speech_llm": getattr(sl, "__file__", None), "finders": len(finders)}))
+"""
+
+
 TREE_CHILD = """
 import json, sys
 sys.path.insert(0, sys.argv[1])
@@ -69,15 +105,16 @@ print(json.dumps(out))
 """
 
 
-def _tree(tmp: str, mutant: str | None) -> Path:
+def _tree(tmp: str, mutant: str | None, speech_llm: bool = True) -> Path:
     """``tmp/recipe`` with the two packages, the real ``import_root.py`` (or its source mutant) at its real path."""
     rec = Path(tmp) / "recipe"
     lib = rec / "i6_experiments/users/dorian_koch/speech_llm/lib"
     lib.mkdir(parents=True)
     for d in (rec / "i6_experiments", rec / "i6_experiments/users", lib.parent, lib):
         (d / "__init__.py").write_text("")
-    (rec / "speech_llm").mkdir()
-    (rec / "speech_llm/__init__.py").write_text("")
+    if speech_llm:
+        (rec / "speech_llm").mkdir()
+        (rec / "speech_llm/__init__.py").write_text("")
     src = Path(ir.__file__).read_text()
     if mutant in SOURCE_MUTANTS:
         old, new = SOURCE_MUTANTS[mutant]
@@ -154,6 +191,12 @@ def check_tree(mutant: str | None) -> list[str]:
         (root / "stray").write_text("")
         if "error" not in _call(str(rec)):
             bad.append("a foreign dir at the import root was accepted")
+
+    with tempfile.TemporaryDirectory() as tmp:  # a setup without the speech_llm repo
+        rec = _tree(tmp, mutant, speech_llm=False)
+        got = _call(str(rec))
+        if got.get("root") != str(rec / ir.IMPORT_ROOT_NAME):
+            bad.append(f"a tree without speech_llm: {got}")
     return bad
 
 
@@ -238,6 +281,33 @@ def check_envs(mutant: str | None) -> list[str]:
     return bad
 
 
+def _run_driver(driver: str, mutant: str | None) -> dict:
+    rec = ir.recipe_root()
+    script = os.path.join(rec, "i6_experiments/users/dorian_koch", driver)
+    init = os.path.join(rec, "i6_experiments/users/dorian_koch/speech_llm/__init__.py")
+    old, new = DRIVER_MUTANTS.get(mutant, ("", ""))
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env.update(PYTHONPATH=ir.worker_pythonpath(), CUDA_HOME=env.get("CUDA_HOME", "/usr"))
+    py = os.path.join(os.path.dirname(rec), ".venv", "bin", "python")
+    argv = [py, "-s", "-c", DRIVER_CHILD, script, init, old, new, DRIVER_PKG]
+    r = subprocess.run(argv, env=env, cwd="/", capture_output=True, text=True, timeout=300, check=False)
+    if r.returncode:
+        return {"error": r.stderr.strip()[-400:]}
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+def check_drivers(mutant: str | None) -> list[str]:
+    """[3]"""
+    real = os.path.realpath(os.path.join(common.recipe_root(), "speech_llm", "__init__.py"))
+    bad = []
+    for d in DRIVERS:
+        out = _run_driver(d, mutant)
+        sl = out.get("speech_llm")
+        if not (out.get("exit") == 0 and out.get("finders") == 1 and (sl is None or os.path.realpath(sl) == real)):
+            bad.append(f"{d} --help by path: {out}")
+    return bad
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mutant", choices=sorted(MUTANTS))
@@ -250,7 +320,10 @@ def main() -> int:
           + "".join(f"\n   - {b}" for b in bad1))  # fmt: skip
     bad2 = check_envs(a.mutant)
     print(f"[{'ok' if not bad2 else 'FAIL'}] [2] every builder's env imports our packages, no recipe shadowing")
-    if bad1 or bad2:
+    bad3 = check_drivers(a.mutant)
+    print(f"[{'ok' if not bad3 else 'FAIL'}] [3] a driver run by path binds no wrong speech_llm"
+          + "".join(f"\n   - {b}" for b in bad3))  # fmt: skip
+    if bad1 or bad2 or bad3:
         print("check_import_root: FAIL")
         return 1
     print("check_import_root: OK")

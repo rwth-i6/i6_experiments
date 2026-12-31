@@ -434,6 +434,8 @@
     "env": "setup",
     "mutants": [
       "absolute_links",
+      "bind_shadowed",
+      "needs_speech_llm",
       "no_root",
       "no_view_repair",
       "recipe_root_on_path",
@@ -3184,6 +3186,16 @@
   "recipe/speech_llm/full_duplex/tests/data/ingest/check_mimi_encode.py": {
     "env": "venv:moshi_family_venv_v1",
     "timeout": 1800
+  },
+  "recipe/speech_llm/full_duplex/tests/data/ingest/check_mimi_encode_no_cudnn.py": {
+    "env": "setup",
+    "mutants": [
+      "no_switch_fisher",
+      "no_switch_mimi",
+      "no_switch_openyap"
+    ],
+    "pythonpath": true,
+    "timeout": 300
   },
   "recipe/speech_llm/full_duplex/tests/data/ingest/check_openyap_ingest.py": {
     "env": "venv:moshi_family_venv_v1"

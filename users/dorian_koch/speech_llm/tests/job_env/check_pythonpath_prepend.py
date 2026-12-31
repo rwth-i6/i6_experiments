@@ -517,7 +517,7 @@ def main():
         print(f"[{'ok' if ok else 'FAIL'}] can fail: {'a builder that DROPS every entry':46s} -> "
               f"{(got or ['NOT flagged'])[0][:100]}")  # fmt: skip
         key = "i6_experiments/users/dorian_koch/speech_llm/common.py"
-        new = 'env["PYTHONPATH"] = worker_pythonpath(*filter(None, [prefix]), inherited=env.get("PYTHONPATH"))'
+        new = 'env["PYTHONPATH"] = worker_pythonpath(prefix or "", inherited=env.get("PYTHONPATH"))'
         old = 'env["PYTHONPATH"] = prefix + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")'
         key2 = "i6_experiments/users/dorian_koch/speech_llm/fisher_prep.py"
         new2, old2 = 'env["PYTHONPATH"] = worker_pythonpath()', 'env.pop("PYTHONPATH", None)'

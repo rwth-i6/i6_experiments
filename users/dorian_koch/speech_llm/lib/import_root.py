@@ -22,12 +22,12 @@ PACKAGES = ("i6_experiments", "speech_llm")
 def recipe_root() -> str:
     """The recipe root (the dir holding ``i6_experiments``, ``speech_llm``, ``moshi``).
 
-    Found by walking UP the UNRESOLVED path of this file: ``recipe/`` is a symlink tree, and resolving lands in
-    ``projects/``, which lacks the sibling packages (so both must be there). The import root is skipped: it holds
-    them too.
+    Found by walking UP the UNRESOLVED path of this file (``recipe/`` is a symlink tree; resolving would land in
+    ``projects/``) to the first dir holding ``i6_experiments``, the import root skipped (it holds it too).
+    ``speech_llm`` need not exist: in a setup without that repo only the code that imports it fails.
     """
     for p in Path(__file__).parents:
-        if p.name != IMPORT_ROOT_NAME and (p / "i6_experiments").exists() and (p / "speech_llm").exists():
+        if p.name != IMPORT_ROOT_NAME and (p / "i6_experiments").exists():
             return str(p)
     raise RuntimeError(f"could not locate the recipe root from {__file__}")
 

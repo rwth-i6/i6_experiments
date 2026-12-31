@@ -21,15 +21,17 @@ classes they define are ``BackendSpec`` fields, hashed by module and name. Every
 import importlib
 import importlib.abc
 import importlib.util
+import os
 import sys
 
 # Bound now, while the cwd is still the setup root: Sisyphus' recipe finder resolves ``recipe/`` against the cwd, which
 # a task loses on its chdir into the work dir, so a lazy ``import speech_llm.<x>`` in ``run()`` needs the package bound.
-try:
+# Not bound when missing (a setup without the speech_llm repo: only the code that uses it fails), nor when the
+# ``speech_llm`` found is this package itself (a driver run by path from ``users/dorian_koch/``, whose dir is
+# ``sys.path[0]``: guard tests/job_env/check_import_root.py [3]).
+_spec = importlib.util.find_spec("speech_llm")
+if _spec is not None and os.path.realpath(_spec.origin or "") != os.path.realpath(__file__):
     import speech_llm as _speech_llm  # noqa: F401
-except ModuleNotFoundError as e:  # a setup without the speech_llm repo: only the code that uses it fails
-    if e.name != "speech_llm":
-        raise
 
 # Alias (2026-12-06, readability step 7): the modules below moved into subpackages. Pickled jobs name them (e.g. a
 # ``LegacyStrHashedPath`` in ``hashing.legacy_path_hash``, a ``FinetuneAdapter``'s functions), and jobs started before
