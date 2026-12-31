@@ -1,69 +1,29 @@
-from typing import Callable, Optional, Tuple, cast
-
 import returnn.frontend as rf
-from returnn.frontend.decoder.transformer import TransformerDecoderLayer
 from returnn.tensor import Dim as ReturnnDim
 from returnn.tensor import Tensor as ReturnnTensor
 
 
-class AdaRmsNormDecoderLayer(TransformerDecoderLayer):
-    """Decoder layer that scales its feed-forward input by an MLP of the delay (Ada RMSNorm of Voxtral Realtime)."""
+class AdaRmsNorm(rf.Module):
+    """
+    Adaptive RMS normalization. It scales a normalized input by one plus the output of a small network that reads a
+    conditioning vector. The output layer of this network starts at zero, so a new module scales by one.
+    """
 
-    def __init__(
-        self,
-        encoder_dim: Optional[ReturnnDim],
-        out_dim: ReturnnDim,
-        *,
-        ada_rms_norm_dim: int,
-        delay_dim: Optional[ReturnnDim] = None,
-        **kwargs,
-    ):
+    def __init__(self, cond_dim: ReturnnDim, out_dim: ReturnnDim, *, hidden_dim: ReturnnDim):
         """
-        :param encoder_dim: must be None because the layer has no cross-attention
-        :param out_dim: the model dim
-        :param ada_rms_norm_dim: width of the hidden layer of the delay MLP
-        :param delay_dim: width of the delay embedding the MLP reads. With None it is the model dim.
-        :param kwargs: the options of :class:`TransformerDecoderLayer`
+        :param cond_dim: the dim of the conditioning vector
+        :param out_dim: the dim of the normalized input
+        :param hidden_dim: the hidden dim of the network
         """
-        assert encoder_dim is None, "the delay takes the place of the cross-attention input"
-        super().__init__(encoder_dim, out_dim, **kwargs)
+        super().__init__()
+        self.in_proj = rf.Linear(cond_dim, hidden_dim, with_bias=False)
+        self.out_proj = rf.Linear(hidden_dim, out_dim, with_bias=False)
+        self.out_proj.weight.initial = 0.0
 
-        hidden_dim = ReturnnDim(ada_rms_norm_dim, name="ada_rms_norm_hidden")
-        self.ada_rms_norm_in = rf.Linear(out_dim if delay_dim is None else delay_dim, hidden_dim, with_bias=False)
-        self.ada_rms_norm_out = rf.Linear(hidden_dim, out_dim, with_bias=False)
-        # the scale starts at one with zero init
-        self.ada_rms_norm_out.weight.initial = 0.0
-
-    def __call__(
-        self, x: ReturnnTensor, *, spatial_dim: ReturnnDim, state: rf.State, encoder: Optional[rf.State] = None
-    ) -> Tuple[ReturnnTensor, rf.State]:
+    def __call__(self, x: ReturnnTensor, cond: ReturnnTensor) -> ReturnnTensor:
         """
-        Runs the plain self-attention and the feed-forward on its normed input times one plus the delay MLP.
-
-        :param x: the layer input
-        :param spatial_dim: the spatial dim. It is ``single_step_dim`` while decoding.
-        :param state: the self-attention state
-        :param encoder: the input of the layer besides x with the embedding of the delay in ``delay``
-        :return: (the layer output, the new state)
+        :param x: the normalized input [..., out_dim]
+        :param cond: the conditioning vector [..., cond_dim]
+        :return: the scaled input [..., out_dim]
         """
-        assert encoder is not None, "the layer takes the delay embedding as its encoder input"
-        new_state = rf.State()
-
-        # the modules of the plain layer with their call types
-        self_att = cast(rf.CausalSelfAttention, self.self_att)
-        self_att_norm = cast(Callable[[ReturnnTensor], ReturnnTensor], self.self_att_layer_norm)
-        ff_norm = cast(Callable[[ReturnnTensor], ReturnnTensor], self.ff_layer_norm)
-        ff = cast(Callable[[ReturnnTensor], ReturnnTensor], self.ff)
-
-        # self-attention
-        x_sa, new_state.self_att = self_att(self_att_norm(x), axis=spatial_dim, state=state.self_att)
-        x_sa = rf.dropout(x_sa, self.dropout, axis=self.dropout_broadcast and self.out_dim)
-        x = x_sa + x
-
-        # feed-forward on the scaled norm
-        scale = 1.0 + self.ada_rms_norm_out(rf.gelu(self.ada_rms_norm_in(encoder.delay)))
-        x_ff = ff(ff_norm(x) * scale)
-        x_ff = rf.dropout(x_ff, self.dropout, axis=self.dropout_broadcast and self.out_dim)
-        x = x_ff + x
-
-        return x, new_state
+        return x * (1.0 + self.out_proj(rf.gelu(self.in_proj(cond))))

@@ -1,152 +1,149 @@
-from typing import Callable, Optional, Tuple, cast
+from typing import Optional, Type, Union
 
 import returnn.frontend as rf
-from returnn.frontend.decoder.transformer import TransformerDecoderLayer, make_norm
 from returnn.tensor import Dim as ReturnnDim
 from returnn.tensor import Tensor as ReturnnTensor
 
-_group_cross_attention_class = None
+from i6_experiments.users.zeyer.nn_rf.decoder.streaming.cross_attn import ChunkMaskedCrossAttention
 
 
-def group_cross_attention_class():
+class ChunkCrossAttention(rf.CrossAttention):
     """
-    Builds the upstream chunk-masked cross-attention with its attention stated to the frontend. The class is built only
-    once.
+    RETURNN's cross-attention under a chunk mask. At a position the model attends over the encoder frames of the chunk
+    of this position or of all chunks up to it.
 
-    The upstream module computes the energies of every frame and masks the ones outside the query's chunks. This one
-    hands the chunk of every query and of every frame to :func:`rf.dot_attention`. The frontend then reads only the
-    frames a query attends. The parameters and the numbers are the same.
-
-    :return: the attention class as a subclass of ChunkMaskedCrossAttention
+    The parameters and their initialization are those of RETURNN's cross-attention. The chunks go to
+    :func:`rf.dot_attention`. This function reads only the frames that the model attends over.
     """
-    global _group_cross_attention_class
-    if _group_cross_attention_class is not None:
-        return _group_cross_attention_class
-    from i6_experiments.users.zeyer.nn_rf.decoder.streaming.cross_attn import ChunkMaskedCrossAttention
-
-    class ChunkGroupCrossAttention(ChunkMaskedCrossAttention):
-        """Attends through the frontend with the chunks as groups. The decoder sets the mode on every instance."""
-
-        group_mode = "less_equal"
-        max_group_size: Optional[int] = None
-
-        def __call__(
-            self,
-            query: ReturnnTensor,
-            *,
-            keys: ReturnnTensor,
-            values: ReturnnTensor,
-            enc_spatial_dim: ReturnnDim,
-            query_chunk_idx: ReturnnTensor,
-            key_chunk_idx: ReturnnTensor,
-        ) -> ReturnnTensor:
-            assert isinstance(self.num_heads, ReturnnDim), "the attention heads are a dim"
-            q = self.q_proj(query)
-            q = rf.split_dims(q, axis=self.key_dim_total, dims=[self.num_heads, self.key_dim_per_head])
-            att = rf.dot_attention(
-                q,
-                keys,
-                values,
-                key_dim=self.key_dim_per_head,
-                axis=enc_spatial_dim,
-                att_dropout=self.att_dropout,
-                att_dropout_broadcast=False,
-                query_group=query_chunk_idx,
-                key_group=key_chunk_idx,
-                group_mode=self.group_mode,
-                max_group_size=self.max_group_size,
-            )
-            att, _ = rf.merge_dims(att, dims=[self.num_heads, self.value_dim_per_head], out_dim=self.value_dim_total)
-            return self.proj(att)
-
-    _group_cross_attention_class = ChunkGroupCrossAttention
-    return _group_cross_attention_class
-
-
-class ChunkCrossAttentionDecoderLayer(TransformerDecoderLayer):
-    """Decoder layer whose cross-attention reads the encoder frames of the chunks up to the chunk of every position."""
 
     def __init__(
         self,
         encoder_dim: ReturnnDim,
-        out_dim: ReturnnDim,
+        query_in_dim: ReturnnDim,
+        proj_dim: Optional[ReturnnDim],
         *,
-        num_heads: int,
-        att_dropout: float,
-        norm: Callable,
-        ff_output_dropout: bool = True,
-        **kwargs,
+        key_dim_total: ReturnnDim,
+        value_dim_total: ReturnnDim,
+        num_heads: Union[int, ReturnnDim],
+        with_bias: bool = True,
+        att_dropout: float = 0.1,
+        att_dropout_broadcast: Optional[bool] = None,
+        chunk_size: Optional[int] = None,
+        current_chunk_only: bool = False,
     ):
         """
-        :param encoder_dim: the width of the encoder frames
-        :param out_dim: the model dim
-        :param num_heads: attention heads of the self-attention and the cross-attention
-        :param att_dropout: dropout on the attention weights of both
-        :param norm: the norm in front of every block
-        :param ff_output_dropout: whether the feed-forward output gets the dropout of the attention outputs
-        :param kwargs: the other options of :class:`TransformerDecoderLayer`
+        :param encoder_dim: the encoder dimension
+        :param query_in_dim: the decoder dimension
+        :param proj_dim: the dim of the output projection. With None the cross-attention has no output projection.
+        :param key_dim_total: the dim of the keys of all heads
+        :param value_dim_total: the dim of the values of all heads
+        :param num_heads: the number of attention heads
+        :param with_bias: whether the projections have a bias
+        :param att_dropout: the dropout rate on the attention weights
+        :param att_dropout_broadcast: whether the dropout mask is the same for all dims except the frames. With None it
+            is the default of the behavior version.
+        :param chunk_size: the number of encoder frames per chunk. The decoder computes the chunk of every frame from it
+            unless it gets the chunk of every frame. In that case it is the largest number of frames in a chunk or None
+            for no limit.
+        :param current_chunk_only: whether the model attends at a position only over the frames of the chunk of this
+            position. Otherwise it attends over the frames of all chunks up to this one.
         """
-        super().__init__(None, out_dim, num_heads=num_heads, att_dropout=att_dropout, norm=norm, **kwargs)
-
-        self.ff_output_dropout = ff_output_dropout
-        self.encoder_dim = encoder_dim
-        cross_att = group_cross_attention_class()(
+        super().__init__(
             encoder_dim,
-            out_dim,
-            key_dim_total=out_dim,
-            value_dim_total=out_dim,
+            query_in_dim,
+            proj_dim,
+            key_dim_total=key_dim_total,
+            value_dim_total=value_dim_total,
             num_heads=num_heads,
+            with_bias=with_bias,
             att_dropout=att_dropout,
+            att_dropout_broadcast=att_dropout_broadcast,
         )
-        setattr(self, "cross_att", cross_att)
-        self.cross_att_layer_norm = make_norm(norm, out_dim)
+
+        self.chunk_size = chunk_size
+        self.current_chunk_only = current_chunk_only
+
+    def __call__(self, q: ReturnnTensor, encoder: rf.State) -> ReturnnTensor:
+        """
+        :param q: the input of the cross-attention [..., decoder dimension]
+        :param encoder: the keys and values of the encoder frames from :meth:`transform_encoder` with the chunk of every
+            position as ``chunk_idx`` and the chunk of every frame as ``frame_chunk_idx``
+        :return: the output of the cross-attention [..., out dim]
+        """
+        att = rf.dot_attention(
+            self.forward_query(q),
+            encoder.k,
+            encoder.v,
+            key_dim=self.key_dim_per_head,
+            axis=encoder.kv_axis,
+            att_dropout=self.att_dropout,
+            att_dropout_broadcast=self.att_dropout_broadcast,
+            query_group=encoder.chunk_idx,
+            key_group=encoder.frame_chunk_idx,
+            group_mode="equal" if self.current_chunk_only else "less_equal",
+            max_group_size=self.chunk_size if self.current_chunk_only else None,
+        )
+        output, _ = rf.merge_dims(att, dims=(self.num_heads, self.value_dim_per_head), out_dim=self.value_dim_total)
+
+        return output if self.proj is None else self.proj(output)
+
+
+class _GroupCrossAttention(ChunkMaskedCrossAttention):
+    """
+    The cross-attention under a chunk mask with the parameters and the call of :class:`ChunkMaskedCrossAttention`. That
+    class computes the energies of every frame and masks the frames outside the chunks. This class hands the chunk of
+    every position and of every frame to :func:`rf.dot_attention`. This function reads only the frames that the model
+    attends over. The numbers are the same.
+    """
+
+    # the decoder sets the mask on every instance
+    group_mode = "less_equal"
+    max_group_size: Optional[int] = None
 
     def __call__(
-        self, x: ReturnnTensor, *, spatial_dim: ReturnnDim, state: rf.State, encoder: Optional[rf.State] = None
-    ) -> Tuple[ReturnnTensor, rf.State]:
+        self,
+        query: ReturnnTensor,
+        *,
+        keys: ReturnnTensor,
+        values: ReturnnTensor,
+        enc_spatial_dim: ReturnnDim,
+        query_chunk_idx: ReturnnTensor,
+        key_chunk_idx: ReturnnTensor,
+    ) -> ReturnnTensor:
         """
-        Runs the plain self-attention, the cross-attention and the feed-forward.
-
-        :param x: the layer input
-        :param spatial_dim: the spatial dim. It is ``single_step_dim`` while decoding.
-        :param state: the self-attention state
-        :param encoder: the input of the layer besides x. ``cross_att`` holds the keys and the values of the frames and
-            ``enc_spatial_dim`` is their dim. ``query_chunk_idx`` is the chunk of every position and ``key_chunk_idx``
-            is the chunk of every frame.
-        :return: (the layer output, the new state)
+        :param query: the input of the cross-attention [..., decoder dimension]
+        :param keys: the keys of the encoder frames from :meth:`transform_encoder`
+        :param values: the values of the encoder frames from :meth:`transform_encoder`
+        :param enc_spatial_dim: the dim of the frames
+        :param query_chunk_idx: the chunk of every position
+        :param key_chunk_idx: the chunk of every frame
+        :return: the output of the cross-attention [..., decoder dimension]
         """
-        assert encoder is not None, "the layer takes the frames as its encoder input"
-        new_state = rf.State()
+        assert isinstance(self.num_heads, ReturnnDim), "the attention heads are a dim"
 
-        # the modules of the plain layer with their call types
-        self_att = cast(rf.CausalSelfAttention, self.self_att)
-        self_att_norm = cast(Callable[[ReturnnTensor], ReturnnTensor], self.self_att_layer_norm)
-        cross_att_norm = cast(Callable[[ReturnnTensor], ReturnnTensor], self.cross_att_layer_norm)
-        ff_norm = cast(Callable[[ReturnnTensor], ReturnnTensor], self.ff_layer_norm)
-        ff = cast(Callable[[ReturnnTensor], ReturnnTensor], self.ff)
-
-        # self-attention
-        x_sa, new_state.self_att = self_att(self_att_norm(x), axis=spatial_dim, state=state.self_att)
-        x_sa = rf.dropout(x_sa, self.dropout, axis=self.dropout_broadcast and self.out_dim)
-        x = x_sa + x
-
-        # cross-attention
-        keys, values = encoder.cross_att
-        x_ca = cast(Callable[..., ReturnnTensor], self.cross_att)(
-            cross_att_norm(x),
-            keys=keys,
-            values=values,
-            enc_spatial_dim=encoder.enc_spatial_dim,
-            query_chunk_idx=encoder.query_chunk_idx,
-            key_chunk_idx=encoder.key_chunk_idx,
+        q = self.q_proj(query)
+        q = rf.split_dims(q, axis=self.key_dim_total, dims=[self.num_heads, self.key_dim_per_head])
+        att = rf.dot_attention(
+            q,
+            keys,
+            values,
+            key_dim=self.key_dim_per_head,
+            axis=enc_spatial_dim,
+            att_dropout=self.att_dropout,
+            att_dropout_broadcast=False,
+            query_group=query_chunk_idx,
+            key_group=key_chunk_idx,
+            group_mode=self.group_mode,
+            max_group_size=self.max_group_size,
         )
-        x_ca = rf.dropout(x_ca, self.dropout, axis=self.dropout_broadcast and self.out_dim)
-        x = x_ca + x
+        att, _ = rf.merge_dims(att, dims=[self.num_heads, self.value_dim_per_head], out_dim=self.value_dim_total)
 
-        # feed-forward
-        x_ff = ff(ff_norm(x))
-        if self.ff_output_dropout:
-            x_ff = rf.dropout(x_ff, self.dropout, axis=self.dropout_broadcast and self.out_dim)
-        x = x_ff + x
+        return self.proj(att)
 
-        return x, new_state
+
+def group_cross_attention_class() -> Type[_GroupCrossAttention]:
+    """
+    :return: the cross-attention under a chunk mask for the decoders that build :class:`ChunkMaskedCrossAttention` or
+        give its instances this class. They set ``group_mode`` and ``max_group_size`` on every instance.
+    """
+    return _GroupCrossAttention

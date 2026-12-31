@@ -7,6 +7,7 @@ from returnn.tensor import Tensor as ReturnnTensor
 from returnn.tensor import single_step_dim
 
 from i6_experiments.users.sheremeta.nn_rf.decoder import step_cache
+from i6_experiments.users.sheremeta.nn_rf.decoder.attention_zoneout import CausalAttentionTimeZoneoutMixin
 
 
 class CachedCausalSelfAttention(rf.CausalSelfAttention):
@@ -55,6 +56,30 @@ class CachedCausalSelfAttention(rf.CausalSelfAttention):
             output = self.proj(output)
 
         return output, state
+
+
+class CachedRotaryPosCausalSelfAttention(CachedCausalSelfAttention, rf.RotaryPosCausalSelfAttention):
+    """Rotary causal self-attention that steps over :mod:`.step_cache` when it gets a state of this cache."""
+
+    @property
+    def sinusoid_base(self) -> float:
+        """
+        :return: ``rope_base`` as :func:`rf.sinusoidal_positional_encoding` takes it (see :func:`.step_cache.attend`)
+        """
+        dim = self.key_dim_per_head.dimension
+        assert dim is not None, "the key dim per head is static"
+
+        return self.rope_base ** (1 - 2 / dim)
+
+
+class TimeZoneoutCachedCausalSelfAttention(CausalAttentionTimeZoneoutMixin, CachedCausalSelfAttention):
+    """:class:`CachedCausalSelfAttention` with time zoneout (see :class:`CausalAttentionTimeZoneoutMixin`)."""
+
+
+class TimeZoneoutCachedRotaryPosCausalSelfAttention(
+    CausalAttentionTimeZoneoutMixin, CachedRotaryPosCausalSelfAttention
+):
+    """:class:`CachedRotaryPosCausalSelfAttention` with time zoneout (see :class:`CausalAttentionTimeZoneoutMixin`)."""
 
 
 class ScaledRotaryPosCausalSelfAttention(CachedCausalSelfAttention, rf.RotaryPosCausalSelfAttention):
