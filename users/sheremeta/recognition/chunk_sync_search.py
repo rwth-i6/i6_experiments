@@ -1,302 +1,28 @@
 import math
-from dataclasses import dataclass
-from typing import Any, Generic, Hashable, List, Optional, Tuple, Union
-
-import torch
+from typing import Hashable, Optional, Tuple
 
 import returnn.frontend as rf
 from returnn.tensor import Dim, Tensor
 
-from i6_experiments.users.sheremeta.nn_rf.compiled_step import CompiledParts
-from i6_experiments.users.sheremeta.nn_rf.graph_step import GraphRecorder, assign
-from i6_experiments.users.sheremeta.recognition.ctc_prefix_scorer import CtcPrefixScorer, CtcState
+from i6_experiments.users.sheremeta.nn_rf.graph_step import assign
+from i6_experiments.users.sheremeta.recognition.ctc_prefix_scorer import CtcState
 from i6_experiments.users.sheremeta.recognition.decoder_protocol import SearchView, StateT
 from i6_experiments.users.sheremeta.recognition.search import (
     initial_scores,
     largest,
-    order_beams,
     recombine_candidates,
     recombine_extensions,
-    top_k_nd,
     write_at,
 )
-
-# the capacity for output labels grows by this number whenever an output label sequence no longer fits
-_LABEL_BLOCK = 64
-
-
-@dataclass(frozen=True)
-class JointCtcDecoding:
-    """
-    The options of joint CTC decoding in :func:`chunk_sync_search`.
-
-    :param scorer: computes the CTC scores of the hypotheses. It needs the same encoder frames as the label scorer.
-    :param scale: the positive factor of the CTC score in the joint score. The factor of the model score is 1.
-    :param lookahead_frames: the number of encoder frames after the current chunk that the CTC prefix scores cover. With
-        None they cover all frames of the utterance.
-    :param extension_factor: the search computes the joint scores of this many times ``beam_size`` extensions
-    """
-
-    scorer: CtcPrefixScorer
-    scale: float
-    lookahead_frames: Optional[int] = None
-    extension_factor: int = 4
-
-    def __post_init__(self):
-        assert self.scale > 0.0, self.scale
-        assert self.lookahead_frames is None or self.lookahead_frames >= 0, self.lookahead_frames
-        assert self.extension_factor >= 1, self.extension_factor
-
-    def num_frames(self, chunk: Tensor, *, chunk_size: int) -> Tensor:
-        """
-        :param chunk: [batch...] the current chunk of every utterance
-        :param chunk_size: the number of encoder frames per chunk
-        :return: [batch...] the number of encoder frames that the CTC prefix scores cover in this chunk
-        """
-        if self.lookahead_frames is None:
-            return self.scorer.lengths
-
-        return rf.clip_by_value(self.scorer.lengths, clip_value_max=(chunk + 1) * chunk_size + self.lookahead_frames)
+from i6_experiments.users.sheremeta.recognition.search_loop import (
+    JointCtcDecoding,
+    OneListLoop,
+    SearchLoop,
+    SearchResult,
+)
 
 
-@dataclass(frozen=True)
-class ChunkSyncResult:
-    """
-    The n-best list of :func:`chunk_sync_search` for every utterance with the best hypothesis first.
-
-    :param labels: [batch..., beam, labels] the output label sequences padded with 0
-    :param lengths: [batch..., beam] the lengths
-    :param scores: [batch..., beam] the scores with -inf for an entry without a hypothesis. With joint CTC decoding they
-        are the joint scores. The joint score is the model score plus the scaled logarithm of the CTC posterior.
-    :param model_scores: [batch..., beam] the model scores. Without joint CTC decoding they are the same as ``scores``.
-    :param ctc_scores: [batch..., beam] the logarithms of the CTC posteriors. It is None without joint CTC decoding.
-    :param cap_hits: [batch...] the number of chunks in which a hypothesis reached the output label cap and had to
-        close. A hypothesis that the search drops later counts too. With 0 every larger output label cap gives the same
-        n-best list.
-    :param beam_dim: the hypotheses of an utterance
-    :param labels_dim: the positions of the output labels
-    """
-
-    labels: Tensor
-    lengths: Tensor
-    scores: Tensor
-    model_scores: Tensor
-    ctc_scores: Optional[Tensor]
-    cap_hits: Tensor
-    beam_dim: Dim
-    labels_dim: Dim
-
-
-class _Loop(Generic[StateT]):
-    """
-    Base class of the two loops of :func:`chunk_sync_search`. It holds the output label sequence, its length and the
-    decoder state of every hypothesis. With joint CTC decoding it also holds the CTC state. A subclass adds the model
-    scores. All these tensors together are the search state.
-
-    The dim for the hypotheses of an utterance has a fixed size. A slot is one entry of this dim.
-
-    A subclass splits its loop into loop functions that can be compiled and recorded (see :meth:`runner`). A loop
-    function computes its results from the search state and then updates the tensors of this state in place. It never
-    replaces a tensor by a new one because a recorded loop function always uses the memory addresses of its recording.
-    """
-
-    def __init__(
-        self,
-        view: SearchView[StateT],
-        *,
-        num_slots: int,
-        beam_size: int,
-        recombination: str,
-        joint_ctc: Optional[JointCtcDecoding],
-        num_delay_chunks: int,
-        num_symbols: Optional[int],
-    ):
-        """
-        :param view: the label scorer
-        :param num_slots: the number of slots per utterance
-        :param beam_size: the number of hypotheses that a list keeps (see :func:`chunk_sync_search`)
-        :param recombination: "none", "max" or "sum"
-        :param joint_ctc: the options of joint CTC decoding. With None the hypotheses have only model scores.
-        :param num_delay_chunks: the number of chunks at the start of every utterance in which the forced delay allows
-            no output label
-        :param num_symbols: the number of alignment labels per hypothesis that the search state has capacity for. With
-            the monotonic topology the blank or the EOC label does not count. With None the capacity starts small and
-            grows with the hypotheses (see :meth:`make_room`).
-        """
-        self.view = view
-        self.beam_size = beam_size
-        self.recombination = recombination
-        self.joint_ctc = joint_ctc
-        self.num_delay_chunks = num_delay_chunks
-
-        num_chunks, device = view.num_chunks, view.num_chunks.device
-        self.slots_dim = Dim(num_slots, name="slots")
-        self.labels_dim = Dim(_LABEL_BLOCK if num_symbols is None else num_symbols, name="labels")
-        slots_dims = [*view.batch_dims, self.slots_dim]
-
-        # whether an alignment label is the blank or the EOC label
-        self.closes = rf.compare(rf.range_over_dim(view.vocab_dim, device=device), "==", view.close_id)
-
-        # the output label sequence, its length and the decoder state for every slot
-        # an output label sequence is padded with 0
-        self.labels = rf.zeros([*slots_dims, self.labels_dim], dtype="int32", device=device, sparse_dim=view.vocab_dim)
-        self.lengths = rf.zeros(slots_dims, dtype="int32", device=device)
-        self.state = view.start(self.slots_dim, num_symbols=num_symbols)
-
-        self.ctc_state: Optional[CtcState] = None
-        if joint_ctc is not None:
-            num_ctc_frames = joint_ctc.scorer.num_frames_dim.dimension
-            assert num_ctc_frames == view.num_frames + 1, "the CTC head and the label scorer have different frames"
-            self.ctc_state = joint_ctc.scorer.start(slots_dims)
-
-        # the index of the last chunk of every utterance (0 for an utterance without chunks)
-        # the index of the current chunk (-1 before the first one)
-        self.last_chunk = rf.clip_by_value(num_chunks - 1, clip_value_min=0)
-        self.index = rf.full(dims=(), fill_value=-1, dtype=num_chunks.dtype, device=device)
-
-    @property
-    def program(self) -> Hashable:
-        """
-        :return: a key of the settings that the operations of the loop functions depend on. Loops with the same key and
-            the same tensor sizes share their compiled loop functions (see ``CompiledParts``).
-        """
-        ctc, ctc_options = self.joint_ctc, None
-        if ctc is not None:
-            covered = self.view.chunk_size, ctc.lookahead_frames
-            ctc_options = ctc.scorer.blank_id, ctc.scale, ctc.extension_factor, covered
-
-        return self.view.program, self.beam_size, self.recombination, self.num_delay_chunks, ctc_options
-
-    def tensors(self) -> List[torch.Tensor]:
-        """
-        :return: all tensors that the loop functions read or update. The tensors that a loop function makes itself are
-            left out.
-        """
-        holders: List[Any] = [self]
-        if self.joint_ctc is not None:
-            holders += [self.joint_ctc.scorer, self.ctc_state]
-
-        found: List[torch.Tensor] = []
-        for holder in holders:
-            for value in vars(holder).values():
-                if isinstance(value, Tensor):
-                    assert isinstance(value.raw_tensor, torch.Tensor)
-                    found.append(value.raw_tensor)
-
-        return [*found, *self.view.tensors(self.state)]
-
-    def runner(self, *, record: bool, compiled: bool) -> Union[GraphRecorder, CompiledParts]:
-        """
-        :param record: whether to record the loop functions into CUDA graphs
-        :param compiled: whether to compile the loop functions
-        :return: the object that runs the loop functions
-        """
-        # made after the search state because it empties the memory cache that the state is allocated from
-        recorder = GraphRecorder(record=record)
-
-        return CompiledParts(self.tensors, program=self.program, recorder=recorder) if compiled else recorder
-
-    def make_room(self, *, longest: int = 0, closes: bool = False) -> bool:
-        """
-        Raises the capacity of the search state if the next alignment label does not fit. The search calls this between
-        two loop functions.
-
-        :param longest: an upper bound for the lengths of the output label sequences with the next alignment label. It
-            is 0 if no hypothesis gets an output label.
-        :param closes: whether the hypotheses close their chunk next (see :meth:`SearchView.close`)
-        :return: whether a tensor was replaced by a larger one. The runner then has to forget the old tensors.
-        """
-        assert self.labels_dim.dimension is not None
-        grows = longest > self.labels_dim.dimension
-        if grows:
-            self.labels, (self.labels_dim,) = rf.pad(
-                self.labels, axes=[self.labels_dim], padding=[(0, _LABEL_BLOCK)], value=0
-            )
-
-        old, self.state = self.state, self.view.with_room(self.state, closes=closes)
-        return grows or self.state is not old
-
-    def _with_forced_delay(self, cand: Tensor, index: Tensor) -> Tensor:
-        """
-        Allows only the blank or the EOC label in the chunks of the forced delay.
-
-        :param cand: [batch..., hyps, vocab] the model scores of all extensions
-        :param index: [] the index of the current chunk
-        :return: [batch..., hyps, vocab] the same scores with -inf for every extension that is not allowed
-        """
-        if self.num_delay_chunks == 0:
-            return cand
-
-        allowed = rf.logical_or(self.closes, rf.compare(index, ">=", self.num_delay_chunks))
-        return rf.where(allowed, cand, float("-inf"))
-
-    def _best_extensions(
-        self, cand: Tensor, chunk: Tensor, ctc_state: Optional[CtcState], *, hyps_dim: Dim, k_dim: Dim
-    ) -> Tuple[Tensor, Tensor, Tensor, Tensor]:
-        """
-        Picks the best extensions of the hypotheses by one alignment label.
-
-        With joint CTC decoding an extension only counts if the frames that the CTC prefix scores cover have a CTC
-        alignment with its output labels. The search first selects ``extension_factor`` times ``beam_size`` extensions
-        by their model score plus the scaled CTC prefix score of their parent. It then computes the joint scores of
-        these extensions and picks the best ones.
-
-        :param cand: [batch..., hyps, vocab] the model scores of all extensions
-        :param chunk: [batch...] the current chunk of every utterance
-        :param ctc_state: the CTC state of the hypotheses. It is None without joint CTC decoding.
-        :param hyps_dim: the hypotheses
-        :param k_dim: the picked extensions
-        :return: [batch..., k] the joint scores with the best one first, the model scores, the parents and the alignment
-            labels. Both scores are -inf for an entry without an extension. Without joint CTC decoding the joint scores
-            are the model scores.
-        """
-        vocab_dim = self.view.vocab_dim
-        if self.joint_ctc is None or ctc_state is None:
-            scores, indices, _ = rf.top_k(cand, axis=[hyps_dim, vocab_dim], k_dim=k_dim)
-            assert isinstance(indices, (list, tuple)), "top_k over two axes gives an index per axis"
-            parent, label = indices
-            return scores, scores, parent, label
-
-        # an extension by an alignment label that is no output label always counts
-        scorer, scale = self.joint_ctc.scorer, self.joint_ctc.scale
-        num_frames = self.joint_ctc.num_frames(chunk, chunk_size=self.view.chunk_size)
-        fits = scorer.fits(ctc_state, num_frames, vocab_dim=vocab_dim)
-        cand = rf.where(rf.logical_or(fits, rf.logical_not(self.view.extends)), cand, float("-inf"))
-
-        # select the extensions that get a joint score
-        assert hyps_dim.dimension is not None and vocab_dim.dimension is not None
-        num_selected = min(self.joint_ctc.extension_factor * self.beam_size, hyps_dim.dimension * vocab_dim.dimension)
-        with_parent = cand + scale * scorer.scores(ctc_state, num_frames)
-        _, (parent, label), selected_dim = top_k_nd(with_parent, axes=[hyps_dim, vocab_dim], k=num_selected)
-
-        # pick the best joint scores
-        extends = rf.gather(self.view.extends, indices=label, axis=vocab_dim)
-        ctc_scores = scorer.extension_scores(ctc_state.select(parent), label, num_frames, extends=extends)
-        scores = rf.gather(rf.gather(cand, indices=label, axis=vocab_dim), indices=parent, axis=hyps_dim)
-        joint, order, _ = rf.top_k(scores + scale * ctc_scores, axis=selected_dim, k_dim=k_dim)
-        assert isinstance(order, Tensor), "top_k over one axis gives one index"
-        scores, parent, label = [
-            rf.gather(value, indices=order, axis=selected_dim) for value in (scores, parent, label)
-        ]
-
-        return joint, scores, parent, label
-
-    def _final_scores(self, scores: Tensor, ctc_state: Optional[CtcState]) -> Tuple[Tensor, Optional[Tensor]]:
-        """
-        :param scores: [batch..., hyps] the model scores of hypotheses after their last alignment label
-        :param ctc_state: their CTC state. It is None without joint CTC decoding.
-        :return: [batch..., hyps] the final scores and the logarithms of the CTC posteriors. With joint CTC decoding the
-            final scores are joint scores with the CTC posterior in place of the CTC prefix score. Without it they are
-            the model scores and the second value is None.
-        """
-        if self.joint_ctc is None or ctc_state is None:
-            return scores, None
-
-        ctc_scores = self.joint_ctc.scorer.log_posteriors(ctc_state)
-        return scores + self.joint_ctc.scale * ctc_scores, ctc_scores
-
-
-class _ChunkLoop(_Loop[StateT]):
+class _ChunkLoop(SearchLoop[StateT]):
     """
     The loop for models with the monotonic topology.
 
@@ -349,7 +75,9 @@ class _ChunkLoop(_Loop[StateT]):
         self.closed_dim, self.open_dim = Dim(beam_size, name="closed"), Dim(beam_size, name="open")
         closed_dims, open_dims = [[*batch_dims, dim] for dim in (self.closed_dim, self.open_dim)]
 
+        # the index of the current chunk (-1 before the first one)
         # the current chunk of every utterance and whether the utterance is unfinished
+        self.index = rf.full(dims=(), fill_value=-1, dtype=num_chunks.dtype, device=device)
         self.chunk = rf.zeros(batch_dims, dtype=num_chunks.dtype, device=device)
         self.active = rf.zeros(batch_dims, dtype="bool", device=device)
 
@@ -563,7 +291,7 @@ class _ChunkLoop(_Loop[StateT]):
         self._write(self.open_half, labels, lengths, state, ctc_state)
         assign(self.scores, rf.where(self.active, scores, self.scores))
 
-    def result(self) -> ChunkSyncResult:
+    def result(self) -> SearchResult:
         """
         :return: the closed hypotheses of the last chunk of every utterance
         """
@@ -571,7 +299,7 @@ class _ChunkLoop(_Loop[StateT]):
         ctc_state = None if self.ctc_state is None else self.ctc_state.select(self.open_half)
         scores, ctc_scores = self._final_scores(self.scores, ctc_state)
 
-        return ChunkSyncResult(
+        return SearchResult(
             labels=rf.gather(self.labels, indices=self.open_half, axis=self.slots_dim),
             lengths=rf.gather(self.lengths, indices=self.open_half, axis=self.slots_dim),
             scores=scores,
@@ -583,10 +311,9 @@ class _ChunkLoop(_Loop[StateT]):
         )
 
 
-class _FrameLoop(_Loop[StateT]):
+class _FrameLoop(OneListLoop[StateT]):
     """
-    The loop for models with the strictly monotonic topology. In every frame each hypothesis gets one alignment label
-    and the best ``beam_size`` hypotheses of an utterance are kept.
+    The loop for models with the strictly monotonic topology. In every frame each hypothesis gets one alignment label.
     """
 
     def __init__(
@@ -611,24 +338,14 @@ class _FrameLoop(_Loop[StateT]):
         """
         super().__init__(
             view,
-            num_slots=beam_size,
             beam_size=beam_size,
             recombination=recombination,
             joint_ctc=joint_ctc,
             num_delay_chunks=num_delay_chunks,
             num_symbols=num_symbols,
         )
-        batch_dims, device = list(view.batch_dims), view.num_chunks.device
-        self.picked_dim = Dim(beam_size, name="picked")
-
-        # the model scores
-        self.scores = rf.zeros([*batch_dims, self.slots_dim], dtype="float32", device=device)
-        assign(self.scores, initial_scores(batch_dims, self.slots_dim, device=device))
-
-        # the slots that the picked hypotheses are written into
-        # an upper bound of the lengths that needs no read from the device
-        self.into = rf.set_sparse_dim(rf.range_over_dim(self.picked_dim, dtype="int64", device=device), self.slots_dim)
-        self.most_labels = 0
+        # the index of the current frame (-1 before the first one)
+        self.index = rf.full(dims=(), fill_value=-1, dtype=view.num_chunks.dtype, device=view.num_chunks.device)
 
     def step(self) -> None:
         """Extends every hypothesis by every alignment label in the next frame and keeps the best ones."""
@@ -662,60 +379,10 @@ class _FrameLoop(_Loop[StateT]):
         scores = rf.where(active, scores, rf.gather(self.scores, indices=parent, axis=slots_dim))
         symbol = rf.set_sparse_dim(rf.cast(symbol, "int32"), vocab_dim)
         takes = rf.logical_and(active, rf.is_finite(scores))
-        grows = rf.logical_and(takes, rf.gather(view.extends, indices=symbol, axis=vocab_dim))
-        lengths = rf.gather(self.lengths, indices=parent, axis=slots_dim)
-        labels = rf.gather(self.labels, indices=parent, axis=slots_dim)
-        labels = write_at(labels, axis=self.labels_dim, pos=lengths, value=symbol, mask=grows)
         stepped = view.advance(view.select(state, parent), symbol, takes, chunk)
 
-        if self.joint_ctc is not None and self.ctc_state is not None:
-            ctc_state = self.joint_ctc.scorer.extend(self.ctc_state.select(parent), symbol, extends=grows)
-            self.ctc_state.assign(ctc_state, slots=self.into)
-
+        self._keep(parent, symbol, takes=takes, scores=scores, state=stepped)
         assign(self.index, index)
-        assign(self.labels, labels, indices=self.into)
-        assign(self.lengths, lengths + rf.cast(grows, "int32"), indices=self.into)
-        assign(self.scores, scores, indices=self.into)
-        view.assign(self.state, stepped, slots=self.into)
-
-    def make_room_for_frame(self) -> bool:
-        """
-        Raises the capacity of the search state if the next alignment label may not fit. A hypothesis gets at most one
-        output label per frame. The lengths are read from the device only when this bound exceeds the capacity for
-        output labels.
-
-        :return: whether a tensor was replaced by a larger one
-        """
-        assert self.labels_dim.dimension is not None
-
-        self.most_labels += 1
-        if self.most_labels > self.labels_dim.dimension:
-            self.most_labels = largest(self.lengths) + 1
-
-        return self.make_room(longest=self.most_labels)
-
-    def result(self) -> ChunkSyncResult:
-        """
-        :return: the hypotheses after the last frame of every utterance
-        """
-        labels, lengths, model_scores, beam_dim = self.labels, self.lengths, self.scores, self.slots_dim
-        scores, ctc_scores = self._final_scores(model_scores, self.ctc_state)
-        if ctc_scores is not None:
-            # the CTC posteriors change the order
-            scores, (labels, lengths, model_scores, ctc_scores), beam_dim = order_beams(
-                scores, [labels, lengths, model_scores, ctc_scores], axis=beam_dim
-            )
-
-        return ChunkSyncResult(
-            labels=labels,
-            lengths=lengths,
-            scores=scores,
-            model_scores=model_scores,
-            ctc_scores=ctc_scores,
-            cap_hits=rf.zeros(self.view.batch_dims, dtype="int32", device=self.scores.device),
-            beam_dim=beam_dim,
-            labels_dim=self.labels_dim,
-        )
 
 
 def chunk_sync_search(
@@ -730,52 +397,26 @@ def chunk_sync_search(
     forced_delay_frames: int = 0,
     record: bool = False,
     compiled: bool = False,
-) -> ChunkSyncResult:
+) -> SearchResult:
     """
     Runs a chunk-synchronous beam search over a batch of utterances.
 
-    A hypothesis is open until the blank or the EOC label closes its chunk. The search extends every open hypothesis by
-    every alignment label and keeps the best hypotheses. With two lists these are the best closed ones and the best open
-    ones. With one list they are the best of all closed and open ones together. At the output label cap an open
-    hypothesis can only close. Its score still gets the log probability of the blank or the EOC label. The closed
-    hypotheses of a chunk are the open ones of the next.
-
-    An alignment label that neither closes a chunk nor is an output label (such as a word token) leaves the hypothesis
-    open and its output label sequence unchanged. It counts towards the output label cap like an output label.
-
-    Recombination leaves one of the closed hypotheses with the same output label sequence. The best of them goes on with
-    its decoder state. With max recombination it keeps its own score. With sum recombination it gets the logarithm of
-    their summed probabilities.
-
-    The expansion of a chunk ends for an utterance once no hypothesis is open. With two lists the stopping rule also
-    ends it once the open hypotheses are too unlikely to change the closed ones. Without recombination and with max
-    recombination this is when the best open hypothesis has a lower score than the worst closed one. With sum
-    recombination it is when the summed probability of the open hypotheses is below ``sum_stop_ratio`` times the
-    probability of the worst closed one.
-
-    With the strictly monotonic topology every alignment label closes a chunk. The search extends every hypothesis by
-    every alignment label. The best hypotheses stay in one list after every chunk and are recombined like the closed
-    ones. The output label cap and the stopping rule are not used.
-
-    With joint CTC decoding the hypotheses compete by their joint score after the recombination. The joint score is the
-    model score plus the scaled CTC prefix score of the output labels. After the last alignment label of an utterance
-    the CTC posterior takes the place of the CTC prefix score. The stopping rule compares joint scores. An output label
-    is only allowed if the encoder frames that the CTC prefix scores cover have a CTC alignment with it.
-
-    A forced delay restricts the search to the hypotheses without an output label in the first chunks. These are the
-    chunks that lie completely within the first ``forced_delay_frames`` encoder frames. Every hypothesis closes them
-    with the blank or the EOC label. Its score still gets the log probabilities of these labels.
+    All hypotheses of an utterance are in the same chunk. A hypothesis is open until the blank or the EOC label closes
+    its chunk. With the strictly monotonic topology ``max_labels_per_chunk``, ``two_lists`` and ``sum_stop_ratio`` have
+    no effect because every alignment label closes a chunk.
 
     :param view: the label scorer
     :param beam_size: the number of hypotheses that a list keeps
-    :param max_labels_per_chunk: the output label cap. A hypothesis gets at most this many output labels in one chunk.
+    :param max_labels_per_chunk: the output label cap. A hypothesis gets at most this many output labels in one chunk. A
+        word token counts too.
     :param two_lists: whether the closed and the open hypotheses have a list each. Otherwise they share one.
-    :param recombination: "none", "max" or "sum"
-    :param sum_stop_ratio: the tolerance of the stopping rule with sum recombination and two lists. With 0 the expansion
-        of every chunk goes on up to the output label cap.
+    :param recombination: "none", "max" or "sum". Only closed hypotheses are recombined.
+    :param sum_stop_ratio: the tolerance of the stopping rule with sum recombination and two lists. The expansion of a
+        chunk ends once the summed probability of the open hypotheses is below the probability of the worst closed one
+        times this value. With 0 it goes on up to the output label cap.
     :param joint_ctc: the options of joint CTC decoding. With None the hypotheses compete by their model scores.
-    :param forced_delay_frames: the forced delay in encoder frames. With 0 the search allows output labels in every
-        chunk.
+    :param forced_delay_frames: the forced delay in encoder frames. No hypothesis gets an output label in the chunks
+        that lie completely within these frames.
     :param record: whether to record the loop functions into CUDA graphs and replay them. The model must be on cuda.
     :param compiled: whether to compile the loop functions. The batch should have one of a few sizes (see
         ``fixed_sizes``). With ``record`` the compiled loop functions are recorded.
@@ -802,7 +443,7 @@ def chunk_sync_search(
         )
         runner = frames.runner(record=record, compiled=compiled)
         for _ in range(largest(view.num_chunks)):
-            if frames.make_room_for_frame():
+            if frames.make_room_for_step():
                 runner.forget()
             runner.run(frames.step)
 
