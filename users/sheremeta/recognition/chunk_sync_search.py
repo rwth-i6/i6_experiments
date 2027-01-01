@@ -9,6 +9,7 @@ from i6_experiments.users.sheremeta.recognition.ctc_prefix_scorer import CtcStat
 from i6_experiments.users.sheremeta.recognition.decoder_protocol import SearchView, StateT
 from i6_experiments.users.sheremeta.recognition.search import (
     initial_scores,
+    label_sources,
     largest,
     recombine_candidates,
     recombine_extensions,
@@ -358,13 +359,12 @@ class _FrameLoop(OneListLoop[StateT]):
         # extend every hypothesis by every alignment label and recombine those with the same output label sequence
         cand = self._with_forced_delay(self.scores + view.log_probs(state, chunk), index)
         if self.recombination != "none":
+            sources = label_sources(self.labels, self.lengths, beam_dim=slots_dim, labels_dim=self.labels_dim)
             cand = recombine_extensions(
                 cand,
-                labels=self.labels,
-                lengths=self.lengths,
+                sources,
                 extends=view.extends,
                 beam_dim=slots_dim,
-                labels_dim=self.labels_dim,
                 vocab_dim=vocab_dim,
                 mode=self.recombination,
             )

@@ -64,8 +64,10 @@ class SearchResult:
     :param labels: [batch..., beam, labels] the output label sequences padded with 0
     :param lengths: [batch..., beam] the lengths
     :param scores: [batch..., beam] the scores with -inf for an entry without a hypothesis. With joint CTC decoding they
-        are the joint scores. The joint score is the model score plus the scaled logarithm of the CTC posterior.
-    :param model_scores: [batch..., beam] the model scores. Without joint CTC decoding they are the same as ``scores``.
+        are the joint scores. The joint score is the model score plus the scaled logarithm of the CTC posterior. With
+        length normalization they are the normalized model scores.
+    :param model_scores: [batch..., beam] the model scores. Without joint CTC decoding and length normalization they are
+        the same as ``scores``.
     :param ctc_scores: [batch..., beam] the logarithms of the CTC posteriors. It is None without joint CTC decoding.
     :param cap_hits: [batch...] the number of chunks in which a hypothesis reached the output label cap and had to
         close. A hypothesis that the search drops later counts too. With 0 every larger output label cap gives the same
@@ -198,7 +200,8 @@ class SearchLoop(Generic[StateT]):
 
         :param longest: an upper bound for the lengths of the output label sequences with the next alignment label. It
             is 0 if no hypothesis gets an output label.
-        :param closes: whether the hypotheses close their chunk next (see :meth:`SearchView.close`)
+        :param closes: whether the decoder state needs capacity for the blank or the EOC label (see
+            :meth:`SearchView.with_room`)
         :return: whether a tensor was replaced by a larger one. The runner then has to forget the old tensors.
         """
         assert self.labels_dim.dimension is not None
@@ -211,22 +214,29 @@ class SearchLoop(Generic[StateT]):
         old, self.state = self.state, self.view.with_room(self.state, closes=closes)
         return grows or self.state is not old
 
-    def _with_forced_delay(self, cand: Tensor, index: Tensor) -> Tensor:
+    def _with_forced_delay(self, scores: Tensor, chunk: Tensor) -> Tensor:
         """
         Allows only the blank or the EOC label in the chunks of the forced delay.
 
-        :param cand: [batch..., hyps, vocab] the model scores of all extensions
-        :param index: [] the index of the current chunk
+        :param scores: [batch..., hyps, vocab] the scores of all extensions
+        :param chunk: [] or [batch..., hyps] the current chunk of all hypotheses or of each one
         :return: [batch..., hyps, vocab] the same scores with -inf for every extension that is not allowed
         """
         if self.num_delay_chunks == 0:
-            return cand
+            return scores
 
-        allowed = rf.logical_or(self.closes, rf.compare(index, ">=", self.num_delay_chunks))
-        return rf.where(allowed, cand, float("-inf"))
+        allowed = rf.combine_bc(self.closes, "logical_or", rf.compare(chunk, ">=", self.num_delay_chunks))
+        return rf.where(allowed, scores, float("-inf"))
 
     def _best_extensions(
-        self, cand: Tensor, chunk: Tensor, ctc_state: Optional[CtcState], *, hyps_dim: Dim, k_dim: Dim
+        self,
+        cand: Tensor,
+        chunk: Tensor,
+        ctc_state: Optional[CtcState],
+        *,
+        hyps_dim: Dim,
+        k_dim: Dim,
+        finishes: Optional[Tensor] = None,
     ) -> Tuple[Tensor, Tensor, Tensor, Tensor]:
         """
         Picks the best extensions of the hypotheses by one alignment label.
@@ -237,10 +247,13 @@ class SearchLoop(Generic[StateT]):
         these extensions and picks the best ones.
 
         :param cand: [batch..., hyps, vocab] the model scores of all extensions
-        :param chunk: [batch...] the current chunk of every utterance
+        :param chunk: [batch...] the current chunk of every utterance or [batch..., hyps] that of every hypothesis. Only
+            CTC prefix scores with a lookahead depend on it. They need one chunk per utterance.
         :param ctc_state: the CTC state of the hypotheses. It is None without joint CTC decoding.
         :param hyps_dim: the hypotheses
         :param k_dim: the picked extensions
+        :param finishes: [batch..., hyps, vocab] the extensions after which a hypothesis is finished. They add no output
+            label. The CTC posterior takes the place of their CTC prefix score. With None there are no such extensions.
         :return: [batch..., k] the joint scores with the best one first, the model scores, the parents and the alignment
             labels. Both scores are -inf for an entry without an extension. Without joint CTC decoding the joint scores
             are the model scores.
@@ -261,12 +274,19 @@ class SearchLoop(Generic[StateT]):
         # select the extensions that get a joint score
         assert hyps_dim.dimension is not None and vocab_dim.dimension is not None
         num_selected = min(self.joint_ctc.extension_factor * self.beam_size, hyps_dim.dimension * vocab_dim.dimension)
-        with_parent = cand + scale * scorer.scores(ctc_state, num_frames)
+        parent_scores = scorer.scores(ctc_state, num_frames)
+        if finishes is not None:
+            parent_scores = rf.where(finishes, scorer.log_posteriors(ctc_state), parent_scores)
+        with_parent = cand + scale * parent_scores
         _, (parent, label), selected_dim = top_k_nd(with_parent, axes=[hyps_dim, vocab_dim], k=num_selected)
 
         # pick the best joint scores
+        # an extension that adds no output label has the CTC score of its parent
         extends = rf.gather(self.view.extends, indices=label, axis=vocab_dim)
         ctc_scores = scorer.extension_scores(ctc_state.select(parent), label, num_frames, extends=extends)
+        if finishes is not None:
+            parent_scores = rf.gather(parent_scores, indices=label, axis=vocab_dim)
+            ctc_scores = rf.where(extends, ctc_scores, rf.gather(parent_scores, indices=parent, axis=hyps_dim))
         scores = rf.gather(rf.gather(cand, indices=label, axis=vocab_dim), indices=parent, axis=hyps_dim)
         joint, order, _ = rf.top_k(scores + scale * ctc_scores, axis=selected_dim, k_dim=k_dim)
         assert isinstance(order, Tensor), "top_k over one axis gives one index"
@@ -352,7 +372,10 @@ class OneListLoop(SearchLoop[StateT]):
         if self.most_labels > self.labels_dim.dimension:
             self.most_labels = largest(self.lengths) + 1
 
-        return self.make_room(longest=self.most_labels)
+        # with the monotonic topology the decoder may need more capacity for the blank or the EOC label than for others
+        closes = self.view.reads_every_symbol and not self.view.strictly_monotonic
+
+        return self.make_room(longest=self.most_labels, closes=closes)
 
     def _keep(self, parent: Tensor, label: Tensor, *, takes: Tensor, scores: Tensor, state: StateT) -> None:
         """

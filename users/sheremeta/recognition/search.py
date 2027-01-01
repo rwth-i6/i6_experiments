@@ -1,5 +1,6 @@
 """Building blocks shared by the beam searches that run on rf tensors."""
 
+from dataclasses import dataclass
 from typing import List, Optional, Sequence, Tuple, Union
 
 import returnn.frontend as rf
@@ -114,16 +115,50 @@ def recombine_candidates(
     return rf.where(keep, total, float("-inf"))
 
 
+@dataclass(frozen=True)
+class LabelSources:
+    """
+    The sources of the hypotheses in a beam. The source of a hypothesis has the same output labels without the last one.
+
+    :param is_source: [..., beam, source] whether a hypothesis of the dim ``source`` is the source of one of the dim
+        ``beam``
+    :param last: [..., beam] the last output label of every hypothesis. It has no meaning if there is none.
+    :param source_dim: the hypotheses of the beam once more
+    """
+
+    is_source: Tensor
+    last: Tensor
+    source_dim: Dim
+
+
+def label_sources(labels: Tensor, lengths: Tensor, *, beam_dim: Dim, labels_dim: Dim) -> LabelSources:
+    """
+    Finds the source of every hypothesis in a beam.
+
+    :param labels: [..., beam, labels] the output label sequences of the hypotheses with 0 past their lengths
+    :param lengths: [..., beam] their lengths
+    :param beam_dim: the hypotheses
+    :param labels_dim: the positions of the output labels
+    :return: the sources with the last output labels
+    """
+    assert beam_dim.dimension is not None, f"the hypotheses {beam_dim} have no static size"
+    source_dim = Dim(beam_dim.dimension, name=f"{beam_dim.name}_source")
+
+    last_pos = rf.clip_by_value(lengths - 1, clip_value_min=0)
+    at_last = rf.compare_bc(rf.range_over_dim(labels_dim, device=labels.device), "==", last_pos)
+    without_last = rf.where(at_last, 0, labels)
+    source_labels, _ = rf.replace_dim(labels, in_dim=beam_dim, out_dim=source_dim)
+    source_lengths, _ = rf.replace_dim(lengths, in_dim=beam_dim, out_dim=source_dim)
+    is_source = rf.logical_and(
+        rf.compare_bc(source_lengths + 1, "==", lengths),
+        rf.reduce_all(rf.compare_bc(source_labels, "==", without_last), axis=labels_dim),
+    )
+
+    return LabelSources(is_source, rf.gather(labels, indices=last_pos, axis=labels_dim), source_dim)
+
+
 def recombine_extensions(
-    cand: Tensor,
-    *,
-    labels: Tensor,
-    lengths: Tensor,
-    extends: Tensor,
-    beam_dim: Dim,
-    labels_dim: Dim,
-    vocab_dim: Dim,
-    mode: str,
+    cand: Tensor, sources: LabelSources, *, extends: Tensor, beam_dim: Dim, vocab_dim: Dim, mode: str
 ) -> Tensor:
     """
     Recombines the extensions of all hypotheses by one alignment label. Of those with the same output label sequence one
@@ -137,44 +172,30 @@ def recombine_extensions(
     Ties go to the first hypothesis and then to the first alignment label.
 
     :param cand: [..., beam, vocab] the scores of the extensions. They are -inf for a hypothesis with the score -inf.
-    :param labels: [..., beam, labels] the output label sequences of the hypotheses with 0 past their lengths
-    :param lengths: [..., beam] their lengths
+    :param sources: the sources of the hypotheses (see :func:`label_sources`)
     :param extends: [vocab] whether an alignment label is an output label. The others keep the output label sequence.
     :param beam_dim: the hypotheses
-    :param labels_dim: the positions of the output labels
     :param vocab_dim: the alignment labels
     :param mode: "max" keeps the best score and "sum" adds the probabilities of the group
     :return: [..., beam, vocab] the scores with every extension that does not survive at -inf
     """
     assert mode in ("max", "sum"), mode
     num_symbols = vocab_dim.dimension
-    assert beam_dim.dimension is not None and num_symbols is not None, "hypotheses and symbols need static sizes"
-    source_dim = Dim(beam_dim.dimension, name=f"{beam_dim.name}_source")
-    hyps, sources = [rf.range_over_dim(dim, device=cand.device) for dim in (beam_dim, source_dim)]
-
-    # the source of a hypothesis has its output labels without the last one
-    last_pos = rf.clip_by_value(lengths - 1, clip_value_min=0)
-    last = rf.gather(labels, indices=last_pos, axis=labels_dim)
-    at_last = rf.compare_bc(rf.range_over_dim(labels_dim, device=cand.device), "==", last_pos)
-    without_last = rf.where(at_last, 0, labels)
-    source_labels, _ = rf.replace_dim(labels, in_dim=beam_dim, out_dim=source_dim)
-    source_lengths, _ = rf.replace_dim(lengths, in_dim=beam_dim, out_dim=source_dim)
-    is_source = rf.logical_and(
-        rf.compare_bc(source_lengths + 1, "==", lengths),
-        rf.reduce_all(rf.compare_bc(source_labels, "==", without_last), axis=labels_dim),
-    )
+    assert num_symbols is not None, "the symbols need a static size"
+    source_dim, last = sources.source_dim, sources.last
+    hyps, source_hyps = [rf.range_over_dim(dim, device=cand.device) for dim in (beam_dim, source_dim)]
 
     # the group of a hypothesis has its extensions that add no output label
     # it also has the extension of its source by its last output label
     own = rf.where(extends, float("-inf"), cand)
     best_own = rf.reduce_max(own, axis=vocab_dim)
-    is_source = rf.logical_and(is_source, rf.compare(best_own, ">", float("-inf")))
+    is_source = rf.logical_and(sources.is_source, rf.compare(best_own, ">", float("-inf")))
     source_cand, _ = rf.replace_dim(cand, in_dim=beam_dim, out_dim=source_dim)
     grown = rf.where(is_source, rf.gather(source_cand, indices=last, axis=vocab_dim), float("-inf"))
 
     # the score and the best member of every group
     # the own extensions of a hypothesis are at the source with its index
-    is_own = rf.compare_bc(sources, "==", hyps)
+    is_own = rf.compare_bc(source_hyps, "==", hyps)
     total = _reduced(rf.where(is_own, _reduced(own, axis=vocab_dim, mode=mode), grown), axis=source_dim, mode=mode)
     best_source = rf.reduce_argmax(rf.where(is_own, best_own, grown), axis=source_dim)
     best_symbol = rf.where(rf.compare(best_source, "==", hyps), rf.reduce_argmax(own, axis=vocab_dim), last)

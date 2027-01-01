@@ -101,7 +101,7 @@ class DecoderSearchView(ABC):
 
         :param decoder_state: the state from the decoder itself
         :param symbol: [batch..., hyps] the int32 alignment label of every hypothesis with the vocab as sparse dim
-        :param chunk: [batch...] the chunk of every utterance
+        :param chunk: [batch...] or [batch..., hyps] the chunk of every utterance or of every hypothesis
         :param active: [batch..., hyps] the hypotheses whose alignment label the decoder reads. The others keep their
             state. With None the decoder reads the alignment labels of all hypotheses.
         :return: the decoder output and the decoder state after the alignment label
@@ -111,7 +111,7 @@ class DecoderSearchView(ABC):
     def _scores(self, output: Tensor, chunk: Tensor) -> Tensor:
         """
         :param output: [batch..., hyps, ...] the decoder output
-        :param chunk: [batch...] the chunk of every utterance
+        :param chunk: [batch...] or [batch..., hyps] the chunk of every utterance or of every hypothesis
         :return: [batch..., hyps, vocab] the log probabilities of the next alignment label in float32
         """
 
@@ -214,7 +214,8 @@ class DecoderSearchView(ABC):
     def with_room(self, state: DecoderViewState, *, closes: bool) -> DecoderViewState:
         """
         :param state: the decoder state of the search
-        :param closes: whether :meth:`close` comes next
+        :param closes: whether :meth:`close` comes next. Before :meth:`advance_or_close` it is
+            :attr:`reads_every_symbol`.
         :return: the same state or its replacement with a larger capacity
         """
         if closes and not self.reads_every_symbol:
@@ -250,7 +251,7 @@ class DecoderSearchView(ABC):
     def log_probs(self, state: DecoderViewState, chunk: Tensor) -> Tensor:
         """
         :param state: the decoder state
-        :param chunk: [batch...] the chunk of every utterance
+        :param chunk: [batch...] or [batch..., hyps] the chunk of every utterance or of every hypothesis
         :return: [batch..., hyps, vocab] the log probabilities of the next alignment label
         """
         return self._scores(state.output, chunk)
@@ -292,10 +293,30 @@ class DecoderSearchView(ABC):
 
         return self._stepped(state, close, self._next_chunk(chunk), active)
 
+    def advance_or_close(
+        self, state: DecoderViewState, label: Tensor, active: Tensor, chunk: Tensor
+    ) -> DecoderViewState:
+        """
+        :param state: the decoder state
+        :param label: [batch..., hyps] the new alignment label of every active hypothesis. The blank or the EOC label
+            closes the chunk of the hypothesis.
+        :param active: [batch..., hyps] the hypotheses that get an alignment label
+        :param chunk: [batch..., hyps] the chunk of every hypothesis before its new alignment label
+        :return: the decoder state after the alignment labels that the decoder reads. The other hypotheses keep their
+            state.
+        """
+        if self.strictly_monotonic or not self.reads_every_symbol:
+            # advance also takes labels that the decoder does not read
+            return self.advance(state, label, active, chunk)
+
+        closes = rf.compare(label, "==", self.close_id)
+
+        return self._stepped(state, label, rf.where(closes, self._next_chunk(chunk), chunk), active)
+
     def _next_chunk(self, chunk: Tensor) -> Tensor:
         """
-        :param chunk: [batch...] the chunk of every utterance
-        :return: [batch...] the next chunk or the last one again at the end of an utterance
+        :param chunk: [batch...] or [batch..., hyps] the chunk of every utterance or of every hypothesis
+        :return: the next chunk or the last one again at the end of an utterance. It has the dims of the given chunk.
         """
         return rf.clip_by_value(chunk + 1, clip_value_max=self._last_chunk)
 
@@ -303,7 +324,7 @@ class DecoderSearchView(ABC):
         """
         :param state: the decoder state
         :param symbol: [batch..., hyps] the alignment label of every hypothesis
-        :param chunk: [batch...] the chunk in which the model emits the next alignment label
+        :param chunk: [batch...] or [batch..., hyps] the chunk in which the model emits the next alignment label
         :param active: [batch..., hyps] the hypotheses whose alignment label the decoder reads
         :return: the decoder state after the alignment labels. The other hypotheses keep their state.
         """

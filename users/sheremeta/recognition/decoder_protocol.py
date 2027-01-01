@@ -95,8 +95,7 @@ class LabelSyncSearchModel(Protocol):
 
 class SearchView(Protocol[StateT]):
     """
-    The label scorer of the chunk-synchronous search. The search uses a model on the encoder frames of one batch through
-    this object.
+    The label scorer of a search. The search uses a model on the encoder frames of one batch through this object.
 
     The blank or the EOC label closes the chunk of a hypothesis. Any other alignment label extends the hypothesis in its
     chunk. In a model with the strictly monotonic topology every alignment label closes the chunk. The chunks of a
@@ -168,6 +167,13 @@ class SearchView(Protocol[StateT]):
         ...
 
     @property
+    def reads_every_symbol(self) -> bool:
+        """
+        :return: whether the decoder reads every alignment label. Otherwise it reads only the output labels.
+        """
+        ...
+
+    @property
     def program(self) -> Hashable:
         """
         Tells which label scorers can share the compiled loop functions of a search.
@@ -211,11 +217,12 @@ class SearchView(Protocol[StateT]):
 
     def with_room(self, state: StateT, *, closes: bool) -> StateT:
         """
-        Raises the capacity if the next alignment label does not fit. The search calls it before every :meth:`advance`
-        and every :meth:`close` and outside of its loop functions.
+        Raises the capacity if the next alignment label does not fit. The search calls it before every :meth:`advance`,
+        :meth:`close` and :meth:`advance_or_close` and outside of its loop functions.
 
         :param state: the decoder state of the search
-        :param closes: whether :meth:`close` comes next
+        :param closes: whether :meth:`close` comes next. Before :meth:`advance_or_close` it is
+            :attr:`reads_every_symbol`.
         :return: the same state or its replacement with a larger capacity
         """
         ...
@@ -231,8 +238,8 @@ class SearchView(Protocol[StateT]):
 
     def enter_chunk(self, state: StateT, chunk: Tensor, active: Tensor) -> StateT:
         """
-        Prepares the decoder state for a chunk. The search calls it once per chunk before the first alignment label of
-        the chunk.
+        Prepares the decoder state for a chunk. The chunk-synchronous search calls it once per chunk before the first
+        alignment label of the chunk.
 
         :param state: the decoder state
         :param chunk: [batch...] the chunk of every utterance. An utterance is finished after its last chunk. It then
@@ -245,7 +252,8 @@ class SearchView(Protocol[StateT]):
     def log_probs(self, state: StateT, chunk: Tensor) -> Tensor:
         """
         :param state: the decoder state
-        :param chunk: [batch...] the chunk of :meth:`enter_chunk`
+        :param chunk: [batch...] the chunk of :meth:`enter_chunk` or [batch..., hyps] the chunk of every hypothesis. A
+            finished hypothesis keeps its last chunk.
         :return: [batch..., hyps, vocab] the log probabilities of the next alignment label in float32
         """
         ...
@@ -268,5 +276,19 @@ class SearchView(Protocol[StateT]):
         :param chunk: [batch...] the chunk of :meth:`enter_chunk`
         :return: the decoder state after the blank or the EOC label. It is the given state if the decoder does not read
             this label.
+        """
+        ...
+
+    def advance_or_close(self, state: StateT, label: Tensor, active: Tensor, chunk: Tensor) -> StateT:
+        """
+        Takes the place of :meth:`advance` and :meth:`close` in a search whose hypotheses are in different chunks.
+
+        :param state: the decoder state
+        :param label: [batch..., hyps] the new alignment label of every active hypothesis. The blank or the EOC label
+            closes the chunk of the hypothesis.
+        :param active: [batch..., hyps] the hypotheses that get an alignment label. The others keep their state.
+        :param chunk: [batch..., hyps] the chunk of every hypothesis before its new alignment label. A finished
+            hypothesis keeps its last chunk.
+        :return: the decoder state after the new alignment labels
         """
         ...
