@@ -9,7 +9,7 @@ import io
 import itertools
 import json
 import re
-from typing import TypedDict
+from typing import ClassVar, TypedDict
 
 from sisyphus import Job, Task, tk
 
@@ -24,6 +24,10 @@ CATEGORIES = {
     "Silence or Termination": (STOP, "wait"),
     "User Real-time Backchannels": (CONTINUE, "backchannel"),
 }
+#: with ``side_speech``: a remark to another person, in the voice of the clip's own user
+SIDE_CATEGORIES = {**CATEGORIES, "Third-party Speech": (CONTINUE, "side_talk")}
+#: the range the level of an ``other_voice`` remark is lowered by, in dB
+OTHER_VOICE_DB = (-15.0, 0.0)
 #: sentences in a clip of each label
 SENTENCES = {STOP: 4, CONTINUE: 3}
 #: seconds kept around a sentence's times (the stop-window read-out's cut), and the fade at each cut
@@ -72,7 +76,7 @@ def clip_row(category: str, stem: str, grid: str, wav: bytes) -> ClipRow | str:
     """The row of one clip, or the reason it is not kept."""
     import soundfile as sf
 
-    label, kind = CATEGORIES[category]
+    label, kind = SIDE_CATEGORIES[category]
     said = sentences(grid)
     if len(said) != SENTENCES[label]:
         return "sentence_count"
@@ -91,15 +95,15 @@ def clip_row(category: str, stem: str, grid: str, wav: bytes) -> ClipRow | str:
     return row
 
 
-def read_rows(zip_path: str, language: str, log=print) -> tuple[list[ClipRow], dict]:
-    """``(rows, drops by reason)`` of the ``language`` training clips in ``CATEGORIES``, kinds interleaved."""
+def read_rows(zip_path: str, language: str, categories: dict = CATEGORIES, log=print) -> tuple[list[ClipRow], dict]:
+    """``(rows, drops by reason)`` of the ``language`` training clips in ``categories``, kinds interleaved."""
     import zipfile
     from collections import Counter
 
     rows, drops = [], Counter()
     with zipfile.ZipFile(zip_path) as z:
         grids = sorted(n for n in z.namelist() if f"-train-{language}/" in n and n.endswith(".TextGrid"))
-        for category in CATEGORIES:
+        for category in categories:
             mine = [n for n in grids if n.split("/")[-2] == category]
             if not mine:
                 raise RuntimeError(f"{zip_path}: no {language} training clip of {category!r}")
@@ -125,6 +129,35 @@ def split_rows(rows: list[ClipRow], n_dev: int) -> list[ClipRow]:
     return [{**r, "split": SPLITS[r["id"] in dev]} for r in rows]
 
 
+def speaker(row: ClipRow) -> str:
+    """The recorded user of a clip: the first number of its stem."""
+    return row["stem"].split("_")[0]
+
+
+def other_voice_rows(rows: list[ClipRow]) -> list[ClipRow]:
+    """Every side-talk row of a split with the remark of another speaker in it, lowered by ``OTHER_VOICE_DB``."""
+    import numpy as np
+    import soundfile as sf
+
+    out = []
+    for split in SPLITS:
+        mine = [r for r in rows if (r["split"], r["kind"]) == (split, "side_talk")]
+        for i, r in enumerate(mine):
+            half = i + len(mine) // 2
+            others = (mine[(half + k) % len(mine)] for k in range(len(mine)))
+            other = next((o for o in others if speaker(o) != speaker(r)), None)
+            if other is None:
+                raise RuntimeError(f"other_voice_rows: one speaker in the {split} split's side talk")
+            pcm, sr = sf.read(io.BytesIO(other["interjection_flac"]), dtype="float32")
+            gain = 10 ** (np.random.default_rng([4127, len(out)]).uniform(*OTHER_VOICE_DB) / 20)
+            buf = io.BytesIO()
+            sf.write(buf, pcm * np.float32(gain), sr, format="FLAC")
+            out.append({**r, "id": f"other_voice_{r['stem']}_by_{other['stem']}", "kind": "other_voice",
+                        "interjection": other["interjection"], "interjection_flac": buf.getvalue(),
+                        "interjection_s": other["interjection_s"]})  # fmt: skip
+    return out
+
+
 def sha256_of(path: str) -> str:
     """The sha256 of the file at ``path``."""
     import hashlib
@@ -139,13 +172,16 @@ def sha256_of(path: str) -> str:
 class HumDialTrack2Rows(Job):
     """Interjection rows of the training clips in the organisers' zip (``sha256``); ``n_dev`` dev clips a kind."""
 
+    __sis_hash_exclude__: ClassVar[dict] = {"side_speech": False}
+
     def __init__(self, *, data_zip: tk.Path, sha256: str, n_dev: int, language: str = "en",
-                 max_drop_share: float = 0.05):  # fmt: skip
+                 max_drop_share: float = 0.05, side_speech: bool = False):  # fmt: skip
         self.data_zip = data_zip
         self.sha256 = sha256
         self.n_dev = n_dev
         self.language = language
         self.max_drop_share = max_drop_share
+        self.side_speech = side_speech  # also remarks to another person, in the user's and in another voice
         self.out_hf = self.output_path("out_hf", directory=True)
         self.out_summary = self.output_path("summary.json")  # sink kind wl_data (result_notify)
 
@@ -163,14 +199,16 @@ class HumDialTrack2Rows(Job):
         print(f"[humdial-rows] start: {path}", flush=True)
         if (found := sha256_of(path)) != self.sha256:
             raise RuntimeError(f"HumDialTrack2Rows: {path} has sha256 {found}, not {self.sha256}")
-        rows, drops = read_rows(path, self.language)
+        rows, drops = read_rows(path, self.language, SIDE_CATEGORIES if self.side_speech else CATEGORIES)
         kept = split_rows(rows, self.n_dev)
+        if self.side_speech:
+            kept = sorted(kept + other_voice_rows(kept), key=lambda r: (r["stem"], r["kind"]))
         Dataset.from_list(kept).save_to_disk(self.out_hf.get_path())
         seconds = defaultdict(list)
         for k in kept:
             seconds[k["kind"]].append(k["interjection_s"])
             seconds["request"].append(k["request_s"])
-        items = len(kept) + sum(drops.values())
+        items = len(rows) + sum(drops.values())
         with open(self.out_summary.get_path(), "w") as f:
             json.dump({
                 "items": items, "kept": len(kept), "drops": drops,
@@ -180,6 +218,6 @@ class HumDialTrack2Rows(Job):
                                      for k, v in sorted(seconds.items())},
                 "audio_hours": round(sum(k["request_s"] + k["interjection_s"] for k in kept) / 3600, 3),
             }, f, indent=1)  # fmt: skip
-        print(f"[humdial-rows] kept {len(kept)} / {items}, drops {drops}", flush=True)
-        if items - len(kept) > self.max_drop_share * items:
+        print(f"[humdial-rows] kept {len(rows)} / {items} clips, {len(kept)} rows, drops {drops}", flush=True)
+        if items - len(rows) > self.max_drop_share * items:
             raise RuntimeError(f"HumDialTrack2Rows: {drops} of {items} clips dropped")

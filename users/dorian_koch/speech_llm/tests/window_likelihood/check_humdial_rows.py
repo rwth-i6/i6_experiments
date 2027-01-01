@@ -1,6 +1,6 @@
 """Guard: HumDial Track 2's training clips as interjection rows (``window_likelihood.humdial_rows``), a fake zip.
 
-Checks 1-4: TextGrid, rows and cuts, split, the job and its reader; the mutants are in ``guards_manifest.json``.
+Checks 1-5: TextGrid, rows and cuts, split, the job and its reader, side speech.
 Run from the setup root: CUDA_HOME=/usr .venv/bin/python <this file> [--mutant M]
 """
 
@@ -34,6 +34,12 @@ MUTANTS = {
     "dev_from_the_start": (hr, "split_rows", "ids[len(ids) - n_dev :]", "ids[:n_dev]"),
     "no_dev_is_all_dev": (hr, "split_rows", "ids[len(ids) - n_dev :]", "ids[-n_dev:]"),
     "short_clips_kept": (hr, "clip_row", "len(said) != SENTENCES[label]", "len(said) < 3"),
+    "own_voice_as_other": (hr, "other_voice_rows", "if speaker(o) != speaker(r)", "if True"),
+    "dev_remark_in_train": (hr, "other_voice_rows", '(r["split"], r["kind"]) == (split, "side_talk")',
+                            'r["kind"] == "side_talk"'),
+    "other_voice_at_full_level": (hr, "other_voice_rows", "pcm * np.float32(gain)", "pcm"),
+    "side_speech_always": (hr.HumDialTrack2Rows, "run", "SIDE_CATEGORIES if self.side_speech else CATEGORIES",
+                           "SIDE_CATEGORIES"),
     "any_zip": (hr.HumDialTrack2Rows, "run", "(found := sha256_of(path)) != self.sha256", "False"),
 }  # fmt: skip
 SR = 16000
@@ -172,6 +178,48 @@ def check_job(tmp: str, path: str) -> None:
     print("[4] job and reader ok")
 
 
+def check_side_speech(tmp: str, path: str) -> None:
+    rows, _ = hr.read_rows(path, "en", hr.SIDE_CATEGORIES, log=lambda *a, **kw: None)
+    # two speakers of four clips each, so that a clip half the set away can be the same speaker's
+    side = [r for r in rows if r["kind"] == "side_talk"]
+    assert len(side) == PER_KIND + 1 and {r["label"] for r in side} == {hr.CONTINUE}, side
+    for i, r in enumerate(side):
+        r["stem"] = f"{'0101' if i in (0, 1, 4, 7) else '0102'}_{i:04d}"
+        r["interjection"] = r["stem"]
+    split = hr.split_rows(side, 2)
+    by_stem = {r["stem"]: r for r in split}
+    other = hr.other_voice_rows(split)
+    assert [r["stem"] for r in other] == [r["stem"] for r in split], "not one other-voice row a side-talk row"
+    levels = []
+    for r in other:
+        own, src = by_stem[r["stem"]], by_stem[r["interjection"]]
+        assert r["request_flac"] == own["request_flac"] and (r["label"], r["kind"]) == (hr.CONTINUE, "other_voice"), r
+        assert hr.speaker(src) != hr.speaker(own), f"{r['id']}: the request's own speaker"
+        assert src["split"] == own["split"] == r["split"], f"{r['id']}: a remark of the other split"
+        loud = [float(np.sqrt(np.mean(sf.read(io.BytesIO(x["interjection_flac"]))[0] ** 2))) for x in (r, src)]
+        levels.append(20 * np.log10(loud[0] / loud[1]))
+    low, high = hr.OTHER_VOICE_DB
+    assert low - 0.1 <= min(levels) < -1 and max(levels) <= high + 0.1 and len(set(levels)) == len(levels), levels
+    one = [{**r, "stem": "0101_" + r["stem"][-4:]} for r in split]
+    expect_fail(lambda: hr.other_voice_rows(one), "one speaker")
+
+    sha256, kw = hr.sha256_of(path), {"data_zip": tk.Path(path), "n_dev": N_DEV}
+    plain = hr.HumDialTrack2Rows(sha256=sha256, **kw)
+    assert plain._sis_id() == hr.HumDialTrack2Rows(sha256=sha256, side_speech=False, **kw)._sis_id(), "re-hashed"
+    job = hr.HumDialTrack2Rows(sha256=sha256, side_speech=True, **kw)
+    assert job._sis_id() != plain._sis_id(), "side speech has the plain set's id"
+    job.data_zip = FakePath(path)
+    job.out_hf, job.out_summary = FakePath(os.path.join(tmp, "side")), FakePath(os.path.join(tmp, "side.json"))
+    with contextlib.redirect_stdout(io.StringIO()):
+        job.run()
+    with open(os.path.join(tmp, "side.json")) as f:
+        summary = json.load(f)
+    train = {k: n for k, n in summary["by_split"]["train"].items() if k.startswith(hr.CONTINUE)}
+    want = {f"{hr.CONTINUE}/{k}": PER_KIND + 1 - N_DEV for k in ("backchannel", "side_talk", "other_voice")}
+    assert train == want, train
+    print("[5] side speech ok")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mutant", choices=sorted(MUTANTS))
@@ -181,6 +229,7 @@ def main() -> None:
         check_grid()
         check_split(check_rows(path))
         check_job(tmp, path)
+        check_side_speech(tmp, path)
     print("check_humdial_rows: all ok")
 
 
