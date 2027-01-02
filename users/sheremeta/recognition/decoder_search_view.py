@@ -11,6 +11,7 @@ from returnn.tensor import Dim, Tensor
 
 from i6_experiments.users.sheremeta.nn_rf.graph_step import assign
 from i6_experiments.users.sheremeta.recognition.decoder_protocol import KeptStateDecoder
+from i6_experiments.users.sheremeta.recognition.search import freeze_ended
 
 
 @dataclass(frozen=True)
@@ -111,8 +112,10 @@ class DecoderSearchView(ABC):
     def _scores(self, output: Tensor, chunk: Tensor) -> Tensor:
         """
         :param output: [batch..., hyps, ...] the decoder output
-        :param chunk: [batch...] or [batch..., hyps] the chunk of every utterance or of every hypothesis
-        :return: [batch..., hyps, vocab] the log probabilities of the next alignment label in float32
+        :param chunk: [batch...] or [batch..., hyps] the chunk of every utterance or of every hypothesis. With
+            [batch..., chunks] these are several chunks for all hypotheses.
+        :return: [batch..., hyps, vocab] the log probabilities of the next alignment label in float32. They also have
+            the dim of several chunks.
         """
 
     def _kept_state(self, hyp_dims: Sequence[Dim], num_steps: Optional[int]) -> Any:
@@ -255,6 +258,18 @@ class DecoderSearchView(ABC):
         :return: [batch..., hyps, vocab] the log probabilities of the next alignment label
         """
         return self._scores(state.output, chunk)
+
+    def log_probs_in_chunks(self, state: DecoderViewState, chunks: Tensor) -> Tensor:
+        """
+        :param state: the decoder state
+        :param chunks: [chunks] the int32 indices of the chunks. They are the same for all utterances.
+        :return: [batch..., hyps, chunks, vocab] the log probabilities of the next alignment label. After the last chunk
+            of an utterance they are 0 for the blank or the EOC label and -inf for the others.
+        """
+        is_past = rf.compare_bc(chunks, ">=", self.num_chunks)
+        chunk = rf.clip_by_value(chunks, 0, self._last_chunk, allow_broadcast_all_sources=True)
+
+        return freeze_ended(self._scores(state.output, chunk), is_past, self.close_id, vocab_dim=self.vocab_dim)
 
     def advance(self, state: DecoderViewState, label: Tensor, active: Tensor, chunk: Tensor) -> DecoderViewState:
         """

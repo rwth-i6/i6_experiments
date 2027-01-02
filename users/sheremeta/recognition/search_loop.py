@@ -71,7 +71,7 @@ class SearchResult:
     :param ctc_scores: [batch..., beam] the logarithms of the CTC posteriors. It is None without joint CTC decoding.
     :param cap_hits: [batch...] the number of chunks in which a hypothesis reached the output label cap and had to
         close. A hypothesis that the search drops later counts too. With 0 every larger output label cap gives the same
-        n-best list.
+        n-best list. The label-synchronous search does not count them and gives None.
     :param beam_dim: the hypotheses of an utterance
     :param labels_dim: the positions of the output labels
     """
@@ -81,7 +81,7 @@ class SearchResult:
     scores: Tensor
     model_scores: Tensor
     ctc_scores: Optional[Tensor]
-    cap_hits: Tensor
+    cap_hits: Optional[Tensor]
     beam_dim: Dim
     labels_dim: Dim
 
@@ -218,9 +218,11 @@ class SearchLoop(Generic[StateT]):
         """
         Allows only the blank or the EOC label in the chunks of the forced delay.
 
-        :param scores: [batch..., hyps, vocab] the scores of all extensions
-        :param chunk: [] or [batch..., hyps] the current chunk of all hypotheses or of each one
-        :return: [batch..., hyps, vocab] the same scores with -inf for every extension that is not allowed
+        :param scores: [batch..., hyps, vocab] the scores of all extensions. They can also be in several chunks with the
+            dim of ``chunk``.
+        :param chunk: [] or [batch..., hyps] the current chunk of all hypotheses or of each one. With [chunks] these are
+            the chunks of the scores.
+        :return: the same scores with -inf for every extension that is not allowed
         """
         if self.num_delay_chunks == 0:
             return scores

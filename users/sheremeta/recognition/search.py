@@ -244,7 +244,9 @@ def freeze_ended(log_prob: Tensor, ended: Tensor, symbol: int, *, vocab_dim: Dim
     return rf.where(ended, only, log_prob)
 
 
-def log_cumsum_exp(source: Tensor, *, spatial_dim: Dim, log_factor: Optional[Tensor] = None) -> Tensor:
+def log_cumsum_exp(
+    source: Tensor, *, spatial_dim: Dim, log_factor: Optional[Tensor] = None, mode: str = "sum"
+) -> Tensor:
     """
     Computes the log of the cumulative sum of the exponentials along an axis. The scan runs in log space and doubles its
     reach every step. No term underflows even if the values lie far apart.
@@ -255,8 +257,10 @@ def log_cumsum_exp(source: Tensor, *, spatial_dim: Dim, log_factor: Optional[Ten
     :param source: [..., spatial_dim] log values
     :param spatial_dim: the axis with a static size
     :param log_factor: [..., spatial_dim] the log of the factor of every position. With None there are no factors.
-    :return: [..., spatial_dim] at every position the log-sum-exp of the values up to it
+    :param mode: "sum" adds the values and "max" keeps the largest one
+    :return: [..., spatial_dim] at every position the log-sum-exp or the maximum of the values up to it
     """
+    assert mode in ("max", "sum"), mode
     size = spatial_dim.dimension
     assert size is not None, f"{spatial_dim} has no static size"
     out = source
@@ -267,7 +271,7 @@ def log_cumsum_exp(source: Tensor, *, spatial_dim: Dim, log_factor: Optional[Ten
             # the product of the last ``reach`` factors
             earlier = earlier + log_factor
             log_factor = log_factor + rf.shift_right(log_factor, axis=spatial_dim, pad_value=0.0, amount=reach)
-        out = rf.log_add_exp(out, earlier)
+        out = rf.combine(out, "logaddexp" if mode == "sum" else "maximum", earlier)
         reach *= 2
     return out
 

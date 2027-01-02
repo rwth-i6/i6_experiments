@@ -258,13 +258,25 @@ class SearchView(Protocol[StateT]):
         """
         ...
 
+    def log_probs_in_chunks(self, state: StateT, chunks: Tensor) -> Tensor:
+        """
+        Scores the hypotheses in several chunks at once. Only the label-synchronous search calls it.
+
+        :param state: the decoder state
+        :param chunks: [chunks] the int32 indices of the chunks. They are the same for all utterances.
+        :return: [batch..., hyps, chunks, vocab] the log probabilities of the next alignment label in float32. After the
+            last chunk of an utterance they are 0 for :attr:`close_id` and -inf for the other labels.
+        """
+        ...
+
     def advance(self, state: StateT, label: Tensor, active: Tensor, chunk: Tensor) -> StateT:
         """
         :param state: the decoder state
         :param label: [batch..., hyps] the new alignment label of every active hypothesis and 0 for the others. With the
             monotonic topology it is never the blank or the EOC label (see :meth:`close`).
         :param active: [batch..., hyps] the hypotheses that get an alignment label. The others keep their state.
-        :param chunk: [batch...] the chunk of :meth:`enter_chunk`
+        :param chunk: [batch...] the chunk of :meth:`enter_chunk`. In the label-synchronous search it is the last one of
+            every utterance because a hypothesis has alignments in different chunks.
         :return: the decoder state after the new alignment labels
         """
         ...
