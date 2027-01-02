@@ -1758,7 +1758,8 @@
       "category_dropped",
       "ifeval_ignored",
       "mc_reference_blind",
-      "tool_not_passed"
+      "tool_not_passed",
+      "letter_gate_off"
     ]
   },
   "recipe/speech_llm/full_duplex/tests/common/rl/rewards/test_turn_early.py": {
