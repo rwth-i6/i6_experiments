@@ -245,6 +245,7 @@ SINK_KINDS = {
     "WlInterjectionData": "wl_data",
     "FisherEventWindows": "wl_data",
     "HumDialTrack2Rows": "wl_data",
+    "ResumeRows": "wl_data",
     "McifDuplexSummary": "mcif",
     "SftDataReport": "sft_data",
     "RlVoicePool": "voice_pool",
@@ -267,6 +268,7 @@ NOT_SINK_KINDS = {
     "SftDialogueCodes": "data prep: SFT dialogues as a PersonaPlex codes corpus; its summary describes data, not a "
                         "result",
     "OwnReplyCodes": "data prep: a policy's own replies as a codes corpus; its summary describes data, not a result",
+    "ResumeQuestions": "data prep: what a policy is asked for its own answers; its summary describes data",
     "UserDistractorPlan": "data prep: where the keep-talking rows get their distractors; its stats describe data",
     "KnowledgeKnownScore": "data prep / legacy training: its summary describes data, not a result",
     "KnowledgeVoiceConvert": "data prep / legacy training: its summary describes data, not a result",

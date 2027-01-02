@@ -3123,6 +3123,28 @@
       "no_summary_check"
     ]
   },
+  "recipe/speech_llm/full_duplex/tests/data/corpora/check_resume_codes.py": {
+    "env": "setup",
+    "mutants": [
+      "cut_in_a_word",
+      "goes_on_during_the_remark",
+      "short_answers_kept",
+      "words_not_moved",
+      "answer_from_the_start",
+      "spoke_while_asked",
+      "unclear_kept",
+      "silent_policy_counts",
+      "talking_on_counts",
+      "stops_for_a_moment_counts",
+      "talk_on_has_a_pause",
+      "talk_on_is_cut",
+      "unclear_rows_used",
+      "no_reply_counts",
+      "remark_at_zero",
+      "away_is_louder",
+      "away_keeps_the_highs"
+    ]
+  },
   "recipe/speech_llm/full_duplex/tests/data/corpora/check_sft_dialogue_codes.py": {
     "env": "venv:moshi_family_venv_v1",
     "timeout": 1800
@@ -3785,7 +3807,9 @@
       "pause_task_beside_any",
       "side_arm_on_plain_clips",
       "side_arm_tts_anchor",
-      "side_rows_arm_whole_lora"
+      "side_rows_arm_whole_lora",
+      "resume_rows_not_used",
+      "resume_side_talk_in_the_window_loss"
     ]
   },
   "recipe/speech_llm/full_duplex/tests/sis_recipe/doriank/check_fast_train_policy.py": {
